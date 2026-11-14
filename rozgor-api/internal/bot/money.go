@@ -1,0 +1,631 @@
+package bot
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/go-telegram/bot/models"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/quickentry"
+)
+
+// Ledger is the part of ledger.Service the bot uses. Every call runs as the
+// Telegram user (store.WithUser inside the service), so RLS and roles apply.
+type Ledger interface {
+	CreateTransaction(ctx context.Context, userID, householdID int64, in ledger.NewTransaction) (ledger.Transaction, bool, error)
+	GetTransaction(ctx context.Context, userID, householdID, id int64) (ledger.Transaction, error)
+	UpdateTransaction(ctx context.Context, userID, householdID, id int64, p ledger.TransactionPatch) (ledger.Transaction, error)
+	DeleteTransaction(ctx context.Context, userID, householdID, id int64) error
+	ListAccounts(ctx context.Context, userID, householdID int64, includeArchived bool) ([]ledger.Account, error)
+	ListCategories(ctx context.Context, userID, householdID int64, includeArchived bool) ([]ledger.Category, error)
+	ListTransactions(ctx context.Context, userID, householdID int64, f ledger.Filter) (ledger.Page, error)
+	Summary(ctx context.Context, userID, householdID int64, from, to time.Time) (ledger.Summary, error)
+}
+
+// BotUser is the Telegram sender as a Roʻzgʻor user.
+type BotUser struct {
+	ID                 int64
+	DefaultHouseholdID *int64
+	Blocked            bool
+}
+
+// Membership is one active membership of the user.
+type Membership struct {
+	HouseholdID   int64
+	HouseholdName string
+	MemberID      int64
+	Role          string
+	Timezone      string
+	BaseCurrency  string
+}
+
+// ErrUnknownUser: no Roʻzgʻor user has this Telegram id.
+var ErrUnknownUser = errors.New("bot: unknown telegram user")
+
+// Data is the bot's own storage: who the sender is, their households and
+// default, and the phrases a household taught the bot. Everything except User
+// runs as the user (store.WithUser).
+type Data interface {
+	User(ctx context.Context, telegramID int64) (BotUser, error) // ErrUnknownUser
+	Households(ctx context.Context, userID int64) ([]Membership, error)
+	SetDefaultHousehold(ctx context.Context, userID int64, householdID *int64) error
+	// UseAlias returns the category taught for a normalized phrase and counts the use.
+	UseAlias(ctx context.Context, userID, householdID int64, phrase string) (categoryID int64, ok bool, err error)
+	TeachAlias(ctx context.Context, userID, householdID int64, phrase string, categoryID int64) error
+	LastBotAccount(ctx context.Context, userID, householdID, memberID int64) (accountID int64, ok bool, err error)
+}
+
+// Money is the bot's ledger core: recording, corrections and reports. It is
+// pure decision logic over Data and Ledger; telegram.go does the I/O.
+type Money struct {
+	Data   Data
+	Ledger Ledger
+	Limit  *Limiter         // nil: unlimited
+	Now    func() time.Time // nil: time.Now
+	AppURL string           // public base URL, for "open the app" buttons
+}
+
+func (c *Money) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
+// Incoming is one Telegram message, reduced to what the core needs.
+type Incoming struct {
+	ChatID    int64
+	ChatType  string
+	MessageID int
+	From      auth.TelegramUser
+	Text      string
+}
+
+// Limits of what the bot writes and shows.
+const (
+	// aliasMaxWords: notes of up to this many words are taught as phrases.
+	aliasMaxWords = 3
+	// aliasMaxRunes is entry_aliases.phrase's length limit.
+	aliasMaxRunes = 60
+	// smallSomLimit: a soʻm amount below 1000 soʻm (in tiyin) is probably a slip.
+	smallSomLimit int64 = 1000 * 100
+	slipFactor    int64 = 1000
+
+	sysOtherExpense = "other_expense"
+	sysOtherIncome  = "other_income"
+)
+
+// Message handles a private-chat message other than /start. ok is false when
+// the bot stays silent (group chats, non-text messages).
+func (c *Money) Message(ctx context.Context, in Incoming) (rep reply, ok bool, err error) {
+	if in.ChatType != string(models.ChatTypePrivate) {
+		return reply{}, false, nil
+	}
+	text := strings.TrimSpace(in.Text)
+	if text == "" {
+		return reply{}, false, nil
+	}
+	locale := localeFor(in.From.LanguageCode)
+	if cmd, isCmd := parseCommand(text); isCmd {
+		switch cmd {
+		case "balans", "balance":
+			return c.report(ctx, in, locale, c.balance)
+		case "bugun", "today":
+			return c.report(ctx, in, locale, c.today)
+		case "oy", "month":
+			return c.report(ctx, in, locale, c.month)
+		case "xonadon", "household":
+			return c.householdCommand(ctx, in, locale)
+		}
+		return helpReply(locale), true, nil // /yordam, /help and anything unknown
+	}
+	return c.entry(ctx, in, locale)
+}
+
+// parseCommand recognises "/name", "/name@bot" and "/name args"; name is lower-cased.
+func parseCommand(text string) (string, bool) {
+	if !strings.HasPrefix(text, "/") {
+		return "", false
+	}
+	cmd, _, _ := strings.Cut(text, " ")
+	name, _, _ := strings.Cut(cmd[1:], "@")
+	return strings.ToLower(name), true
+}
+
+func helpReply(locale string) reply {
+	return reply{Text: T(locale, msgHelp), HTML: true}
+}
+
+// ── Who and where ───────────────────────────────────────────────────────────
+
+// user resolves the sender; ok is false when rep should be sent instead.
+func (c *Money) user(ctx context.Context, telegramID int64, locale string) (BotUser, reply, bool, error) {
+	u, err := c.Data.User(ctx, telegramID)
+	switch {
+	case errors.Is(err, ErrUnknownUser):
+		return u, reply{Text: T(locale, msgUnknownUser), Markup: appButton(locale, c.AppURL)}, false, nil
+	case err != nil:
+		return u, internalReply(locale), false, err
+	case u.Blocked:
+		return u, reply{Text: T(locale, msgUserBlocked)}, false, nil
+	}
+	return u, reply{}, true, nil
+}
+
+// household picks where the user's message goes: the default household if
+// they are still an active member of it (a stale default is cleared), else
+// their only household, else a choice (remembered; replyTo is the message
+// to re-process after the choice).
+func (c *Money) household(ctx context.Context, u BotUser, locale string, replyTo int) (Membership, reply, bool, error) {
+	hs, err := c.Data.Households(ctx, u.ID)
+	if err != nil {
+		return Membership{}, internalReply(locale), false, err
+	}
+	if u.DefaultHouseholdID != nil {
+		for _, h := range hs {
+			if h.HouseholdID == *u.DefaultHouseholdID {
+				return h, reply{}, true, nil
+			}
+		}
+		if err := c.Data.SetDefaultHousehold(ctx, u.ID, nil); err != nil {
+			return Membership{}, internalReply(locale), false, err
+		}
+	}
+	switch len(hs) {
+	case 0:
+		return Membership{}, reply{Text: T(locale, msgNoHousehold), Markup: appButton(locale, c.AppURL)}, false, nil
+	case 1:
+		return hs[0], reply{}, true, nil
+	}
+	return Membership{}, householdChoice(locale, T(locale, msgChooseHousehold), hs, 0, replyTo), false, nil
+}
+
+func householdChoice(locale, text string, hs []Membership, current int64, replyTo int) reply {
+	var rows [][]models.InlineKeyboardButton
+	for _, h := range hs {
+		label := h.HouseholdName
+		if h.HouseholdID == current {
+			label = "✅ " + label
+		}
+		rows = append(rows, []models.InlineKeyboardButton{{
+			Text: label, CallbackData: cbData(cbHousehold, h.HouseholdID, int64(replyTo)),
+		}})
+	}
+	return reply{Text: text, HTML: true, ReplyTo: replyTo, Markup: &models.InlineKeyboardMarkup{InlineKeyboard: rows}}
+}
+
+func (c *Money) householdCommand(ctx context.Context, in Incoming, locale string) (reply, bool, error) {
+	u, rep, ok, err := c.user(ctx, in.From.ID, locale)
+	if !ok {
+		return rep, true, err
+	}
+	hs, err := c.Data.Households(ctx, u.ID)
+	if err != nil {
+		return internalReply(locale), true, err
+	}
+	switch len(hs) {
+	case 0:
+		return reply{Text: T(locale, msgNoHousehold), Markup: appButton(locale, c.AppURL)}, true, nil
+	case 1:
+		return reply{Text: T(locale, msgOnlyHousehold, esc(hs[0].HouseholdName)), HTML: true}, true, nil
+	}
+	text := T(locale, msgChooseHousehold)
+	var current int64
+	if u.DefaultHouseholdID != nil {
+		for _, h := range hs {
+			if h.HouseholdID == *u.DefaultHouseholdID {
+				current = h.HouseholdID
+				text = T(locale, msgCurrentHousehold, esc(h.HouseholdName)) + "\n\n" + text
+			}
+		}
+	}
+	return householdChoice(locale, text, hs, current, 0), true, nil
+}
+
+func roleRefusal(locale string, m Membership, key string) reply {
+	return reply{Text: T(locale, key, esc(m.HouseholdName), roleName(locale, m.Role)), HTML: true}
+}
+
+// ── Recording ───────────────────────────────────────────────────────────────
+
+func parseErrorReply(locale string, err error) reply {
+	key := msgNoAmount
+	switch {
+	case errors.Is(err, quickentry.ErrAmbiguousAmount):
+		key = msgAmbiguousAmount
+	case errors.Is(err, quickentry.ErrInvalidAmount):
+		key = msgInvalidAmount
+	case errors.Is(err, quickentry.ErrTooLarge):
+		key = msgTooLarge
+	case errors.Is(err, quickentry.ErrTooLong):
+		key = msgTooLong
+	}
+	return reply{Text: T(locale, key), HTML: true}
+}
+
+func (c *Money) entry(ctx context.Context, in Incoming, locale string) (reply, bool, error) {
+	d, perr := quickentry.Parse(in.Text)
+	if perr != nil {
+		return parseErrorReply(locale, perr), true, nil
+	}
+	if !c.Limit.Allow(in.From.ID) {
+		return reply{Text: T(locale, msgRateLimited)}, true, nil
+	}
+	u, rep, ok, err := c.user(ctx, in.From.ID, locale)
+	if !ok {
+		return rep, true, err
+	}
+	m, rep, ok, err := c.household(ctx, u, locale, in.MessageID)
+	if !ok {
+		return rep, true, err
+	}
+	if !(access.Membership{Role: m.Role}).Can(access.WriteTransactions) {
+		return roleRefusal(locale, m, msgForbiddenWrite), true, nil
+	}
+	rep, err = c.record(ctx, u, m, in, d, locale)
+	return rep, true, err
+}
+
+func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming, d quickentry.Draft, locale string) (reply, error) {
+	loc := location(m.Timezone)
+	now := c.now().In(loc)
+	cats, err := c.Ledger.ListCategories(ctx, u.ID, m.HouseholdID, false)
+	if err != nil {
+		return ledgerErrorReply(locale, err)
+	}
+	accs, err := c.Ledger.ListAccounts(ctx, u.ID, m.HouseholdID, false)
+	if err != nil {
+		return ledgerErrorReply(locale, err)
+	}
+	note := cleanNote(d.Note)
+	cat, fallback, found, err := c.pickCategory(ctx, u, m, string(d.Kind), d.Category, note, cats)
+	if err != nil {
+		return internalReply(locale), err
+	}
+	if !found {
+		return reply{Text: T(locale, msgNoCategory)}, nil
+	}
+	var lastErr error
+	acc, pick := pickAccount(accs, m.MemberID, m.BaseCurrency, d.Currency, d.Account, func() (int64, bool) {
+		id, ok, err := c.Data.LastBotAccount(ctx, u.ID, m.HouseholdID, m.MemberID)
+		lastErr = err
+		return id, ok && err == nil
+	})
+	if lastErr != nil {
+		return internalReply(locale), lastErr
+	}
+	switch pick {
+	case pickNoCurrency:
+		return reply{Text: T(locale, msgNoCurrencyAccount, esc(m.HouseholdName), d.Currency, d.Currency), HTML: true}, nil
+	case pickNone:
+		return reply{Text: T(locale, msgNoAccount, esc(m.HouseholdName)), HTML: true}, nil
+	}
+	occurred := now.AddDate(0, 0, -d.DaysAgo)
+	tx, _, err := c.Ledger.CreateTransaction(ctx, u.ID, m.HouseholdID, ledger.NewTransaction{
+		Type: string(d.Kind), AmountMinor: d.Amount, AccountID: acc.ID, CategoryID: cat.ID,
+		OccurredAt: &occurred, Note: note, ClientID: clientID(in.ChatID, in.MessageID), Source: ledger.SourceBot,
+	})
+	// A redelivered message returns the transaction recorded the first time.
+	// If the user corrected it since (or this message's guess differs), the
+	// ledger reports a conflict but still returns the stored transaction.
+	if err != nil && !(errors.Is(err, access.ErrConflict) && tx.ID != 0) {
+		return ledgerErrorReply(locale, err)
+	}
+	// It is described as it is now (category and account may differ from
+	// this message's guess).
+	if tx.CategoryID != nil && *tx.CategoryID != cat.ID {
+		if cc := categoryByID(cats, *tx.CategoryID); cc != nil {
+			cat, fallback = *cc, isCatchAll(*cc)
+		}
+	}
+	if tx.AccountID != acc.ID {
+		if aa := accountByID(accs, tx.AccountID); aa != nil {
+			acc = *aa
+		}
+	}
+	total, err := c.todayTotal(ctx, u.ID, m.HouseholdID, tx.Type, tx.Currency, now)
+	if err != nil {
+		return internalReply(locale), err
+	}
+	small := isSmallSom(tx) && typedPlain(in.Text, tx.AmountMinor)
+	return recordedView(locale, m.HouseholdID, tx, cat.Name, accountName(acc), now, loc, total, fallback, small), nil
+}
+
+// cleanNote drops control characters and bounds the note to the ledger's limit.
+func cleanNote(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.Join(strings.Fields(s), " ")
+	if utf8.RuneCountInString(s) > ledger.MaxNoteRunes {
+		s = string([]rune(s)[:ledger.MaxNoteRunes])
+	}
+	return s
+}
+
+// aliasPhrase is the normalized form of a short note (1–3 words, at most 60
+// characters), the key of entry_aliases; ok is false for other notes.
+func aliasPhrase(note string) (string, bool) {
+	p := quickentry.Normalize(note)
+	n := len(strings.Fields(p))
+	if n == 0 || n > aliasMaxWords || utf8.RuneCountInString(p) > aliasMaxRunes {
+		return "", false
+	}
+	return p, true
+}
+
+func isCatchAll(c ledger.Category) bool {
+	return c.SystemKey != nil && (*c.SystemKey == sysOtherExpense || *c.SystemKey == sysOtherIncome)
+}
+
+// pickCategory: a phrase the household taught, then the parser's guess by
+// system_key, then the catch-all of the kind (fallback = true). cats holds
+// only active categories.
+func (c *Money) pickCategory(ctx context.Context, u BotUser, m Membership, kind, guess, note string, cats []ledger.Category) (cat ledger.Category, fallback, found bool, err error) {
+	if phrase, ok := aliasPhrase(note); ok {
+		id, ok, err := c.Data.UseAlias(ctx, u.ID, m.HouseholdID, phrase)
+		if err != nil {
+			return cat, false, false, err
+		}
+		if cc := categoryByID(cats, id); ok && cc != nil && cc.Kind == kind {
+			return *cc, false, true, nil
+		}
+	}
+	if guess != "" {
+		if cc := categoryByKey(cats, kind, guess); cc != nil {
+			return *cc, false, true, nil
+		}
+	}
+	other := sysOtherExpense
+	if kind == ledger.TypeIncome {
+		other = sysOtherIncome
+	}
+	if cc := categoryByKey(cats, kind, other); cc != nil {
+		return *cc, true, true, nil
+	}
+	for _, cc := range cats {
+		if cc.Kind == kind {
+			return cc, true, true, nil
+		}
+	}
+	return cat, false, false, nil
+}
+
+func categoryByID(cats []ledger.Category, id int64) *ledger.Category {
+	for i := range cats {
+		if cats[i].ID == id {
+			return &cats[i]
+		}
+	}
+	return nil
+}
+
+func categoryByKey(cats []ledger.Category, kind, key string) *ledger.Category {
+	for i := range cats {
+		if cats[i].Kind == kind && cats[i].SystemKey != nil && *cats[i].SystemKey == key && !cats[i].Archived {
+			return &cats[i]
+		}
+	}
+	return nil
+}
+
+func accountByID(accs []ledger.Account, id int64) *ledger.Account {
+	for i := range accs {
+		if accs[i].ID == id {
+			return &accs[i]
+		}
+	}
+	return nil
+}
+
+type pickResult int
+
+const (
+	pickOK pickResult = iota
+	pickNone
+	pickNoCurrency
+)
+
+// usableAccounts are the member's own and the shared active accounts,
+// optionally of one currency.
+func usableAccounts(accs []ledger.Account, memberID int64, currency string) []ledger.Account {
+	var out []ledger.Account
+	for _, a := range accs {
+		own := a.OwnerMemberID != nil && *a.OwnerMemberID == memberID
+		if a.Archived || (a.OwnerMemberID != nil && !own) || (currency != "" && a.Currency != currency) {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// pickAccount chooses the account of a new entry among the member's own and
+// the shared active accounts (in the named currency, if any):
+//
+//   - a cash/card hint: the member's own account of that type, else a shared one;
+//   - otherwise the account the member last used through the bot (last is
+//     only called then), else their own first account, else the first shared.
+//
+// Without a named currency, accounts in the household's base currency are
+// preferred within each step, so a stray foreign-currency card does not
+// silently turn "25000" into dollars. The last-used account counts then only
+// if it is in the base currency: after "100$ sovgʻa" landed on a dollar
+// account, "taksi 25000" must not become 25 000 dollars.
+func pickAccount(accs []ledger.Account, memberID int64, base, currency string, hint quickentry.AccountHint, last func() (int64, bool)) (ledger.Account, pickResult) {
+	usable := usableAccounts(accs, memberID, currency)
+	if len(usable) == 0 {
+		if currency != "" {
+			return ledger.Account{}, pickNoCurrency
+		}
+		return ledger.Account{}, pickNone
+	}
+	pref := func(match func(a ledger.Account) bool) (ledger.Account, bool) {
+		var fallback *ledger.Account
+		for i, a := range usable {
+			if !match(a) {
+				continue
+			}
+			if currency != "" || a.Currency == base {
+				return a, true
+			}
+			if fallback == nil {
+				fallback = &usable[i]
+			}
+		}
+		if fallback != nil {
+			return *fallback, true
+		}
+		return ledger.Account{}, false
+	}
+	own := func(a ledger.Account) bool { return a.OwnerMemberID != nil }
+	shared := func(a ledger.Account) bool { return a.OwnerMemberID == nil }
+	if hint != quickentry.AccountNone {
+		typ := string(hint) // AccountCash = "cash", AccountCard = "card": the account types
+		if a, ok := pref(func(a ledger.Account) bool { return own(a) && a.Type == typ }); ok {
+			return a, pickOK
+		}
+		if a, ok := pref(func(a ledger.Account) bool { return shared(a) && a.Type == typ }); ok {
+			return a, pickOK
+		}
+	}
+	if id, ok := last(); ok {
+		for _, a := range usable {
+			if a.ID == id && (currency != "" || a.Currency == base) {
+				return a, pickOK
+			}
+		}
+	}
+	if a, ok := pref(own); ok {
+		return a, pickOK
+	}
+	a, _ := pref(shared)
+	return a, pickOK
+}
+
+// clientID derives the transaction's idempotency key from the Telegram chat
+// and message: a redelivered update maps to the same key. It is a UUID
+// (version 8, RFC 9562) built from SHA-256.
+func clientID(chatID int64, messageID int) string {
+	sum := sha256.Sum256([]byte("rozgor/bot/v1:" + strconv.FormatInt(chatID, 10) + ":" + strconv.Itoa(messageID)))
+	b := sum[:16]
+	b[6] = b[6]&0x0f | 0x80
+	b[8] = b[8]&0x3f | 0x80
+	h := hex.EncodeToString(b)
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+}
+
+// isSmallSom: a whole soʻm amount under 1000 soʻm, which in practice is a
+// slip for thousands.
+func isSmallSom(tx ledger.Transaction) bool {
+	return tx.Currency == quickentry.CurrencyUZS && tx.AmountMinor > 0 &&
+		tx.AmountMinor < smallSomLimit && tx.AmountMinor%100 == 0
+}
+
+// typedPlain reports whether the text contains the amount's whole number as a
+// bare run of digits ("bozor 150"), i.e. it was not written with a multiplier
+// ("0.5 ming") or decimals.
+func typedPlain(text string, minor int64) bool {
+	want := strconv.FormatInt(minor/100, 10)
+	for _, f := range strings.FieldsFunc(text, func(r rune) bool { return r < '0' || r > '9' }) {
+		if f == want {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Money) todayTotal(ctx context.Context, userID, householdID int64, kind, currency string, now time.Time) (int64, error) {
+	from, to := dayBounds(now)
+	s, err := c.Ledger.Summary(ctx, userID, householdID, from, to)
+	if err != nil {
+		return 0, err
+	}
+	for _, t := range s.Totals {
+		if t.Currency == currency {
+			if kind == ledger.TypeIncome {
+				return t.IncomeMinor, nil
+			}
+			return t.ExpenseMinor, nil
+		}
+	}
+	return 0, nil
+}
+
+// ── Time ────────────────────────────────────────────────────────────────────
+
+const defaultTimezone = "Asia/Tashkent"
+
+func location(tz string) *time.Location {
+	if loc, err := time.LoadLocation(tz); err == nil && tz != "" {
+		return loc
+	}
+	if loc, err := time.LoadLocation(defaultTimezone); err == nil {
+		return loc
+	}
+	return time.FixedZone("UTC+5", 5*3600)
+}
+
+// dayBounds is [midnight, next midnight) of now's day in now's location.
+func dayBounds(now time.Time) (time.Time, time.Time) {
+	y, m, d := now.Date()
+	start := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	return start, start.AddDate(0, 0, 1)
+}
+
+// monthBounds is [first of the month, first of the next month) in now's location.
+func monthBounds(now time.Time) (time.Time, time.Time) {
+	y, m, _ := now.Date()
+	start := time.Date(y, m, 1, 0, 0, 0, 0, now.Location())
+	return start, start.AddDate(0, 1, 0)
+}
+
+// ── Errors ──────────────────────────────────────────────────────────────────
+
+func internalReply(locale string) reply { return reply{Text: T(locale, msgInternalError)} }
+
+// ledgerErrorText maps a ledger error onto a calm text; known is false for
+// unexpected errors (which are reported).
+func ledgerErrorText(locale string, err error) (string, bool) {
+	var ve *access.ValidationError
+	switch {
+	case errors.Is(err, access.ErrNotFound):
+		return T(locale, msgTxNotFound), true
+	case errors.Is(err, access.ErrForbidden):
+		return T(locale, msgForbiddenShort), true
+	case errors.Is(err, access.ErrArchived):
+		return T(locale, msgArchived), true
+	case errors.As(err, &ve):
+		for _, reason := range ve.Fields {
+			if reason == access.ReasonOutOfRange {
+				return T(locale, msgOutOfRange), true
+			}
+		}
+		return T(locale, msgStaleButton), true
+	case errors.Is(err, access.ErrCurrencyMismatch), errors.Is(err, access.ErrConflict):
+		// Someone changed the transaction since the buttons were drawn.
+		return T(locale, msgStaleButton), true
+	}
+	return T(locale, msgInternalError), false
+}
+
+func ledgerErrorReply(locale string, err error) (reply, error) {
+	text, known := ledgerErrorText(locale, err)
+	if known {
+		return reply{Text: text}, nil
+	}
+	return reply{Text: text}, err
+}

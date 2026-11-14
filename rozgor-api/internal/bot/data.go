@@ -1,0 +1,103 @@
+package bot
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
+)
+
+// DBData implements Data on PostgreSQL. Only User runs on the system path
+// (it identifies the sender, like authentication); everything else runs as
+// the user under RLS.
+type DBData struct {
+	Store *store.Store
+}
+
+var _ Data = (*DBData)(nil)
+
+func (d *DBData) User(ctx context.Context, telegramID int64) (BotUser, error) {
+	var u BotUser
+	err := d.Store.WithSystem(ctx, func(tx *store.Tx) error {
+		r, err := tx.GetBotUser(ctx, telegramID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnknownUser
+		}
+		if err != nil {
+			return err
+		}
+		u = BotUser{ID: r.ID, DefaultHouseholdID: r.DefaultHouseholdID, Blocked: r.BlockedAt != nil}
+		return nil
+	})
+	return u, err
+}
+
+func (d *DBData) Households(ctx context.Context, userID int64) ([]Membership, error) {
+	var out []Membership
+	err := d.Store.WithUser(ctx, userID, func(tx *store.Tx) error {
+		rows, err := tx.ListMyHouseholds(ctx, userID)
+		for _, r := range rows {
+			out = append(out, Membership{
+				HouseholdID: r.ID, HouseholdName: r.Name, MemberID: r.MyMemberID, Role: r.MyRole,
+				Timezone: r.Timezone, BaseCurrency: r.BaseCurrency,
+			})
+		}
+		return err
+	})
+	return out, err
+}
+
+// SetDefaultHousehold sets (or, with nil, clears) the user's bot household;
+// a household the user is not an active member of is refused.
+func (d *DBData) SetDefaultHousehold(ctx context.Context, userID int64, householdID *int64) error {
+	return d.Store.WithUser(ctx, userID, func(tx *store.Tx) error {
+		if householdID != nil {
+			uid := userID
+			ok, err := tx.IsActiveMember(ctx, db.IsActiveMemberParams{HouseholdID: *householdID, UserID: &uid})
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return notFound("bot: not a member")
+			}
+		}
+		return tx.SetDefaultHousehold(ctx, db.SetDefaultHouseholdParams{HouseholdID: householdID, ID: userID})
+	})
+}
+
+func (d *DBData) UseAlias(ctx context.Context, userID, householdID int64, phrase string) (int64, bool, error) {
+	var id int64
+	found := false
+	err := d.Store.WithUser(ctx, userID, func(tx *store.Tx) error {
+		v, err := tx.UseEntryAlias(ctx, db.UseEntryAliasParams{HouseholdID: householdID, Phrase: phrase})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		id, found = v, err == nil
+		return err
+	})
+	return id, found, err
+}
+
+func (d *DBData) TeachAlias(ctx context.Context, userID, householdID int64, phrase string, categoryID int64) error {
+	return d.Store.WithUser(ctx, userID, func(tx *store.Tx) error {
+		return tx.UpsertEntryAlias(ctx, db.UpsertEntryAliasParams{HouseholdID: householdID, Phrase: phrase, CategoryID: categoryID})
+	})
+}
+
+func (d *DBData) LastBotAccount(ctx context.Context, userID, householdID, memberID int64) (int64, bool, error) {
+	var id int64
+	found := false
+	err := d.Store.WithUser(ctx, userID, func(tx *store.Tx) error {
+		v, err := tx.LastBotAccount(ctx, db.LastBotAccountParams{HouseholdID: householdID, MemberID: memberID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		id, found = v, err == nil
+		return err
+	})
+	return id, found, err
+}

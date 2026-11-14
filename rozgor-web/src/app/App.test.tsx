@@ -22,19 +22,20 @@ describe('App against the mock API', () => {
     await user.type(nameInput, 'Karimovlar');
     await user.click(screen.getByRole('button', { name: uz['household.form.submit'] }));
 
-    // Home.
-    expect(await screen.findByText('Karimovlar')).toBeInTheDocument();
-    expect(screen.getByText(uz['home.nextPhase'])).toBeInTheDocument();
+    // Home: household name as the title, balance of the new household's cash account, tab bar.
+    expect(await screen.findByRole('heading', { name: 'Karimovlar' })).toBeInTheDocument();
+    expect(await screen.findByText(uz['home.balance'], { selector: 'p' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: uz['nav.label'] });
+    expect(within(nav).getByRole('link', { name: uz['nav.add'] })).toBeInTheDocument();
 
-    // Household detail with members, "siz" and virtual badges.
-    await user.click(screen.getByRole('link', { name: uz['home.openHousehold'] }));
-    expect(await screen.findByText('Jasur')).toBeInTheDocument();
-    expect(screen.getByText(uz['household.me'])).toBeInTheDocument();
-    expect(screen.getByText(uz['household.virtual'])).toBeInTheDocument();
+    // Settings → household detail with the member list and the "siz" badge.
+    await user.click(within(nav).getByRole('link', { name: uz['nav.settings'] }));
+    await user.click(await screen.findByRole('link', { name: /Karimovlar/ }));
+    expect(await screen.findByText(uz['household.me'])).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: uz['member.addVirtual'] })).toBeInTheDocument();
 
-    // Settings → change language → logout returns to login.
+    // Back to settings → change language → logout returns to login.
     await user.click(screen.getByRole('button', { name: uz['common.back'] }));
-    await user.click(await screen.findByRole('link', { name: uz['nav.settings'] }));
     const russian = await screen.findByRole('radio', { name: uz['locale.ru'] });
     await user.click(russian);
     expect(await screen.findByRole('radio', { name: uz['locale.ru'], checked: true })).toBeInTheDocument();

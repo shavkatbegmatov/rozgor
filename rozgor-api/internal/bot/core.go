@@ -1,6 +1,7 @@
-// Package bot is the Telegram bot: /start, the Mini App button and the
-// browser-login confirmation. Decisions live in plain functions over
-// LoginService; telegram.go is a thin I/O layer around them.
+// Package bot is the Telegram bot: /start, the Mini App button, the
+// browser-login confirmation, invite acceptance, and recording expenses and
+// income with reports (money.go). Decisions live in plain functions over small
+// service interfaces; telegram.go is a thin I/O layer around them.
 package bot
 
 import (
@@ -50,15 +51,19 @@ func parseStart(text string) (payload string, ok bool) {
 type reply struct {
 	Text   string
 	Markup *models.InlineKeyboardMarkup
+	// HTML: Text uses Telegram's HTML parse mode (dynamic parts escaped with esc).
+	HTML bool
+	// ReplyTo is the user's message this one answers (0: none).
+	ReplyTo int
 }
 
-// startReply greets the user and offers the Mini App (only over https,
-// which Telegram requires for web_app buttons).
+// startReply greets the user, explains how to record and offers the Mini
+// App (only over https, which Telegram requires for web_app buttons).
 func startReply(locale, firstName, publicURL string) reply {
 	if firstName == "" {
 		firstName = "!"
 	}
-	text := T(locale, msgGreeting, firstName)
+	text := T(locale, msgGreeting, firstName) + "\n\n" + T(locale, msgStartHowTo)
 	if strings.HasPrefix(publicURL, "https://") {
 		return reply{Text: text, Markup: &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
 			{Text: T(locale, msgOpenAppButton), WebApp: &models.WebAppInfo{URL: publicURL}},

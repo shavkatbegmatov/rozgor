@@ -7,7 +7,56 @@ package db
 import (
 	"net/netip"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type Account struct {
+	ID            int64
+	HouseholdID   int64
+	Name          string
+	Type          string
+	Currency      string
+	OwnerMemberID *int64
+	CardLast4     *string
+	SortOrder     int32
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	ArchivedAt    *time.Time
+}
+
+type AuditLog struct {
+	ID            int64
+	HouseholdID   int64
+	ActorMemberID *int64
+	Action        string
+	EntityID      *int64
+	Before        []byte
+	After         []byte
+	CreatedAt     time.Time
+}
+
+type Category struct {
+	ID          int64
+	HouseholdID int64
+	Kind        string
+	ParentID    *int64
+	Name        string
+	Icon        string
+	SystemKey   *string
+	SortOrder   int32
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ArchivedAt  *time.Time
+}
+
+type EntryAlias struct {
+	HouseholdID int64
+	Phrase      string
+	CategoryID  int64
+	Hits        int32
+	UpdatedAt   time.Time
+}
 
 type Household struct {
 	ID           int64
@@ -18,6 +67,20 @@ type Household struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	ArchivedAt   *time.Time
+}
+
+type HouseholdInvite struct {
+	ID          int64
+	HouseholdID int64
+	TokenHash   []byte
+	Role        string
+	MemberID    *int64
+	CreatedBy   int64
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	MaxUses     int32
+	UsedCount   int32
+	RevokedAt   *time.Time
 }
 
 type LoginRequest struct {
@@ -45,6 +108,17 @@ type Membership struct {
 	LeftAt      *time.Time
 }
 
+type Posting struct {
+	ID            int64
+	HouseholdID   int64
+	TransactionID int64
+	Leg           string
+	AccountID     *int64
+	CategoryID    *int64
+	AmountMinor   int64
+	Currency      string
+}
+
 type Session struct {
 	ID         int64
 	UserID     int64
@@ -58,17 +132,39 @@ type Session struct {
 	RevokedAt  *time.Time
 }
 
+type Transaction struct {
+	ID            int64
+	HouseholdID   int64
+	Type          string
+	OccurredAt    time.Time
+	AmountMinor   int64
+	Currency      string
+	AccountID     int64
+	ToAccountID   *int64
+	ToAmountMinor *int64
+	ToCurrency    *string
+	CategoryID    *int64
+	MemberID      int64
+	Note          string
+	Source        string
+	ClientID      pgtype.UUID
+	CreatedBy     int64
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
 type User struct {
-	ID         int64
-	TelegramID int64
-	FirstName  string
-	LastName   *string
-	Username   *string
-	PhotoUrl   *string
-	Locale     string
-	Timezone   string
-	BlockedAt  *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	LastSeenAt *time.Time
+	ID                 int64
+	TelegramID         int64
+	FirstName          string
+	LastName           *string
+	Username           *string
+	PhotoUrl           *string
+	Locale             string
+	Timezone           string
+	BlockedAt          *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	LastSeenAt         *time.Time
+	DefaultHouseholdID *int64
 }

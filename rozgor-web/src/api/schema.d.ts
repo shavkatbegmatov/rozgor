@@ -200,6 +200,313 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** Xonadon nomi yoki vaqt mintaqasini oʻzgartirish (faqat boshliq) */
+        patch: operations["updateHousehold"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Virtual aʼzo qoʻshish (faqat boshliq)
+         * @description Telegram ishlatmaydigan oila aʼzosi (masalan ota-ona yoki bola): uning nomidan
+         *     boshqalar yozadi. Aʼzoga shaxsiy "Naqd pul" hisobi ham ochiladi. Keyin shu aʼzo
+         *     oʻrniga haqiqiy foydalanuvchini taklif qilish mumkin (`createInvite.memberId`).
+         */
+        post: operations["addVirtualMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/members/{memberId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Aʼzoni chiqarish yoki oʻzi chiqib ketish
+         * @description Boshliq boshqa aʼzoni chiqaradi (boshqa boshliqni emas — `403`). Har kim oʻzini
+         *     chiqara oladi; oxirgi boshliq chiqa olmaydi (`409 last_owner`). Aʼzoning hisoblari
+         *     va amallari tarixda qoladi.
+         */
+        delete: operations["removeMember"];
+        options?: never;
+        head?: never;
+        /**
+         * Aʼzo ismi yoki rolini oʻzgartirish (faqat boshliq)
+         * @description Haqiqiy aʼzo roli: `owner`, `adult`, `viewer`, `proxy`. Virtual aʼzo roli: `adult`, `child`.
+         *     Boshqa boshliqning qatorini oʻzgartirib boʻlmaydi (`403`). Boshliq oʻz rolini tushira
+         *     oladi, lekin oxirgi boshliq boʻlsa `409 last_owner`.
+         */
+        patch: operations["updateMember"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Amaldagi takliflar (faqat boshliq)
+         * @description Bekor qilinmagan, muddati oʻtmagan va hali ishlatib boʻlinmagan takliflar. Havola qayta koʻrsatilmaydi.
+         */
+        get: operations["listInvites"];
+        put?: never;
+        /**
+         * Taklif havolasi yaratish (faqat boshliq)
+         * @description `link` = `https://t.me/<bot>?start=join_<token>`; faqat shu javobda koʻrinadi (bazada
+         *     tokenning sha256'i saqlanadi). Taklif botda qabul qilinadi: bot xonadon nomi va rolni
+         *     koʻrsatib, tasdiq soʻraydi. Qabul qilinganda aʼzolik yaratiladi (yoki `memberId`
+         *     berilgan boʻlsa, foydalanuvchi shu virtual aʼzoning oʻrnini egallaydi — uning hisoblari
+         *     va amallari saqlanadi) va aʼzoga shaxsiy "Naqd pul" hisobi ochiladi. Bot sozlanmagan
+         *     boʻlsa `503 telegram_not_configured`.
+         */
+        post: operations["createInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/invites/{inviteId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Taklifni bekor qilish (faqat boshliq) */
+        delete: operations["revokeInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /** Hisoblar va ularning joriy balanslari */
+        get: operations["listAccounts"];
+        put?: never;
+        /**
+         * Hisob ochish
+         * @description `openingBalanceMinor` nol boʻlmasa, shu summaga `opening` turidagi amal yoziladi
+         *     (manfiy ham boʻlishi mumkin, masalan kredit karta qarzi).
+         */
+        post: operations["createAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/accounts/{accountId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Hisobni tahrirlash yoki arxivlash
+         * @description Turi va valyutasi oʻzgarmaydi. Arxivlangan hisob roʻyxat va tanlovlarda koʻrinmaydi, tarixi saqlanadi.
+         */
+        patch: operations["updateAccount"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/accounts/{accountId}/adjust": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Balansni haqiqiy summaga toʻgʻrilash
+         * @description Hamyondagi haqiqiy pul sanab kiritiladi; farq `adjustment` turidagi amal sifatida
+         *     yoziladi. Farq boʻlmasa amal yaratilmaydi va `transaction` — `null`.
+         */
+        post: operations["adjustAccountBalance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /** Toifalar */
+        get: operations["listCategories"];
+        put?: never;
+        /**
+         * Toifa qoʻshish
+         * @description Koʻpi bilan ikki daraja: `parentId` faqat yuqori darajadagi, shu turdagi (`kind`)
+         *     toifani koʻrsatishi mumkin.
+         */
+        post: operations["createCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/categories/{categoryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Toifani tahrirlash yoki arxivlash
+         * @description Turi (`kind`) oʻzgarmaydi. Ichki toifalari bor toifaga (arxivlanganlari ham hisobga
+         *     olinadi) `parentId` berib boʻlmaydi. Ota toifa arxivlansa, ichki toifalari ham
+         *     arxivlanadi. Ota toifasi arxivda boʻlgan ichki toifani arxivdan chiqarib boʻlmaydi
+         *     (`422 archived`) — avval ota toifa chiqariladi.
+         */
+        patch: operations["updateCategory"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Tarix (yangi amallar avval)
+         * @description Tartib: `occurredAt` kamayish boʻyicha, keyin `id`. Sahifalash kursor bilan:
+         *     `nextCursor`ni keyingi soʻrovga `cursor` qilib bering; `null` — oxiri.
+         */
+        get: operations["listTransactions"];
+        put?: never;
+        /**
+         * Amal qoʻshish (xarajat, daromad yoki oʻtkazma)
+         * @description - `expense` / `income`: `accountId` va shu turdagi `categoryId` majburiy.
+         *     - `transfer`: `toAccountId` majburiy va `accountId`dan farqli. Valyutalar har xil
+         *       boʻlsa `toAmountMinor` (qancha tushgani) majburiy, aks holda `422 currency_mismatch`;
+         *       bir xil boʻlsa `toAmountMinor` berilmaydi yoki `amountMinor`ga teng.
+         *     - Arxivlangan hisob yoki toifa bilan yangi amal yozib boʻlmaydi (`422 archived`).
+         *     - `occurredAt` hozirdan 24 soatdan uzoq kelajakda boʻlmasligi kerak.
+         *     - `clientId` takror yuborilsa yangi amal yaratilmaydi: avvalgisi `200` bilan qaytadi.
+         *       Kalit muallif doirasida noyob (boshqa aʼzoning kaliti bilan toʻqnashmaydi). Agar shu
+         *       kalit bilan saqlangan amal yangi soʻrovdan farq qilsa (tur, summa, hisob, toifa,
+         *       qabul qiluvchi hisob yoki uning summasi) — `409 conflict`: mijoz tahrirlangan
+         *       formani yangi `clientId` bilan yuborishi kerak.
+         *     - `opening` va `adjustment` bu yerda yaratilmaydi (hisob endpointlari orqali).
+         */
+        post: operations["createTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/transactions/{transactionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                transactionId: number;
+            };
+            cookie?: never;
+        };
+        /** Bitta amal */
+        get: operations["getTransaction"];
+        put?: never;
+        post?: never;
+        /**
+         * Amalni oʻchirish
+         * @description Amal va yozuvlari oʻchiriladi; toʻliq nusxasi audit jurnalida qoladi.
+         *     `opening` va `adjustment`ni faqat owner/adult oʻchira oladi (`403`).
+         */
+        delete: operations["deleteTransaction"];
+        options?: never;
+        head?: never;
+        /**
+         * Amalni tahrirlash
+         * @description Turi oʻzgarmaydi. `opening` va `adjustment` uchun faqat `amountMinor` (ishorali),
+         *     `occurredAt` va `note` oʻzgaradi, va buni faqat owner/adult qila oladi (`403`).
+         *     Qoidalar `createTransaction` bilan bir xil. Amal boshqa valyutadagi hisobga
+         *     koʻchirilsa, summa oʻz-oʻzidan yangi valyutaga oʻtmaydi: shu soʻrovda `amountMinor`
+         *     (oʻtkazmada kerak boʻlsa `toAmountMinor`) ham berilishi shart, aks holda
+         *     `422 currency_mismatch`. Eski va yangi holat audit jurnaliga yoziladi.
+         */
+        patch: operations["updateTransaction"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Davr xulosasi (valyuta, toifa va aʼzo kesimida)
+         * @description Oʻtkazma, `opening` va `adjustment` xarajat ham, daromad ham emas — xulosaga kirmaydi.
+         *     Valyutalar aralashtirilmaydi: har valyuta alohida qatorda.
+         */
+        get: operations["getSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -213,7 +520,8 @@ export interface components {
                  * @description Mashina oʻqiydigan kod. Hozirgi toʻplam: `bad_request`, `unauthorized`,
                  *     `forbidden`, `user_blocked`, `not_found`, `conflict`, `household_limit`,
                  *     `validation_failed`, `rate_limited`, `invalid_init_data`,
-                 *     `telegram_not_configured`, `internal`.
+                 *     `telegram_not_configured`, `internal`; 1-bosqichdan: `last_owner` (409),
+                 *     `limit_reached` (409), `currency_mismatch` (422), `archived` (422).
                  */
                 code: string;
                 /** @description Odam oʻqiydigan qisqa izoh (oʻzbekcha) */
@@ -247,6 +555,11 @@ export interface components {
         User: {
             /** Format: int64 */
             id: number;
+            /**
+             * Format: int64
+             * @description Bot yozuvlari tushadigan xonadon; `null` boʻlsa bot yagona xonadonni oladi yoki soʻraydi
+             */
+            defaultHouseholdId: number | null;
             firstName: string;
             lastName: string | null;
             username: string | null;
@@ -314,6 +627,255 @@ export interface components {
             user: components["schemas"]["User"];
             households: components["schemas"]["Household"][];
         };
+        Invite: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            role: "adult" | "viewer" | "proxy";
+            /**
+             * Format: int64
+             * @description Oʻrni egallanadigan virtual aʼzo
+             */
+            memberId: number | null;
+            /** Format: date-time */
+            expiresAt: string;
+            maxUses: number;
+            usedCount: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        InviteCreated: components["schemas"]["Invite"] & {
+            /** @description `https://t.me/<bot>?start=join_<token>` — faqat shu javobda */
+            link: string;
+        };
+        /**
+         * @description cash — naqd; card — bank kartasi; deposit — omonat; ewallet — elektron hamyon; other — boshqa
+         * @enum {string}
+         */
+        AccountType: "cash" | "card" | "deposit" | "ewallet" | "other";
+        Account: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            type: components["schemas"]["AccountType"];
+            /** @description ISO 4217 */
+            currency: string;
+            /**
+             * Format: int64
+             * @description Egasi (aʼzo); `null` — umumiy hisob
+             */
+            ownerMemberId: number | null;
+            /** @description Kartaning oxirgi 4 raqami (toʻliq raqam hech qachon saqlanmaydi) */
+            cardLast4: string | null;
+            /**
+             * Format: int64
+             * @description Joriy balans (yozuvlardan hisoblangan)
+             */
+            balanceMinor: number;
+            sortOrder: number;
+            archived: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AccountCreate: {
+            name: string;
+            type: components["schemas"]["AccountType"];
+            /** @description Berilmasa xonadonning asosiy valyutasi */
+            currency?: string;
+            /**
+             * Format: int64
+             * @description Berilmasa yoki `null` — umumiy hisob
+             */
+            ownerMemberId?: number | null;
+            /** @description Faqat `card` turida */
+            cardLast4?: string;
+            /**
+             * Format: int64
+             * @default 0
+             */
+            openingBalanceMinor: number;
+        };
+        AccountUpdate: {
+            name?: string;
+            /** Format: int64 */
+            ownerMemberId?: number | null;
+            cardLast4?: string | null;
+            sortOrder?: number;
+            archived?: boolean;
+        };
+        /** @enum {string} */
+        CategoryKind: "expense" | "income";
+        /**
+         * @description Ikonka kaliti (kutubxona nomi emas — web oʻzi moslaydi; nomaʼlum kalit uchun `tag`).
+         *     Maʼlum kalitlar: basket, restaurant, bus, car, bolt, wifi, home, shirt, health, baby,
+         *     education, party, gift, charity, fun, beauty, credit, bank, more, salary, business,
+         *     pension, tag, plane, paw, book, tools, sport, phone, fuel, coins, wallet.
+         */
+        IconKey: string;
+        Category: {
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["CategoryKind"];
+            /** Format: int64 */
+            parentId: number | null;
+            name: string;
+            icon: components["schemas"]["IconKey"];
+            /** @description Standart toifaning barqaror kaliti (masalan `food`); foydalanuvchi yaratganida `null` */
+            systemKey: string | null;
+            sortOrder: number;
+            archived: boolean;
+        };
+        CategoryCreate: {
+            kind: components["schemas"]["CategoryKind"];
+            name: string;
+            icon?: components["schemas"]["IconKey"];
+            /** Format: int64 */
+            parentId?: number;
+        };
+        CategoryUpdate: {
+            name?: string;
+            icon?: components["schemas"]["IconKey"];
+            /** Format: int64 */
+            parentId?: number | null;
+            sortOrder?: number;
+            archived?: boolean;
+        };
+        /**
+         * @description expense — xarajat; income — daromad; transfer — hisoblar orasida oʻtkazma (valyuta
+         *     ayirboshlash ham); opening — boshlangʻich qoldiq; adjustment — balansni toʻgʻrilash.
+         * @enum {string}
+         */
+        TransactionType: "expense" | "income" | "transfer" | "opening" | "adjustment";
+        Transaction: {
+            /** Format: int64 */
+            id: number;
+            type: components["schemas"]["TransactionType"];
+            /** Format: date-time */
+            occurredAt: string;
+            /**
+             * Format: int64
+             * @description Musbat; faqat `opening` va `adjustment`da ishorali (manfiy — kamayish)
+             */
+            amountMinor: number;
+            currency: string;
+            /**
+             * Format: int64
+             * @description Hisob; oʻtkazmada — qayerdan
+             */
+            accountId: number;
+            /**
+             * Format: int64
+             * @description Faqat oʻtkazmada — qayerga
+             */
+            toAccountId: number | null;
+            /**
+             * Format: int64
+             * @description Faqat oʻtkazmada — qabul qiluvchi hisobga tushgan summa
+             */
+            toAmountMinor: number | null;
+            toCurrency: string | null;
+            /** Format: int64 */
+            categoryId: number | null;
+            /**
+             * Format: int64
+             * @description Amal kimga tegishli (kim sarfladi yoki oldi)
+             */
+            memberId: number;
+            note: string;
+            /** @enum {string} */
+            source: "app" | "bot" | "system";
+            /**
+             * Format: int64
+             * @description Kim kiritdi (aʼzo)
+             */
+            createdBy: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        TransactionCreate: {
+            /** @enum {string} */
+            type: "expense" | "income" | "transfer";
+            /** Format: int64 */
+            amountMinor: number;
+            /** Format: int64 */
+            accountId: number;
+            /** Format: int64 */
+            categoryId?: number;
+            /** Format: int64 */
+            toAccountId?: number;
+            /** Format: int64 */
+            toAmountMinor?: number;
+            /**
+             * Format: date-time
+             * @description Berilmasa — hozir
+             */
+            occurredAt?: string;
+            /**
+             * Format: int64
+             * @description Berilmasa — soʻrov yuborgan aʼzo
+             */
+            memberId?: number;
+            note?: string;
+            /**
+             * Format: uuid
+             * @description Mijoz yaratgan kalit; takroriy yuborishdan himoya
+             */
+            clientId?: string;
+        };
+        TransactionUpdate: {
+            /** Format: int64 */
+            amountMinor?: number;
+            /** Format: int64 */
+            accountId?: number;
+            /** Format: int64 */
+            categoryId?: number;
+            /** Format: int64 */
+            toAccountId?: number;
+            /** Format: int64 */
+            toAmountMinor?: number;
+            /** Format: date-time */
+            occurredAt?: string;
+            /** Format: int64 */
+            memberId?: number;
+            note?: string;
+        };
+        TransactionPage: {
+            items: components["schemas"]["Transaction"][];
+            nextCursor: string | null;
+        };
+        Summary: {
+            totals: {
+                currency: string;
+                /** Format: int64 */
+                expenseMinor: number;
+                /** Format: int64 */
+                incomeMinor: number;
+            }[];
+            /** @description Summasi kamayish tartibida. Ichki toifa oʻz qatorida keladi (ota toifaga qoʻshilmaydi). */
+            byCategory: {
+                /** Format: int64 */
+                categoryId: number;
+                kind: components["schemas"]["CategoryKind"];
+                currency: string;
+                /**
+                 * Format: int64
+                 * @description Musbat
+                 */
+                amountMinor: number;
+                count: number;
+            }[];
+            byMember: {
+                /** Format: int64 */
+                memberId: number;
+                currency: string;
+                /** Format: int64 */
+                expenseMinor: number;
+                /** Format: int64 */
+                incomeMinor: number;
+            }[];
+        };
     };
     responses: {
         /** @description Xato */
@@ -326,7 +888,11 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        HouseholdId: number;
+        MemberId: number;
+        AccountId: number;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -540,6 +1106,12 @@ export interface operations {
                     locale?: components["schemas"]["Locale"];
                     /** @description IANA nomi, masalan `Asia/Tashkent` */
                     timezone?: string;
+                    /**
+                     * Format: int64
+                     * @description Bot yozuvlari shu xonadonga tushadi. Foydalanuvchi aʼzo boʻlmagan
+                     *     xonadon berilsa `422`. `null` — tanlov bekor qilinadi.
+                     */
+                    defaultHouseholdId?: number | null;
                 };
             };
         };
@@ -637,6 +1209,644 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    updateHousehold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    /** @description IANA nomi */
+                    timezone?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilangan xonadon */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    addVirtualMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    displayName: string;
+                    /**
+                     * @default adult
+                     * @enum {string}
+                     */
+                    role?: "adult" | "child";
+                };
+            };
+        };
+        responses: {
+            /** @description Aʼzo qoʻshildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    removeMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Chiqarildi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    updateMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    displayName?: string;
+                    role?: components["schemas"]["Role"];
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilangan aʼzo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listInvites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Invite"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    role: "adult" | "viewer" | "proxy";
+                    /**
+                     * Format: int64
+                     * @description Oʻrni egallanadigan virtual aʼzo (ixtiyoriy). Berilsa `maxUses` 1 boʻladi.
+                     */
+                    memberId?: number;
+                    /** @default 72 */
+                    expiresInHours?: number;
+                    /** @default 1 */
+                    maxUses?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Taklif yaratildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteCreated"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    revokeInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                inviteId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bekor qilindi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listAccounts: {
+        parameters: {
+            query?: {
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK (`sortOrder`, keyin `id` boʻyicha) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Account"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountCreate"];
+            };
+        };
+        responses: {
+            /** @description Hisob ochildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    updateAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountUpdate"];
+            };
+        };
+        responses: {
+            /** @description Yangilangan hisob */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    adjustAccountBalance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: int64 */
+                    actualBalanceMinor: number;
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Toʻgʻrilangan hisob */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        account: components["schemas"]["Account"];
+                        transaction: components["schemas"]["Transaction"] | null;
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listCategories: {
+        parameters: {
+            query?: {
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK (`kind`, `sortOrder`, `id` boʻyicha) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Category"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryCreate"];
+            };
+        };
+        responses: {
+            /** @description Toifa qoʻshildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Category"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    updateCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                categoryId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryUpdate"];
+            };
+        };
+        responses: {
+            /** @description Yangilangan toifa */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Category"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listTransactions: {
+        parameters: {
+            query?: {
+                /** @description Shu vaqtdan (kiradi) */
+                from?: string;
+                /** @description Shu vaqtgacha (kirmaydi) */
+                to?: string;
+                type?: components["schemas"]["TransactionType"];
+                /** @description Manba yoki qabul qiluvchi hisob */
+                accountId?: number;
+                /** @description Toifa va uning ichki toifalari */
+                categoryId?: number;
+                memberId?: number;
+                /** @description Izoh ichidan qidirish */
+                q?: string;
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionPage"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    createTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionCreate"];
+            };
+        };
+        responses: {
+            /** @description Shu `clientId` bilan amal allaqachon bor — oʻsha qaytdi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            /** @description Amal yozildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                transactionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    deleteTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                transactionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Oʻchirildi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                transactionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionUpdate"];
+            };
+        };
+        responses: {
+            /** @description Yangilangan amal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getSummary: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
 }

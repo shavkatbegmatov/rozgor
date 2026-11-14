@@ -1,0 +1,207 @@
+-- Ledger queries. They run under RLS (store.WithUser); every one is also
+-- scoped by household_id explicitly, so a caller's other households never mix in.
+
+-- name: GetMyMembership :one
+SELECT m.id, m.role, h.name AS household_name, h.base_currency, h.timezone
+FROM memberships m
+JOIN households h ON h.id = m.household_id
+WHERE m.household_id = @household_id AND m.user_id = @user_id
+  AND m.left_at IS NULL AND h.archived_at IS NULL;
+
+-- ── Accounts ────────────────────────────────────────────────────────────────
+
+-- name: ListAccounts :many
+SELECT a.id, a.name, a.type, a.currency, a.owner_member_id, a.card_last4, a.sort_order,
+       a.archived_at, a.created_at,
+       COALESCE((SELECT SUM(p.amount_minor) FROM postings p WHERE p.account_id = a.id), 0)::bigint AS balance_minor
+FROM accounts a
+WHERE a.household_id = @household_id AND (@include_archived::bool OR a.archived_at IS NULL)
+ORDER BY a.sort_order, a.id;
+
+-- name: GetAccount :one
+SELECT a.id, a.name, a.type, a.currency, a.owner_member_id, a.card_last4, a.sort_order,
+       a.archived_at, a.created_at,
+       COALESCE((SELECT SUM(p.amount_minor) FROM postings p WHERE p.account_id = a.id), 0)::bigint AS balance_minor
+FROM accounts a
+WHERE a.id = @id AND a.household_id = @household_id;
+
+-- name: LockAccount :one
+-- Serialises balance-dependent writes (adjust) on one account.
+SELECT id, currency, archived_at FROM accounts
+WHERE id = @id AND household_id = @household_id
+FOR UPDATE;
+
+-- name: GetAccountRef :one
+SELECT id, currency, archived_at FROM accounts
+WHERE id = @id AND household_id = @household_id;
+
+-- name: CreateAccount :one
+INSERT INTO accounts (household_id, name, type, currency, owner_member_id, card_last4)
+VALUES (@household_id, @name, @type, @currency, sqlc.narg(owner_member_id), sqlc.narg(card_last4))
+RETURNING id;
+
+-- name: UpdateAccount :execrows
+UPDATE accounts SET
+  name            = @name,
+  owner_member_id = sqlc.narg(owner_member_id),
+  card_last4      = sqlc.narg(card_last4),
+  sort_order      = @sort_order,
+  archived_at     = CASE WHEN @archived::bool THEN COALESCE(archived_at, now()) ELSE NULL END
+WHERE id = @id AND household_id = @household_id;
+
+-- ── Categories ──────────────────────────────────────────────────────────────
+
+-- name: ListCategories :many
+SELECT * FROM categories
+WHERE household_id = @household_id AND (@include_archived::bool OR archived_at IS NULL)
+ORDER BY kind, sort_order, id;
+
+-- name: GetCategory :one
+SELECT * FROM categories WHERE id = @id AND household_id = @household_id;
+
+-- name: LockCategories :many
+-- Locks the rows in id order, so writers that touch overlapping sets of
+-- categories (re-parenting, archiving, adding a child) serialise without
+-- deadlocks and see each other's committed result.
+SELECT * FROM categories
+WHERE household_id = @household_id AND id = ANY(@ids::bigint[])
+ORDER BY id
+FOR UPDATE;
+
+-- name: ArchiveChildCategories :many
+-- Archives the active children of a category (its parent is being archived).
+UPDATE categories SET archived_at = now()
+WHERE household_id = @household_id AND parent_id = @parent_id AND archived_at IS NULL
+RETURNING *;
+
+-- name: CategoryHasChildren :one
+SELECT EXISTS (SELECT 1 FROM categories WHERE parent_id = @id AND household_id = @household_id);
+
+-- name: NextCategorySortOrder :one
+-- After the last category of the level, but before the catch-all ("Boshqa
+-- xarajatlar" / "Boshqa daromad", sort_order 990) when the level has one.
+SELECT LEAST(
+         COALESCE(MAX(sort_order::bigint) FILTER (
+           WHERE system_key IS NULL OR system_key NOT IN ('other_expense', 'other_income')), 0) + 10,
+         COALESCE(MIN(sort_order::bigint) FILTER (
+           WHERE system_key IN ('other_expense', 'other_income')) - 1, 2147483647)
+       )::int
+FROM categories
+WHERE household_id = @household_id AND kind = @kind
+  AND parent_id IS NOT DISTINCT FROM sqlc.narg(parent_id)::bigint;
+
+-- name: CreateCategory :one
+INSERT INTO categories (household_id, kind, parent_id, name, icon, sort_order)
+VALUES (@household_id, @kind, sqlc.narg(parent_id), @name, @icon, @sort_order)
+RETURNING *;
+
+-- name: UpdateCategory :one
+UPDATE categories SET
+  parent_id   = sqlc.narg(parent_id),
+  name        = @name,
+  icon        = @icon,
+  sort_order  = @sort_order,
+  archived_at = CASE WHEN @archived::bool THEN COALESCE(archived_at, now()) ELSE NULL END
+WHERE id = @id AND household_id = @household_id
+RETURNING *;
+
+-- ── Transactions ────────────────────────────────────────────────────────────
+
+-- name: GetTransaction :one
+SELECT * FROM transactions WHERE id = @id AND household_id = @household_id;
+
+-- name: LockTransaction :one
+SELECT * FROM transactions WHERE id = @id AND household_id = @household_id FOR UPDATE;
+
+-- name: GetTransactionByClientID :one
+-- The key is unique per author (transactions_client_id_uq).
+SELECT * FROM transactions
+WHERE household_id = @household_id AND created_by = @created_by AND client_id = @client_id;
+
+-- name: InsertTransaction :one
+-- A repeated client_id of the same author inserts nothing (no row returned);
+-- a concurrent insert of the same key waits for the other transaction and
+-- then inserts nothing.
+INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id,
+                          to_account_id, to_amount_minor, to_currency, category_id, member_id,
+                          note, source, client_id, created_by)
+VALUES (@household_id, @type, @occurred_at, @amount_minor, @currency, @account_id,
+        sqlc.narg(to_account_id), sqlc.narg(to_amount_minor), sqlc.narg(to_currency),
+        sqlc.narg(category_id), @member_id, @note, @source, sqlc.narg(client_id), @created_by)
+ON CONFLICT (household_id, created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING
+RETURNING *;
+
+-- name: UpdateTransactionHeader :one
+UPDATE transactions SET
+  occurred_at     = @occurred_at,
+  amount_minor    = @amount_minor,
+  currency        = @currency,
+  account_id      = @account_id,
+  to_account_id   = sqlc.narg(to_account_id),
+  to_amount_minor = sqlc.narg(to_amount_minor),
+  to_currency     = sqlc.narg(to_currency),
+  category_id     = sqlc.narg(category_id),
+  member_id       = @member_id,
+  note            = @note
+WHERE id = @id AND household_id = @household_id
+RETURNING *;
+
+-- name: DeleteTransaction :execrows
+DELETE FROM transactions WHERE id = @id AND household_id = @household_id;
+
+-- name: DeletePostings :exec
+DELETE FROM postings WHERE transaction_id = @transaction_id AND household_id = @household_id;
+
+-- name: ListPostings :many
+SELECT * FROM postings WHERE transaction_id = @transaction_id AND household_id = @household_id ORDER BY id;
+
+-- name: ListTransactions :many
+SELECT * FROM transactions t
+WHERE t.household_id = @household_id
+  AND (sqlc.narg(from_at)::timestamptz IS NULL OR t.occurred_at >= sqlc.narg(from_at)::timestamptz)
+  AND (sqlc.narg(to_at)::timestamptz IS NULL OR t.occurred_at < sqlc.narg(to_at)::timestamptz)
+  AND (sqlc.narg(type)::text IS NULL OR t.type = sqlc.narg(type)::text)
+  AND (sqlc.narg(account_id)::bigint IS NULL
+       OR t.account_id = sqlc.narg(account_id)::bigint OR t.to_account_id = sqlc.narg(account_id)::bigint)
+  AND (sqlc.narg(category_id)::bigint IS NULL OR t.category_id IN (
+         SELECT c.id FROM categories c
+         WHERE c.household_id = @household_id
+           AND (c.id = sqlc.narg(category_id)::bigint OR c.parent_id = sqlc.narg(category_id)::bigint)))
+  AND (sqlc.narg(member_id)::bigint IS NULL OR t.member_id = sqlc.narg(member_id)::bigint)
+  AND (sqlc.narg(q)::text IS NULL OR t.note ILIKE '%' || sqlc.narg(q)::text || '%')
+  AND (sqlc.narg(cursor_at)::timestamptz IS NULL
+       OR (t.occurred_at, t.id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::bigint))
+ORDER BY t.occurred_at DESC, t.id DESC
+LIMIT @lim;
+
+-- ── Summary (from postings: the category legs of expense/income) ────────────
+
+-- name: SummaryByCategory :many
+SELECT p.category_id::bigint AS category_id, t.type AS kind, p.currency,
+       SUM(CASE WHEN t.type = 'expense' THEN p.amount_minor ELSE -p.amount_minor END)::bigint AS total_minor,
+       COUNT(DISTINCT t.id)::int AS tx_count
+FROM postings p
+JOIN transactions t ON t.id = p.transaction_id AND t.household_id = p.household_id
+WHERE p.household_id = @household_id AND p.leg = 'category'
+  AND t.type IN ('expense', 'income')
+  AND t.occurred_at >= @from_at AND t.occurred_at < @to_at
+GROUP BY p.category_id, t.type, p.currency
+ORDER BY total_minor DESC, p.category_id, p.currency;
+
+-- name: SummaryByMember :many
+SELECT t.member_id, p.currency,
+       COALESCE(SUM(p.amount_minor) FILTER (WHERE t.type = 'expense'), 0)::bigint AS expense_minor,
+       COALESCE(-SUM(p.amount_minor) FILTER (WHERE t.type = 'income'), 0)::bigint AS income_minor
+FROM postings p
+JOIN transactions t ON t.id = p.transaction_id AND t.household_id = p.household_id
+WHERE p.household_id = @household_id AND p.leg = 'category'
+  AND t.type IN ('expense', 'income')
+  AND t.occurred_at >= @from_at AND t.occurred_at < @to_at
+GROUP BY t.member_id, p.currency
+ORDER BY t.member_id, p.currency;
+
+-- ── Audit ───────────────────────────────────────────────────────────────────
+
+-- name: InsertAudit :exec
+INSERT INTO audit_log (household_id, actor_member_id, action, entity_id, before, after)
+VALUES (@household_id, sqlc.narg(actor_member_id), @action, sqlc.narg(entity_id), sqlc.narg(before), sqlc.narg(after));

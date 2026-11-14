@@ -15,6 +15,31 @@ info:
     - Boshqa xonadonga tegishli resurs soʻralsa `404 not_found` qaytadi
       (mavjudligi oshkor qilinmaydi).
 
+    Pul (1-bosqichdan):
+    - Har summa `...Minor` maydonida, butun son, eng kichik birlikda: UZS uchun tiyin
+      (150 000 soʻm = 15000000), USD uchun sent. Yonida har doim valyuta kodi turadi.
+    - Balans va toifa yigʻindilari ikki yoqlama yozuvlardan hisoblanadi; mijoz ularni
+      oʻzi yigʻmaydi, serverdan oladi.
+
+    Rollar va ruxsatlar (xonadon ichida):
+
+    | Amal | owner | adult | proxy | viewer | child |
+    |---|---|---|---|---|---|
+    | Hisob, toifa, amal, xulosani oʻqish | ha | ha | ha | ha | yoʻq |
+    | Amal qoʻshish, tahrirlash, oʻchirish | ha | ha | ha | yoʻq | yoʻq |
+    | Hisob va toifalarni boshqarish; `opening`/`adjustment` amallarini tahrirlash va oʻchirish | ha | ha | yoʻq | yoʻq | yoʻq |
+    | Aʼzolar, takliflar, xonadon sozlamasi | ha | yoʻq | yoʻq | yoʻq | yoʻq |
+
+    Ruxsat yetmasa `403 forbidden`. `child` roli 1-bosqichda faqat virtual aʼzoga
+    beriladi (bolalar rejimi keyingi bosqichda); haqiqiy foydalanuvchiga berilmaydi.
+
+    Chegaralar:
+    - Bitta amal summasi 10^13 minor birlikdan (100 mlrd soʻm) oshmaydi; amal natijasida
+      hisob balansi ±9·10^15 dan chiqib ketsa `422 validation_failed` (`out_of_range`).
+      Shu tufayli har qanday balans JavaScript'da aniq butun son boʻlib qoladi.
+    - Xonadonda koʻpi bilan 100 hisob, 300 toifa, 50 faol aʼzo va 20 amaldagi taklif;
+      oshsa `409 limit_reached`.
+
 servers:
   - url: /
 
@@ -23,6 +48,11 @@ tags:
   - name: auth
   - name: me
   - name: households
+  - name: members
+  - name: invites
+  - name: accounts
+  - name: categories
+  - name: transactions
 
 security:
   - bearerAuth: []
@@ -240,6 +270,12 @@ paths:
                 timezone:
                   type: string
                   description: IANA nomi, masalan `Asia/Tashkent`
+                defaultHouseholdId:
+                  type: [integer, 'null']
+                  format: int64
+                  description: |
+                    Bot yozuvlari shu xonadonga tushadi. Foydalanuvchi aʼzo boʻlmagan
+                    xonadon berilsa `422`. `null` — tanlov bekor qilinadi.
       responses:
         '200':
           description: Yangilangan foydalanuvchi
@@ -338,8 +374,564 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+    patch:
+      tags: [households]
+      operationId: updateHousehold
+      summary: Xonadon nomi yoki vaqt mintaqasini oʻzgartirish (faqat boshliq)
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+                timezone: {type: string, description: IANA nomi}
+      responses:
+        '200':
+          description: Yangilangan xonadon
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HouseholdDetail'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  # ── Aʼzolar ────────────────────────────────────────────────────────────────
+  /api/v1/households/{householdId}/members:
+    post:
+      tags: [members]
+      operationId: addVirtualMember
+      summary: Virtual aʼzo qoʻshish (faqat boshliq)
+      description: |
+        Telegram ishlatmaydigan oila aʼzosi (masalan ota-ona yoki bola): uning nomidan
+        boshqalar yozadi. Aʼzoga shaxsiy "Naqd pul" hisobi ham ochiladi. Keyin shu aʼzo
+        oʻrniga haqiqiy foydalanuvchini taklif qilish mumkin (`createInvite.memberId`).
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [displayName]
+              properties:
+                displayName: {type: string, minLength: 1, maxLength: 60}
+                role: {type: string, enum: [adult, child], default: adult}
+      responses:
+        '201':
+          description: Aʼzo qoʻshildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Member'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/members/{memberId}:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - $ref: '#/components/parameters/MemberId'
+    patch:
+      tags: [members]
+      operationId: updateMember
+      summary: Aʼzo ismi yoki rolini oʻzgartirish (faqat boshliq)
+      description: |
+        Haqiqiy aʼzo roli: `owner`, `adult`, `viewer`, `proxy`. Virtual aʼzo roli: `adult`, `child`.
+        Boshqa boshliqning qatorini oʻzgartirib boʻlmaydi (`403`). Boshliq oʻz rolini tushira
+        oladi, lekin oxirgi boshliq boʻlsa `409 last_owner`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                displayName: {type: string, minLength: 1, maxLength: 60}
+                role: {$ref: '#/components/schemas/Role'}
+      responses:
+        '200':
+          description: Yangilangan aʼzo
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Member'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [members]
+      operationId: removeMember
+      summary: Aʼzoni chiqarish yoki oʻzi chiqib ketish
+      description: |
+        Boshliq boshqa aʼzoni chiqaradi (boshqa boshliqni emas — `403`). Har kim oʻzini
+        chiqara oladi; oxirgi boshliq chiqa olmaydi (`409 last_owner`). Aʼzoning hisoblari
+        va amallari tarixda qoladi.
+      responses:
+        '204': {description: Chiqarildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+
+  # ── Takliflar ──────────────────────────────────────────────────────────────
+  /api/v1/households/{householdId}/invites:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [invites]
+      operationId: listInvites
+      summary: Amaldagi takliflar (faqat boshliq)
+      description: Bekor qilinmagan, muddati oʻtmagan va hali ishlatib boʻlinmagan takliflar. Havola qayta koʻrsatilmaydi.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Invite'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [invites]
+      operationId: createInvite
+      summary: Taklif havolasi yaratish (faqat boshliq)
+      description: |
+        `link` = `https://t.me/<bot>?start=join_<token>`; faqat shu javobda koʻrinadi (bazada
+        tokenning sha256'i saqlanadi). Taklif botda qabul qilinadi: bot xonadon nomi va rolni
+        koʻrsatib, tasdiq soʻraydi. Qabul qilinganda aʼzolik yaratiladi (yoki `memberId`
+        berilgan boʻlsa, foydalanuvchi shu virtual aʼzoning oʻrnini egallaydi — uning hisoblari
+        va amallari saqlanadi) va aʼzoga shaxsiy "Naqd pul" hisobi ochiladi. Bot sozlanmagan
+        boʻlsa `503 telegram_not_configured`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: {type: string, enum: [adult, viewer, proxy]}
+                memberId:
+                  type: integer
+                  format: int64
+                  description: Oʻrni egallanadigan virtual aʼzo (ixtiyoriy). Berilsa `maxUses` 1 boʻladi.
+                expiresInHours: {type: integer, minimum: 1, maximum: 168, default: 72}
+                maxUses: {type: integer, minimum: 1, maximum: 20, default: 1}
+      responses:
+        '201':
+          description: Taklif yaratildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InviteCreated'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/invites/{inviteId}:
+    delete:
+      tags: [invites]
+      operationId: revokeInvite
+      summary: Taklifni bekor qilish (faqat boshliq)
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - name: inviteId
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      responses:
+        '204': {description: Bekor qilindi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
+  # ── Hisoblar ───────────────────────────────────────────────────────────────
+  /api/v1/households/{householdId}/accounts:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [accounts]
+      operationId: listAccounts
+      summary: Hisoblar va ularning joriy balanslari
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: OK (`sortOrder`, keyin `id` boʻyicha)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Account'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [accounts]
+      operationId: createAccount
+      summary: Hisob ochish
+      description: |
+        `openingBalanceMinor` nol boʻlmasa, shu summaga `opening` turidagi amal yoziladi
+        (manfiy ham boʻlishi mumkin, masalan kredit karta qarzi).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccountCreate'}
+      responses:
+        '201':
+          description: Hisob ochildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Account'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/accounts/{accountId}:
+    patch:
+      tags: [accounts]
+      operationId: updateAccount
+      summary: Hisobni tahrirlash yoki arxivlash
+      description: Turi va valyutasi oʻzgarmaydi. Arxivlangan hisob roʻyxat va tanlovlarda koʻrinmaydi, tarixi saqlanadi.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - $ref: '#/components/parameters/AccountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccountUpdate'}
+      responses:
+        '200':
+          description: Yangilangan hisob
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Account'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/accounts/{accountId}/adjust:
+    post:
+      tags: [accounts]
+      operationId: adjustAccountBalance
+      summary: Balansni haqiqiy summaga toʻgʻrilash
+      description: |
+        Hamyondagi haqiqiy pul sanab kiritiladi; farq `adjustment` turidagi amal sifatida
+        yoziladi. Farq boʻlmasa amal yaratilmaydi va `transaction` — `null`.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - $ref: '#/components/parameters/AccountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actualBalanceMinor]
+              properties:
+                actualBalanceMinor: {type: integer, format: int64}
+                note: {type: string, maxLength: 500}
+      responses:
+        '200':
+          description: Toʻgʻrilangan hisob
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [account, transaction]
+                properties:
+                  account: {$ref: '#/components/schemas/Account'}
+                  transaction:
+                    oneOf:
+                      - $ref: '#/components/schemas/Transaction'
+                      - type: 'null'
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  # ── Toifalar ───────────────────────────────────────────────────────────────
+  /api/v1/households/{householdId}/categories:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [categories]
+      operationId: listCategories
+      summary: Toifalar
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: OK (`kind`, `sortOrder`, `id` boʻyicha)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Category'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [categories]
+      operationId: createCategory
+      summary: Toifa qoʻshish
+      description: |
+        Koʻpi bilan ikki daraja: `parentId` faqat yuqori darajadagi, shu turdagi (`kind`)
+        toifani koʻrsatishi mumkin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CategoryCreate'}
+      responses:
+        '201':
+          description: Toifa qoʻshildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Category'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/categories/{categoryId}:
+    patch:
+      tags: [categories]
+      operationId: updateCategory
+      summary: Toifani tahrirlash yoki arxivlash
+      description: |
+        Turi (`kind`) oʻzgarmaydi. Ichki toifalari bor toifaga (arxivlanganlari ham hisobga
+        olinadi) `parentId` berib boʻlmaydi. Ota toifa arxivlansa, ichki toifalari ham
+        arxivlanadi. Ota toifasi arxivda boʻlgan ichki toifani arxivdan chiqarib boʻlmaydi
+        (`422 archived`) — avval ota toifa chiqariladi.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - name: categoryId
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CategoryUpdate'}
+      responses:
+        '200':
+          description: Yangilangan toifa
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Category'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  # ── Amallar ────────────────────────────────────────────────────────────────
+  /api/v1/households/{householdId}/transactions:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [transactions]
+      operationId: listTransactions
+      summary: Tarix (yangi amallar avval)
+      description: |
+        Tartib: `occurredAt` kamayish boʻyicha, keyin `id`. Sahifalash kursor bilan:
+        `nextCursor`ni keyingi soʻrovga `cursor` qilib bering; `null` — oxiri.
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}, description: 'Shu vaqtdan (kiradi)'}
+        - {name: to, in: query, schema: {type: string, format: date-time}, description: 'Shu vaqtgacha (kirmaydi)'}
+        - {name: type, in: query, schema: {$ref: '#/components/schemas/TransactionType'}}
+        - {name: accountId, in: query, schema: {type: integer, format: int64}, description: Manba yoki qabul qiluvchi hisob}
+        - {name: categoryId, in: query, schema: {type: integer, format: int64}, description: Toifa va uning ichki toifalari}
+        - {name: memberId, in: query, schema: {type: integer, format: int64}}
+        - {name: q, in: query, schema: {type: string, maxLength: 100}, description: Izoh ichidan qidirish}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {name: cursor, in: query, schema: {type: string, maxLength: 200}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TransactionPage'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [transactions]
+      operationId: createTransaction
+      summary: Amal qoʻshish (xarajat, daromad yoki oʻtkazma)
+      description: |
+        - `expense` / `income`: `accountId` va shu turdagi `categoryId` majburiy.
+        - `transfer`: `toAccountId` majburiy va `accountId`dan farqli. Valyutalar har xil
+          boʻlsa `toAmountMinor` (qancha tushgani) majburiy, aks holda `422 currency_mismatch`;
+          bir xil boʻlsa `toAmountMinor` berilmaydi yoki `amountMinor`ga teng.
+        - Arxivlangan hisob yoki toifa bilan yangi amal yozib boʻlmaydi (`422 archived`).
+        - `occurredAt` hozirdan 24 soatdan uzoq kelajakda boʻlmasligi kerak.
+        - `clientId` takror yuborilsa yangi amal yaratilmaydi: avvalgisi `200` bilan qaytadi.
+          Kalit muallif doirasida noyob (boshqa aʼzoning kaliti bilan toʻqnashmaydi). Agar shu
+          kalit bilan saqlangan amal yangi soʻrovdan farq qilsa (tur, summa, hisob, toifa,
+          qabul qiluvchi hisob yoki uning summasi) — `409 conflict`: mijoz tahrirlangan
+          formani yangi `clientId` bilan yuborishi kerak.
+        - `opening` va `adjustment` bu yerda yaratilmaydi (hisob endpointlari orqali).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TransactionCreate'}
+      responses:
+        '200':
+          description: Shu `clientId` bilan amal allaqachon bor — oʻsha qaytdi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Transaction'}
+        '201':
+          description: Amal yozildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Transaction'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/transactions/{transactionId}:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - name: transactionId
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    get:
+      tags: [transactions]
+      operationId: getTransaction
+      summary: Bitta amal
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Transaction'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [transactions]
+      operationId: updateTransaction
+      summary: Amalni tahrirlash
+      description: |
+        Turi oʻzgarmaydi. `opening` va `adjustment` uchun faqat `amountMinor` (ishorali),
+        `occurredAt` va `note` oʻzgaradi, va buni faqat owner/adult qila oladi (`403`).
+        Qoidalar `createTransaction` bilan bir xil. Amal boshqa valyutadagi hisobga
+        koʻchirilsa, summa oʻz-oʻzidan yangi valyutaga oʻtmaydi: shu soʻrovda `amountMinor`
+        (oʻtkazmada kerak boʻlsa `toAmountMinor`) ham berilishi shart, aks holda
+        `422 currency_mismatch`. Eski va yangi holat audit jurnaliga yoziladi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TransactionUpdate'}
+      responses:
+        '200':
+          description: Yangilangan amal
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Transaction'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [transactions]
+      operationId: deleteTransaction
+      summary: Amalni oʻchirish
+      description: |
+        Amal va yozuvlari oʻchiriladi; toʻliq nusxasi audit jurnalida qoladi.
+        `opening` va `adjustment`ni faqat owner/adult oʻchira oladi (`403`).
+      responses:
+        '204': {description: Oʻchirildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/summary:
+    get:
+      tags: [transactions]
+      operationId: getSummary
+      summary: Davr xulosasi (valyuta, toifa va aʼzo kesimida)
+      description: |
+        Oʻtkazma, `opening` va `adjustment` xarajat ham, daromad ham emas — xulosaga kirmaydi.
+        Valyutalar aralashtirilmaydi: har valyuta alohida qatorda.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Summary'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
 
 components:
+  parameters:
+    HouseholdId:
+      name: householdId
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
+    MemberId:
+      name: memberId
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
+
   securitySchemes:
     bearerAuth:
       type: http
@@ -374,7 +966,8 @@ components:
                 Mashina oʻqiydigan kod. Hozirgi toʻplam: `bad_request`, `unauthorized`,
                 `forbidden`, `user_blocked`, `not_found`, `conflict`, `household_limit`,
                 `validation_failed`, `rate_limited`, `invalid_init_data`,
-                `telegram_not_configured`, `internal`.
+                `telegram_not_configured`, `internal`; 1-bosqichdan: `last_owner` (409),
+                `limit_reached` (409), `currency_mismatch` (422), `archived` (422).
             message:
               type: string
               description: Odam oʻqiydigan qisqa izoh (oʻzbekcha)
@@ -419,11 +1012,15 @@ components:
 
     User:
       type: object
-      required: [id, firstName, lastName, username, photoUrl, locale, timezone]
+      required: [id, firstName, lastName, username, photoUrl, locale, timezone, defaultHouseholdId]
       properties:
         id:
           type: integer
           format: int64
+        defaultHouseholdId:
+          type: [integer, 'null']
+          format: int64
+          description: Bot yozuvlari tushadigan xonadon; `null` boʻlsa bot yagona xonadonni oladi yoki soʻraydi
         firstName:
           type: string
         lastName:
@@ -552,3 +1149,278 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Household'
+
+    # ── 1-bosqich ────────────────────────────────────────────────────────────
+    Invite:
+      type: object
+      required: [id, role, memberId, expiresAt, maxUses, usedCount, createdAt]
+      properties:
+        id: {type: integer, format: int64}
+        role: {type: string, enum: [adult, viewer, proxy]}
+        memberId:
+          type: [integer, 'null']
+          format: int64
+          description: Oʻrni egallanadigan virtual aʼzo
+        expiresAt: {type: string, format: date-time}
+        maxUses: {type: integer}
+        usedCount: {type: integer}
+        createdAt: {type: string, format: date-time}
+
+    InviteCreated:
+      allOf:
+        - $ref: '#/components/schemas/Invite'
+        - type: object
+          required: [link]
+          properties:
+            link:
+              type: string
+              description: '`https://t.me/<bot>?start=join_<token>` — faqat shu javobda'
+
+    AccountType:
+      type: string
+      enum: [cash, card, deposit, ewallet, other]
+      description: cash — naqd; card — bank kartasi; deposit — omonat; ewallet — elektron hamyon; other — boshqa
+
+    Account:
+      type: object
+      required: [id, name, type, currency, ownerMemberId, cardLast4, balanceMinor, sortOrder, archived, createdAt]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        type: {$ref: '#/components/schemas/AccountType'}
+        currency: {type: string, description: ISO 4217, masalan UZS}
+        ownerMemberId:
+          type: [integer, 'null']
+          format: int64
+          description: Egasi (aʼzo); `null` — umumiy hisob
+        cardLast4:
+          type: [string, 'null']
+          description: Kartaning oxirgi 4 raqami (toʻliq raqam hech qachon saqlanmaydi)
+        balanceMinor:
+          type: integer
+          format: int64
+          description: Joriy balans (yozuvlardan hisoblangan)
+        sortOrder: {type: integer}
+        archived: {type: boolean}
+        createdAt: {type: string, format: date-time}
+
+    AccountCreate:
+      type: object
+      required: [name, type]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 60}
+        type: {$ref: '#/components/schemas/AccountType'}
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: Berilmasa xonadonning asosiy valyutasi
+        ownerMemberId:
+          type: [integer, 'null']
+          format: int64
+          description: Berilmasa yoki `null` — umumiy hisob
+        cardLast4:
+          type: string
+          pattern: '^[0-9]{4}$'
+          description: Faqat `card` turida
+        openingBalanceMinor: {type: integer, format: int64, default: 0}
+
+    AccountUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 60}
+        ownerMemberId: {type: [integer, 'null'], format: int64}
+        cardLast4: {type: [string, 'null'], pattern: '^[0-9]{4}$'}
+        sortOrder: {type: integer}
+        archived: {type: boolean}
+
+    CategoryKind:
+      type: string
+      enum: [expense, income]
+
+    IconKey:
+      type: string
+      pattern: '^[a-z0-9-]{1,40}$'
+      description: |
+        Ikonka kaliti (kutubxona nomi emas — web oʻzi moslaydi; nomaʼlum kalit uchun `tag`).
+        Maʼlum kalitlar: basket, restaurant, bus, car, bolt, wifi, home, shirt, health, baby,
+        education, party, gift, charity, fun, beauty, credit, bank, more, salary, business,
+        pension, tag, plane, paw, book, tools, sport, phone, fuel, coins, wallet.
+
+    Category:
+      type: object
+      required: [id, kind, parentId, name, icon, systemKey, sortOrder, archived]
+      properties:
+        id: {type: integer, format: int64}
+        kind: {$ref: '#/components/schemas/CategoryKind'}
+        parentId: {type: [integer, 'null'], format: int64}
+        name: {type: string}
+        icon: {$ref: '#/components/schemas/IconKey'}
+        systemKey:
+          type: [string, 'null']
+          description: Standart toifaning barqaror kaliti (masalan `food`); foydalanuvchi yaratganida `null`
+        sortOrder: {type: integer}
+        archived: {type: boolean}
+
+    CategoryCreate:
+      type: object
+      required: [kind, name]
+      properties:
+        kind: {$ref: '#/components/schemas/CategoryKind'}
+        name: {type: string, minLength: 1, maxLength: 60}
+        icon: {$ref: '#/components/schemas/IconKey'}
+        parentId: {type: integer, format: int64}
+
+    CategoryUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 60}
+        icon: {$ref: '#/components/schemas/IconKey'}
+        parentId: {type: [integer, 'null'], format: int64}
+        sortOrder: {type: integer}
+        archived: {type: boolean}
+
+    TransactionType:
+      type: string
+      enum: [expense, income, transfer, opening, adjustment]
+      description: |
+        expense — xarajat; income — daromad; transfer — hisoblar orasida oʻtkazma (valyuta
+        ayirboshlash ham); opening — boshlangʻich qoldiq; adjustment — balansni toʻgʻrilash.
+
+    Transaction:
+      type: object
+      required:
+        - id
+        - type
+        - occurredAt
+        - amountMinor
+        - currency
+        - accountId
+        - toAccountId
+        - toAmountMinor
+        - toCurrency
+        - categoryId
+        - memberId
+        - note
+        - source
+        - createdBy
+        - createdAt
+        - updatedAt
+      properties:
+        id: {type: integer, format: int64}
+        type: {$ref: '#/components/schemas/TransactionType'}
+        occurredAt: {type: string, format: date-time}
+        amountMinor:
+          type: integer
+          format: int64
+          description: Musbat; faqat `opening` va `adjustment`da ishorali (manfiy — kamayish)
+        currency: {type: string}
+        accountId:
+          type: integer
+          format: int64
+          description: Hisob; oʻtkazmada — qayerdan
+        toAccountId:
+          type: [integer, 'null']
+          format: int64
+          description: Faqat oʻtkazmada — qayerga
+        toAmountMinor:
+          type: [integer, 'null']
+          format: int64
+          description: Faqat oʻtkazmada — qabul qiluvchi hisobga tushgan summa
+        toCurrency: {type: [string, 'null']}
+        categoryId: {type: [integer, 'null'], format: int64}
+        memberId:
+          type: integer
+          format: int64
+          description: Amal kimga tegishli (kim sarfladi yoki oldi)
+        note: {type: string}
+        source: {type: string, enum: [app, bot, system]}
+        createdBy:
+          type: integer
+          format: int64
+          description: Kim kiritdi (aʼzo)
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+
+    TransactionCreate:
+      type: object
+      required: [type, amountMinor, accountId]
+      properties:
+        type: {type: string, enum: [expense, income, transfer]}
+        amountMinor: {type: integer, format: int64, minimum: 1}
+        accountId: {type: integer, format: int64}
+        categoryId: {type: integer, format: int64}
+        toAccountId: {type: integer, format: int64}
+        toAmountMinor: {type: integer, format: int64, minimum: 1}
+        occurredAt:
+          type: string
+          format: date-time
+          description: Berilmasa — hozir
+        memberId:
+          type: integer
+          format: int64
+          description: Berilmasa — soʻrov yuborgan aʼzo
+        note: {type: string, maxLength: 500}
+        clientId:
+          type: string
+          format: uuid
+          description: Mijoz yaratgan kalit; takroriy yuborishdan himoya
+
+    TransactionUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        amountMinor: {type: integer, format: int64}
+        accountId: {type: integer, format: int64}
+        categoryId: {type: integer, format: int64}
+        toAccountId: {type: integer, format: int64}
+        toAmountMinor: {type: integer, format: int64, minimum: 1}
+        occurredAt: {type: string, format: date-time}
+        memberId: {type: integer, format: int64}
+        note: {type: string, maxLength: 500}
+
+    TransactionPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Transaction'}
+        nextCursor: {type: [string, 'null']}
+
+    Summary:
+      type: object
+      required: [totals, byCategory, byMember]
+      properties:
+        totals:
+          type: array
+          items:
+            type: object
+            required: [currency, expenseMinor, incomeMinor]
+            properties:
+              currency: {type: string}
+              expenseMinor: {type: integer, format: int64}
+              incomeMinor: {type: integer, format: int64}
+        byCategory:
+          type: array
+          description: Summasi kamayish tartibida. Ichki toifa oʻz qatorida keladi (ota toifaga qoʻshilmaydi).
+          items:
+            type: object
+            required: [categoryId, kind, currency, amountMinor, count]
+            properties:
+              categoryId: {type: integer, format: int64}
+              kind: {$ref: '#/components/schemas/CategoryKind'}
+              currency: {type: string}
+              amountMinor: {type: integer, format: int64, description: Musbat}
+              count: {type: integer}
+        byMember:
+          type: array
+          items:
+            type: object
+            required: [memberId, currency, expenseMinor, incomeMinor]
+            properties:
+              memberId: {type: integer, format: int64}
+              currency: {type: string}
+              expenseMinor: {type: integer, format: int64}
+              incomeMinor: {type: integer, format: int64}

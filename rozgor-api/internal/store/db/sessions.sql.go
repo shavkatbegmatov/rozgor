@@ -61,7 +61,7 @@ func (q *Queries) DeleteStaleSessions(ctx context.Context) (int64, error) {
 
 const getActiveSession = `-- name: GetActiveSession :one
 SELECT s.id AS session_id, s.last_seen_at AS session_last_seen_at, s.expires_at AS session_expires_at,
-       u.id, u.telegram_id, u.first_name, u.last_name, u.username, u.photo_url, u.locale, u.timezone, u.blocked_at, u.created_at, u.updated_at, u.last_seen_at
+       u.id, u.telegram_id, u.first_name, u.last_name, u.username, u.photo_url, u.locale, u.timezone, u.blocked_at, u.created_at, u.updated_at, u.last_seen_at, u.default_household_id
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
@@ -93,6 +93,7 @@ func (q *Queries) GetActiveSession(ctx context.Context, tokenHash []byte) (GetAc
 		&i.User.CreatedAt,
 		&i.User.UpdatedAt,
 		&i.User.LastSeenAt,
+		&i.User.DefaultHouseholdID,
 	)
 	return i, err
 }

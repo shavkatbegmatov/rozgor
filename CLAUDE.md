@@ -11,6 +11,8 @@ Asosiy cheklov: **eskiz.uz VPS'da RAM va CPU tejash.** Har bir texnik qaror shun
 rozgor-api/     Go backend: REST API + Telegram bot + rejalashtirgich + embed qilingan SPA (bitta binar)
   cmd/server/           main
   internal/             config, store, auth, household, bot, httpx, webui, ...
+    ledger/             hisoblar, toifalar, amallar — pulga tegadigan yagona paket
+    quickentry/         bot uchun matnni tahlil qilish (sof funksiyalar, bazasiz)
   migrations/           NNNN_nom.sql — faqat oldinga, binarga embed qilinadi
 rozgor-web/     React 19 + Vite + TS + Tailwind: bitta SPA, ikki qobiq (Telegram Mini App va brauzer/PWA)
 infra/coolify/  prod docker-compose (Coolify)
@@ -51,6 +53,21 @@ npm run typecheck && npm run lint && npm test && npm run build
 8. **Matnlar.** UI va bot matnlari oʻzbekcha (lotin), toʻgʻri imlo bilan: `oʻ`, `gʻ` (U+02BB),
    tutuq belgisi `ʼ` (U+02BC). Matnlar kodga sochilmaydi — lugʻat/kalit orqali (`uz`, keyin `uz-Cyrl`, `ru`).
    Kod identifikatorlari va izohlari inglizcha.
+
+## Ledger (1-bosqichdan)
+
+- `transactions` — amal sarlavhasi (tarix va filtrlar shundan); `postings` — ikki yoqlama yozuvlar.
+  **Balans va toifa yigʻindilari faqat `postings`dan hisoblanadi.** Ishoralar jadvali
+  `rozgor-api/migrations/0002_ledger.sql` boshida.
+- Amal va yozuvlarni **faqat `internal/ledger` paketi** yozadi (API ham, bot ham shu orqali).
+  Tahrirlash = sarlavhani yangilash + yozuvlarni almashtirish; oʻchirish = toʻliq nusxani
+  `audit_log`ga yozib, amalni oʻchirish (soft-delete yoʻq, shuning uchun hisobotlarda filtr kerak emas).
+- Baza commit paytida tekshiradi: yozuvlar valyuta kesimida nol, sarlavha yozuvlarga mos.
+  Bu tekshiruv ishga tushsa — ilova kodida xato bor; uni "chetlab oʻtish" emas, sababini topish kerak.
+- Valyutalar hech qachon qoʻshilmaydi: yigʻindilar har valyuta uchun alohida.
+- Rollar: `owner`/`adult` — hammasi; `proxy` — amallarni yozadi; `viewer` — oʻqiydi; `child` —
+  1-bosqichda ledgerga kira olmaydi. Ruxsatlar jadvali `docs/openapi.yaml` boshida; RLS ikkinchi himoya.
+- Bot ham foydalanuvchi nomidan `store.WithUser` ichida ishlaydi.
 
 ## Resurs byudjeti
 

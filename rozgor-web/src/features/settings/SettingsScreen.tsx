@@ -1,4 +1,5 @@
-import { Check, LogOut } from 'lucide-react';
+import { Link } from 'react-router';
+import { Check, ChevronRight, House, LogOut, Plus, Tags } from 'lucide-react';
 import { useConfig, useLogout, useUpdateMe } from '../../api/queries';
 import type { Locale, User } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
@@ -10,6 +11,11 @@ import { Avatar } from '../../ui/Avatar';
 import { Button } from '../../ui/Button';
 import { Row, Section } from '../../ui/Section';
 import { Spinner } from '../../ui/Spinner';
+import { useCurrentHousehold } from '../households/current';
+import { ROLE_KEY } from '../households/roles';
+import { setSelectedHouseholdId } from '../households/selection';
+
+const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
 
 const LOCALE_KEY: Record<Locale, MessageKey> = { uz: 'locale.uz', 'uz-Cyrl': 'locale.uz-Cyrl', ru: 'locale.ru' };
 
@@ -33,6 +39,7 @@ export function SettingsScreen({ user }: { user: User }) {
   const device = deviceTimezone();
   const zones = Array.from(new Set([user.timezone, ...COMMON_ZONES, ...(device ? [device] : [])]));
   const pendingLocale = update.isPending ? update.variables?.locale : undefined;
+  const zoneLabel = (zone: string) => zone.replace(/_/g, ' ');
 
   const onLogout = () => {
     logout.mutate(undefined, {
@@ -45,7 +52,9 @@ export function SettingsScreen({ user }: { user: User }) {
 
   return (
     <>
-      <ScreenHeader title={t('settings.title')} back />
+      <ScreenHeader title={t('settings.title')} />
+
+      <HouseholdSection />
 
       <Section title={t('settings.profile')}>
         <Row>
@@ -101,7 +110,7 @@ export function SettingsScreen({ user }: { user: User }) {
           >
             {zones.map((zone) => (
               <option key={zone} value={zone}>
-                {zone.replace(/_/g, ' ')}
+                {zoneLabel(zone)}
               </option>
             ))}
           </select>
@@ -134,6 +143,71 @@ export function SettingsScreen({ user }: { user: User }) {
           {t('settings.version', { version: config.data.version })}
         </p>
       ) : null}
+    </>
+  );
+}
+
+/** Current household (manage, categories), switching to another one, and creating a new one. */
+function HouseholdSection() {
+  const { t } = useT();
+  const { haptic } = useShell();
+  const { household, me } = useCurrentHousehold();
+  const others = me.households.filter((h) => h.id !== household.id);
+  return (
+    <>
+      <Section title={t('settings.household')}>
+        <Link to={`/households/${household.id}`} className={rowLink}>
+          <Row>
+            <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <House size={20} aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{household.name}</span>
+              <span className="block text-[13px] text-ink-muted">
+                {t(ROLE_KEY[household.myRole])} · <span className="tabular">{t('home.members', { count: household.memberCount })}</span>
+              </span>
+            </span>
+            <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+          </Row>
+        </Link>
+        <Link to="/settings/categories" className={rowLink}>
+          <Row>
+            <Tags size={20} className="text-ink-muted" aria-hidden="true" />
+            <span className="flex-1">{t('categories.title')}</span>
+            <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+          </Row>
+        </Link>
+      </Section>
+
+      <Section title={others.length > 0 ? t('home.switch') : undefined}>
+        {others.map((h) => (
+          <button
+            key={h.id}
+            type="button"
+            className={`w-full text-left ${rowLink}`}
+            aria-label={t('home.select', { name: h.name })}
+            onClick={() => {
+              haptic('selection');
+              setSelectedHouseholdId(h.id);
+            }}
+          >
+            <Row>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{h.name}</span>
+                <span className="block text-[13px] text-ink-muted">
+                  {t(ROLE_KEY[h.myRole])} · <span className="tabular">{t('home.members', { count: h.memberCount })}</span>
+                </span>
+              </span>
+            </Row>
+          </button>
+        ))}
+        <Link to="/households/new" className={rowLink}>
+          <Row className="text-link">
+            <Plus size={20} aria-hidden="true" />
+            <span className="flex-1">{t('home.create')}</span>
+          </Row>
+        </Link>
+      </Section>
     </>
   );
 }

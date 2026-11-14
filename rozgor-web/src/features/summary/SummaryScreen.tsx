@@ -148,7 +148,13 @@ export function SummaryScreen() {
   );
 }
 
-const historyLink = (categoryId: number, month: string, kind: CategoryKind) => `/history?category=${categoryId}&month=${month}&type=${kind}`;
+/**
+ * History for one category and month. No `type` filter: the summary counts every posting under its
+ * category — expense / income and also debt_charge (nasiya purchase, write-off, surcharge) — while the
+ * history's `type` matches exactly, so `type=expense` would hide those rows and the list would not add
+ * up to the number tapped. A category already has one kind, so the category alone is the same set.
+ */
+const historyLink = (categoryId: number, month: string) => `/history?category=${categoryId}&month=${month}`;
 
 /** A top-level category with its subcategories rolled in; the breakdown opens on demand. */
 function CategoryShare({
@@ -173,7 +179,7 @@ function CategoryShare({
   return (
     <li className="border-line [&+&]:border-t">
       <div className="flex items-stretch">
-        <Link to={historyLink(row.categoryId, month, kind)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 pr-2 hover:bg-surface-muted">
+        <Link to={historyLink(row.categoryId, month)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 pr-2 hover:bg-surface-muted">
           <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-muted text-ink-muted">
             <CategoryIcon icon={category?.icon} size={18} />
           </span>
@@ -219,7 +225,7 @@ function CategoryShare({
                     {amount}
                   </span>
                 ) : (
-                  <Link to={historyLink(part.categoryId, month, kind)} className="flex min-h-11 items-center gap-2 pr-4 text-[14px] hover:bg-surface-muted">
+                  <Link to={historyLink(part.categoryId, month)} className="flex min-h-11 items-center gap-2 pr-4 text-[14px] hover:bg-surface-muted">
                     <span className="min-w-0 flex-1 truncate">{label}</span>
                     {amount}
                   </Link>

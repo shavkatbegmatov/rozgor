@@ -285,28 +285,31 @@ func TestArchived(t *testing.T) {
 	if _, err := f.svc.UpdateCategory(ctx, f.user, f.hh, f.cats["cafe"], ledger.CategoryPatch{Archived: ptr(true)}); err != nil {
 		t.Fatal(err)
 	}
-	for name, in := range map[string]ledger.NewTransaction{
-		"archived account":     {Type: ledger.TypeExpense, AmountMinor: 1, AccountID: card.ID, CategoryID: f.cats["food"]},
-		"archived category":    {Type: ledger.TypeExpense, AmountMinor: 1, AccountID: f.cash, CategoryID: f.cats["cafe"]},
-		"archived destination": {Type: ledger.TypeTransfer, AmountMinor: 1, AccountID: f.cash, ToAccountID: card.ID},
+	for field, in := range map[string]ledger.NewTransaction{
+		"accountId":   {Type: ledger.TypeExpense, AmountMinor: 1, AccountID: card.ID, CategoryID: f.cats["food"]},
+		"categoryId":  {Type: ledger.TypeExpense, AmountMinor: 1, AccountID: f.cash, CategoryID: f.cats["cafe"]},
+		"toAccountId": {Type: ledger.TypeTransfer, AmountMinor: 1, AccountID: f.cash, ToAccountID: card.ID},
 	} {
-		if _, _, err := f.svc.CreateTransaction(ctx, f.user, f.hh, in); !errors.Is(err, access.ErrArchived) {
-			t.Errorf("%s: %v", name, err)
-		}
+		_, _, err := f.svc.CreateTransaction(ctx, f.user, f.hh, in)
+		expectArchived(t, "archived "+field, err, field)
 	}
 	// Correcting an old transaction on the archived account is still possible …
 	f.update(old.ID, ledger.TransactionPatch{Note: ptr("eski"), AmountMinor: i64(150)})
 	// … but moving something onto it, or onto an archived category, is not.
 	e := f.create(ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: 1, AccountID: f.cash, CategoryID: f.cats["food"]})
-	if _, err := f.svc.UpdateTransaction(ctx, f.user, f.hh, e.ID, ledger.TransactionPatch{AccountID: i64(card.ID)}); !errors.Is(err, access.ErrArchived) {
-		t.Fatalf("move onto archived account: %v", err)
-	}
-	if _, err := f.svc.UpdateTransaction(ctx, f.user, f.hh, e.ID, ledger.TransactionPatch{CategoryID: i64(f.cats["cafe"])}); !errors.Is(err, access.ErrArchived) {
-		t.Fatalf("move onto archived category: %v", err)
-	}
-	if _, _, err := f.svc.AdjustAccount(ctx, f.user, f.hh, card.ID, 5, ""); !errors.Is(err, access.ErrArchived) {
-		t.Fatalf("adjust archived: %v", err)
-	}
+	_, err := f.svc.UpdateTransaction(ctx, f.user, f.hh, e.ID, ledger.TransactionPatch{AccountID: i64(card.ID)})
+	expectArchived(t, "move onto archived account", err, "accountId")
+	_, err = f.svc.UpdateTransaction(ctx, f.user, f.hh, e.ID, ledger.TransactionPatch{CategoryID: i64(f.cats["cafe"])})
+	expectArchived(t, "move onto archived category", err, "categoryId")
+	tr := f.create(ledger.NewTransaction{Type: ledger.TypeTransfer, AmountMinor: 1, AccountID: f.cash, ToAccountID: f.account("Boshqa", "cash", "", 0).ID})
+	_, err = f.svc.UpdateTransaction(ctx, f.user, f.hh, tr.ID, ledger.TransactionPatch{ToAccountID: i64(card.ID)})
+	expectArchived(t, "move onto archived destination", err, "toAccountId")
+	_, _, err = f.svc.AdjustAccount(ctx, f.user, f.hh, card.ID, 5, "")
+	expectArchived(t, "adjust archived", err, "accountId")
+	// A new debt's first movement from an archived account names it.
+	_, err = f.svc.CreateDebt(ctx, f.user, f.hh, ledger.DebtCreate{Direction: ledger.DebtLent, Counterparty: &ledger.CounterpartyInput{Name: ptr("A")},
+		Initial: &ledger.DebtInitial{AmountMinor: 1, AccountID: card.ID}})
+	expectArchived(t, "debt from an archived account", err, "initial.accountId")
 	// Lists hide archived rows unless asked.
 	as, _ := f.svc.ListAccounts(ctx, f.user, f.hh, false)
 	all, _ := f.svc.ListAccounts(ctx, f.user, f.hh, true)
@@ -358,7 +361,7 @@ func TestCategoryTwoLevels(t *testing.T) {
 		t.Fatalf("back to top level: %+v %v", top, err)
 	}
 	cats, _ := f.svc.ListCategories(ctx, f.user, f.hh, false)
-	if len(cats) != 25 || cats[0].Kind != "expense" || cats[len(cats)-1].Kind != "income" {
+	if len(cats) != 27 || cats[0].Kind != "expense" || cats[len(cats)-1].Kind != "income" {
 		t.Fatalf("list: %d categories", len(cats))
 	}
 }

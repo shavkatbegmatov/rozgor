@@ -15,6 +15,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/household"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 )
 
@@ -27,6 +28,8 @@ type Deps struct {
 	Bot     auth.BotInfo // may be a nil interface or a nil *bot.Bot
 	Webhook http.Handler // POST /tg/webhook; nil → 404
 	WebUI   fs.FS        // built SPA
+	// Notifier delivers the notification outbox; nil: notify.Disabled (rows wait).
+	Notifier notify.Notifier
 	// Services are created by New when nil (tests may inject their own).
 	Sessions   *auth.Sessions
 	LoginLinks *auth.LoginLinks
@@ -38,6 +41,7 @@ type App struct {
 	Sessions   *auth.Sessions
 	LoginLinks *auth.LoginLinks
 	Limiters   Limiters
+	Notifier   notify.Notifier
 }
 
 // Limiters are the per-client rate limiters of /api/v1/auth/*.
@@ -154,17 +158,19 @@ func New(d Deps) *App {
 		httpx.SecurityHeaders(cfg.Production()),
 		httpx.BodyLimit,
 	)
-	return &App{Handler: h, Sessions: d.Sessions, LoginLinks: d.LoginLinks, Limiters: lim}
+	return &App{Handler: h, Sessions: d.Sessions, LoginLinks: d.LoginLinks, Limiters: lim, Notifier: d.Notifier}
 }
 
-// RunBackground runs the periodic jobs (housekeeping, rate-limiter cleanup)
-// and returns only after all of them have stopped, so the caller may close
-// the pool afterwards.
+// RunBackground runs the periodic jobs (housekeeping, rate-limiter cleanup,
+// reminders and notification delivery) and returns only after all of them
+// have stopped, so the caller may close the pool afterwards.
 func (a *App) RunBackground(ctx context.Context, s *store.Store, log *slog.Logger) {
 	var wg sync.WaitGroup
 	for _, l := range a.Limiters.all() {
 		wg.Go(func() { l.RunCleanup(ctx, 5*time.Minute) })
 	}
+	sched := &notify.Scheduler{Store: s, Notifier: a.Notifier, Log: log}
+	wg.Go(func() { sched.Run(ctx, time.Minute) })
 	RunHousekeeping(ctx, s, log, time.Hour)
 	wg.Wait()
 }

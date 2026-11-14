@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
@@ -21,13 +22,17 @@ type world struct {
 	clients  map[int64]map[string]int64              // household → client id → tx id
 	aliases  map[int64]map[string]int64              // household → phrase → category
 	hits     map[int64]map[string]int
-	lastAcc  map[[2]int64]int64 // (household, member) → account of the last bot entry
+	lastAcc  map[[2]int64]int64              // (household, member) → account of the last bot entry
+	debts    map[int64][]ledger.Debt         // household → debts (balances set by the test)
+	cps      map[int64][]ledger.Counterparty // household → counterparties
+	names    map[int64]map[int64]string      // household → member → display name
 	nextID   int64
 
 	defaultsSet []*int64 // SetDefaultHousehold calls
 	creates     int      // transactions actually created
 	dataCalls   int
 	ledgerCalls int
+	confirms    int // decisions recorded
 	now         time.Time
 }
 
@@ -38,6 +43,7 @@ func newWorld() *world {
 		txs: map[int64]map[int64]*ledger.Transaction{}, clients: map[int64]map[string]int64{},
 		aliases: map[int64]map[string]int64{}, hits: map[int64]map[string]int{},
 		lastAcc: map[[2]int64]int64{}, nextID: 1000,
+		debts: map[int64][]ledger.Debt{}, cps: map[int64][]ledger.Counterparty{}, names: map[int64]map[int64]string{},
 		now: time.Date(2026, 11, 15, 7, 0, 0, 0, time.UTC), // 12:00 in Tashkent
 	}
 }
@@ -86,7 +92,43 @@ func (w *world) user(tgID int64) int64 {
 func (w *world) join(userID, hh int64, name, role string) int64 {
 	m := Membership{HouseholdID: hh, HouseholdName: name, MemberID: w.id(), Role: role, Timezone: "Asia/Tashkent", BaseCurrency: "UZS"}
 	w.members[userID] = append(w.members[userID], m)
+	w.name(hh, m.MemberID, "Aʼzo "+strconv.FormatInt(m.MemberID, 10))
 	return m.MemberID
+}
+
+// name sets a member's display name.
+func (w *world) name(hh, member int64, display string) {
+	if w.names[hh] == nil {
+		w.names[hh] = map[int64]string{}
+	}
+	w.names[hh][member] = display
+}
+
+// counterparty adds a counterparty; it returns its id.
+func (w *world) counterparty(hh int64, name string) int64 {
+	c := ledger.Counterparty{ID: w.id(), Name: name, Kind: "person"}
+	w.cps[hh] = append(w.cps[hh], c)
+	return c.ID
+}
+
+// debt adds a debt as given (its id is assigned); it returns the id.
+func (w *world) debt(hh int64, d ledger.Debt) int64 {
+	d.ID = w.id()
+	w.debts[hh] = append(w.debts[hh], d)
+	return d.ID
+}
+
+// tx stores a transaction as given (id and version assigned); it returns it.
+func (w *world) tx(hh int64, t ledger.Transaction) *ledger.Transaction {
+	t.ID = w.id()
+	if t.UpdatedAt.IsZero() {
+		t.UpdatedAt = w.now.Add(-time.Hour)
+	}
+	if t.OccurredAt.IsZero() {
+		t.OccurredAt = w.now.Add(-time.Hour)
+	}
+	w.txs[hh][t.ID] = &t
+	return &t
 }
 
 func (w *world) account(hh int64, owner *int64, name, typ, cur string) int64 {
@@ -174,6 +216,18 @@ func (d fakeData) TeachAlias(_ context.Context, userID, hh int64, phrase string,
 	return nil
 }
 
+func (d fakeData) Members(_ context.Context, userID, hh int64) (map[int64]string, error) {
+	d.w.dataCalls++
+	out := map[int64]string{}
+	if _, ok := d.w.membership(userID, hh); !ok {
+		return out, nil
+	}
+	for k, v := range d.w.names[hh] {
+		out[k] = v
+	}
+	return out, nil
+}
+
 func (d fakeData) LastBotAccount(_ context.Context, _, hh, member int64) (int64, bool, error) {
 	d.w.dataCalls++
 	id, ok := d.w.lastAcc[[2]int64{hh, member}]
@@ -193,7 +247,7 @@ func (l fakeLedger) CreateTransaction(_ context.Context, userID, hh int64, in le
 		// Like the ledger: a key reused for a different entry is a conflict,
 		// and the stored transaction comes back with it.
 		t := *l.w.txs[hh][id]
-		if t.Type != in.Type || t.AmountMinor != in.AmountMinor || t.AccountID != in.AccountID ||
+		if t.Type != in.Type || t.AmountMinor != in.AmountMinor || t.Account() != in.AccountID ||
 			t.CategoryID == nil || *t.CategoryID != in.CategoryID {
 			return t, false, access.ErrConflict
 		}
@@ -211,7 +265,7 @@ func (l fakeLedger) CreateTransaction(_ context.Context, userID, hh int64, in le
 	cat := in.CategoryID
 	t := &ledger.Transaction{
 		ID: l.w.id(), Type: in.Type, OccurredAt: in.OccurredAt.UTC(), AmountMinor: in.AmountMinor,
-		Currency: acc.Currency, AccountID: acc.ID, CategoryID: &cat, MemberID: m.MemberID,
+		Currency: acc.Currency, AccountID: &acc.ID, CategoryID: &cat, MemberID: m.MemberID,
 		Note: in.Note, Source: in.Source, CreatedBy: m.MemberID,
 	}
 	l.w.txs[hh][t.ID] = t
@@ -249,7 +303,8 @@ func (l fakeLedger) UpdateTransaction(_ context.Context, userID, hh, id int64, p
 		t.CategoryID = &c
 	}
 	if p.AccountID != nil {
-		t.AccountID = *p.AccountID
+		a := *p.AccountID
+		t.AccountID = &a
 	}
 	if p.AmountMinor != nil {
 		t.AmountMinor = *p.AmountMinor
@@ -323,12 +378,24 @@ func (l fakeLedger) Summary(_ context.Context, userID, hh int64, from, to time.T
 		if t.OccurredAt.Before(from) || !t.OccurredAt.Before(to) {
 			continue
 		}
+		// Like the ledger: only category legs count, under the category's kind.
+		kind := t.Type
+		if t.Type == ledger.TypeDebtCharge && t.CategoryID != nil {
+			for _, c := range l.w.cats[hh] {
+				if c.ID == *t.CategoryID {
+					kind = c.Kind
+				}
+			}
+		}
+		if kind != ledger.TypeExpense && kind != ledger.TypeIncome {
+			continue
+		}
 		ct := totals[t.Currency]
 		if ct == nil {
 			ct = &ledger.CurrencyTotal{Currency: t.Currency}
 			totals[t.Currency] = ct
 		}
-		if t.Type == ledger.TypeIncome {
+		if kind == ledger.TypeIncome {
 			ct.IncomeMinor += t.AmountMinor
 		} else {
 			ct.ExpenseMinor += t.AmountMinor
@@ -338,4 +405,63 @@ func (l fakeLedger) Summary(_ context.Context, userID, hh int64, from, to time.T
 		out.Totals = append(out.Totals, *ct)
 	}
 	return out, nil
+}
+
+func (l fakeLedger) ListDebts(_ context.Context, userID, hh int64, state string) ([]ledger.Debt, error) {
+	if _, err := l.w.load(userID, hh, access.ReadLedger); err != nil {
+		return nil, err
+	}
+	out := []ledger.Debt{}
+	for _, d := range l.w.debts[hh] {
+		if state == ledger.DebtStateAll || (state == ledger.DebtStateClosed) == d.Closed {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+func (l fakeLedger) GetDebt(_ context.Context, userID, hh, id int64) (ledger.Debt, error) {
+	if _, err := l.w.load(userID, hh, access.ReadLedger); err != nil {
+		return ledger.Debt{}, err
+	}
+	for _, d := range l.w.debts[hh] {
+		if d.ID == id {
+			return d, nil
+		}
+	}
+	return ledger.Debt{}, access.ErrNotFound
+}
+
+func (l fakeLedger) ListCounterparties(_ context.Context, userID, hh int64, _ bool) ([]ledger.Counterparty, error) {
+	if _, err := l.w.load(userID, hh, access.ReadLedger); err != nil {
+		return nil, err
+	}
+	return slices.Clone(l.w.cps[hh]), nil
+}
+
+// ConfirmTransactionVersion mirrors the ledger's rules: only the named
+// member, only while pending, only the version shown.
+func (l fakeLedger) ConfirmTransactionVersion(_ context.Context, userID, hh, id int64, accept bool, version int64) (ledger.Transaction, error) {
+	m, err := l.w.load(userID, hh, access.ReadLedger)
+	if err != nil {
+		return ledger.Transaction{}, err
+	}
+	t, ok := l.w.txs[hh][id]
+	switch {
+	case !ok:
+		return ledger.Transaction{}, access.ErrNotFound
+	case t.ConfirmMemberID == nil || *t.ConfirmMemberID != m.MemberID:
+		return ledger.Transaction{}, access.ErrForbidden
+	case t.ConfirmStatus != ledger.ConfirmPending:
+		return ledger.Transaction{}, access.ErrConflict
+	case version != 0 && t.Version() != version:
+		return ledger.Transaction{}, ledger.ErrChanged
+	}
+	t.ConfirmStatus = ledger.ConfirmConfirmed
+	if !accept {
+		t.ConfirmStatus = ledger.ConfirmRejected
+	}
+	t.UpdatedAt = t.UpdatedAt.Add(time.Second)
+	l.w.confirms++
+	return *t, nil
 }

@@ -19,6 +19,38 @@ describe('translate', () => {
     expect(translate('ru', 'login.title', undefined, dicts)).toBe(uz['login.title']);
   });
 
+  it('case slots: Uzbek endings in Uzbek-Latin templates, whatever the locale', () => {
+    expect(translate('uz', 'internal.youOwe', { name: 'Bek', amount: '5 soʻm' })).toBe('Siz Bekka 5 soʻm qarzdorsiz');
+    expect(translate('ru', 'internal.youOwe', { name: 'Bek', amount: '5 soʻm' })).toBe('Siz Bekka 5 soʻm qarzdorsiz');
+    expect(translate('uz-Cyrl', 'debt.actionHint.borrowedMore', { name: 'Hamkorbank' })).toBe('Hamkorbankdan yana qarz oldingiz: qarz oshadi.');
+  });
+
+  it('a name the template language cannot inflect switches to the .plain sentence', () => {
+    expect(translate('uz', 'internal.youOwe', { name: 'Дилноза', amount: '5 soʻm' })).toBe(uz['internal.youOwe.plain'].replace('{amount}', '5 soʻm').replace('{name}', 'Дилноза'));
+    expect(translate('uz', 'debt.actionHint.lentMore', { name: 'Onam ❤️' })).toBe('Yana qarz berdingiz (qarzdor — Onam ❤️): qarz oshadi.');
+  });
+
+  it('a translated template is never given Uzbek endings', () => {
+    const dicts: Record<'uz' | 'uz-Cyrl' | 'ru', Partial<Dictionary>> = {
+      uz,
+      'uz-Cyrl': {},
+      ru: { 'internal.youOwe': 'Вы должны {name|dat} {amount}', 'internal.youOwe.plain': 'Вы должны {amount}. Кому: {name}' },
+    };
+    // No Russian inflector: the plain sentence of the same (Russian) dictionary.
+    expect(translate('ru', 'internal.youOwe', { name: 'Dilnoza', amount: '5' }, dicts)).toBe('Вы должны 5. Кому: Dilnoza');
+  });
+
+  it('every key with a case slot has a .plain variant without one', () => {
+    const keys = Object.keys(uz) as (keyof typeof uz)[];
+    const slotted = keys.filter((k) => /\{\w+\|(dat|abl)\}/.test(uz[k]));
+    expect(slotted.length).toBeGreaterThan(0);
+    for (const key of slotted) {
+      const plain = (uz as Record<string, string>)[`${key}.plain`];
+      expect(plain, key).toBeDefined();
+      expect(plain).not.toMatch(/\|(dat|abl)\}/);
+    }
+  });
+
   it('leaves unknown placeholders untouched', () => {
     expect(translate('uz', 'home.greeting', {})).toBe('Assalomu alaykum, {name}');
   });

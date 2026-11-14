@@ -1,10 +1,12 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+
 import { useQueryClient } from '@tanstack/react-query';
-import { useParams, useSearchParams } from 'react-router';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, Info, Trash } from 'lucide-react';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, ChevronRight, CircleX, Hourglass, Info, Trash } from 'lucide-react';
+import { useConfirmTransaction } from '../../api/debts';
 import { ApiError } from '../../api/errors';
-import { isTransactionDeleted, useCreateTransaction, useDeleteTransaction, useTransaction, useUpdateTransaction } from '../../api/ledger';
-import type { Category, CategoryKind, Member, Transaction } from '../../api/types';
+import { isTransactionDeleted, useCreateTransaction, useDeleteTransaction, useRelatedTransactions, useTransaction, useUpdateTransaction } from '../../api/ledger';
+import type { Category, CategoryKind, InternalDebtMode, Member, Transaction } from '../../api/types';
 import { ScreenHeader, StickyActions } from '../../app/layout';
 import { iconButton, useGoBack } from '../../app/navigation';
 import type { MessageKey } from '../../i18n';
@@ -12,7 +14,7 @@ import { useT } from '../../i18n/context';
 import { formatDay } from '../../lib/dateLabels';
 import { dayKey, shiftDay } from '../../lib/dates';
 import { minorToInput } from '../../lib/amount';
-import { errorKey } from '../../lib/errorMessage';
+import { archivedKey, errorKey, isFeeCurrency, isOutOfRange } from '../../lib/errorMessage';
 import { formatMoney } from '../../lib/money';
 import { uuid } from '../../lib/uuid';
 import { useShell } from '../../shell/ShellContext';
@@ -25,26 +27,42 @@ import { ConfirmDialog } from '../../ui/Sheet';
 import { useCurrentHousehold } from '../households/current';
 import { canEditTransaction } from '../households/permissions';
 import {
+  LOAN_CHOICES,
   NOTE_MAX,
+  PURPOSE_CHOICES,
   accountById,
   amountCurrency,
   buildCreateBody,
   buildUpdateBody,
+  categoryKindFor,
   currencyMoved,
+  effectiveChoice,
+  expenseLoanOffered,
+  hasNoAccount,
   isBalanceEntry,
+  isDebtMovement,
   isEntryType,
+  isLoanChoice,
+  linkedLoan,
+  loanOffered,
+  loanOutcome,
+  meaningChanges,
   needsToAmount,
-  stateFromTransaction,
+  purposeOffered,
+  stateFromTransactionWithMeaning,
   toCurrencyMoved,
   validateTxForm,
   type EntryType,
+  type PairBalance,
   type TxContext,
   type TxErrorCode,
   type TxField,
+  type TransferChoice,
   type TxFormState,
 } from './form';
-import { useLookups, type Lookups } from './lookups';
+import { debtPartyName, transactionTitle, useLookups, type Lookups } from './lookups';
 import { defaultAccountId, rememberAccount } from './accountMemory';
+import { internalWording } from '../debts/wording';
 
 // ── Error texts ────────────────────────────────────────────────────────────
 
@@ -56,6 +74,7 @@ const REQUIRED: Record<TxField, MessageKey> = {
   toAccount: 'tx.err.toAccountRequired',
   day: 'tx.err.dayRequired',
   note: 'tx.err.noteTooLong',
+  fee: 'amount.err.invalid',
 };
 
 const BY_CODE: Record<Exclude<TxErrorCode, 'required'>, MessageKey> = {
@@ -69,6 +88,7 @@ const BY_CODE: Record<Exclude<TxErrorCode, 'required'>, MessageKey> = {
   archived: 'tx.err.archived',
   future: 'tx.err.future',
   too_long: 'tx.err.noteTooLong',
+  currency: 'tx.err.currencyMismatch',
 };
 
 function txErrorKey(field: TxField, code: TxErrorCode): MessageKey {
@@ -76,11 +96,13 @@ function txErrorKey(field: TxField, code: TxErrorCode): MessageKey {
 }
 
 /** Server errors on save, worded for this form; anything else falls back to the generic texts. */
-function saveErrorKey(error: unknown): MessageKey {
+function saveErrorKey(error: unknown, debtMovement = false, picked: Parameters<typeof archivedKey>[1] = {}): MessageKey {
+  if (isFeeCurrency(error)) return 'tx.err.feeCurrency';
   if (error instanceof ApiError) {
     if (error.code === 'conflict') return 'tx.err.conflict';
     if (error.code === 'currency_mismatch') return 'tx.err.currencyMismatch';
-    if (error.code === 'archived') return 'tx.err.archived';
+    if (error.code === 'archived') return archivedKey(error, picked, debtMovement);
+    if (debtMovement && isOutOfRange(error)) return 'debt.err.overpayServer';
   }
   return errorKey(error);
 }
@@ -109,17 +131,34 @@ export function NewTransactionScreen() {
   // The form reads `initial` only when it mounts, so a background refetch never resets what the user typed.
   const hid = current.household.id;
   const myMemberId = current.household.myMemberId;
-  const accountId = defaultAccountId(hid, type, lookups.accounts, myMemberId);
+  // `from` / `to`: prefilled by a link (e.g. "pay back a family debt"); only active accounts count.
+  const linked = (name: string) => {
+    const raw = params.get(name);
+    const account = raw && /^\d+$/.test(raw) ? lookups.account(Number(raw)) : undefined;
+    return account && !account.archived ? account.id : null;
+  };
+  const linkedFrom = type === 'transfer' ? linked('from') : null;
+  const linkedTo = type === 'transfer' ? linked('to') : null;
+  const accountId = linkedFrom ?? defaultAccountId(hid, type, lookups.accounts, myMemberId);
+  const toAccountId = linkedTo !== null && linkedTo !== accountId ? linkedTo : type === 'transfer' ? defaultAccountId(hid, 'transferTo', lookups.accounts, myMemberId, accountId) : null;
+  // A loan is preselected only between the two linked accounts, never between defaults that merely
+  // filled a gap (they could be the viewer's own, i.e. a loan nobody meant).
+  const rawLoan = params.get('loan');
+  const loan: TransferChoice | null =
+    linkedFrom !== null && linkedTo !== null && linkedTo !== linkedFrom && (rawLoan === 'lend' || rawLoan === 'repay') ? rawLoan : null;
   const initial: TxFormState = {
     type,
     amount: '',
     toAmount: '',
     categoryId: null,
     accountId,
-    toAccountId: type === 'transfer' ? defaultAccountId(hid, 'transferTo', lookups.accounts, myMemberId, accountId) : null,
+    toAccountId,
     day: dayKey(new Date(), current.timezone),
     memberId: myMemberId,
     note: '',
+    purpose: loan,
+    fee: '',
+    expenseLoan: false,
   };
   return <TransactionForm original={null} initial={initial} lookups={lookups} />;
 }
@@ -143,15 +182,18 @@ export function EditTransactionScreen() {
     );
   }
   if (lookups.error) return <ErrorState error={lookups.error} />;
-  if (query.isPending || lookups.isPending) return <LoadingState />;
+  // A transaction linked to a debt starts from that debt (lend or repay), so it waits for the debts.
+  if (query.isPending || lookups.isPending || (query.data.debtId !== null && lookups.debtsPending)) return <LoadingState />;
   const tx = query.data;
+  const originalLoan = linkedLoan(tx, lookups.debt(tx.debtId));
   return (
     // Keyed by id only: a background refetch (new updatedAt) must not remount the form under the
     // user's fingers or in the middle of a save.
     <TransactionForm
       key={tx.id}
       original={tx}
-      initial={stateFromTransaction(tx, current.timezone)}
+      originalLoan={originalLoan}
+      initial={stateFromTransactionWithMeaning(tx, current.timezone, originalLoan)}
       lookups={lookups}
     />
   );
@@ -171,9 +213,23 @@ const EDIT_TITLE: Record<Transaction['type'], MessageKey> = {
   transfer: 'tx.edit.transfer',
   opening: 'tx.type.opening',
   adjustment: 'tx.type.adjustment',
+  debt_out: 'tx.edit.debt',
+  debt_in: 'tx.edit.debt',
+  debt_charge: 'tx.edit.debt',
+  debt_opening: 'tx.edit.debt',
 };
 
-function TransactionForm({ original, initial, lookups }: { original: Transaction | null; initial: TxFormState; lookups: Lookups }) {
+function TransactionForm({
+  original,
+  originalLoan = null,
+  initial,
+  lookups,
+}: {
+  original: Transaction | null;
+  originalLoan?: InternalDebtMode | null;
+  initial: TxFormState;
+  lookups: Lookups;
+}) {
   const { t } = useT();
   const { haptic } = useShell();
   const current = useCurrentHousehold();
@@ -189,14 +245,20 @@ function TransactionForm({ original, initial, lookups }: { original: Transaction
   const create = useCreateTransaction(hid);
   const update = useUpdateTransaction(hid, original?.id ?? 0);
   const remove = useDeleteTransaction(hid);
+  // A transfer's fee is a separate expense linked by relatedId: loaded here so it shows with the
+  // transfer even when it is nowhere in the loaded history.
+  const related = useRelatedTransactions(hid, original?.id ?? 0, original?.type === 'transfer');
+  const fee = related.data?.find((x) => x.type === 'expense' && x.relatedId === original?.id);
   // A proxy records transactions but does not edit or delete opening / adjustment rows.
   const readOnly = !canEditTransaction(household.myRole, original?.type ?? state.type);
   const balanceEntry = isBalanceEntry(state.type);
+  const debtMovement = isDebtMovement(state.type);
 
   const ctx: TxContext = {
     accounts: lookups.accounts,
     categories: lookups.categories,
-    fallbackCurrency: household.baseCurrency,
+    // A debt_charge has no account: its amount is in the debt's (the transaction's) currency.
+    fallbackCurrency: original?.currency ?? household.baseCurrency,
     timezone,
     now: new Date(),
   };
@@ -219,6 +281,9 @@ function TransactionForm({ original, initial, lookups }: { original: Transaction
       accountId,
       toAccountId: type === 'transfer' ? defaultAccountId(hid, 'transferTo', lookups.accounts, household.myMemberId, accountId) : null,
       toAmount: '',
+      purpose: null,
+      fee: '',
+      expenseLoan: false,
     });
   };
 
@@ -251,7 +316,7 @@ function TransactionForm({ original, initial, lookups }: { original: Transaction
       });
       return;
     }
-    const { body } = buildUpdateBody(original, state, ctx);
+    const { body } = buildUpdateBody(original, state, ctx, originalLoan);
     if (!body) return haptic('error');
     if (Object.keys(body).length === 0) return goBack();
     void update.mutateAsync(body).then(onSaved, () => haptic('error'));
@@ -281,12 +346,16 @@ function TransactionForm({ original, initial, lookups }: { original: Transaction
   const toMoved = toCurrencyMoved(original, state, ctx);
 
   const currency = amountCurrency(state, ctx);
-  const activeAccounts = (keep: number | null) => lookups.accounts.filter((a) => !a.archived || a.id === keep);
+  const activeAccounts = (keep: number | null) =>
+    lookups.accounts.filter((a) => (!a.archived || a.id === keep) && (!debtMovement || a.currency === original?.currency));
   const accountOptions = (keep: number | null, exclude?: number | null) =>
     activeAccounts(keep)
       .filter((a) => a.id !== exclude)
       .map((a) => ({ value: a.id, label: a.name, hint: formatMoney(a.balanceMinor, a.currency) }));
   const toAccount = accountById(lookups.accounts, state.toAccountId);
+  const fromAccount = accountById(lookups.accounts, state.accountId);
+  const categoryKind = categoryKindFor(state, ctx, original);
+  const nameOf = (memberId: number | null | undefined) => lookups.member(memberId)?.displayName ?? '…';
   const title = !original ? t('tx.new.title') : readOnly ? t(`tx.type.${original.type}`) : t(EDIT_TITLE[original.type]);
 
   return (
@@ -302,6 +371,7 @@ function TransactionForm({ original, initial, lookups }: { original: Transaction
           ) : null
         }
       />
+      {original ? <TransactionContext tx={original} lookups={lookups} fee={fee} /> : null}
       <form onSubmit={onSubmit} noValidate aria-label={title}>
         <fieldset disabled={readOnly} className="flex min-w-0 flex-col gap-5">
           {!original ? (
@@ -338,9 +408,9 @@ function TransactionForm({ original, initial, lookups }: { original: Transaction
             error={err('amount')}
           />
 
-          {state.type === 'expense' || state.type === 'income' ? (
+          {categoryKind ? (
             <CategoryPicker
-              kind={state.type}
+              kind={categoryKind}
               categories={lookups.categories}
               value={state.categoryId}
               onChange={(categoryId) => {
@@ -351,7 +421,7 @@ function TransactionForm({ original, initial, lookups }: { original: Transaction
             />
           ) : null}
 
-          {balanceEntry ? (
+          {hasNoAccount(state.type) ? null : balanceEntry ? (
             <div className="rounded-xl bg-surface px-4 py-3">
               <p className="text-[13px] text-ink-muted">{t('tx.account')}</p>
               <p className="font-medium">{accountById(lookups.accounts, state.accountId)?.name ?? '…'}</p>
@@ -392,11 +462,51 @@ function TransactionForm({ original, initial, lookups }: { original: Transaction
             />
           ) : null}
 
+          {purposeOffered(state, ctx) && fromAccount && toAccount ? (
+            <PurposePicker
+              value={effectiveChoice(state, ctx)}
+              onChange={(purpose) => {
+                haptic('selection');
+                set({ purpose: purpose === state.purpose ? null : purpose });
+              }}
+              loans={loanOffered(state, ctx)}
+              from={nameOf(fromAccount.ownerMemberId)}
+              to={nameOf(toAccount.ownerMemberId)}
+              editing={!!original}
+              amount={formatMoney(validateTxForm(state, ctx, original).parsed?.amount ?? 0n, currency)}
+              outcome={loanOutcome(state, ctx, lookups.debts, original, originalLoan)}
+              nameOf={nameOf}
+            />
+          ) : null}
+
+          {!original && state.type === 'transfer' ? (
+            <AmountInput
+              label={t('tx.fee')}
+              hint={t('tx.feeHint')}
+              value={state.fee ?? ''}
+              onChange={(fee) => set({ fee })}
+              currency={currency}
+              size="normal"
+              error={err('fee')}
+            />
+          ) : null}
+
           <DayPicker value={state.day} onChange={(day) => set({ day })} today={dayKey(ctx.now, timezone)} error={err('day')} />
 
           {!balanceEntry && lookups.members.length > 1 ? (
             <MemberPicker members={lookups.members} value={state.memberId} onChange={(memberId) => set({ memberId })} />
           ) : null}
+
+          {expenseLoanOffered(state, ctx) && fromAccount ? (
+            <CheckRow
+              checked={!!state.expenseLoan}
+              onChange={(expenseLoan) => set({ expenseLoan })}
+              label={t('tx.expenseLoan', { member: nameOf(state.memberId), owner: nameOf(fromAccount.ownerMemberId) })}
+              hint={t('tx.expenseLoanHint', { member: nameOf(state.memberId), owner: nameOf(fromAccount.ownerMemberId) })}
+            />
+          ) : null}
+
+          {original ? <MeaningNotice original={original} originalLoan={originalLoan} state={state} ctx={ctx} lookups={lookups} /> : null}
 
           <Field
             label={t('tx.note')}
@@ -412,7 +522,16 @@ function TransactionForm({ original, initial, lookups }: { original: Transaction
 
         {mutationError ? (
           <p role="alert" className="mt-4 rounded-xl bg-surface px-4 py-3 text-[14px] text-danger">
-            {t(saveErrorKey(mutationError))}
+            {t(
+              saveErrorKey(mutationError, debtMovement, {
+                debtClosed: !!lookups.debt(original?.debtId)?.closed,
+                // Archived but already used by this transaction: allowed, so not the cause.
+                accountArchived:
+                  (!!lookups.account(state.accountId)?.archived && state.accountId !== original?.accountId) ||
+                  (!!lookups.account(state.toAccountId)?.archived && state.toAccountId !== original?.toAccountId),
+                categoryArchived: !!lookups.category(state.categoryId)?.archived && state.categoryId !== original?.categoryId,
+              }),
+            )}
           </p>
         ) : null}
 
@@ -429,7 +548,7 @@ function TransactionForm({ original, initial, lookups }: { original: Transaction
         <ConfirmDialog
           open={confirmDelete}
           title={t('tx.deleteConfirmTitle')}
-          body={t('tx.deleteConfirmBody')}
+          body={fee ? `${t('tx.deleteConfirmBody')} ${t('tx.deleteWithFee', { amount: formatMoney(fee.amountMinor, fee.currency) })}` : t('tx.deleteConfirmBody')}
           confirmLabel={t('tx.delete')}
           loading={remove.isPending}
           error={remove.isError ? t(errorKey(remove.error)) : null}
@@ -450,7 +569,269 @@ function TransactionForm({ original, initial, lookups }: { original: Transaction
   );
 }
 
-function FieldError({ text }: { text: string | null }) {
+/** A labelled checkbox row (≥ 44 px), used for "bu qarz". */
+export function CheckRow({ checked, onChange, label, hint }: { checked: boolean; onChange: (checked: boolean) => void; label: string; hint?: string }) {
+  return (
+    <label className="flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[var(--accent)]" />
+      <span className="flex flex-col gap-0.5">
+        <span className="text-[15px] font-medium">{label}</span>
+        {hint ? <span className="text-[13px] text-ink-muted">{hint}</span> : null}
+      </span>
+    </label>
+  );
+}
+
+/**
+ * Editing: what changing the loan link does — the pair's balance is recalculated, a link that is no
+ * longer possible is removed, and the other member (if they use the app) is asked to confirm again.
+ */
+function MeaningNotice({
+  original,
+  originalLoan,
+  state,
+  ctx,
+  lookups,
+}: {
+  original: Transaction;
+  originalLoan: InternalDebtMode | null;
+  state: TxFormState;
+  ctx: TxContext;
+  lookups: Lookups;
+}) {
+  const { t } = useT();
+  const { household } = useCurrentHousehold();
+  const changes = meaningChanges(original, state, ctx, originalLoan);
+  if (!('internalDebt' in changes)) return null;
+  const transfer = original.type === 'transfer';
+  const from = accountById(lookups.accounts, state.accountId)?.ownerMemberId ?? null;
+  const to = accountById(lookups.accounts, state.toAccountId)?.ownerMemberId ?? null;
+  const dropped = originalLoan !== null && !(transfer ? loanOffered(state, ctx) : expenseLoanOffered(state, ctx));
+  // A transfer's recipient confirms it anyway; an expense only while it is a loan.
+  const asked = transfer || changes.internalDebt !== null;
+  const other = (transfer ? [to, from] : [state.memberId, from])
+    .map((id) => lookups.member(id))
+    .find((m) => m && !m.isVirtual && m.id !== household.myMemberId);
+  return (
+    <Notice icon={<Info size={18} aria-hidden="true" />}>
+      {[t(dropped ? 'tx.edit.loanDropped' : 'tx.edit.loanChanged'), asked && other ? t('tx.edit.reconfirm', { name: other.displayName }) : null]
+        .filter(Boolean)
+        .join(' ')}
+    </Notice>
+  );
+}
+
+/**
+ * "Bu pul nima?" for a transfer between two members: a purpose, or an internal loan. New: lend or repay,
+ * as the user means it. Editing: one "Oila ichidagi qarz" choice (linked or not), described by what it
+ * does to the pair's balance — which of lend / repay an old transfer was cannot be known (see linkedLoan).
+ * Either way the hint ends with the pair's position after saving.
+ */
+function PurposePicker({
+  value,
+  onChange,
+  loans,
+  from,
+  to,
+  editing = false,
+  amount,
+  outcome,
+  nameOf,
+}: {
+  value: TransferChoice | null;
+  onChange: (choice: TransferChoice) => void;
+  loans: boolean;
+  from: string;
+  to: string;
+  editing?: boolean;
+  /** The typed amount, formatted (for the edit hint). */
+  amount: string;
+  outcome: PairBalance | null;
+  nameOf: (memberId: number | null | undefined) => string;
+}) {
+  const { t } = useT();
+  const { household } = useCurrentHousehold();
+  const loanChoices: TransferChoice[] = editing ? ['lend'] : [...LOAN_CHOICES];
+  const choices: TransferChoice[] = [...PURPOSE_CHOICES, ...(loans ? loanChoices : [])];
+  const label = (c: TransferChoice) => t(editing && isLoanChoice(c) ? 'purpose.loan' : `purpose.${c}`);
+  const hint = isLoanChoice(value)
+    ? editing
+      ? outcome
+        ? t('tx.loan.linkedHint', { from, to, amount })
+        : null
+      : t(value === 'lend' ? 'tx.loan.lendHint' : 'tx.loan.repayHint', { from, to })
+    : value
+      ? t(`tx.purpose.hint.${value}`)
+      : null;
+  const after = isLoanChoice(value) && outcome ? t('tx.loan.after', { position: internalWording(outcome, household.myMemberId, nameOf, t) }) : null;
+  return (
+    <div className="flex flex-col gap-1">
+      <ChipGroup label={t('tx.purpose.label')} value={value} onChange={onChange} options={choices.map((c) => ({ value: c, label: label(c) }))} />
+      {hint ? <p className="px-1 text-[13px] text-ink-muted">{hint}</p> : null}
+      {after ? <p className="px-1 text-[13px] text-ink-muted">{after}</p> : null}
+      {!loans ? <p className="px-1 text-[13px] text-ink-muted">{t('tx.loan.currencyHint')}</p> : null}
+      {editing && !isLoanChoice(value) ? <p className="px-1 text-[13px] text-ink-muted">{t('tx.edit.purposeHint')}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * Above the edit form: the confirmation state in words (and the buttons when it waits for me), the
+ * debt a movement belongs to, the transfer a fee belongs to, a transfer's purpose.
+ */
+function TransactionContext({ tx, lookups, fee }: { tx: Transaction; lookups: Lookups; fee?: Transaction }) {
+  const { t } = useT();
+  const { household } = useCurrentHousehold();
+  const nameOf = (memberId: number | null | undefined) => lookups.member(memberId)?.displayName ?? '…';
+  const debt = lookups.debt(tx.debtId);
+  // A 409 on confirm / reject: decided elsewhere meanwhile. The refetched state replaces the buttons;
+  // this says why they went away.
+  const [decidedElsewhere, setDecidedElsewhere] = useState(false);
+  const lines: { key: string; node: ReactNode }[] = [];
+  if (decidedElsewhere) lines.push({ key: 'decided', node: <Notice icon={<Info size={18} aria-hidden="true" />}>{t('confirm.err.decided')}</Notice> });
+  if (tx.confirmStatus === 'pending' && tx.confirmMemberId === household.myMemberId) {
+    lines.push({ key: 'confirm', node: <ConfirmActions tx={tx} onDecidedElsewhere={() => setDecidedElsewhere(true)} /> });
+  } else if (tx.confirmStatus === 'pending') {
+    lines.push({ key: 'confirm', node: <Notice icon={<Hourglass size={18} aria-hidden="true" />}>{t('confirm.pendingInfo', { name: nameOf(tx.confirmMemberId) })}</Notice> });
+  } else if (tx.confirmStatus === 'rejected') {
+    const mine = tx.createdBy === household.myMemberId;
+    const byMe = tx.confirmMemberId === household.myMemberId;
+    lines.push({
+      key: 'confirm',
+      node: (
+        <Notice icon={<CircleX size={18} aria-hidden="true" />} tone="danger">
+          {byMe
+            ? t('confirm.rejectedByYou', { name: nameOf(tx.createdBy) })
+            : t(mine ? 'confirm.rejectedInfo' : 'confirm.rejectedOther', { name: nameOf(tx.confirmMemberId) })}
+        </Notice>
+      ),
+    });
+  } else if (tx.confirmStatus === 'confirmed') {
+    const text = tx.confirmMemberId === household.myMemberId ? t('confirm.confirmedByYou') : t('confirm.confirmedInfo', { name: nameOf(tx.confirmMemberId) });
+    lines.push({ key: 'confirm', node: <Notice icon={<Info size={18} aria-hidden="true" />}>{text}</Notice> });
+  }
+  if (tx.debtId !== null && (debt?.kind === 'external' || isDebtMovement(tx.type))) {
+    lines.push({
+      key: 'debt',
+      node: (
+        <Link to={`/debts/${tx.debtId}`} className="flex min-h-12 items-center gap-2 rounded-xl bg-surface px-4 py-2.5 text-link">
+          <span className="flex-1">{t('tx.debtLink', { name: debtPartyName(debt, lookups) })}</span>
+          <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+        </Link>
+      ),
+    });
+  } else if (tx.debtId !== null) {
+    lines.push({
+      key: 'debt',
+      node: (
+        <Link to={`/debts/${tx.debtId}`} className="flex min-h-12 items-center gap-2 rounded-xl bg-surface px-4 py-2.5 text-link">
+          <span className="flex-1">{t('tx.internalLoanInfo')}</span>
+          <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+        </Link>
+      ),
+    });
+  }
+  if (tx.type === 'debt_opening') lines.push({ key: 'opening', node: <Notice icon={<Info size={18} aria-hidden="true" />}>{t('tx.openingDebtInfo')}</Notice> });
+  if (tx.purpose) lines.push({ key: 'purpose', node: <Notice icon={<Info size={18} aria-hidden="true" />}>{t('tx.purposeInfo', { purpose: t(`purpose.${tx.purpose}`) })}</Notice> });
+  if (fee) {
+    lines.push({
+      key: 'transferFee',
+      node: (
+        <Link to={`/tx/${fee.id}`} className="flex min-h-12 items-center gap-2 rounded-xl bg-surface px-4 py-2.5">
+          <span className="flex-1 text-[14px] text-ink-muted tabular">{t('tx.feeInfo', { amount: formatMoney(fee.amountMinor, fee.currency) })}</span>
+          <span className="text-link">{t('tx.feeOpen')}</span>
+        </Link>
+      ),
+    });
+  }
+  if (tx.relatedId !== null) {
+    lines.push({
+      key: 'fee',
+      node: (
+        <Link to={`/tx/${tx.relatedId}`} className="flex min-h-12 items-center gap-2 rounded-xl bg-surface px-4 py-2.5">
+          <span className="flex-1 text-[14px] text-ink-muted">{t('tx.feeExpenseInfo')}</span>
+          <span className="text-link">{t('tx.openTransfer')}</span>
+        </Link>
+      ),
+    });
+  }
+  if (lines.length === 0) return null;
+  return <div className="mb-4 flex flex-col gap-2">{lines.map((l) => <div key={l.key}>{l.node}</div>)}</div>;
+}
+
+export function Notice({ icon, tone = 'muted', children }: { icon: ReactNode; tone?: 'muted' | 'danger'; children: ReactNode }) {
+  return (
+    <p className={`flex gap-2 rounded-xl bg-surface px-4 py-3 text-[14px] ${tone === 'danger' ? 'text-danger' : 'text-ink-muted'}`}>
+      <span className="mt-0.5 shrink-0">{icon}</span>
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** Tasdiqlash / Rad etish for a transaction that waits for me. Rejecting asks first. */
+export function ConfirmActions({ tx, compact, onDecidedElsewhere }: { tx: Transaction; compact?: boolean; onDecidedElsewhere?: () => void }) {
+  const { t } = useT();
+  const { haptic } = useShell();
+  const { household } = useCurrentHousehold();
+  const lookups = useLookups();
+  const confirm = useConfirmTransaction(household.id);
+  const [asking, setAsking] = useState(false);
+  const title = transactionLabel(tx, lookups, t);
+  const decide = (accept: boolean) =>
+    void confirm.mutateAsync({ id: tx.id, accept }).then(
+      () => {
+        haptic(accept ? 'success' : 'warning');
+        setAsking(false);
+      },
+      (error: unknown) => {
+        haptic('error');
+        // Already decided (409): the hook refetches, so these buttons go away with the stale state;
+        // the parent keeps saying why.
+        if (error instanceof ApiError && error.code === 'conflict') {
+          setAsking(false);
+          onDecidedElsewhere?.();
+        }
+      },
+    );
+  const conflict = confirm.error instanceof ApiError && confirm.error.code === 'conflict';
+  // A parent that explains a 409 itself (it outlives these buttons) gets no second copy here.
+  const failure = !confirm.error || (conflict && onDecidedElsewhere) ? null : t(conflict ? 'confirm.err.decided' : errorKey(confirm.error));
+  return (
+    <div className={compact ? 'flex flex-col gap-2' : 'flex flex-col gap-2 rounded-xl bg-surface px-4 py-3'}>
+      {!compact ? <p className="text-[14px] text-ink-muted">{t('confirm.awaitingYou')}</p> : null}
+      <div className="flex gap-2">
+        <Button className="flex-1" loading={confirm.isPending && confirm.variables?.accept === true} disabled={confirm.isPending} onClick={() => decide(true)} aria-label={t('confirm.acceptLabel', { title })}>
+          {t('confirm.accept')}
+        </Button>
+        <Button variant="danger" className="flex-1" disabled={confirm.isPending} onClick={() => setAsking(true)} aria-label={t('confirm.rejectLabel', { title })}>
+          {t('confirm.reject')}
+        </Button>
+      </div>
+      {failure && !asking ? (
+        <p role="alert" className="text-[13px] text-danger">
+          {failure}
+        </p>
+      ) : null}
+      <ConfirmDialog
+        open={asking}
+        title={t('confirm.rejectTitle')}
+        body={t('confirm.rejectBody', { name: lookups.member(tx.createdBy)?.displayName ?? '…' })}
+        confirmLabel={t('confirm.reject')}
+        loading={confirm.isPending}
+        error={asking ? failure : null}
+        onCancel={() => setAsking(false)}
+        onConfirm={() => decide(false)}
+      />
+    </div>
+  );
+}
+
+/** Short label of a transaction for button names: its title and amount. */
+function transactionLabel(tx: Transaction, lookups: Lookups, t: ReturnType<typeof useT>['t']): string {
+  return `${transactionTitle(tx, lookups, t)}, ${formatMoney(tx.amountMinor, tx.currency)}`;
+}
+
+export function FieldError({ text }: { text: string | null }) {
   return text ? (
     <p role="alert" className="px-1 text-[13px] text-danger">
       {text}
@@ -459,7 +840,7 @@ function FieldError({ text }: { text: string | null }) {
 }
 
 /** Icon grid of top-level categories; a chip row for subcategories of the chosen one. */
-function CategoryPicker({
+export function CategoryPicker({
   kind,
   categories,
   value,
@@ -520,7 +901,7 @@ function CategoryPicker({
 }
 
 /** Bugun / Kecha / any earlier day (native date picker; the future is not allowed). */
-function DayPicker({ value, onChange, today, error }: { value: string; onChange: (day: string) => void; today: string; error: string | null }) {
+export function DayPicker({ value, onChange, today, error }: { value: string; onChange: (day: string) => void; today: string; error: string | null }) {
   const { t } = useT();
   const yesterday = shiftDay(today, -1);
   const other = value !== today && value !== yesterday;

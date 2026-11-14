@@ -19,16 +19,18 @@ var messages = map[string]map[string]string{
 		CodeInternal:              "Ichki xatolik yuz berdi",
 		CodeLastOwner:             "Xonadonda kamida bitta boshliq qolishi kerak",
 		CodeCurrencyMismatch:      "Hisoblar valyutasi har xil: qabul qiluvchi hisobga tushgan summani kiriting",
-		CodeArchived:              "Arxivlangan hisob yoki toifa bilan amal yozib boʻlmaydi",
+		CodeArchived:              "Arxivlangan hisob, toifa yoki kontragent, yopilgan qarz bilan amal yozib boʻlmaydi",
 		CodeLimitReached:          "Xonadon chegarasiga yetildi",
 		"method_not_allowed":      "Bu HTTP usuli qoʻllab-quvvatlanmaydi",
 		"database_unavailable":    "Maʼlumotlar bazasi bilan aloqa yoʻq",
 
 		// Per-limit texts of limit_reached (key: code + "." + kind).
-		CodeLimitReached + ".accounts":   "Xonadonda koʻpi bilan 100 ta hisob boʻlishi mumkin",
-		CodeLimitReached + ".categories": "Xonadonda koʻpi bilan 300 ta toifa boʻlishi mumkin",
-		CodeLimitReached + ".members":    "Xonadonda koʻpi bilan 50 ta aʼzo boʻlishi mumkin",
-		CodeLimitReached + ".invites":    "Bir vaqtda koʻpi bilan 20 ta amaldagi taklif boʻlishi mumkin",
+		CodeLimitReached + ".accounts":       "Xonadonda koʻpi bilan 100 ta hisob boʻlishi mumkin",
+		CodeLimitReached + ".categories":     "Xonadonda koʻpi bilan 300 ta toifa boʻlishi mumkin",
+		CodeLimitReached + ".members":        "Xonadonda koʻpi bilan 50 ta aʼzo boʻlishi mumkin",
+		CodeLimitReached + ".invites":        "Bir vaqtda koʻpi bilan 20 ta amaldagi taklif boʻlishi mumkin",
+		CodeLimitReached + ".debts":          "Xonadonda koʻpi bilan 300 ta qarz boʻlishi mumkin",
+		CodeLimitReached + ".counterparties": "Xonadonda koʻpi bilan 300 ta kontragent boʻlishi mumkin",
 	},
 }
 

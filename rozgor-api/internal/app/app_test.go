@@ -106,6 +106,19 @@ func expect(t *testing.T, what string, r resp, status int, code string) {
 	}
 }
 
+// expectArchivedField: 422 archived naming the archived thing in
+// details.fields ({field: "archived"}).
+func expectArchivedField(t *testing.T, what string, r resp, field string) {
+	t.Helper()
+	expect(t, what, r, 422, httpx.CodeArchived)
+	e, _ := r.body["error"].(map[string]any)
+	d, _ := e["details"].(map[string]any)
+	f, _ := d["fields"].(map[string]any)
+	if len(f) != 1 || f[field] != "archived" {
+		t.Fatalf("%s: details %s, want fields.%s = archived", what, r.raw, field)
+	}
+}
+
 var devEnv = map[string]string{"APP_ENV": "development", "AUTH_DEV_LOGIN": "true"}
 
 func TestEndToEnd(t *testing.T) {

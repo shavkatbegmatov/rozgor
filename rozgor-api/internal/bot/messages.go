@@ -111,6 +111,9 @@ const (
 	msgTxNotFound        = "tx_not_found"
 	msgStaleButton       = "stale_button"
 	msgArchived          = "archived"
+	msgArchivedAccount   = "archived_account"
+	msgArchivedCategory  = "archived_category"
+	msgArchivedDebt      = "archived_debt"
 	msgOutOfRange        = "out_of_range"
 
 	// Ledger: reports.
@@ -133,6 +136,91 @@ const (
 	msgMonthEmpty     = "month_empty"
 	msgTopExpenses    = "top_expenses"
 	msgTopExpenseLine = "top_expense_line"
+
+	// 2-bosqich: debts, confirmations, reminders.
+	msgCommandDebts      = "command_debts"
+	msgDebtsTitle        = "debts_title"
+	msgDebtsEmpty        = "debts_empty"
+	msgDebtsOwedToUs     = "debts_owed_to_us"
+	msgDebtsWeOwe        = "debts_we_owe"
+	msgDebtsFamily       = "debts_family"
+	msgDebtLine          = "debt_line"
+	msgDebtTitled        = "debt_titled"
+	msgDebtDue           = "debt_due"
+	msgDebtDueToday      = "debt_due_today"
+	msgDebtOverdue       = "debt_overdue"
+	msgDebtPlan          = "debt_plan"
+	msgDebtsTotal        = "debts_total"
+	msgFamilyOwesMe      = "family_owes_me"
+	msgFamilyIOwe        = "family_i_owe"
+	msgFamilyOwes        = "family_owes"
+	msgFamilySettled     = "family_settled"
+	msgCardOwesMe        = "card_owes_me"
+	msgCardIOwe          = "card_i_owe"
+	msgCardOwes          = "card_owes"
+	msgCardSettled       = "card_settled"
+	msgSomeMember        = "some_member"
+	msgTodayDebtsTitle   = "today_debts_title"
+	msgTodayDebtLine     = "today_debt_line"
+	msgDebtLent          = "debt_lent"
+	msgDebtRepaidByUs    = "debt_repaid_by_us"
+	msgDebtRepaidToUs    = "debt_repaid_to_us"
+	msgDebtBorrowed      = "debt_borrowed"
+	msgDebtOpened        = "debt_opened"
+	msgDebtChargeSuffix  = "debt_charge_suffix"
+	msgConfirmNewTitle   = "confirm_new_title"
+	msgConfirmNewLead    = "confirm_new_lead"
+	msgConfirmChgTitle   = "confirm_changed_title"
+	msgConfirmChgLead    = "confirm_changed_lead"
+	msgConfirmExplain    = "confirm_explain"
+	msgConfirmCardTitle  = "confirm_card_title"
+	msgRejectedTitle     = "rejected_title"
+	msgRejectedLead      = "rejected_lead"
+	msgRejectedHint      = "rejected_hint"
+	msgLineTransfer      = "line_transfer"
+	msgLineExpense       = "line_expense"
+	msgLineFrom          = "line_from"
+	msgLineTo            = "line_to"
+	msgLineForWhom       = "line_for_whom"
+	msgLinePurpose       = "line_purpose"
+	msgLineFamilyDebt    = "line_family_debt"
+	msgAccountMine       = "account_mine"
+	msgAccountShared     = "account_shared"
+	msgAccountOf         = "account_of"
+	msgYou               = "you"
+	msgPurposeHousehold  = "purpose_household"
+	msgPurposeAllowance  = "purpose_allowance"
+	msgPurposeGift       = "purpose_gift"
+	msgPurposeOther      = "purpose_other"
+	msgBtnAccept         = "btn_accept"
+	msgBtnReject         = "btn_reject"
+	msgAccepted          = "accepted"
+	msgAcceptedToast     = "accepted_toast"
+	msgRejected          = "rejected"
+	msgRejectedToast     = "rejected_toast"
+	msgAlreadyConfirmed  = "already_confirmed"
+	msgAlreadyRejected   = "already_rejected"
+	msgConfirmChanged    = "confirm_changed"
+	msgConfirmChangedTst = "confirm_changed_toast"
+	msgConfirmNotNeeded  = "confirm_not_needed"
+	msgConfirmDeleted    = "confirm_deleted"
+	msgConfirmNotYours   = "confirm_not_yours"
+	msgDueBeforeTitle    = "due_before_title"
+	msgDueTodayTitle     = "due_today_title"
+	msgDueOverdueTitle   = "due_overdue_title"
+	msgDueWhoLent        = "due_who_lent"
+	msgDueWhoBorrowed    = "due_who_borrowed"
+	msgDueDateLeft       = "due_date_left"
+	msgDueDate           = "due_date"
+	msgDueDateToday      = "due_date_today"
+	msgDueDateOverdue    = "due_date_overdue"
+	msgDueHintLent       = "due_hint_lent"
+	msgDueHintBorrowed   = "due_hint_borrowed"
+	msgPlanBeforeTitle   = "plan_before_title"
+	msgPlanDayTitle      = "plan_day_title"
+	msgPlanAmount        = "plan_amount"
+	msgPlanHintLent      = "plan_hint_lent"
+	msgPlanHintBorrowed  = "plan_hint_borrowed"
 
 	msgMonth01 = "month_01"
 	msgMonth02 = "month_02"
@@ -207,6 +295,7 @@ var catalog = map[string]map[string]string{
 			"/balans — hisoblar qoldigʻi\n" +
 			"/bugun — bugungi yozuvlar\n" +
 			"/oy — shu oy hisoboti\n" +
+			"/qarz — ochiq qarzlar\n" +
 			"/yordam — misollar",
 		msgHelp: "✍️ <b>Qanday yoziladi</b>\n\n" + // HTML
 			"Xarajat yoki daromadni oddiy xabar bilan yuboring:\n" +
@@ -223,8 +312,11 @@ var catalog = map[string]map[string]string{
 			"/balans — hisoblar qoldigʻi\n" +
 			"/bugun — bugungi yozuvlar\n" +
 			"/oy — shu oy hisoboti\n" +
+			"/qarz — ochiq qarzlar: kim kimga qarzdor\n" +
 			"/xonadon — xonadonni almashtirish\n" +
-			"/yordam — shu yordam",
+			"/yordam — shu yordam\n\n" +
+			"Oila aʼzosi sizga pul oʻtkazganini yoki siz uchun toʻlaganini yozsa, bot tasdiqlashni soʻraydi. " +
+			"Qarz muddati va oylik toʻlov kunini ham eslatib turadi.",
 		msgCommandBalance:   "Hisoblar qoldigʻi",
 		msgCommandToday:     "Bugungi yozuvlar",
 		msgCommandMonth:     "Shu oy hisoboti",
@@ -303,6 +395,9 @@ var catalog = map[string]map[string]string{
 		msgTxNotFound:        "Bu yozuv topilmadi: u oʻchirilgan yoki sizga koʻrinmaydi.",
 		msgStaleButton:       "Bu tugma eskirgan. Yozuvni ilovada tekshiring.",
 		msgArchived:          "Bu hisob yoki toifa arxivlangan, boshqasini tanlang.",
+		msgArchivedAccount:   "Bu hisob arxivlangan, boshqasini tanlang.",
+		msgArchivedCategory:  "Bu toifa arxivlangan, boshqasini tanlang.",
+		msgArchivedDebt:      "Bu qarz yopilgan: uning harakatlarini oʻzgartirib boʻlmaydi. Kerak boʻlsa, ilovada qarzni qayta oching.",
 		msgOutOfRange:        "Hisob qoldigʻi ruxsat etilgan chegaradan chiqib ketadi, hech narsa oʻzgarmadi.",
 
 		msgBalanceTitle:   "💰 <b>Balans</b> · «%s»",   // HTML
@@ -324,6 +419,96 @@ var catalog = map[string]map[string]string{
 		msgMonthEmpty:     "Bu oy hali xarajat ham, daromad ham yozilmagan.",
 		msgTopExpenses:    "<b>Eng koʻp xarajat (%s)</b>", // HTML
 		msgTopExpenseLine: "%d. %s — %s (%d%%)",           // HTML
+
+		// 2-bosqich. Texts marked HTML: %s arguments are escaped by the caller.
+		msgCommandDebts:  "Ochiq qarzlar",
+		msgDebtsTitle:    "🤝 <b>Qarzlar</b> · «%s»", // HTML
+		msgDebtsEmpty:    "Ochiq qarz yoʻq. Qarz berganingiz yoki olganingizni ilovada yozib boring — muddati kelganda eslatib turaman.",
+		msgDebtsOwedToUs: "<b>Bizga qarzdor</b>",  // HTML
+		msgDebtsWeOwe:    "<b>Biz qarzdormiz</b>", // HTML
+		msgDebtsFamily:   "<b>Oila ichida</b>",    // HTML
+		msgDebtLine:      "• %s: <b>%s</b>",       // HTML
+		msgDebtTitled:    "%s (%s)",               // HTML
+		msgDebtDue:       "muddat %s",
+		msgDebtDueToday:  "⏰ muddat bugun",
+		msgDebtOverdue:   "⚠️ muddati oʻtgan (%s)",
+		msgDebtPlan:      "oyiga %s, har oyning %d-kuni",          // HTML
+		msgDebtsTotal:    "Jami: <b>%s</b>",                       // HTML
+		msgFamilyOwesMe:  "• %s sizga qarzdor: <b>%s</b>",         // HTML
+		msgFamilyIOwe:    "• Siz %s oldida qarzdorsiz: <b>%s</b>", // HTML
+		msgFamilyOwes:    "• %s %s oldida qarzdor: <b>%s</b>",     // HTML
+		msgFamilySettled: "oʻzaro qarz qolmadi",
+		msgCardOwesMe:    "Endi %s sizga %s qarzdor.",         // HTML
+		msgCardIOwe:      "Endi siz %s oldida %s qarzdorsiz.", // HTML
+		msgCardOwes:      "Endi %s %s oldida %s qarzdor.",     // HTML
+		msgCardSettled:   "Endi oʻzaro qarz qolmadi.",
+		msgSomeMember:    "oila aʼzosi",
+
+		msgTodayDebtsTitle:  "<b>Qarz harakatlari</b> (xarajat ham, daromad ham emas)", // HTML
+		msgTodayDebtLine:    "🤝 %s · %s · %s",                                          // HTML
+		msgDebtLent:         "qarz berildi",
+		msgDebtRepaidByUs:   "qarz qaytarildi",
+		msgDebtRepaidToUs:   "qarz qaytarib olindi",
+		msgDebtBorrowed:     "qarz olindi",
+		msgDebtOpened:       "eski qarz yozildi",
+		msgDebtChargeSuffix: "🤝 %s", // HTML
+
+		msgConfirmNewTitle:  "🔔 <b>Tasdiqlash soʻrovi</b> · «%s»",                                     // HTML
+		msgConfirmNewLead:   "<b>%s</b> sizga tegishli amal yozdi:",                                   // HTML
+		msgConfirmChgTitle:  "✏️ <b>Amal oʻzgartirildi</b> · «%s»",                                    // HTML
+		msgConfirmChgLead:   "<b>%s</b> sizga tegishli amalni oʻzgartirdi — qaytadan koʻrib chiqing:", // HTML
+		msgConfirmCardTitle: "<b>%s</b> yozgan amal · «%s»",                                           // HTML
+		msgConfirmExplain: "ℹ️ Bu — xabardorlik uchun: amal balansga allaqachon kiritilgan. " + // HTML
+			"Hammasi toʻgʻri boʻlsa — tasdiqlang. Xato boʻlsa — rad eting: %s uni tuzatadi yoki oʻchiradi.",
+		msgRejectedTitle: "❌ <b>Amal rad etildi</b> · «%s»",       // HTML
+		msgRejectedLead:  "<b>%s</b> siz yozgan amalni rad etdi:", // HTML
+		msgRejectedHint: "Amal hali ham balansda turibdi. Ilovada tekshirib, tuzating yoki oʻchiring — " +
+			"tuzatsangiz, tasdiq yana soʻraladi.",
+		msgLineTransfer:      "💸 Oʻtkazma: <b>%s</b>",                      // HTML
+		msgLineExpense:       "🛒 Xarajat: <b>%s</b>",                       // HTML
+		msgLineFrom:          "↗️ Qayerdan: %s",                            // HTML
+		msgLineTo:            "↘️ Qayerga: %s",                             // HTML
+		msgLineForWhom:       "👤 Kim uchun: %s",                            // HTML
+		msgLinePurpose:       "🎯 Maqsad: %s",                               // HTML
+		msgLineFamilyDebt:    "🤝 Oila ichidagi qarz sifatida yozilgan. %s", // HTML
+		msgAccountMine:       "%s (sizniki)",                               // HTML
+		msgAccountShared:     "%s (umumiy)",                                // HTML
+		msgAccountOf:         "%s (%s)",                                    // HTML
+		msgYou:               "siz",
+		msgPurposeHousehold:  "roʻzgʻorga",
+		msgPurposeAllowance:  "choʻntak puli",
+		msgPurposeGift:       "sovgʻa",
+		msgPurposeOther:      "boshqa",
+		msgBtnAccept:         "✅ Tasdiqlash",
+		msgBtnReject:         "❌ Rad etish",
+		msgAccepted:          "✅ Siz tasdiqladingiz. Rahmat!",
+		msgAcceptedToast:     "Tasdiqlandi",
+		msgRejected:          "❌ Siz rad etdingiz. %s xabar oladi va amalni tuzatadi yoki oʻchiradi.", // HTML
+		msgRejectedToast:     "Rad etildi",
+		msgAlreadyConfirmed:  "✅ Bu amal allaqachon tasdiqlangan — boshqa hech narsa qilish shart emas.",
+		msgAlreadyRejected:   "❌ Bu amal allaqachon rad etilgan. Muallif uni tuzatsa, tasdiq yana soʻraladi.",
+		msgConfirmChanged:    "✏️ Bu amal siz koʻrganingizdan keyin oʻzgartirildi. Yangi holatini koʻrib, qaytadan tanlang:",
+		msgConfirmChangedTst: "Amal oʻzgartirilgan — yangi holatini koʻring",
+		msgConfirmNotNeeded:  "Bu amal oʻzgartirildi va endi sizdan tasdiq talab qilinmaydi.",
+		msgConfirmDeleted:    "🗑 Bu amal oʻchirilgan — tasdiqlash shart emas.",
+		msgConfirmNotYours:   "Bu amalni tasdiqlash sizdan soʻralmagan.",
+
+		msgDueBeforeTitle:   "⏰ <b>Qarz muddati yaqinlashmoqda</b> · «%s»",              // HTML
+		msgDueTodayTitle:    "⏰ <b>Bugun qarzni qaytarish kuni</b> · «%s»",              // HTML
+		msgDueOverdueTitle:  "⚠️ <b>Qarz muddati oʻtdi</b> · «%s»",                      // HTML
+		msgDueWhoLent:       "<b>%s</b> bizga qarzdor. Qolgan qarz: <b>%s</b>.",         // HTML
+		msgDueWhoBorrowed:   "Biz <b>%s</b> oldida qarzdormiz. Qolgan qarz: <b>%s</b>.", // HTML
+		msgDueDateLeft:      "Qaytarish muddati: <b>%s</b> (%d kun qoldi).",             // HTML
+		msgDueDate:          "Qaytarish muddati: <b>%s</b>.",                            // HTML
+		msgDueDateToday:     "Qaytarish muddati: <b>bugun, %s</b>.",                     // HTML
+		msgDueDateOverdue:   "Qaytarish muddati <b>%s</b> edi — %d hafta oʻtdi.",        // HTML
+		msgDueHintLent:      "Eslatib qoʻyishingiz mumkin. Qaytarilganda ilovada yozib qoʻying.",
+		msgDueHintBorrowed:  "Toʻlovni rejalashtiring. Qaytarganingizda ilovada yozib qoʻying.",
+		msgPlanBeforeTitle:  "📅 <b>Ertaga oylik toʻlov kuni</b> · «%s»",   // HTML
+		msgPlanDayTitle:     "📅 <b>Bugun oylik toʻlov kuni</b> · «%s»",    // HTML
+		msgPlanAmount:       "Oylik toʻlov: <b>%s</b> · toʻlov kuni: %s.", // HTML
+		msgPlanHintLent:     "Toʻlov kelganda ilovada yozib qoʻying.",
+		msgPlanHintBorrowed: "Toʻlaganingizdan keyin ilovada yozib qoʻying.",
 
 		msgMonth01: "yanvar",
 		msgMonth02: "fevral",

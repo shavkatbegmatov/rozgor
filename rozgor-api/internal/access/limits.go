@@ -9,7 +9,7 @@ import (
 
 // Limit is one per-household limit of the contract ("Chegaralar").
 type Limit struct {
-	Kind  string // accounts | categories | members | invites
+	Kind  string // accounts | categories | members | invites | debts | counterparties
 	Max   int64
 	class int32  // advisory lock class
 	count string // counts the household's rows ($1 = household id)
@@ -24,16 +24,24 @@ var (
 	LimitMembers    = Limit{"members", 50, lockClassMembers, `SELECT count(*) FROM memberships WHERE household_id = $1 AND left_at IS NULL`}
 	LimitInvites    = Limit{"invites", 20, lockClassInvites, `SELECT count(*) FROM household_invites
 		WHERE household_id = $1 AND revoked_at IS NULL AND expires_at > now() AND used_count < max_uses`}
+	// Debts count the open external debts only: a closed debt cannot be
+	// deleted, and internal debts (one row per member pair and currency) are
+	// bounded by the members limit and created implicitly by transfers.
+	LimitDebts = Limit{"debts", 300, lockClassDebts, `SELECT count(*) FROM debts
+		WHERE household_id = $1 AND kind = 'external' AND closed_at IS NULL`}
+	LimitCounterparties = Limit{"counterparties", 300, lockClassCounterparties, `SELECT count(*) FROM counterparties WHERE household_id = $1`}
 )
 
 // Advisory lock classes (the first key of pg_advisory_xact_lock(int, int)).
 // The second key is the household or account id folded into 31 bits; a
 // collision only makes two unrelated writers wait for each other.
 const (
-	lockClassAccounts   int32 = 0x525a0001
-	lockClassCategories int32 = 0x525a0002
-	lockClassMembers    int32 = 0x525a0003
-	lockClassInvites    int32 = 0x525a0004
+	lockClassAccounts       int32 = 0x525a0001
+	lockClassCategories     int32 = 0x525a0002
+	lockClassMembers        int32 = 0x525a0003
+	lockClassInvites        int32 = 0x525a0004
+	lockClassDebts          int32 = 0x525a0005
+	lockClassCounterparties int32 = 0x525a0006
 	// LockClassAccountBalance serialises writes that change or depend on an
 	// account's balance (ledger package).
 	LockClassAccountBalance int32 = 0x525a0010
@@ -73,6 +81,12 @@ func Room(ctx context.Context, tx *store.Tx, householdID int64, l Limit) (bool, 
 		return false, err
 	}
 	return n < l.Max, nil
+}
+
+// Lock takes Room's lock for l without counting: it serialises creations of
+// l's kind in the household until the end of the transaction.
+func Lock(ctx context.Context, tx *store.Tx, householdID int64, l Limit) error {
+	return XactLock(ctx, tx, l.class, householdID)
 }
 
 // Reserve is Room that answers a *LimitError when the limit is reached.

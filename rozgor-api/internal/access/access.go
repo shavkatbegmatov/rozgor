@@ -102,7 +102,9 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrForbidden: the caller's role does not allow the action.
 	ErrForbidden = errors.New("forbidden")
-	// ErrArchived: a new reference to an archived account or category.
+	// ErrArchived: a new reference to an archived account, category or
+	// counterparty, or a change to a closed debt. The concrete error is an
+	// *ArchivedError naming the field (Archived).
 	ErrArchived = errors.New("archived")
 	// ErrCurrencyMismatch: a cross-currency transfer without toAmountMinor.
 	ErrCurrencyMismatch = errors.New("currency mismatch")
@@ -118,6 +120,21 @@ var (
 	// means a bug in internal/ledger and is never retried or hidden.
 	ErrLedgerInvariant = errors.New("ledger invariant violated")
 )
+
+// ArchivedError is ErrArchived for one request field: debtId (a closed
+// debt), accountId / toAccountId (an archived account), categoryId,
+// counterpartyId, parentId. It maps to 422 archived with details.fields
+// {field: "archived"}.
+type ArchivedError struct {
+	Field string
+}
+
+func (e *ArchivedError) Error() string { return "archived: " + e.Field }
+
+func (e *ArchivedError) Is(target error) bool { return target == ErrArchived }
+
+// Archived returns ErrArchived for field.
+func Archived(field string) error { return &ArchivedError{Field: field} }
 
 // ValidationError carries per-field reasons (details.fields of the contract).
 type ValidationError struct {
@@ -155,6 +172,7 @@ const (
 	constraintPostingsZero   = "ledger_postings_balance"
 	constraintHeaderPostings = "ledger_header_matches_postings"
 	constraintPostingShape   = "ledger_posting_shape"
+	constraintDebtLink       = "ledger_debt_link"
 )
 
 // Classify turns database errors with a domain meaning into domain errors:
@@ -168,7 +186,7 @@ func Classify(ctx context.Context, err error) error {
 	switch pgErr.ConstraintName {
 	case constraintKeepOwner:
 		return ErrLastOwner
-	case constraintPostingsZero, constraintHeaderPostings, constraintPostingShape:
+	case constraintPostingsZero, constraintHeaderPostings, constraintPostingShape, constraintDebtLink:
 		slog.ErrorContext(ctx, "LEDGER INVARIANT VIOLATED: this is a bug in internal/ledger",
 			"constraint", pgErr.ConstraintName, "message", pgErr.Message)
 		return errors.Join(ErrLedgerInvariant, err)
@@ -180,6 +198,7 @@ func Classify(ctx context.Context, err error) error {
 const (
 	ReasonOutOfRange = "out_of_range"
 	ReasonNotAllowed = "not_allowed"
+	ReasonArchived   = "archived" // details.fields of a 422 archived
 )
 
 // HTTP maps a domain error onto the API error contract; other errors pass
@@ -196,7 +215,12 @@ func HTTP(err error) error {
 	case errors.Is(err, ErrForbidden):
 		return httpx.Forbidden()
 	case errors.Is(err, ErrArchived):
-		return httpx.E(http.StatusUnprocessableEntity, httpx.CodeArchived)
+		e := httpx.E(http.StatusUnprocessableEntity, httpx.CodeArchived)
+		var ae *ArchivedError
+		if errors.As(err, &ae) && ae.Field != "" {
+			e.Details = map[string]any{"fields": map[string]any{ae.Field: ReasonArchived}}
+		}
+		return e
 	case errors.Is(err, ErrCurrencyMismatch):
 		return httpx.E(http.StatusUnprocessableEntity, httpx.CodeCurrencyMismatch)
 	case errors.Is(err, ErrLastOwner):

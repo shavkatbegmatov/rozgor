@@ -19,8 +19,16 @@ import { Spinner } from '../../ui/Spinner';
 import { useCurrentHousehold } from '../households/current';
 import { groupByDay, type DayTotals } from './grouping';
 import { hasFilters, historyFiltersToParams, parseHistoryFilters, toApiFilters, type HistoryFilters } from './historyFilters';
-import { useLookups } from './lookups';
+import { debtPartyName, useLookups } from './lookups';
 import { TransactionRow } from './TransactionRow';
+import type { Transaction } from '../../api/types';
+
+/** A transfer's fee is its own expense linked by `relatedId`; shown with the transfer when both are loaded. */
+function feesByTransfer(items: readonly Transaction[]): Map<number, Transaction> {
+  const map = new Map<number, Transaction>();
+  for (const tx of items) if (tx.relatedId !== null && tx.type === 'expense') map.set(tx.relatedId, tx);
+  return map;
+}
 
 const TYPE_LABEL: Record<TransactionType, MessageKey> = {
   expense: 'tx.type.expense',
@@ -28,6 +36,10 @@ const TYPE_LABEL: Record<TransactionType, MessageKey> = {
   transfer: 'tx.type.transfer',
   opening: 'tx.type.opening',
   adjustment: 'tx.type.adjustment',
+  debt_out: 'tx.type.debt_out',
+  debt_in: 'tx.type.debt_in',
+  debt_charge: 'tx.type.debt_charge',
+  debt_opening: 'tx.type.debt_opening',
 };
 
 function totalsText(totals: DayTotals): string {
@@ -50,7 +62,8 @@ export function HistoryScreen() {
 
   const setFilters = (next: HistoryFilters) => setParams(historyFiltersToParams(next), { replace: true });
   const items = useMemo(() => pages.data?.pages.flatMap((p) => p.items) ?? [], [pages.data]);
-  const groups = useMemo(() => groupByDay(items, timezone), [items, timezone]);
+  const groups = useMemo(() => groupByDay(items, timezone, (id) => lookups.category(id)?.kind), [items, timezone, lookups]);
+  const fees = useMemo(() => feesByTransfer(items), [items]);
   const today = dayKey(new Date(), timezone);
 
   return (
@@ -103,7 +116,7 @@ export function HistoryScreen() {
             </div>
             <div className="overflow-hidden rounded-2xl bg-surface">
               {group.items.map((tx) => (
-                <TransactionRow key={tx.id} tx={tx} lookups={lookups} timezone={timezone} />
+                <TransactionRow key={tx.id} tx={tx} lookups={lookups} timezone={timezone} fee={fees.get(tx.id)} />
               ))}
             </div>
           </section>
@@ -199,6 +212,7 @@ function ActiveFilters({ filters, onChange, lookups }: { filters: HistoryFilters
   if (filters.accountId) chips.push({ key: 'accountId', label: lookups.account(filters.accountId)?.name ?? '…' });
   if (filters.categoryId) chips.push({ key: 'categoryId', label: lookups.category(filters.categoryId)?.name ?? '…' });
   if (filters.memberId) chips.push({ key: 'memberId', label: lookups.member(filters.memberId)?.displayName ?? '…' });
+  if (filters.debtId) chips.push({ key: 'debtId', label: t('history.filter.debt', { name: debtPartyName(lookups.debt(filters.debtId), lookups) }) });
   if (chips.length === 0) return null;
   return (
     <div className="mb-3 flex flex-wrap gap-2">

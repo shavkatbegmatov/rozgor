@@ -2,26 +2,18 @@ import { describe, expect, it } from 'vitest';
 import type { Transaction } from '../../api/types';
 import { groupByDay } from './grouping';
 import { hasFilters, historyFiltersToParams, parseHistoryFilters, toApiFilters } from './historyFilters';
+import { makeTx } from '../../test/fixtures';
 
-let nextId = 1;
-const tx = (occurredAt: string, type: Transaction['type'], amountMinor: number, currency = 'UZS'): Transaction => ({
-  id: nextId++,
-  type,
-  occurredAt,
-  amountMinor,
-  currency,
-  accountId: 1,
-  toAccountId: type === 'transfer' ? 2 : null,
-  toAmountMinor: type === 'transfer' ? amountMinor : null,
-  toCurrency: type === 'transfer' ? currency : null,
-  categoryId: null,
-  memberId: 1,
-  note: '',
-  source: 'app',
-  createdBy: 1,
-  createdAt: occurredAt,
-  updatedAt: occurredAt,
-});
+const tx = (occurredAt: string, type: Transaction['type'], amountMinor: number, currency = 'UZS'): Transaction =>
+  makeTx({
+    type,
+    occurredAt,
+    amountMinor,
+    currency,
+    toAccountId: type === 'transfer' ? 2 : null,
+    toAmountMinor: type === 'transfer' ? amountMinor : null,
+    toCurrency: type === 'transfer' ? currency : null,
+  });
 
 describe('groupByDay', () => {
   it('groups by the household day: 23:30 and 00:30 Tashkent land on different days', () => {
@@ -51,6 +43,22 @@ describe('groupByDay', () => {
     const [group] = groupByDay(items, 'Asia/Tashkent');
     expect(Object.fromEntries(group!.totals.expense)).toEqual({ UZS: 2_000_000n, USD: 4_500n });
     expect(Object.fromEntries(group!.totals.income)).toEqual({ UZS: 2_000n });
+  });
+
+  it('debt movements are not spending; debt_charge counts under its category kind', () => {
+    const items = [
+      makeTx({ type: 'debt_out', amountMinor: 7_000_000, debtId: 1 }),
+      makeTx({ type: 'debt_in', amountMinor: 3_000_000, debtId: 1 }),
+      makeTx({ type: 'debt_charge', accountId: null, categoryId: 50, amountMinor: 400_000, debtId: 2 }),
+      makeTx({ type: 'debt_charge', accountId: null, categoryId: 60, amountMinor: 90_000, debtId: 2 }),
+    ];
+    const kinds: Record<number, 'expense' | 'income'> = { 50: 'expense', 60: 'income' };
+    const [group] = groupByDay(items, 'Asia/Tashkent', (id) => (id === null ? undefined : kinds[id]));
+    expect(Object.fromEntries(group!.totals.expense)).toEqual({ UZS: 400_000n });
+    expect(Object.fromEntries(group!.totals.income)).toEqual({ UZS: 90_000n });
+    // Without a category lookup nothing is guessed.
+    const [bare] = groupByDay(items, 'Asia/Tashkent');
+    expect(bare!.totals.expense.size + bare!.totals.income.size).toBe(0);
   });
 });
 

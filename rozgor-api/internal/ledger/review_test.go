@@ -268,8 +268,8 @@ func TestAccountAndCategoryLimits(t *testing.T) {
 		t.Fatalf("HTTP mapping: %+v", he)
 	}
 
-	// Categories: 24 are seeded; archived ones count too.
-	for i := range 270 {
+	// Categories: 26 are seeded (24 + the two debt categories of 0003); archived ones count too.
+	for i := range 268 {
 		c, err := f.svc.CreateCategory(ctx, f.user, f.hh, ledger.CategoryCreate{Kind: "expense", Name: "K"})
 		if err != nil {
 			t.Fatalf("category %d: %v", i, err)
@@ -326,11 +326,11 @@ func TestCategoryArchiveCascade(t *testing.T) {
 		t.Fatalf("audit rows for the archived children: %d", n)
 	}
 	// A child cannot come back while its parent is archived …
-	if _, err := f.svc.UpdateCategory(ctx, f.user, f.hh, bread.ID, ledger.CategoryPatch{Archived: ptr(false)}); !errors.Is(err, access.ErrArchived) {
+	if _, err := f.svc.UpdateCategory(ctx, f.user, f.hh, bread.ID, ledger.CategoryPatch{Archived: ptr(false)}); !isArchived(err, "parentId") {
 		t.Fatalf("un-archive under an archived parent: %v", err)
 	}
 	// … no new child can be added under it, and "has children" still counts the archived ones.
-	if _, err := f.svc.CreateCategory(ctx, f.user, f.hh, ledger.CategoryCreate{Kind: "expense", Name: "Sut", ParentID: i64(food)}); !errors.Is(err, access.ErrArchived) {
+	if _, err := f.svc.CreateCategory(ctx, f.user, f.hh, ledger.CategoryCreate{Kind: "expense", Name: "Sut", ParentID: i64(food)}); !isArchived(err, "parentId") {
 		t.Fatalf("child under an archived parent: %v", err)
 	}
 	if _, err := f.svc.UpdateCategory(ctx, f.user, f.hh, food, ledger.CategoryPatch{ParentID: optional(f.cats["cafe"])}); !isValidation(err, "parentId") {

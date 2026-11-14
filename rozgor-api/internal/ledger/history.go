@@ -30,9 +30,14 @@ type Filter struct {
 	AccountID  int64 // source or destination
 	CategoryID int64 // the category and its children
 	MemberID   int64
-	Q          string // substring of the note, case-insensitive
-	Limit      int    // 0: DefaultPageSize
-	Cursor     string // NextCursor of the previous page
+	DebtID     int64 // the movements of a debt
+	AwaitingMe bool  // only transactions pending the caller's confirmation
+	// RejectedMine: only transactions the caller recorded whose confirmation was rejected.
+	RejectedMine bool
+	RelatedID    int64  // transactions linked to this one (a transfer's fee)
+	Q            string // substring of the note, case-insensitive
+	Limit        int    // 0: DefaultPageSize
+	Cursor       string // NextCursor of the previous page
 }
 
 // Page is one page of history; NextCursor is nil on the last page.
@@ -84,7 +89,7 @@ func (s *Service) ListTransactions(ctx context.Context, userID, householdID int6
 	p.Lim = int32(limit + 1)
 	switch f.Type {
 	case "":
-	case TypeExpense, TypeIncome, TypeTransfer, TypeOpening, TypeAdjustment:
+	case TypeExpense, TypeIncome, TypeTransfer, TypeOpening, TypeAdjustment, TypeDebtOut, TypeDebtIn, TypeDebtCharge, TypeDebtOpening:
 		p.Type = &f.Type
 	default:
 		fields.Set("type", httpx.ReasonInvalid)
@@ -95,7 +100,8 @@ func (s *Service) ListTransactions(ctx context.Context, userID, householdID int6
 		}
 		return &v
 	}
-	p.AccountID, p.CategoryID, p.MemberID = opt(f.AccountID), opt(f.CategoryID), opt(f.MemberID)
+	p.AccountID, p.CategoryID, p.MemberID, p.DebtID = opt(f.AccountID), opt(f.CategoryID), opt(f.MemberID), opt(f.DebtID)
+	p.RelatedID = opt(f.RelatedID)
 	if q := strings.TrimSpace(f.Q); q != "" {
 		if httpx.HasControl(q) {
 			fields.Set("q", httpx.ReasonInvalid)
@@ -118,8 +124,15 @@ func (s *Service) ListTransactions(ctx context.Context, userID, householdID int6
 
 	out := Page{Items: []Transaction{}}
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		if _, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadLedger); err != nil {
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadLedger)
+		if err != nil {
 			return err
+		}
+		if f.AwaitingMe {
+			p.AwaitingMemberID = &m.ID
+		}
+		if f.RejectedMine {
+			p.RejectedAuthorID = &m.ID
 		}
 		rows, err := tx.ListTransactions(ctx, p)
 		if err != nil {
@@ -173,8 +186,10 @@ type MemberTotal struct {
 	IncomeMinor  int64  `json:"incomeMinor"`
 }
 
-// Summary totals expense and income in [from, to) from the category postings.
-// Transfers, opening and adjustment are neither and are not included.
+// Summary totals expense and income in [from, to) from the category postings,
+// by the category's kind: expense and income transactions, and debt_charge
+// (purchase on credit, write-off) under its category. Transfers, opening,
+// adjustment, debt_out, debt_in and debt_opening are neither and are not included.
 func (s *Service) Summary(ctx context.Context, userID, householdID int64, from, to time.Time) (Summary, error) {
 	if !from.Before(to) {
 		return Summary{}, access.Invalid("to", httpx.ReasonInvalid)

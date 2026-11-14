@@ -18,6 +18,20 @@
  *    (archiving a parent archives its children), household limits (409 limit_reached), last_owner, invites
  *  - `latencyMs` may be a function of the request, so tests can stagger responses (e.g. a mutation
  *    answers at once while some refetches arrive before others)
+ *  - phase 2: counterparties, external debts (balance = sum of linked `debtDeltaMinor`, never below
+ *    zero → 422 out_of_range; closed → 422 archived; closing with a balance → 422 not_settled),
+ *    internal debts opened by `internalDebt` on transfers / expenses, transfer fees (a linked
+ *    `fees` expense deleted with its transfer), purposes, and confirmation (`pending` for a real
+ *    member on the other side; confirm / reject by that member only, 409 once decided). The seed
+ *    has debts of every kind, one transfer awaiting the signed-in user and one they authored
+ *    that was rejected.
+ *  - `debt_opening` (an old debt's starting balance: no account, no category, +balance), also from
+ *    createDebt's `initial` without `accountId`; `rejectedMine` and `relatedId` list filters;
+ *    updateTransaction's `purpose` (null clears), `internalDebt` (lend / repay / null unlinks; absent
+ *    keeps the link and recalculates it) and `debtId` (move a movement to another external debt).
+ *    Changing the loan link counts like amount or account: the other side is asked again.
+ *    A transfer's fee moves with its source account; to another currency → 422 validation_failed
+ *    (`accountId: fee_currency`). createDebt's `clientId`: a repeated key returns that debt with 200.
  */
 import { can, type Capability } from '../features/households/permissions';
 import type { components } from './schema';
@@ -41,13 +55,52 @@ export interface MockOptions {
   now?: () => Date;
 }
 
+type DebtRow = Omit<S['Debt'], 'balanceMinor'>;
+
 interface Ledger {
   accounts: S['Account'][];
   categories: S['Category'][];
   txs: S['Transaction'][];
   invites: (S['Invite'] & { revoked: boolean })[];
   clientIds: Map<string, number>;
+  /** createDebt clientId → debt id. */
+  debtClientIds: Map<string, number>;
+  counterparties: S['Counterparty'][];
+  debts: DebtRow[];
+  /** lend / repay of transactions linked to an internal debt (the API does not return it). */
+  internalModes: Map<number, InternalMode>;
 }
+
+type InternalMode = 'lend' | 'repay';
+
+type TxExtra = 'debtId' | 'debtDeltaMinor' | 'relatedId' | 'purpose' | 'confirmStatus' | 'confirmMemberId';
+type TxInsert = Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | TxExtra> & Partial<Pick<S['Transaction'], TxExtra>>;
+const TX_DEFAULTS: Pick<S['Transaction'], TxExtra> = {
+  debtId: null,
+  debtDeltaMinor: null,
+  relatedId: null,
+  purpose: null,
+  confirmStatus: 'none',
+  confirmMemberId: null,
+};
+
+/** Account effects of one transaction (what its account postings do to balances). */
+function accountEffects(tx: Pick<S['Transaction'], 'type' | 'amountMinor' | 'accountId' | 'toAccountId' | 'toAmountMinor'>): [number, number][] {
+  if (tx.accountId === null) return []; // debt_charge, debt_opening: no account
+  switch (tx.type) {
+    case 'expense':
+    case 'debt_out':
+      return [[tx.accountId, -tx.amountMinor]];
+    case 'transfer':
+      return tx.toAccountId === null ? [] : [[tx.accountId, -tx.amountMinor], [tx.toAccountId, tx.toAmountMinor ?? tx.amountMinor]];
+    case 'debt_charge':
+      return [];
+    default:
+      return [[tx.accountId, tx.amountMinor]];
+  }
+}
+
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 
 function json(status: number, body: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -70,7 +123,7 @@ const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSaf
 const isStr = (v: unknown): v is string => typeof v === 'string';
 
 /** The contract's "Chegaralar". */
-const LIMITS = { accounts: 100, categories: 300, members: 50, invites: 20, txAmount: 10_000_000_000_000, balance: 9_000_000_000_000_000 };
+const LIMITS = { accounts: 100, categories: 300, members: 50, invites: 20, debts: 300, counterparties: 300, txAmount: 10_000_000_000_000, balance: 9_000_000_000_000_000 };
 const limitReached = (what: string) => error(409, 'limit_reached', 'Chegara', { limit: what });
 const outOfRange = (field: string) => invalid(field, 'out_of_range');
 
@@ -110,7 +163,9 @@ const DEFAULT_EXPENSE: [string, string, string, string[]?][] = [
   ['fun', 'Dam olish', 'fun'],
   ['beauty', 'Goʻzallik', 'beauty'],
   ['credit', 'Kredit va qarz', 'credit'],
+  ['fees', 'Komissiya va xizmat haqi', 'bank'],
   ['other', 'Boshqa', 'more'],
+  ['debt_writeoff', 'Qarzdan kechish', 'credit'],
 ];
 const DEFAULT_INCOME: [string, string, string][] = [
   ['salary', 'Ish haqi', 'salary'],
@@ -118,6 +173,7 @@ const DEFAULT_INCOME: [string, string, string][] = [
   ['pension', 'Pensiya', 'pension'],
   ['gift_income', 'Sovgʻa', 'gift'],
   ['other_income', 'Boshqa daromad', 'more'],
+  ['debt_forgiven', 'Kechilgan qarz', 'credit'],
 ];
 
 export function createMockFetch(options: MockOptions = {}) {
@@ -153,7 +209,7 @@ export function createMockFetch(options: MockOptions = {}) {
   function ledgerOf(hid: number): Ledger {
     let l = state.ledgers.get(hid);
     if (!l) {
-      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map() };
+      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map() };
       state.ledgers.set(hid, l);
     }
     return l;
@@ -190,16 +246,20 @@ export function createMockFetch(options: MockOptions = {}) {
 
   function balances(hid: number): Map<number, number> {
     const map = new Map<number, number>();
-    const add = (accountId: number, amount: number) => map.set(accountId, (map.get(accountId) ?? 0) + amount);
     for (const tx of ledgerOf(hid).txs) {
-      if (tx.type === 'expense') add(tx.accountId, -tx.amountMinor);
-      else if (tx.type === 'income' || tx.type === 'opening' || tx.type === 'adjustment') add(tx.accountId, tx.amountMinor);
-      else if (tx.type === 'transfer' && tx.toAccountId !== null) {
-        add(tx.accountId, -tx.amountMinor);
-        add(tx.toAccountId, tx.toAmountMinor ?? tx.amountMinor);
-      }
+      for (const [accountId, amount] of accountEffects(tx)) map.set(accountId, (map.get(accountId) ?? 0) + amount);
     }
     return map;
+  }
+
+  function debtBalance(hid: number, debtId: number, except?: number): number {
+    let sum = 0;
+    for (const tx of ledgerOf(hid).txs) if (tx.debtId === debtId && tx.id !== except) sum += tx.debtDeltaMinor ?? 0;
+    return sum;
+  }
+
+  function toDebt(hid: number, row: DebtRow): S['Debt'] {
+    return { ...row, balanceMinor: debtBalance(hid, row.id) };
   }
 
   function withBalance(hid: number, accounts: S['Account'][]): S['Account'][] {
@@ -208,26 +268,72 @@ export function createMockFetch(options: MockOptions = {}) {
   }
 
   /** Balances after applying `next` (replacing `replaced`) must stay within ±9·10^15. */
-  function checkBalances(hid: number, next: Pick<S['Transaction'], 'type' | 'amountMinor' | 'accountId' | 'toAccountId' | 'toAmountMinor'>, replaced: S['Transaction'] | null): Response | null {
+  type Effective = Pick<S['Transaction'], 'type' | 'amountMinor' | 'accountId' | 'toAccountId' | 'toAmountMinor'>;
+  function checkBalances(hid: number, next: Effective, replaced: S['Transaction'] | null, extra: Effective[] = []): Response | null {
     const b = balances(hid);
-    const add = (id: number, amount: number) => b.set(id, (b.get(id) ?? 0) + amount);
-    const apply = (tx: typeof next, sign: number) => {
-      if (tx.type === 'expense') add(tx.accountId, -sign * tx.amountMinor);
-      else if (tx.type === 'transfer' && tx.toAccountId !== null) {
-        add(tx.accountId, -sign * tx.amountMinor);
-        add(tx.toAccountId, sign * (tx.toAmountMinor ?? tx.amountMinor));
-      } else add(tx.accountId, sign * tx.amountMinor);
+    const apply = (tx: Effective, sign: number) => {
+      for (const [accountId, amount] of accountEffects(tx)) b.set(accountId, (b.get(accountId) ?? 0) + sign * amount);
     };
     if (replaced) apply(replaced, -1);
     apply(next, 1);
+    for (const tx of extra) apply(tx, 1);
     for (const value of b.values()) if (Math.abs(value) > LIMITS.balance) return outOfRange('amountMinor');
     return null;
   }
 
-  function insertTx(hid: number, tx: Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt'>): S['Transaction'] {
-    const record: S['Transaction'] = { ...tx, id: id(), createdAt: nowIso(), updatedAt: nowIso() };
+  function insertTx(hid: number, tx: TxInsert): S['Transaction'] {
+    const record: S['Transaction'] = { ...TX_DEFAULTS, ...tx, id: id(), createdAt: nowIso(), updatedAt: nowIso() };
     ledgerOf(hid).txs.push(record);
     return record;
+  }
+
+  function addCounterparty(hid: number, c: Omit<S['Counterparty'], 'id' | 'archived' | 'note'> & { note?: string }): S['Counterparty'] {
+    const record: S['Counterparty'] = { note: '', ...c, id: id(), archived: false };
+    ledgerOf(hid).counterparties.push(record);
+    return record;
+  }
+
+  function addDebt(hid: number, d: Partial<DebtRow> & Pick<DebtRow, 'kind' | 'currency'>): DebtRow {
+    const row: DebtRow = {
+      id: id(),
+      direction: null,
+      counterpartyId: null,
+      memberId: null,
+      memberAId: null,
+      memberBId: null,
+      title: '',
+      openedOn: nowIso().slice(0, 10),
+      dueOn: null,
+      planAmountMinor: null,
+      planDay: null,
+      closed: false,
+      createdAt: nowIso(),
+      ...d,
+    };
+    ledgerOf(hid).debts.push(row);
+    return row;
+  }
+
+  /** The pair's internal debt in this currency (one row per pair and currency), created on first use. */
+  function internalDebtFor(hid: number, m1: number, m2: number, currency: string): DebtRow {
+    const [a, b] = m1 < m2 ? [m1, m2] : [m2, m1];
+    const existing = ledgerOf(hid).debts.find((d) => d.kind === 'internal' && d.memberAId === a && d.memberBId === b && d.currency === currency);
+    return existing ?? addDebt(hid, { kind: 'internal', memberAId: a, memberBId: b, currency });
+  }
+
+  /** Internal balance > 0 means B owes A. "debtor now owes creditor x more" as a signed delta. */
+  const internalDelta = (debt: DebtRow, creditor: number, x: number) => (creditor === debt.memberAId ? x : -x);
+
+  /** External debt: how a movement changes what is still owed (contract: createTransaction). */
+  function externalDelta(debt: DebtRow, type: S['TransactionType'], amount: number, categoryKind?: S['CategoryKind']): number {
+    const lent = debt.direction === 'lent';
+    if (type === 'debt_opening') return amount; // what was already owed before the app
+    if (type === 'debt_out') return lent ? amount : -amount;
+    if (type === 'debt_in') return lent ? -amount : amount;
+    // debt_charge: expense — nasiya purchase (+, borrowed) or write-off (−, lent);
+    // income — forgiven by them (−, borrowed) or a surcharge (+, lent).
+    if (categoryKind === 'expense') return lent ? -amount : amount;
+    return lent ? amount : -amount;
   }
 
   function sortedTxs(hid: number): S['Transaction'][] {
@@ -389,6 +495,64 @@ export function createMockFetch(options: MockOptions = {}) {
     }
     insertTx(hid, { ...base, type: 'adjustment', occurredAt: at(6, 21), amountMinor: -1_500_000, currency: 'UZS', accountId: cash.id, memberId: me.id, note: 'hamyonni sanab chiqdim', source: 'app' });
 
+    // ── Phase 2: debts, fees, confirmations ──
+    const dayStr = (delta: number) => new Date(todayStartUtc + TASHKENT_OFFSET_MS + delta * 864e5).toISOString().slice(0, 10);
+    const move = (debt: DebtRow, type: 'debt_out' | 'debt_in', daysAgo: number, a: S['Account'], soum: number, member: S['Member'] = me, note = '') =>
+      insertTx(hid, { ...base, type, occurredAt: at(daysAgo, 12), amountMinor: soum * 100, currency: a.currency, accountId: a.id, memberId: member.id, note, debtId: debt.id, debtDeltaMinor: externalDelta(debt, type, soum * 100) });
+    const charge = (debt: DebtRow, daysAgo: number, category: string, soum: number, note = '') => {
+      const c = l.categories.find((x) => x.name === category)!;
+      insertTx(hid, { ...base, type: 'debt_charge', occurredAt: at(daysAgo, 18), amountMinor: soum * 100, currency: debt.currency, accountId: null, categoryId: c.id, memberId: me.id, note, debtId: debt.id, debtDeltaMinor: externalDelta(debt, 'debt_charge', soum * 100, c.kind) });
+    };
+
+    const aziz = addCounterparty(hid, { name: 'Aziz aka', kind: 'person', phone: '+998901234567' });
+    const sherzod = addCounterparty(hid, { name: 'Sherzod', kind: 'person', phone: null });
+    const baraka = addCounterparty(hid, { name: 'Baraka doʻkoni', kind: 'shop', phone: null, note: 'mahalla doʻkoni' });
+    const bank = addCounterparty(hid, { name: 'Hamkorbank', kind: 'bank', phone: null });
+    const malika = addCounterparty(hid, { name: 'Malika opa', kind: 'person', phone: null });
+
+    const azizDebt = addDebt(hid, { kind: 'external', direction: 'lent', counterpartyId: aziz.id, memberId: me.id, currency: 'UZS', title: 'Uy taʼmiri uchun', openedOn: dayStr(-20), dueOn: dayStr(2) });
+    move(azizDebt, 'debt_out', 20, humo, 2_000_000);
+    move(azizDebt, 'debt_in', 6, cash, 500_000, me, 'birinchi qismi');
+
+    const sherzodDebt = addDebt(hid, { kind: 'external', direction: 'lent', counterpartyId: sherzod.id, memberId: me.id, currency: 'USD', openedOn: dayStr(-30), dueOn: dayStr(-8) });
+    move(sherzodDebt, 'debt_out', 30, dollars, 300);
+
+    const barakaDebt = addDebt(hid, { kind: 'external', direction: 'borrowed', counterpartyId: baraka.id, memberId: me.id, currency: 'UZS', title: 'Nasiya daftari', openedOn: dayStr(-14) });
+    charge(barakaDebt, 12, 'Oziq-ovqat', 350_000, 'un, yogʻ');
+    charge(barakaDebt, 4, 'Uy-roʻzgʻor', 120_000);
+    move(barakaDebt, 'debt_out', 1, cash, 200_000);
+
+    const loan = addDebt(hid, { kind: 'external', direction: 'borrowed', counterpartyId: bank.id, memberId: jasur.id, currency: 'UZS', title: 'Isteʼmol krediti', openedOn: dayStr(-40), dueOn: dayStr(330), planAmountMinor: 145_000_000, planDay: 15 });
+    move(loan, 'debt_in', 40, uzcard, 15_000_000, jasur);
+    move(loan, 'debt_out', 25, uzcard, 1_450_000, jasur, 'oylik toʻlov');
+
+    const malikaDebt = addDebt(hid, { kind: 'external', direction: 'lent', counterpartyId: malika.id, memberId: me.id, currency: 'UZS', openedOn: dayStr(-35), closed: true });
+    move(malikaDebt, 'debt_out', 35, cash, 300_000);
+    move(malikaDebt, 'debt_in', 15, cash, 300_000);
+
+    // Jasur lent me 300 000 soʻm (card to card): awaiting my confirmation.
+    const pair = internalDebtFor(hid, me.id, jasur.id, 'UZS');
+    const jasurLoan = insertTx(hid, {
+      ...base, type: 'transfer', occurredAt: at(4, 19), amountMinor: 30_000_000, currency: 'UZS', accountId: uzcard.id, toAccountId: humo.id, toAmountMinor: 30_000_000, toCurrency: 'UZS',
+      memberId: jasur.id, createdBy: jasur.id, note: 'qarzga', debtId: pair.id, debtDeltaMinor: internalDelta(pair, jasur.id, 30_000_000), confirmStatus: 'pending', confirmMemberId: me.id,
+    });
+    l.internalModes.set(jasurLoan.id, 'lend');
+    // I paid for Onam's medicine: she owes me (virtual member, no confirmation).
+    const onamPair = internalDebtFor(hid, me.id, onam.id, 'UZS');
+    const medicine = insertTx(hid, {
+      ...base, type: 'expense', occurredAt: at(3, 10), amountMinor: 18_000_000, currency: 'UZS', accountId: cash.id, categoryId: cat('Salomatlik'), memberId: onam.id,
+      note: 'Onamning dorilari', debtId: onamPair.id, debtDeltaMinor: internalDelta(onamPair, me.id, 18_000_000),
+    });
+    l.internalModes.set(medicine.id, 'lend');
+    // Household money I sent to Jasur: he rejected it (wrong card).
+    insertTx(hid, {
+      ...base, type: 'transfer', occurredAt: at(2, 9), amountMinor: 25_000_000, currency: 'UZS', accountId: humo.id, toAccountId: uzcard.id, toAmountMinor: 25_000_000, toCurrency: 'UZS',
+      memberId: me.id, purpose: 'household', note: 'roʻzgʻorga', confirmStatus: 'rejected', confirmMemberId: jasur.id,
+    });
+    // Card-to-card with a fee.
+    const feeTransfer = insertTx(hid, { ...base, type: 'transfer', occurredAt: at(5, 14), amountMinor: 100_000_000, currency: 'UZS', accountId: humo.id, toAccountId: shared.id, toAmountMinor: 100_000_000, toCurrency: 'UZS', memberId: me.id, purpose: 'household' });
+    insertTx(hid, { ...base, type: 'expense', occurredAt: feeTransfer.occurredAt, amountMinor: 500_000, currency: 'UZS', accountId: humo.id, categoryId: l.categories.find((c) => c.systemKey === 'fees')!.id, memberId: me.id, relatedId: feeTransfer.id });
+
     l.invites.push({ id: id(), role: 'viewer', memberId: null, expiresAt: new Date(now + 2 * 864e5).toISOString(), maxUses: 1, usedCount: 0, createdAt: nowIso(), revoked: false });
   }
 
@@ -406,16 +570,36 @@ export function createMockFetch(options: MockOptions = {}) {
     occurredAt?: unknown;
     memberId?: unknown;
     note?: unknown;
+    debtId?: unknown;
+    internalDebt?: unknown;
+    purpose?: unknown;
+  };
+  type Checked = Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | 'source' | 'createdBy' | 'relatedId' | 'confirmStatus' | 'confirmMemberId'> & {
+    /** Who would have to confirm a transaction like this one (null: nobody). */
+    confirmCandidate: number | null;
+    /** Its link to an internal debt, if any. */
+    internalMode: InternalMode | null;
   };
 
-  function checkTx(h: S['HouseholdDetail'], draft: TxDraft, original: S['Transaction'] | null): Response | Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | 'source' | 'createdBy'> {
+  const DEBT_TYPES: readonly S['TransactionType'][] = ['debt_out', 'debt_in', 'debt_charge', 'debt_opening'];
+  const NO_ACCOUNT: readonly S['TransactionType'][] = ['debt_charge', 'debt_opening'];
+  const PURPOSES = ['household', 'allowance', 'gift', 'other'];
+
+  function checkTx(h: S['HouseholdDetail'], draft: TxDraft, original: S['Transaction'] | null): Response | Checked {
     const l = ledgerOf(h.id);
-    const balanceEntry = draft.type === 'opening' || draft.type === 'adjustment';
+    const type = draft.type;
+    const balanceEntry = type === 'opening' || type === 'adjustment';
     if (!isInt(draft.amountMinor) || (balanceEntry ? draft.amountMinor === 0 : draft.amountMinor < 1)) return invalid('amountMinor');
-    if (Math.abs(draft.amountMinor) > LIMITS.txAmount) return outOfRange('amountMinor');
-    const account = l.accounts.find((a) => a.id === draft.accountId);
-    if (!account) return invalid('accountId', 'unknown');
-    if (account.archived && account.id !== original?.accountId) return error(422, 'archived', 'Hisob arxivlangan');
+    const amount = draft.amountMinor;
+    if (Math.abs(amount) > LIMITS.txAmount) return outOfRange('amountMinor');
+    let account: S['Account'] | undefined;
+    if (NO_ACCOUNT.includes(type)) {
+      if (draft.accountId !== undefined && draft.accountId !== null) return invalid('accountId', 'not_allowed');
+    } else {
+      account = l.accounts.find((a) => a.id === draft.accountId);
+      if (!account) return invalid('accountId', 'unknown');
+      if (account.archived && account.id !== original?.accountId) return error(422, 'archived', 'Hisob arxivlangan');
+    }
     const occurredAt = draft.occurredAt === undefined ? nowIso() : draft.occurredAt;
     if (!isStr(occurredAt) || Number.isNaN(Date.parse(occurredAt))) return invalid('occurredAt');
     if (Date.parse(occurredAt) > clock().getTime() + 864e5) return invalid('occurredAt', 'future');
@@ -423,18 +607,27 @@ export function createMockFetch(options: MockOptions = {}) {
     if (!h.members.some((m) => m.id === memberId) && memberId !== original?.memberId) return invalid('memberId', 'unknown');
     const note = draft.note === undefined ? '' : draft.note;
     if (!isStr(note) || note.length > 500) return invalid('note');
+    const realOther = (mid: number | null | undefined) => {
+      const m = h.members.find((x) => x.id === mid);
+      return m && !m.isVirtual && m.id !== h.myMemberId ? m.id : null;
+    };
 
     let categoryId: number | null = null;
+    let category: S['Category'] | undefined;
     let toAccountId: number | null = null;
     let toAmountMinor: number | null = null;
     let toCurrency: string | null = null;
-    if (draft.type === 'expense' || draft.type === 'income') {
-      const category = l.categories.find((c) => c.id === draft.categoryId);
-      if (!category || category.kind !== draft.type) return invalid('categoryId');
+    let currency = account?.currency ?? '';
+    let to: S['Account'] | undefined;
+    if (type === 'expense' || type === 'income' || type === 'debt_charge') {
+      category = l.categories.find((c) => c.id === draft.categoryId);
+      if (!category || (type !== 'debt_charge' && category.kind !== type)) return invalid('categoryId');
       if (category.archived && category.id !== original?.categoryId) return error(422, 'archived', 'Toifa arxivlangan');
       categoryId = category.id;
-    } else if (draft.type === 'transfer') {
-      const to = l.accounts.find((a) => a.id === draft.toAccountId);
+    } else if (type === 'debt_opening') {
+      if (draft.categoryId !== undefined && draft.categoryId !== null) return invalid('categoryId', 'not_allowed');
+    } else if (type === 'transfer' && account) {
+      to = l.accounts.find((a) => a.id === draft.toAccountId);
       if (!to || to.id === account.id) return invalid('toAccountId');
       if (to.archived && to.id !== original?.toAccountId) return error(422, 'archived', 'Hisob arxivlangan');
       toAccountId = to.id;
@@ -443,22 +636,88 @@ export function createMockFetch(options: MockOptions = {}) {
         if (!isInt(draft.toAmountMinor) || draft.toAmountMinor < 1) return error(422, 'currency_mismatch', 'Valyutalar har xil');
         toAmountMinor = draft.toAmountMinor;
       } else {
-        if (draft.toAmountMinor !== undefined && draft.toAmountMinor !== draft.amountMinor) return invalid('toAmountMinor');
-        toAmountMinor = draft.amountMinor;
+        if (draft.toAmountMinor !== undefined && draft.toAmountMinor !== amount) return invalid('toAmountMinor');
+        toAmountMinor = amount;
       }
     }
+
+    let debtId: number | null = null;
+    let debtDeltaMinor: number | null = null;
+    let confirmCandidate: number | null = null;
+    let internalMode: InternalMode | null = null;
+    let purpose: S['Transaction']['purpose'] = original?.purpose ?? null;
+
+    if (DEBT_TYPES.includes(type)) {
+      if (draft.internalDebt !== undefined) return invalid('internalDebt', 'not_allowed');
+      // Editing may move a movement to another external debt (`debtId`).
+      const wanted = draft.debtId !== undefined ? draft.debtId : original ? original.debtId : undefined;
+      const debt = l.debts.find((d) => d.id === wanted && d.kind === 'external');
+      if (!debt) return invalid('debtId', 'unknown');
+      if (debt.closed) return error(422, 'archived', 'Qarz yopilgan');
+      if (account && account.currency !== debt.currency) return error(422, 'currency_mismatch', 'Qarz valyutasi boshqa');
+      currency = debt.currency;
+      debtId = debt.id;
+      debtDeltaMinor = externalDelta(debt, type, amount, category?.kind);
+      if (debtBalance(h.id, debt.id, original?.id) + debtDeltaMinor < 0) return outOfRange('amountMinor');
+    } else {
+      if (draft.debtId !== undefined) return invalid('debtId', 'not_allowed');
+      // undefined: keep the link it has (recalculated below for the new accounts, member and amount);
+      // null: unlink; lend / repay: link.
+      const mode = draft.internalDebt === undefined ? (original ? (l.internalModes.get(original.id) ?? null) : null) : draft.internalDebt;
+      if (mode !== null && mode !== 'lend' && mode !== 'repay') return invalid('internalDebt');
+      if (mode !== null && type === 'transfer' && account && to) {
+        const fromOwner = account.ownerMemberId;
+        const toOwner = to.ownerMemberId;
+        if (fromOwner === null || toOwner === null || fromOwner === toOwner) return invalid('internalDebt', 'owners');
+        if (account.currency !== to.currency) return invalid('internalDebt', 'currency');
+        const pair = internalDebtFor(h.id, fromOwner, toOwner, account.currency);
+        debtId = pair.id;
+        // lend: the receiver owes the sender more; repay: the sender owes the receiver less.
+        debtDeltaMinor = mode === 'lend' ? internalDelta(pair, fromOwner, amount) : internalDelta(pair, toOwner, -amount);
+        confirmCandidate = realOther(toOwner) ?? realOther(fromOwner);
+        internalMode = mode;
+      } else if (mode !== null && type === 'expense' && account) {
+        if (mode !== 'lend') return invalid('internalDebt');
+        const owner = account.ownerMemberId;
+        if (owner === null || owner === memberId) return invalid('internalDebt', 'member');
+        const pair = internalDebtFor(h.id, owner, memberId as number, account.currency);
+        debtId = pair.id;
+        debtDeltaMinor = internalDelta(pair, owner, amount);
+        confirmCandidate = realOther(memberId as number);
+        internalMode = mode;
+      } else if (mode !== null) {
+        return invalid('internalDebt');
+      }
+    }
+
+    if (type === 'transfer' && to) {
+      if (draft.purpose === null) purpose = null;
+      else if (draft.purpose !== undefined) {
+        if (!isStr(draft.purpose) || !PURPOSES.includes(draft.purpose)) return invalid('purpose');
+        purpose = draft.purpose as S['Transaction']['purpose'];
+      }
+      confirmCandidate ??= realOther(to.ownerMemberId);
+    } else if (draft.purpose !== undefined && draft.purpose !== null) {
+      return invalid('purpose', 'transfer_only');
+    }
+
     return {
-      type: draft.type,
+      type,
       occurredAt: new Date(occurredAt).toISOString(),
-      amountMinor: draft.amountMinor,
-      currency: account.currency,
-      accountId: account.id,
+      amountMinor: amount,
+      currency,
+      accountId: account?.id ?? null,
       toAccountId,
       toAmountMinor,
       toCurrency,
       categoryId,
       memberId: memberId as number,
       note,
+      debtId,
+      debtDeltaMinor,
+      purpose,
+      confirmCandidate,
+      internalMode,
     };
   }
 
@@ -715,6 +974,10 @@ export function createMockFetch(options: MockOptions = {}) {
       const accountId = q.has('accountId') ? Number(q.get('accountId')) : null;
       const categoryId = q.has('categoryId') ? Number(q.get('categoryId')) : null;
       const memberId = q.has('memberId') ? Number(q.get('memberId')) : null;
+      const debtId = q.has('debtId') ? Number(q.get('debtId')) : null;
+      const awaitingMe = q.get('awaitingMe') === 'true';
+      const rejectedMine = q.get('rejectedMine') === 'true';
+      const relatedId = q.has('relatedId') ? Number(q.get('relatedId')) : null;
       const text = q.get('q')?.toLowerCase() ?? '';
       const categoryIds = categoryId === null ? null : new Set([categoryId, ...l.categories.filter((c) => c.parentId === categoryId).map((c) => c.id)]);
       let items = sortedTxs(hid).filter(
@@ -725,6 +988,10 @@ export function createMockFetch(options: MockOptions = {}) {
           (accountId === null || tx.accountId === accountId || tx.toAccountId === accountId) &&
           (categoryIds === null || (tx.categoryId !== null && categoryIds.has(tx.categoryId))) &&
           (memberId === null || tx.memberId === memberId) &&
+          (debtId === null || tx.debtId === debtId) &&
+          (!awaitingMe || (tx.confirmStatus === 'pending' && tx.confirmMemberId === h.myMemberId)) &&
+          (!rejectedMine || (tx.confirmStatus === 'rejected' && tx.createdBy === h.myMemberId)) &&
+          (relatedId === null || tx.relatedId === relatedId) &&
           (!text || tx.note.toLowerCase().includes(text)),
       );
       const cursor = q.get('cursor');
@@ -741,7 +1008,8 @@ export function createMockFetch(options: MockOptions = {}) {
     if (rest === '/transactions' && method === 'POST') {
       const denied = need('tx.write');
       if (denied) return denied;
-      if (body.type !== 'expense' && body.type !== 'income' && body.type !== 'transfer') return invalid('type');
+      const creatable = ['expense', 'income', 'transfer', 'debt_out', 'debt_in', 'debt_charge', 'debt_opening'];
+      if (!isStr(body.type) || !creatable.includes(body.type)) return invalid('type');
       const clientId = isStr(body.clientId) ? body.clientId : null;
       if (clientId !== null) {
         const existing = l.clientIds.get(clientId);
@@ -753,19 +1021,45 @@ export function createMockFetch(options: MockOptions = {}) {
           const same =
             found.type === body.type &&
             found.amountMinor === body.amountMinor &&
-            found.accountId === body.accountId &&
+            found.accountId === (body.accountId ?? null) &&
             (found.categoryId ?? undefined) === body.categoryId &&
+            (found.type.startsWith('debt_') ? found.debtId === body.debtId : true) &&
             sameTo;
           return same ? json(200, found) : error(409, 'conflict', 'clientId boshqa amalga tegishli');
         }
       }
+      if (body.type !== 'transfer' && body.feeMinor !== undefined) return invalid('feeMinor', 'transfer_only');
+      if (body.feeMinor !== undefined && (!isInt(body.feeMinor) || body.feeMinor < 1 || body.feeMinor > LIMITS.txAmount)) return invalid('feeMinor');
       const checked = checkTx(h, body as TxDraft, null);
       if (checked instanceof Response) return checked;
-      const balanceError = checkBalances(hid, checked, null);
+      const { confirmCandidate, internalMode, ...fields } = checked;
+      const fee = isInt(body.feeMinor) ? { type: 'expense' as const, amountMinor: body.feeMinor, accountId: fields.accountId, toAccountId: null, toAmountMinor: null } : null;
+      const balanceError = checkBalances(hid, fields, null, fee ? [fee] : []);
       if (balanceError) return balanceError;
-      const tx = insertTx(hid, { ...checked, source: 'app', createdBy: h.myMemberId });
+      const tx = insertTx(hid, {
+        ...fields,
+        source: 'app',
+        createdBy: h.myMemberId,
+        confirmStatus: confirmCandidate === null ? 'none' : 'pending',
+        confirmMemberId: confirmCandidate,
+      });
+      if (internalMode) l.internalModes.set(tx.id, internalMode);
+      if (fee) {
+        const feeCategory = l.categories.find((c) => c.systemKey === 'fees') ?? l.categories.find((c) => c.kind === 'expense')!;
+        insertTx(hid, { ...fee, occurredAt: tx.occurredAt, currency: tx.currency, toCurrency: null, categoryId: feeCategory.id, memberId: tx.memberId, note: '', source: 'app', createdBy: h.myMemberId, relatedId: tx.id });
+      }
       if (clientId !== null) l.clientIds.set(clientId, tx.id);
       return json(201, tx);
+    }
+    if ((m = /^\/transactions\/(\d+)\/confirm$/.exec(rest)) && method === 'POST') {
+      const tx = l.txs.find((x) => x.id === Number(m![1]));
+      if (!tx) return notFound();
+      if (typeof body.accept !== 'boolean') return invalid('accept');
+      if (tx.confirmMemberId !== h.myMemberId) return forbidden();
+      if (tx.confirmStatus !== 'pending') return error(409, 'conflict', 'Allaqachon hal qilingan');
+      tx.confirmStatus = body.accept ? 'confirmed' : 'rejected';
+      tx.updatedAt = nowIso();
+      return json(200, tx);
     }
     if ((m = /^\/transactions\/(\d+)$/.exec(rest))) {
       const tx = l.txs.find((x) => x.id === Number(m![1]));
@@ -774,7 +1068,9 @@ export function createMockFetch(options: MockOptions = {}) {
       const denied = need('tx.write') ?? (tx.type === 'opening' || tx.type === 'adjustment' ? need('ledger.manage') : null);
       if (denied) return denied;
       if (method === 'DELETE') {
-        l.txs = l.txs.filter((x) => x.id !== tx.id);
+        // A transfer's fee goes with it.
+        l.txs = l.txs.filter((x) => x.id !== tx.id && x.relatedId !== tx.id);
+        l.internalModes.delete(tx.id);
         return json(204, undefined);
       }
       if (method === 'PATCH') {
@@ -783,7 +1079,12 @@ export function createMockFetch(options: MockOptions = {}) {
           const extra = Object.keys(body).filter((k) => !['amountMinor', 'occurredAt', 'note'].includes(k));
           if (extra.length > 0) return invalid(extra[0]!, 'not_editable');
         }
+        if (NO_ACCOUNT.includes(tx.type) && body.accountId !== undefined) return invalid('accountId', 'not_allowed');
         const merged: TxDraft = {
+          // Absent: keep (purpose, loan link, debt); null clears the purpose or unlinks the loan.
+          purpose: body.purpose,
+          internalDebt: body.internalDebt,
+          debtId: body.debtId,
           type: tx.type,
           amountMinor: body.amountMinor ?? tx.amountMinor,
           accountId: body.accountId ?? tx.accountId,
@@ -802,6 +1103,10 @@ export function createMockFetch(options: MockOptions = {}) {
           // A cross-currency destination whose currency changed: the old arrived amount means nothing.
           else if (from && to && to.currency !== tx.toCurrency) merged.toAmountMinor = undefined;
         }
+        // The fee moves with the source account, so it cannot go to another currency.
+        const fee = tx.type === 'transfer' ? l.txs.find((x) => x.relatedId === tx.id) : undefined;
+        const newSource = l.accounts.find((a) => a.id === merged.accountId);
+        if (fee && newSource && newSource.currency !== fee.currency) return invalid('accountId', 'fee_currency');
         // Moved to an account in another currency: the amount does not convert by itself.
         const movedTo = l.accounts.find((a) => a.id === merged.accountId);
         if (movedTo && movedTo.currency !== tx.currency && body.amountMinor === undefined) {
@@ -809,10 +1114,202 @@ export function createMockFetch(options: MockOptions = {}) {
         }
         const checked = checkTx(h, merged, tx);
         if (checked instanceof Response) return checked;
-        const balanceError = checkBalances(hid, checked, tx);
+        const { confirmCandidate, internalMode, ...fields } = checked;
+        const balanceError = checkBalances(hid, fields, tx);
         if (balanceError) return balanceError;
-        Object.assign(tx, checked, { updatedAt: nowIso() });
+        // Amount, account or debt (the loan link included) changed: the other side has to confirm again.
+        const linkChanged = fields.debtId !== tx.debtId || internalMode !== (l.internalModes.get(tx.id) ?? null);
+        const material =
+          fields.amountMinor !== tx.amountMinor || fields.accountId !== tx.accountId || fields.toAccountId !== tx.toAccountId || fields.toAmountMinor !== tx.toAmountMinor || linkChanged;
+        let { confirmStatus, confirmMemberId } = tx;
+        if (material && confirmCandidate === null) {
+          // Nobody left to ask (e.g. the loan to a member who uses the app was unlinked from an expense).
+          if (confirmStatus !== 'none') [confirmStatus, confirmMemberId] = ['none', null];
+        } else if (material && (confirmStatus !== 'none' || linkChanged)) {
+          [confirmStatus, confirmMemberId] = ['pending', confirmCandidate];
+        }
+        if (internalMode) l.internalModes.set(tx.id, internalMode);
+        else l.internalModes.delete(tx.id);
+        Object.assign(tx, fields, { confirmStatus, confirmMemberId, updatedAt: nowIso() });
+        if (fee && fee.accountId !== tx.accountId) Object.assign(fee, { accountId: tx.accountId, updatedAt: nowIso() });
         return json(200, tx);
+      }
+    }
+
+    // Counterparties
+    const checkCounterparty = (input: Body, partial: boolean): Response | Partial<S['Counterparty']> => {
+      const out: Partial<S['Counterparty']> = {};
+      if (input.name !== undefined || !partial) {
+        const name = isStr(input.name) ? input.name.trim() : '';
+        if (!name || name.length > 80) return invalid('name');
+        out.name = name;
+      }
+      if (input.kind !== undefined) {
+        if (input.kind !== 'person' && input.kind !== 'shop' && input.kind !== 'bank' && input.kind !== 'other') return invalid('kind');
+        out.kind = input.kind;
+      } else if (!partial) out.kind = 'person';
+      if (input.phone !== undefined) {
+        if (input.phone !== null && (!isStr(input.phone) || !/^\+?[0-9]{7,15}$/.test(input.phone))) return invalid('phone');
+        out.phone = input.phone;
+      } else if (!partial) out.phone = null;
+      if (input.note !== undefined) {
+        if (!isStr(input.note) || input.note.length > 300) return invalid('note');
+        out.note = input.note;
+      } else if (!partial) out.note = '';
+      return out;
+    };
+    if (rest === '/counterparties' && method === 'GET') {
+      const includeArchived = url.searchParams.get('includeArchived') === 'true';
+      const list = l.counterparties.filter((c) => includeArchived || !c.archived).sort((a, b) => a.name.localeCompare(b.name));
+      return json(200, { items: list });
+    }
+    if (rest === '/counterparties' && method === 'POST') {
+      const denied = need('tx.write');
+      if (denied) return denied;
+      if (l.counterparties.length >= LIMITS.counterparties) return limitReached('counterparties');
+      const checked = checkCounterparty(body, false);
+      if (checked instanceof Response) return checked;
+      return json(201, addCounterparty(hid, checked as S['Counterparty']));
+    }
+    if ((m = /^\/counterparties\/(\d+)$/.exec(rest)) && method === 'PATCH') {
+      const c = l.counterparties.find((x) => x.id === Number(m![1]));
+      if (!c) return notFound();
+      const denied = need('tx.write');
+      if (denied) return denied;
+      const checked = checkCounterparty(body, true);
+      if (checked instanceof Response) return checked;
+      if (body.archived !== undefined && typeof body.archived !== 'boolean') return invalid('archived');
+      Object.assign(c, checked);
+      if (typeof body.archived === 'boolean') c.archived = body.archived;
+      return json(200, c);
+    }
+
+    // Debts
+    if (rest === '/debts' && method === 'GET') {
+      const st = url.searchParams.get('state') ?? 'open';
+      if (st !== 'open' && st !== 'closed' && st !== 'all') return invalid('state');
+      const list = l.debts.filter((d) => st === 'all' || (st === 'closed') === d.closed);
+      return json(200, { items: list.map((d) => toDebt(hid, d)) });
+    }
+    if (rest === '/debts' && method === 'POST') {
+      const denied = need('tx.write');
+      if (denied) return denied;
+      const debtClientId = isStr(body.clientId) ? body.clientId : null;
+      const known = debtClientId !== null ? l.debts.find((d) => d.id === l.debtClientIds.get(debtClientId)) : undefined;
+      if (known) return json(200, toDebt(hid, known));
+      if (l.debts.length >= LIMITS.debts) return limitReached('debts');
+      if (body.direction !== 'lent' && body.direction !== 'borrowed') return invalid('direction');
+      const hasId = body.counterpartyId !== undefined;
+      const hasNew = body.counterparty !== undefined;
+      if (hasId === hasNew) return invalid('counterparty', 'exactly_one');
+      let counterparty: S['Counterparty'] | undefined;
+      let newCounterparty: Partial<S['Counterparty']> | null = null;
+      if (hasId) {
+        counterparty = l.counterparties.find((c) => c.id === body.counterpartyId);
+        if (!counterparty) return invalid('counterpartyId', 'unknown');
+        if (counterparty.archived) return error(422, 'archived', 'Kontragent arxivlangan');
+      } else {
+        if (l.counterparties.length >= LIMITS.counterparties) return limitReached('counterparties');
+        const checked = checkCounterparty((body.counterparty ?? {}) as Body, false);
+        if (checked instanceof Response) return checked;
+        newCounterparty = checked;
+      }
+      const memberId = body.memberId === undefined ? h.myMemberId : body.memberId;
+      if (!h.members.some((x) => x.id === memberId)) return invalid('memberId');
+      if (body.title !== undefined && (!isStr(body.title) || body.title.length > 120)) return invalid('title');
+      if (body.openedOn !== undefined && !isDate(body.openedOn)) return invalid('openedOn');
+      if (body.dueOn !== undefined && !isDate(body.dueOn)) return invalid('dueOn');
+      const planGiven = body.planAmountMinor !== undefined || body.planDay !== undefined;
+      if (planGiven) {
+        if (!isInt(body.planAmountMinor) || body.planAmountMinor < 1) return invalid('planAmountMinor');
+        if (!isInt(body.planDay) || body.planDay < 1 || body.planDay > 28) return invalid('planDay');
+      }
+      const initial = body.initial as Body | undefined;
+      let initialAccount: S['Account'] | undefined;
+      if (initial !== undefined) {
+        if (!isInt(initial.amountMinor) || initial.amountMinor < 1) return invalid('initial.amountMinor');
+        if (initial.amountMinor > LIMITS.txAmount) return outOfRange('initial.amountMinor');
+        // Without an account: an old debt, recorded as a debt_opening (no money moves).
+        if (initial.accountId !== undefined) {
+          initialAccount = l.accounts.find((a) => a.id === initial.accountId);
+          if (!initialAccount) return invalid('initial.accountId');
+          if (initialAccount.archived) return error(422, 'archived', 'Hisob arxivlangan');
+        }
+        if (initial.occurredAt !== undefined && (!isStr(initial.occurredAt) || Number.isNaN(Date.parse(initial.occurredAt)))) return invalid('initial.occurredAt');
+        if (initial.note !== undefined && (!isStr(initial.note) || initial.note.length > 500)) return invalid('initial.note');
+      }
+      const currency = body.currency ?? initialAccount?.currency ?? h.baseCurrency;
+      if (!isStr(currency) || !/^[A-Z]{3}$/.test(currency)) return invalid('currency');
+      if (initialAccount && initialAccount.currency !== currency) return error(422, 'currency_mismatch', 'Hisob valyutasi boshqa');
+      const type = body.direction === 'lent' ? ('debt_out' as const) : ('debt_in' as const);
+      if (initialAccount && initial) {
+        const balanceError = checkBalances(hid, { type, amountMinor: initial.amountMinor as number, accountId: initialAccount.id, toAccountId: null, toAmountMinor: null }, null);
+        if (balanceError) return balanceError;
+      }
+      counterparty ??= addCounterparty(hid, newCounterparty as S['Counterparty']);
+      const debt = addDebt(hid, {
+        kind: 'external',
+        direction: body.direction,
+        counterpartyId: counterparty.id,
+        memberId: memberId as number,
+        currency,
+        title: isStr(body.title) ? body.title : '',
+        openedOn: isStr(body.openedOn) ? body.openedOn : nowIso().slice(0, 10),
+        dueOn: isStr(body.dueOn) ? body.dueOn : null,
+        planAmountMinor: planGiven ? (body.planAmountMinor as number) : null,
+        planDay: planGiven ? (body.planDay as number) : null,
+      });
+      if (initial) {
+        const amountMinor = initial.amountMinor as number;
+        insertTx(hid, {
+          type: initialAccount ? type : 'debt_opening',
+          occurredAt: isStr(initial.occurredAt) ? new Date(initial.occurredAt).toISOString() : nowIso(),
+          amountMinor,
+          currency,
+          accountId: initialAccount?.id ?? null,
+          toAccountId: null,
+          toAmountMinor: null,
+          toCurrency: null,
+          categoryId: null,
+          memberId: memberId as number,
+          note: isStr(initial.note) ? initial.note : '',
+          source: 'app',
+          createdBy: h.myMemberId,
+          debtId: debt.id,
+          debtDeltaMinor: amountMinor,
+        });
+      }
+      if (debtClientId !== null) l.debtClientIds.set(debtClientId, debt.id);
+      return json(201, toDebt(hid, debt));
+    }
+    if ((m = /^\/debts\/(\d+)$/.exec(rest))) {
+      const debt = l.debts.find((d) => d.id === Number(m![1]));
+      if (!debt) return notFound();
+      if (method === 'GET') return json(200, toDebt(hid, debt));
+      if (method === 'PATCH') {
+        const denied = need('tx.write');
+        if (denied) return denied;
+        if (debt.kind !== 'external') return invalid('id', 'internal');
+        if (Object.keys(body).length === 0) return invalid('body', 'empty');
+        if (body.title !== undefined && (!isStr(body.title) || body.title.length > 120)) return invalid('title');
+        if (body.memberId !== undefined && !h.members.some((x) => x.id === body.memberId)) return invalid('memberId');
+        if (body.dueOn !== undefined && body.dueOn !== null && !isDate(body.dueOn)) return invalid('dueOn');
+        const planAmount = body.planAmountMinor;
+        const planDay = body.planDay;
+        if ((planAmount === undefined) !== (planDay === undefined) || (planAmount === null) !== (planDay === null)) return invalid('planDay', 'together');
+        if (planAmount !== undefined && planAmount !== null && (!isInt(planAmount) || planAmount < 1)) return invalid('planAmountMinor');
+        if (planDay !== undefined && planDay !== null && (!isInt(planDay) || planDay < 1 || planDay > 28)) return invalid('planDay');
+        if (body.closed !== undefined && typeof body.closed !== 'boolean') return invalid('closed');
+        if (body.closed === true && debtBalance(hid, debt.id) !== 0) return invalid('closed', 'not_settled');
+        if (isStr(body.title)) debt.title = body.title;
+        if (isInt(body.memberId)) debt.memberId = body.memberId;
+        if (body.dueOn !== undefined) debt.dueOn = body.dueOn;
+        if (planAmount !== undefined) {
+          debt.planAmountMinor = planAmount;
+          debt.planDay = planDay as number | null;
+        }
+        if (typeof body.closed === 'boolean') debt.closed = body.closed;
+        return json(200, toDebt(hid, debt));
       }
     }
 
@@ -820,14 +1317,19 @@ export function createMockFetch(options: MockOptions = {}) {
       const from = url.searchParams.get('from');
       const to = url.searchParams.get('to');
       if (!from || !to || Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return invalid('from');
-      const inRange = l.txs.filter(
-        (tx) => (tx.type === 'expense' || tx.type === 'income') && Date.parse(tx.occurredAt) >= Date.parse(from) && Date.parse(tx.occurredAt) < Date.parse(to),
-      );
+      // Expense and income, plus debt_charge under its category's kind (contract header).
+      const kindOf = (tx: S['Transaction']): S['CategoryKind'] | null =>
+        tx.type === 'expense' || tx.type === 'income'
+          ? tx.type
+          : tx.type === 'debt_charge'
+            ? (l.categories.find((c) => c.id === tx.categoryId)?.kind ?? null)
+            : null;
+      const inRange = l.txs.filter((tx) => kindOf(tx) !== null && Date.parse(tx.occurredAt) >= Date.parse(from) && Date.parse(tx.occurredAt) < Date.parse(to));
       const totals = new Map<string, { currency: string; expenseMinor: number; incomeMinor: number }>();
       const byCategory = new Map<string, { categoryId: number; kind: S['CategoryKind']; currency: string; amountMinor: number; count: number }>();
       const byMember = new Map<string, { memberId: number; currency: string; expenseMinor: number; incomeMinor: number }>();
       for (const tx of inRange) {
-        const kind = tx.type as S['CategoryKind'];
+        const kind = kindOf(tx)!;
         const total = totals.get(tx.currency) ?? { currency: tx.currency, expenseMinor: 0, incomeMinor: 0 };
         if (kind === 'expense') total.expenseMinor += tx.amountMinor;
         else total.incomeMinor += tx.amountMinor;

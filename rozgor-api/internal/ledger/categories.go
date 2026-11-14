@@ -87,7 +87,7 @@ func checkParent(parent db.Category, kind string) error {
 	case parent.Kind != kind:
 		return access.Invalid("parentId", ReasonKindMismatch)
 	case parent.ArchivedAt != nil:
-		return access.ErrArchived
+		return access.Archived("parentId")
 	}
 	return nil
 }
@@ -237,7 +237,7 @@ func (s *Service) UpdateCategory(ctx context.Context, userID, householdID, id in
 				return access.ErrConflict // re-parented by someone else between the read and the lock
 			}
 			if parent.ArchivedAt != nil {
-				return access.ErrArchived
+				return access.Archived("parentId")
 			}
 		}
 		c, err := tx.UpdateCategory(ctx, next)

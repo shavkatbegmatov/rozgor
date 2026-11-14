@@ -89,7 +89,7 @@ func tgUser(u db.User) auth.TelegramUser {
 
 func TestCreateSeedsDefaults(t *testing.T) {
 	h := newHome(t)
-	if n := scalar(t, h.st, "SELECT count(*) FROM categories WHERE household_id = $1", h.id); n != 24 {
+	if n := scalar(t, h.st, "SELECT count(*) FROM categories WHERE household_id = $1", h.id); n != 26 {
 		t.Fatalf("categories: %d", n)
 	}
 	if n := scalar(t, h.st, "SELECT count(*) FROM accounts WHERE household_id = $1 AND name = 'Naqd pul' AND type = 'cash' AND currency = 'UZS' AND owner_member_id IS NOT NULL", h.id); n != 1 {

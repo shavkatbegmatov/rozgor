@@ -88,6 +88,20 @@ func (d *DBData) TeachAlias(ctx context.Context, userID, householdID int64, phra
 	})
 }
 
+// Members lists the active members' display names (as the user, under RLS:
+// another household's members are simply absent).
+func (d *DBData) Members(ctx context.Context, userID, householdID int64) (map[int64]string, error) {
+	out := map[int64]string{}
+	err := d.Store.WithUser(ctx, userID, func(tx *store.Tx) error {
+		rows, err := tx.ListHouseholdMembers(ctx, householdID)
+		for _, r := range rows {
+			out[r.ID] = r.DisplayName
+		}
+		return err
+	})
+	return out, err
+}
+
 func (d *DBData) LastBotAccount(ctx context.Context, userID, householdID, memberID int64) (int64, bool, error) {
 	var id int64
 	found := false
@@ -96,7 +110,10 @@ func (d *DBData) LastBotAccount(ctx context.Context, userID, householdID, member
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		id, found = v, err == nil
+		if v != nil {
+			id = *v
+		}
+		found = err == nil && v != nil
 		return err
 	})
 	return id, found, err

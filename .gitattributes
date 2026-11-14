@@ -1,0 +1,23 @@
+# LF everywhere: the image is built on Linux and the repo is edited on Windows.
+* text=auto eol=lf
+
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+
+# Generated files: collapsed in diffs, excluded from language stats
+rozgor-web/src/api/schema.d.ts linguist-generated=true
+**/package-lock.json linguist-generated=true
+rozgor-api/go.sum linguist-generated=true

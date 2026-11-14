@@ -1,0 +1,15 @@
+{
+  "name": "Roʻzgʻor",
+  "short_name": "Roʻzgʻor",
+  "description": "Oilaviy moliya: xarajatlar, oldi-berdi va kommunal toʻlovlar.",
+  "lang": "uz",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f3ec",
+  "theme_color": "#1f6b58",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

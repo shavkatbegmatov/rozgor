@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="uz">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#151816" media="(prefers-color-scheme: dark)" />
+    <meta name="description" content="Oilaviy moliya: xarajatlar, oldi-berdi va kommunal toʻlovlar." />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/icon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>Roʻzgʻor</title>
+    <style>
+      /* Critical splash styles: painted before the app CSS arrives, identical to <Splash />. */
+      html { background: var(--tg-theme-secondary-bg-color, var(--tg-theme-bg-color, #f6f3ec)); }
+      @media (prefers-color-scheme: dark) {
+        html { background: var(--tg-theme-secondary-bg-color, var(--tg-theme-bg-color, #151816)); }
+      }
+      body { margin: 0; }
+      .splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+      .splash-mark { width: 64px; height: 64px; display: block; }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="splash" aria-hidden="true">
+        <svg class="splash-mark" viewBox="0 0 64 64" role="presentation">
+          <rect width="64" height="64" rx="16" fill="#1f6b58" />
+          <path d="M16 33 32 19l16 14v14a3 3 0 0 1-3 3H19a3 3 0 0 1-3-3V33Z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round" />
+          <path d="M27 50V39h10v11" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round" />
+        </svg>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,105 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useApi } from './ApiContext';
+import { isUnauthorized, unwrap } from './errors';
+import type { HouseholdDetail, Locale, MeResponse, User } from './types';
+
+export const queryKeys = {
+  config: ['config'] as const,
+  me: ['me'] as const,
+  household: (id: number) => ['household', id] as const,
+};
+
+export function useConfig() {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.config,
+    queryFn: async () => unwrap(await client.GET('/api/v1/config')),
+    staleTime: Infinity,
+  });
+}
+
+/** The session gate: `null` means "not signed in" (401), never an error. */
+export function useMe() {
+  const { client } = useApi();
+  return useQuery<MeResponse | null>({
+    queryKey: queryKeys.me,
+    queryFn: async () => {
+      try {
+        return unwrap(await client.GET('/api/v1/me'));
+      } catch (err) {
+        if (isUnauthorized(err)) return null;
+        throw err;
+      }
+    },
+    staleTime: 30_000,
+  });
+}
+
+export function useHousehold(id: number) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.household(id),
+    queryFn: async () =>
+      unwrap(await client.GET('/api/v1/households/{householdId}', { params: { path: { householdId: id } } })),
+    enabled: Number.isSafeInteger(id) && id > 0,
+  });
+}
+
+export interface CreateHouseholdInput {
+  name: string;
+  displayName?: string;
+}
+
+export function useCreateHousehold() {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: CreateHouseholdInput): Promise<HouseholdDetail> =>
+      unwrap(await client.POST('/api/v1/households', { body: input })),
+    onSuccess: async (created) => {
+      queryClient.setQueryData(queryKeys.household(created.id), created);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
+}
+
+export function useUpdateMe() {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (patch: { locale?: Locale; timezone?: string }): Promise<User> =>
+      unwrap(await client.PATCH('/api/v1/me', { body: patch })),
+    onSuccess: (user) => {
+      queryClient.setQueryData<MeResponse | null>(queryKeys.me, (prev) => (prev ? { ...prev, user } : prev));
+    },
+  });
+}
+
+export function useDevLogin() {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { telegramId: number; firstName: string }) =>
+      unwrap(await client.POST('/api/v1/auth/dev', { body })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+  });
+}
+
+export function useLogout() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      // A 401 here means the session is already gone, which is the goal anyway.
+      const result = await api.client.POST('/api/v1/auth/logout');
+      if (!result.response.ok && result.response.status !== 401) unwrap(result);
+    },
+    onSuccess: () => {
+      api.tokens.clear();
+      // Keep the observed `me` query (set to null → session gate shows Login); drop user data.
+      queryClient.setQueryData(queryKeys.me, null);
+      const keep = new Set<unknown>([queryKeys.config[0], queryKeys.me[0]]);
+      queryClient.removeQueries({ predicate: (q) => !keep.has(q.queryKey[0]) });
+    },
+  });
+}

@@ -1,0 +1,141 @@
+// Package testdb gives each test package its own freshly migrated database.
+//
+// Usage in a package:
+//
+//	func TestMain(m *testing.M) { os.Exit(testdb.Run(m, "auth")) }
+//	func TestX(t *testing.T) { st := testdb.Store(t); ... }
+//
+// TEST_DATABASE_URL points at a server where the user may CREATE DATABASE
+// (default: the docker-compose.dev.yml instance). When it is unreachable the
+// DB tests are skipped locally but fail when CI=true.
+package testdb
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/migrations"
+)
+
+// DefaultURL is used when TEST_DATABASE_URL is unset.
+const DefaultURL = "postgres://rozgor:rozgor-dev@127.0.0.1:5439/postgres?sslmode=disable"
+
+// setupLockKey serialises database creation and migration across test
+// processes. It is taken in the admin database: advisory locks are
+// per-database, while the rozgor_app role created by 0001 is cluster-wide.
+const setupLockKey int64 = 0x726f7a74657374
+
+var (
+	shared   *store.Store
+	setupErr error
+)
+
+// URL returns the admin connection URL for tests.
+func URL() string {
+	if u := os.Getenv("TEST_DATABASE_URL"); u != "" {
+		return u
+	}
+	return DefaultURL
+}
+
+// Run creates and migrates a database named after label, runs the tests and
+// drops the database afterwards.
+func Run(m *testing.M, label string) int {
+	name, err := setup(label)
+	if err != nil {
+		setupErr = err
+		fmt.Fprintf(os.Stderr, "testdb: database unavailable: %v\n", err)
+	}
+	code := m.Run()
+	if shared != nil {
+		shared.Close()
+		if err := drop(name); err != nil {
+			fmt.Fprintf(os.Stderr, "testdb: drop %s: %v\n", name, err)
+		}
+	}
+	return code
+}
+
+// Store returns the package database, skipping (or failing in CI) when it is unavailable.
+func Store(t testing.TB) *store.Store {
+	t.Helper()
+	if shared == nil {
+		if os.Getenv("CI") == "true" {
+			t.Fatalf("test database unavailable (CI=true): %v", setupErr)
+		}
+		t.Skipf("test database unavailable: %v", setupErr)
+	}
+	return shared
+}
+
+func setup(label string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	admin, err := pgx.Connect(ctx, URL())
+	if err != nil {
+		return "", err
+	}
+	defer admin.Close(context.Background())
+
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+	name := fmt.Sprintf("rozgor_test_%s_%d_%s", sanitize(label), os.Getpid(), hex.EncodeToString(b[:]))
+
+	if _, err := admin.Exec(ctx, "SELECT pg_advisory_lock($1)", setupLockKey); err != nil {
+		return "", err
+	}
+	defer admin.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", setupLockKey) //nolint:errcheck
+
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
+		return "", fmt.Errorf("create database: %w", err)
+	}
+	u, err := url.Parse(URL())
+	if err != nil {
+		return name, err
+	}
+	u.Path = "/" + name
+	st, err := store.Open(ctx, u.String(), 8)
+	if err != nil {
+		_ = drop(name)
+		return "", err
+	}
+	if _, err := store.Migrate(ctx, st.Pool, migrations.FS); err != nil {
+		st.Close()
+		_ = drop(name)
+		return "", fmt.Errorf("migrate: %w", err)
+	}
+	shared = st
+	return name, nil
+}
+
+func drop(name string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	admin, err := pgx.Connect(ctx, URL())
+	if err != nil {
+		return err
+	}
+	defer admin.Close(context.Background())
+	_, err = admin.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
+	return err
+}
+
+func sanitize(s string) string {
+	var b strings.Builder
+	for _, c := range strings.ToLower(s) {
+		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' {
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}

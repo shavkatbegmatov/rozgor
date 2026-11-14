@@ -1,0 +1,181 @@
+// Package config reads the process configuration from environment variables.
+// Names and defaults follow the table in CLAUDE.md.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Telegram modes.
+const (
+	TelegramWebhook = "webhook"
+	TelegramPolling = "polling"
+	TelegramOff     = "off"
+)
+
+// Config is the full runtime configuration.
+type Config struct {
+	AppEnv        string
+	HTTPAddr      string
+	PublicBaseURL string
+
+	DBHost     string
+	DBPort     int
+	DBName     string
+	DBUser     string
+	DBPassword string
+	DBSSLMode  string
+	DBMaxConns int32
+
+	TelegramBotToken      string
+	TelegramMode          string
+	TelegramWebhookSecret string
+
+	AuthDevLogin      bool
+	SessionTTL        time.Duration
+	TrustProxyHeaders bool
+	LogLevel          slog.Level
+}
+
+// Production reports whether APP_ENV=production.
+func (c Config) Production() bool { return c.AppEnv == "production" }
+
+// DevLoginEnabled is true only in development with AUTH_DEV_LOGIN=true.
+func (c Config) DevLoginEnabled() bool { return c.AppEnv == "development" && c.AuthDevLogin }
+
+// BotEnabled reports whether a bot token is configured and the mode is not off.
+func (c Config) BotEnabled() bool {
+	return c.TelegramBotToken != "" && c.TelegramMode != TelegramOff
+}
+
+var webhookSecretRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
+
+// Load reads the environment. getenv is os.Getenv in production; tests pass a map lookup.
+func Load(getenv func(string) string) (Config, error) {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	str := func(key, def string) string {
+		if v := strings.TrimSpace(getenv(key)); v != "" {
+			return v
+		}
+		return def
+	}
+	var errs []error
+	integer := func(key string, def int) int {
+		v := str(key, "")
+		if v == "" {
+			return def
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: not an integer", key))
+			return def
+		}
+		return n
+	}
+	boolean := func(key string, def bool) bool {
+		v := str(key, "")
+		if v == "" {
+			return def
+		}
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: not a boolean", key))
+			return def
+		}
+		return b
+	}
+
+	c := Config{
+		AppEnv:                str("APP_ENV", "development"),
+		HTTPAddr:              str("HTTP_ADDR", ":8080"),
+		PublicBaseURL:         strings.TrimRight(str("PUBLIC_BASE_URL", "http://localhost:5173"), "/"),
+		DBHost:                str("DB_HOST", "127.0.0.1"),
+		DBPort:                integer("DB_PORT", 5439),
+		DBName:                str("DB_NAME", "rozgor"),
+		DBUser:                str("DB_USERNAME", "rozgor"),
+		DBPassword:            getenv("DB_PASSWORD"),
+		DBSSLMode:             str("DB_SSLMODE", "disable"),
+		DBMaxConns:            int32(integer("DB_MAX_CONNS", 5)),
+		TelegramBotToken:      str("TELEGRAM_BOT_TOKEN", ""),
+		TelegramWebhookSecret: str("TELEGRAM_WEBHOOK_SECRET", ""),
+		AuthDevLogin:          boolean("AUTH_DEV_LOGIN", false),
+		SessionTTL:            time.Duration(integer("SESSION_TTL_HOURS", 720)) * time.Hour,
+		TrustProxyHeaders:     boolean("TRUST_PROXY_HEADERS", false),
+	}
+
+	// Convenience for `go run ./cmd/server` against docker-compose.dev.yml.
+	if c.DBPassword == "" && c.AppEnv == "development" {
+		c.DBPassword = "rozgor-dev"
+	}
+
+	switch c.AppEnv {
+	case "development", "production":
+	default:
+		errs = append(errs, fmt.Errorf("APP_ENV must be development or production, got %q", c.AppEnv))
+	}
+
+	defMode := TelegramPolling
+	if c.Production() {
+		defMode = TelegramWebhook
+	}
+	c.TelegramMode = strings.ToLower(str("TELEGRAM_MODE", defMode))
+	switch c.TelegramMode {
+	case TelegramWebhook, TelegramPolling, TelegramOff:
+	default:
+		errs = append(errs, fmt.Errorf("TELEGRAM_MODE must be webhook, polling or off, got %q", c.TelegramMode))
+	}
+	if c.TelegramBotToken != "" && c.TelegramMode == TelegramWebhook {
+		if !webhookSecretRe.MatchString(c.TelegramWebhookSecret) {
+			errs = append(errs, errors.New("TELEGRAM_WEBHOOK_SECRET is required in webhook mode (1-256 chars of A-Z a-z 0-9 _ -)"))
+		}
+		if !strings.HasPrefix(c.PublicBaseURL, "https://") {
+			errs = append(errs, errors.New("PUBLIC_BASE_URL must be https in webhook mode"))
+		}
+	}
+
+	if u, err := url.Parse(c.PublicBaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		errs = append(errs, fmt.Errorf("PUBLIC_BASE_URL must be an absolute http(s) URL, got %q", c.PublicBaseURL))
+	}
+	if _, _, err := net.SplitHostPort(c.HTTPAddr); err != nil {
+		errs = append(errs, fmt.Errorf("HTTP_ADDR: %v", err))
+	}
+	if c.DBMaxConns < 1 {
+		errs = append(errs, errors.New("DB_MAX_CONNS must be >= 1"))
+	}
+	if c.SessionTTL < time.Hour {
+		errs = append(errs, errors.New("SESSION_TTL_HOURS must be >= 1"))
+	}
+	if err := c.LogLevel.UnmarshalText([]byte(str("LOG_LEVEL", "info"))); err != nil {
+		errs = append(errs, fmt.Errorf("LOG_LEVEL: %v", err))
+	}
+	return c, errors.Join(errs...)
+}
+
+// PublicOrigin returns scheme://host[:port] of PUBLIC_BASE_URL.
+func (c Config) PublicOrigin() string {
+	u, err := url.Parse(c.PublicBaseURL)
+	if err != nil {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// HealthcheckURL is the loopback URL used by `server -healthcheck`.
+func (c Config) HealthcheckURL() string {
+	_, port, err := net.SplitHostPort(c.HTTPAddr)
+	if err != nil || port == "" {
+		port = "8080"
+	}
+	return "http://" + net.JoinHostPort("127.0.0.1", port) + "/healthz"
+}

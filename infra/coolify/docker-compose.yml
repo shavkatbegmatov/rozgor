@@ -1,0 +1,104 @@
+# Roʻzgʻor — Coolify prod stack (Docker Compose resursi).
+#
+# Image GitHub Actions'da quriladi va GHCR'dan tortiladi: serverda build YOʻQ.
+# Private image uchun serverda bir marta: docker login ghcr.io (read:packages PAT) — DEPLOY.md.
+# Muhit oʻzgaruvchilari Coolify UI'da beriladi. Konteynerga FAQAT shu yerda
+# `environment:` ostida eʼlon qilinganlari yetib boradi — UI'ga yozish yetarli emas.
+# Domen Coolify UI'da `rozgor-app` servisiga, port 8080 bilan bogʻlanadi.
+#
+# Resurs byudjeti (CLAUDE.md): ilova ≤ 40 MB RSS (limit 96 MB), PostgreSQL ≤ 60 MB (limit 160 MB).
+
+services:
+  # Nomlar noyob: Coolify umumiy tarmogʻida boshqa loyihalarda ham `db`/`backend`
+  # bor va Docker DNS nomni ulardan biriga hal qilib qoʻyishi mumkin (Protektor, 07.09.2026).
+  rozgor-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    # Siqilgan sozlama: kichik VPS, bitta ilova, DB_MAX_CONNS=5.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - max_connections=20
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=16MB
+      - -c
+      - wal_buffers=1MB
+      - -c
+      - effective_cache_size=96MB
+    environment:
+      POSTGRES_DB: ${DB_NAME:-rozgor}
+      POSTGRES_USER: ${DB_USERNAME:-rozgor}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      # Dev compose bilan bir xil. Maʼlumot baribir timestamptz (UTC) da saqlanadi.
+      TZ: Asia/Tashkent
+    volumes:
+      - rozgor_pg:/var/lib/postgresql/data
+    mem_limit: 160m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-rozgor} -d ${DB_NAME:-rozgor}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  rozgor-app:
+    # IMAGE_TAG — rollback uchun (commit SHA); odatda boʻsh, yaʼni `latest`.
+    image: ghcr.io/shavkatbegmatov/rozgor:${IMAGE_TAG:-latest}
+    pull_policy: always
+    restart: unless-stopped
+    # Traefik qaysi portga ulanishini aniq aytamiz. Busiz Coolify standart 3000 ni oladi
+    # va konteyner sogʻlom boʻlsa ham sayt 502 beradi (Protektor, 06.09.2026).
+    expose:
+      - "8080"
+    mem_limit: 96m
+    environment:
+      APP_ENV: production
+      HTTP_ADDR: ":8080"
+      # Tashqi manzil: webhook URL, Mini App tugmasi, ruxsat etilgan origin.
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL is required (https://<domen>)}
+      DB_HOST: rozgor-db
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-rozgor}
+      DB_USERNAME: ${DB_USERNAME:-rozgor}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      DB_SSLMODE: disable
+      DB_MAX_CONNS: ${DB_MAX_CONNS:-5}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN is required (@BotFather)}
+      TELEGRAM_MODE: webhook
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:?TELEGRAM_WEBHOOK_SECRET is required (openssl rand -hex 32)}
+      AUTH_DEV_LOGIN: "false"
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-720}
+      # Traefik ortida: mijoz IP'si X-Forwarded-For dan olinadi.
+      TRUST_PROXY_HEADERS: "true"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Go GC yumshoq chegarasi; konteyner limiti 96 MB.
+      GOMEMLIMIT: 64MiB
+      TZ: Asia/Tashkent
+    depends_on:
+      rozgor-db:
+        condition: service_healthy
+    # distroless'da shell yoʻq: binarning oʻzi tekshiradi.
+    healthcheck:
+      test: ["CMD", "/server", "-healthcheck"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# Volume oddiy eʼlon qilinadi: Coolify `external`/`name` ni eʼtiborsiz qoldiradi va
+# uni `<resurs-uuid>_<kalit>` deb nomlaydi (Protektor, 07.09.2026).
+volumes:
+  rozgor_pg:

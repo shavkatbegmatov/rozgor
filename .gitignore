@@ -1,0 +1,28 @@
+# Muhit va sirlar
+.env
+.env.*
+!.env.example
+
+# Go
+*.exe
+*.test
+*.out
+rozgor-api/bin/
+rozgor-api/tmp/
+
+# Embed qilinadigan SPA: faqat .gitkeep saqlanadi, build natijasi emas
+rozgor-api/internal/webui/dist/*
+!rozgor-api/internal/webui/dist/.gitkeep
+
+# Web
+node_modules/
+rozgor-web/dist/
+rozgor-web/coverage/
+*.tsbuildinfo
+
+# IDE va OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log

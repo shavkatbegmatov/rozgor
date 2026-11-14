@@ -1,0 +1,107 @@
+# Roʻzgʻor — loyiha qoidalari
+
+Oilaviy moliya tizimi: kundalik xarajatlar, oila aʼzolari oʻrtasidagi oldi-berdi, kommunal
+toʻlovlar, bir nechta xonadon va oila doirasi. Toʻliq reja va bosqichlar: [docs/PLAN.md](docs/PLAN.md).
+
+Asosiy cheklov: **eskiz.uz VPS'da RAM va CPU tejash.** Har bir texnik qaror shunga boʻysunadi.
+
+## Tuzilma
+
+```
+rozgor-api/     Go backend: REST API + Telegram bot + rejalashtirgich + embed qilingan SPA (bitta binar)
+  cmd/server/           main
+  internal/             config, store, auth, household, bot, httpx, webui, ...
+  migrations/           NNNN_nom.sql — faqat oldinga, binarga embed qilinadi
+rozgor-web/     React 19 + Vite + TS + Tailwind: bitta SPA, ikki qobiq (Telegram Mini App va brauzer/PWA)
+infra/coolify/  prod docker-compose (Coolify)
+docs/           PLAN.md, openapi.yaml (API shartnomasi)
+Dockerfile      web build → go build (embed) → distroless
+```
+
+## Buyruqlar
+
+```bash
+docker compose -f docker-compose.dev.yml up -d   # dev PostgreSQL: 127.0.0.1:5439, rozgor / rozgor-dev
+
+cd rozgor-api
+go run ./cmd/server          # API :8080 (migratsiyalar startda qoʻllanadi)
+go vet ./... && go test ./...
+
+cd rozgor-web
+npm run dev                  # Vite :5173, /api → :8080 proxy
+npm run gen:api              # docs/openapi.yaml → src/api/schema.d.ts
+npm run typecheck && npm run lint && npm test && npm run build
+```
+
+## Oʻzgarmas qoidalar
+
+1. **Shartnoma avval.** API oʻzgarsa, avval `docs/openapi.yaml`, keyin backend va web. Web turlari
+   qoʻlda yozilmaydi, `npm run gen:api` bilan olinadi.
+2. **Pul — faqat `BIGINT`, eng kichik birlikda (tiyin, sent).** `float`/`numeric` bilan pul
+   hisoblanmaydi. Har summaning valyutasi yonida turadi.
+3. **Ikki yoqlama yozuv** (1-bosqichdan): har bir amalning yozuvlari yigʻindisi valyuta kesimida nol.
+4. **Izolyatsiya.** Tenant jadvallarida `household_id` va RLS. Foydalanuvchi nomidan yuradigan
+   har soʻrov `store.WithUser` ichida (`SET LOCAL ROLE rozgor_app` + `app.user_id`) bajariladi.
+   `store.WithSystem` faqat auth, xonadon yaratish, taklifni qabul qilish va rejalashtirgich uchun.
+   Har yangi endpoint uchun "boshqa xonadon maʼlumotiga kira olmaslik" testi yoziladi.
+5. **Vaqt.** Bazada `timestamptz` (UTC). Koʻrsatishda xonadon vaqt mintaqasi (standart `Asia/Tashkent`).
+6. **Sirlar bazada ochiq saqlanmaydi:** sessiya, taklif, kirish kodlari — faqat `sha256`.
+   Karta raqami umuman saqlanmaydi, faqat oxirgi 4 raqam va nom.
+7. **Xato formati:** `{"error": {"code", "message", "details?"}}`; begona resurs — `404`.
+8. **Matnlar.** UI va bot matnlari oʻzbekcha (lotin), toʻgʻri imlo bilan: `oʻ`, `gʻ` (U+02BB),
+   tutuq belgisi `ʼ` (U+02BC). Matnlar kodga sochilmaydi — lugʻat/kalit orqali (`uz`, keyin `uz-Cyrl`, `ru`).
+   Kod identifikatorlari va izohlari inglizcha.
+
+## Resurs byudjeti
+
+| Narsa | Chegara |
+|---|---|
+| Go ilova RSS (boʻsh holatda) | ≤ 40 MB (`GOMEMLIMIT=64MiB`, konteyner limiti 96 MB) |
+| PostgreSQL | ≤ 60 MB (`shared_buffers=32MB`, limit 160 MB) |
+| Docker image | ≤ 30 MB |
+| Web boshlangʻich JS | ≤ 150 KB gzip (build'da tekshiriladi) |
+| API p95 | < 50 ms |
+
+- Serverda Node, nginx, Redis, alohida bot jarayoni **yoʻq**. Navbat va eslatmalar — Postgres jadvali.
+- Telegram prod'da **webhook**, long-polling faqat lokal ishlab chiqishda.
+- Yangi bogʻliqlik qoʻshishdan oldin: stdlib yoki mavjud paket bilan hal boʻlmaydimi?
+  Backend ruxsat etilganlar: `pgx/v5`, `go-telegram/bot`; `sqlc` faqat generator sifatida.
+  Web ruxsat etilganlar: `react`, `react-dom`, `react-router`, `@tanstack/react-query`,
+  `openapi-fetch`, `lucide-react`, Tailwind. UI kit, axios, i18next, moment — yoʻq.
+
+## Muhit oʻzgaruvchilari (backend)
+
+| Nomi | Standart | Izoh |
+|---|---|---|
+| `APP_ENV` | `development` | `production`: JSON log, Secure cookie, dev-login oʻchiq |
+| `HTTP_ADDR` | `:8080` | |
+| `PUBLIC_BASE_URL` | `http://localhost:5173` | Tashqi manzil: webhook URL, Mini App tugmasi, ruxsat etilgan origin |
+| `DB_HOST` / `DB_PORT` | `127.0.0.1` / `5439` | |
+| `DB_NAME` / `DB_USERNAME` / `DB_PASSWORD` | `rozgor` / `rozgor` / — | Lokal parol: `rozgor-dev` |
+| `DB_SSLMODE` | `disable` | |
+| `DB_MAX_CONNS` | `5` | |
+| `TELEGRAM_BOT_TOKEN` | boʻsh | Boʻsh boʻlsa bot oʻchiq, ilova baribir ishga tushadi |
+| `TELEGRAM_MODE` | `polling` (dev), `webhook` (prod) | `off` ham mumkin |
+| `TELEGRAM_WEBHOOK_SECRET` | — | `webhook` rejimida majburiy |
+| `AUTH_DEV_LOGIN` | `false` | Faqat `APP_ENV=development` da kuchga kiradi |
+| `SESSION_TTL_HOURS` | `720` | |
+| `TRUST_PROXY_HEADERS` | `false` | Traefik ortida `true` (mijoz IP'si `X-Forwarded-For`dan) |
+| `LOG_LEVEL` | `info` | |
+
+Boshqa belgilangan nuqtalar: HTTP port `8080`; webhook `POST /tg/webhook`
+(`X-Telegram-Bot-Api-Secret-Token`); `server -healthcheck` — konteyner healthcheck'i uchun
+(distroless'da shell yoʻq); SPA `rozgor-api/internal/webui/dist` dan embed qilinadi.
+
+## Deploy
+
+GitHub Actions (test + image) → `ghcr.io/shavkatbegmatov/rozgor` → Coolify webhook. Serverda build yoʻq.
+`master` = prod. Compose servis nomlari noyob: `rozgor-db`, `rozgor-app` (Coolify umumiy tarmogʻida
+`db`/`backend` nomlari boshqa loyihalar bilan toʻqnashadi). Batafsil: `DEPLOY.md`.
+
+## Ish tartibi
+
+- Loyiha bosqichma-bosqich yuradi (docs/PLAN.md); keyingi bosqichga egasi tasdiqlagandan keyin oʻtiladi.
+- Orkestrator poydevor va shartnomani yozadi; ijro Opus 5.5 agentlariga boʻlinadi, har agent
+  faqat oʻz papkasida ishlaydi (`rozgor-api`, `rozgor-web`, infra fayllari).
+- Har bosqich alohida tarmoqda (`bosqich-N-...`). Commit va push faqat egasi soʻraganda.
+- Bajarilgan deb aytishdan oldin: `go vet`, `go test`, `npm run typecheck/lint/test/build` oʻtgan boʻlsin.

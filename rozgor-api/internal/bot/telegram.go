@@ -1,0 +1,283 @@
+package bot
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"log/slog"
+	mrand "math/rand/v2"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	tgbot "github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+)
+
+// Config is what the bot needs from the process configuration.
+type Config struct {
+	Token         string
+	Mode          string // config.TelegramWebhook | TelegramPolling | TelegramOff
+	WebhookSecret string
+	PublicBaseURL string
+	// APIServerURL overrides https://api.telegram.org (tests only).
+	APIServerURL string
+}
+
+// Bot is the Telegram I/O layer.
+type Bot struct {
+	api   *tgbot.Bot
+	cfg   Config
+	links LoginService
+	log   *slog.Logger
+
+	mu       sync.RWMutex
+	username string
+
+	// In-flight update handlers, drained on shutdown. closed is guarded by
+	// handlersMu so no Add can race with Drain's Wait.
+	handlersMu sync.Mutex
+	closed     bool
+	handlers   sync.WaitGroup
+}
+
+// handlerTimeout bounds one update's processing.
+const handlerTimeout = 15 * time.Second
+
+// New returns nil (bot disabled) when the token is empty or the mode is off.
+// It performs no network calls; Run does.
+func New(cfg Config, links LoginService, log *slog.Logger) (*Bot, error) {
+	if cfg.Token == "" || cfg.Mode == config.TelegramOff {
+		return nil, nil
+	}
+	b := &Bot{cfg: cfg, links: links, log: log}
+	opts := []tgbot.Option{
+		tgbot.WithSkipGetMe(),
+		tgbot.WithDefaultHandler(b.handle),
+		tgbot.WithErrorsHandler(func(err error) { log.Warn("telegram", "error", err) }),
+		tgbot.WithAllowedUpdates(tgbot.AllowedUpdates{"message", "callback_query"}),
+	}
+	if cfg.APIServerURL != "" {
+		opts = append(opts, tgbot.WithServerURL(cfg.APIServerURL))
+	}
+	api, err := tgbot.New(cfg.Token, opts...)
+	if err != nil {
+		return nil, err
+	}
+	b.api = api
+	return b, nil
+}
+
+// Username returns the bot's username once known ("" if disabled or not yet resolved).
+func (b *Bot) Username() string {
+	if b == nil {
+		return ""
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.username
+}
+
+// Run resolves the bot identity (retrying until it succeeds), performs the
+// best-effort setup and, in polling mode, polls until ctx is done. It never
+// returns an error: Telegram being unreachable must not stop the API.
+func (b *Bot) Run(ctx context.Context) {
+	for {
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		me, err := b.api.GetMe(cctx)
+		cancel()
+		if err == nil {
+			b.mu.Lock()
+			b.username = me.Username
+			b.mu.Unlock()
+			b.log.Info("telegram bot ready", "username", me.Username, "mode", b.cfg.Mode)
+			break
+		}
+		b.log.Warn("telegram getMe failed, retrying", "error", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(30 * time.Second):
+		}
+	}
+
+	b.setup(ctx)
+
+	if b.cfg.Mode == config.TelegramPolling {
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		if _, err := b.api.DeleteWebhook(cctx, &tgbot.DeleteWebhookParams{}); err != nil {
+			b.log.Warn("telegram deleteWebhook failed", "error", err)
+		}
+		cancel()
+		b.api.Start(ctx) // blocks until ctx is done
+	}
+}
+
+// setup registers the webhook, commands and menu button; failures are logged only.
+func (b *Bot) setup(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if b.cfg.Mode == config.TelegramWebhook {
+		_, err := b.api.SetWebhook(ctx, &tgbot.SetWebhookParams{
+			URL:            b.cfg.PublicBaseURL + "/tg/webhook",
+			SecretToken:    b.cfg.WebhookSecret,
+			AllowedUpdates: []string{"message", "callback_query"},
+		})
+		if err != nil {
+			b.log.Error("telegram setWebhook failed", "error", err)
+		}
+	}
+	if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{
+		Commands: []models.BotCommand{{Command: "start", Description: T(defaultLocale, msgCommandStart)}},
+	}); err != nil {
+		b.log.Warn("telegram setMyCommands failed", "error", err)
+	}
+	var menu models.InputMenuButton = &models.MenuButtonCommands{Type: models.MenuButtonTypeCommands}
+	if strings.HasPrefix(b.cfg.PublicBaseURL, "https://") {
+		menu = &models.MenuButtonWebApp{
+			Type:   models.MenuButtonTypeWebApp,
+			Text:   T(defaultLocale, msgMenuButton),
+			WebApp: models.WebAppInfo{URL: b.cfg.PublicBaseURL},
+		}
+	}
+	if _, err := b.api.SetChatMenuButton(ctx, &tgbot.SetChatMenuButtonParams{MenuButton: menu}); err != nil {
+		b.log.Warn("telegram setChatMenuButton failed", "error", err)
+	}
+}
+
+// WebhookHandler serves POST /tg/webhook. The secret header is compared in
+// constant time; a mismatch is 401 and the update is dropped.
+func (b *Bot) WebhookHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if b == nil || b.cfg.Mode != config.TelegramWebhook {
+			httpx.WriteError(w, r, httpx.NotFound())
+			return
+		}
+		got := r.Header.Get("X-Telegram-Bot-Api-Secret-Token")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(b.cfg.WebhookSecret)) != 1 {
+			httpx.WriteError(w, r, httpx.Unauthorized())
+			return
+		}
+		var upd models.Update
+		if err := json.NewDecoder(r.Body).Decode(&upd); err != nil {
+			httpx.WriteError(w, r, httpx.BadRequest())
+			return
+		}
+		// Processed synchronously, so http.Server.Shutdown waits for it. While
+		// draining, 503 makes Telegram redeliver the update to the next instance.
+		if !b.begin() {
+			httpx.WriteError(w, r, httpx.E(http.StatusServiceUnavailable, httpx.CodeInternal))
+			return
+		}
+		defer b.handlers.Done()
+		b.dispatch(r.Context(), &upd)
+		w.WriteHeader(http.StatusOK)
+	})
+}
+
+// Drain stops accepting updates and waits (at most until ctx is done) for
+// handlers already running, so they can finish their database work before
+// the pool is closed. It reports whether every handler finished.
+func (b *Bot) Drain(ctx context.Context) bool {
+	if b == nil {
+		return true
+	}
+	b.handlersMu.Lock()
+	b.closed = true
+	b.handlersMu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		b.handlers.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// begin registers an in-flight handler; false once draining has started.
+func (b *Bot) begin() bool {
+	b.handlersMu.Lock()
+	defer b.handlersMu.Unlock()
+	if b.closed {
+		return false
+	}
+	b.handlers.Add(1)
+	return true
+}
+
+// handle dispatches every update (the library's default handler). It is
+// detached from the caller's context: stopping the poller or finishing the
+// webhook request must not abort a half-done decision; Drain waits for it.
+func (b *Bot) handle(ctx context.Context, _ *tgbot.Bot, upd *models.Update) {
+	if !b.begin() {
+		b.log.Warn("telegram update dropped during shutdown", "update_id", upd.ID)
+		return
+	}
+	defer b.handlers.Done()
+	b.dispatch(ctx, upd)
+}
+
+func (b *Bot) dispatch(ctx context.Context, upd *models.Update) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), handlerTimeout)
+	defer cancel()
+	switch {
+	case upd.CallbackQuery != nil:
+		b.onCallback(ctx, upd.CallbackQuery)
+	case upd.Message != nil && upd.Message.From != nil && upd.Message.Chat.Type == models.ChatTypePrivate:
+		b.onMessage(ctx, upd.Message)
+	}
+}
+
+func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
+	locale := localeFor(m.From.LanguageCode)
+	payload, isStart := parseStart(m.Text)
+	var rep reply
+	if isStart && strings.HasPrefix(payload, loginPayloadPrefix) {
+		var err error
+		rep, err = startLogin(ctx, b.links, locale, strings.TrimPrefix(payload, loginPayloadPrefix), mrand.IntN)
+		if err != nil {
+			b.log.Error("bot login lookup failed", "error", err)
+		}
+	} else {
+		rep = startReply(locale, m.From.FirstName, b.cfg.PublicBaseURL)
+	}
+	params := &tgbot.SendMessageParams{ChatID: m.Chat.ID, Text: rep.Text}
+	if rep.Markup != nil {
+		params.ReplyMarkup = rep.Markup
+	}
+	if _, err := b.api.SendMessage(ctx, params); err != nil {
+		b.log.Warn("telegram sendMessage failed", "error", err)
+	}
+}
+
+func (b *Bot) onCallback(ctx context.Context, cq *models.CallbackQuery) {
+	locale := localeFor(cq.From.LanguageCode)
+	text, ok, err := decideLogin(ctx, b.links, locale, cq.Data, telegramUser(&cq.From))
+	if err != nil {
+		b.log.Error("bot login decision failed", "error", err)
+	}
+	if _, aerr := b.api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{
+		CallbackQueryID: cq.ID, Text: text,
+	}); aerr != nil {
+		b.log.Warn("telegram answerCallbackQuery failed", "error", aerr)
+	}
+	if !ok || cq.Message.Message == nil {
+		return
+	}
+	// Replace the prompt (and its buttons) with the outcome.
+	if _, eerr := b.api.EditMessageText(ctx, &tgbot.EditMessageTextParams{
+		ChatID:    cq.Message.Message.Chat.ID,
+		MessageID: cq.Message.Message.ID,
+		Text:      text,
+	}); eerr != nil {
+		b.log.Warn("telegram editMessageText failed", "error", eerr)
+	}
+}

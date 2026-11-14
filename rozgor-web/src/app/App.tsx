@@ -1,0 +1,96 @@
+import { Link, Route, Routes } from 'react-router';
+import { RotateCw, ShieldAlert, X } from 'lucide-react';
+import { useMe } from '../api/queries';
+import type { MeResponse } from '../api/types';
+import { HomeScreen } from '../features/home/HomeScreen';
+import { HouseholdScreen } from '../features/households/HouseholdScreen';
+import { NewHouseholdScreen } from '../features/households/NewHouseholdScreen';
+import { OnboardingScreen } from '../features/households/OnboardingScreen';
+import { LoginScreen } from '../features/login/LoginScreen';
+import { SettingsScreen } from '../features/settings/SettingsScreen';
+import { I18nProvider } from '../i18n/I18nProvider';
+import { useT } from '../i18n/context';
+import { useShell } from '../shell/ShellContext';
+import { Button } from '../ui/Button';
+import { buttonClass } from '../ui/buttonClass';
+import { ErrorState } from '../ui/ErrorState';
+import { Splash } from '../ui/Splash';
+import { AppLayout, ScreenHeader } from './layout';
+
+/**
+ * Session gate:
+ *   loading            → splash (same markup as index.html, so no jump)
+ *   not signed in      → Login (browser) / "could not sign in" (Telegram)
+ *   no households      → Onboarding
+ *   otherwise          → routed app
+ */
+export function App() {
+  const me = useMe();
+  const { kind } = useShell();
+
+  if (me.isPending) return <Splash />;
+  if (me.isError) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center pt-safe pb-safe px-safe">
+        <ErrorState error={me.error} onRetry={() => void me.refetch()} />
+      </div>
+    );
+  }
+  if (!me.data) return kind === 'telegram' ? <TelegramAuthFailed onRetry={() => void me.refetch()} /> : <LoginScreen />;
+
+  return (
+    <I18nProvider locale={me.data.user.locale}>
+      {me.data.households.length === 0 ? <OnboardingScreen user={me.data.user} /> : <SignedIn me={me.data} />}
+    </I18nProvider>
+  );
+}
+
+function SignedIn({ me }: { me: MeResponse }) {
+  return (
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route index element={<HomeScreen me={me} />} />
+        <Route path="households/new" element={<NewHouseholdScreen user={me.user} />} />
+        <Route path="households/:householdId" element={<HouseholdScreen />} />
+        <Route path="settings" element={<SettingsScreen user={me.user} />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
+  );
+}
+
+function NotFound() {
+  const { t } = useT();
+  return (
+    <>
+      <ScreenHeader title={t('notFound.title')} back />
+      <Link to="/" replace className={buttonClass('secondary', true)}>
+        {t('notFound.home')}
+      </Link>
+    </>
+  );
+}
+
+function TelegramAuthFailed({ onRetry }: { onRetry: () => void }) {
+  const { t } = useT();
+  const { webApp } = useShell();
+  return (
+    <div className="flex min-h-dvh items-center justify-center pt-safe pb-safe px-safe">
+      <div className="flex max-w-sm flex-col items-center gap-4 text-center" role="alert">
+        <ShieldAlert size={36} className="text-ink-muted" aria-hidden="true" />
+        <h1 className="text-[20px] font-semibold">{t('auth.failedTitle')}</h1>
+        <p className="text-ink-muted">{t('auth.failedBody')}</p>
+        <div className="flex w-full flex-col gap-2">
+          <Button block onClick={onRetry} icon={<RotateCw size={18} aria-hidden="true" />}>
+            {t('common.retry')}
+          </Button>
+          {webApp ? (
+            <Button variant="secondary" block onClick={() => webApp.close()} icon={<X size={18} aria-hidden="true" />}>
+              {t('auth.close')}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}

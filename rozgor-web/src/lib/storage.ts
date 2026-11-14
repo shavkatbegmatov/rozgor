@@ -1,0 +1,42 @@
+/**
+ * Storage access that never throws: private windows, blocked site data and some
+ * embedded webviews make localStorage/sessionStorage throw on access. The app must keep working.
+ */
+export type StorageArea = 'local' | 'session';
+
+function area(kind: StorageArea): Storage | null {
+  try {
+    return kind === 'local' ? window.localStorage : window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function storageGet(kind: StorageArea, key: string): string | null {
+  try {
+    return area(kind)?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function storageSet(kind: StorageArea, key: string, value: string): void {
+  try {
+    area(kind)?.setItem(key, value);
+  } catch {
+    // Quota exceeded or storage disabled: nothing to do.
+  }
+}
+
+export function storageRemove(kind: StorageArea, key: string): void {
+  try {
+    area(kind)?.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+export const STORAGE_KEYS = {
+  householdId: 'rozgor.householdId',
+  telegramToken: 'rozgor.tgToken',
+} as const;

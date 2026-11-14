@@ -1,0 +1,554 @@
+openapi: 3.1.0
+info:
+  title: Roʻzgʻor API
+  version: 0.1.0
+  description: |
+    Shartnoma (contract-first). Backend va web shu faylga tayanadi: avval shu
+    fayl oʻzgaradi, keyin kod. Web turlari shu fayldan generatsiya qilinadi.
+
+    Umumiy qoidalar:
+    - JSON maydonlari `camelCase`. Vaqt — RFC 3339, UTC.
+    - Pul summalari (keyingi bosqichlarda) butun son, eng kichik birlikda (tiyin).
+    - Xato javobi har doim `Error` sxemasida.
+    - Autentifikatsiya: `Authorization: Bearer <token>` (Mini App) yoki
+      `rozgor_session` cookie (brauzer). Ikkalasi bir xil opaque sessiya tokeni.
+    - Boshqa xonadonga tegishli resurs soʻralsa `404 not_found` qaytadi
+      (mavjudligi oshkor qilinmaydi).
+
+servers:
+  - url: /
+
+tags:
+  - name: system
+  - name: auth
+  - name: me
+  - name: households
+
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Jonlilik tekshiruvi (baza bilan aloqa ham tekshiriladi)
+      security: []
+      responses:
+        '200':
+          description: Ilova va baza ishlayapti
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/config:
+    get:
+      tags: [system]
+      operationId: getConfig
+      summary: Ochiq konfiguratsiya (kirishdan oldin kerak boʻladigan maʼlumot)
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicConfig'
+
+  /api/v1/auth/telegram:
+    post:
+      tags: [auth]
+      operationId: authTelegram
+      summary: Mini App `initData` orqali kirish
+      description: |
+        `initData` HMAC-SHA256 bilan tekshiriladi (kalit = HMAC_SHA256("WebAppData", bot_token)),
+        `auth_date` 24 soatdan eski boʻlmasligi kerak. Foydalanuvchi yoʻq boʻlsa yaratiladi,
+        bor boʻlsa ismi/username/rasmi yangilanadi. Cookie qoʻyilmaydi: Mini App tokenni
+        xotirada saqlab, `Authorization: Bearer` bilan yuboradi (Telegram Web'da ilova
+        iframe ichida ochiladi, u yerda cookie ishonchsiz).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [initData]
+              properties:
+                initData:
+                  type: string
+                  description: '`Telegram.WebApp.initData` qatori, oʻzgartirilmagan holda'
+                  maxLength: 4096
+      responses:
+        '200':
+          description: Sessiya ochildi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/auth/login-links:
+    post:
+      tags: [auth]
+      operationId: createLoginLink
+      summary: Brauzerdan bot orqali kirishni boshlash
+      description: |
+        Bir martalik havola yaratadi. Foydalanuvchi `deepLink`ni Telegram'da ochadi
+        (kompyuterda QR orqali). Brauzer `matchCode` raqamini katta qilib koʻrsatadi;
+        bot uchta raqam taklif qiladi va foydalanuvchi brauzerdagisini tanlaydi
+        (raqam moslashtirish). Notoʻgʻri tanlov yoki "Bekor qilish" soʻrovni rad etadi —
+        ikkinchi urinish yoʻq. Bu fishingdan himoya: havolani birov yuborgan boʻlsa,
+        jabrlanuvchi brauzer ekranini koʻrmaydi. Brauzer `pollToken` bilan `/poll`ni
+        soʻrab turadi. Soʻrov 5 daqiqa yashaydi.
+      security: []
+      responses:
+        '201':
+          description: Havola yaratildi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginLink'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/auth/login-links/poll:
+    post:
+      tags: [auth]
+      operationId: pollLoginLink
+      summary: Kirish soʻrovi holatini tekshirish
+      description: |
+        `approved` qaytgan javobda `rozgor_session` cookie qoʻyiladi va soʻrov
+        yopiladi (keyingi soʻrovlar `expired` qaytaradi). Nomaʼlum yoki muddati
+        oʻtgan token uchun ham `200 {status: expired}` qaytadi.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pollToken]
+              properties:
+                pollToken:
+                  type: string
+                  maxLength: 128
+      responses:
+        '200':
+          description: Joriy holat
+          headers:
+            Set-Cookie:
+              description: Faqat `approved` holatida
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginPollResult'
+        '429':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/auth/dev:
+    post:
+      tags: [auth]
+      operationId: authDev
+      summary: Ishlab chiqish uchun kirish (faqat APP_ENV=development va AUTH_DEV_LOGIN=true)
+      description: Oʻchiq boʻlsa `404 not_found`. Productionda hech qachon yoqilmaydi.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [telegramId, firstName]
+              properties:
+                telegramId:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                firstName:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+      responses:
+        '200':
+          description: Sessiya ochildi, `rozgor_session` cookie qoʻyildi
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user]
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Joriy sessiyani bekor qilish va cookie'ni tozalash
+      responses:
+        '204':
+          description: Chiqildi
+        '401':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: Joriy foydalanuvchi va uning xonadonlari
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+    patch:
+      tags: [me]
+      operationId: updateMe
+      summary: Til va vaqt mintaqasini oʻzgartirish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                locale:
+                  $ref: '#/components/schemas/Locale'
+                timezone:
+                  type: string
+                  description: IANA nomi, masalan `Asia/Tashkent`
+      responses:
+        '200':
+          description: Yangilangan foydalanuvchi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/households:
+    get:
+      tags: [households]
+      operationId: listHouseholds
+      summary: Men aʼzo boʻlgan xonadonlar
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Household'
+        '401':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [households]
+      operationId: createHousehold
+      summary: Yangi xonadon ochish (yaratuvchi boshliq boʻladi)
+      description: Bir foydalanuvchi koʻpi bilan 10 ta xonadon yarata oladi (`409 household_limit`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 80
+                displayName:
+                  type: string
+                  description: Xonadondagi ismingiz; berilmasa Telegram ismi olinadi
+                  minLength: 1
+                  maxLength: 60
+                baseCurrency:
+                  type: string
+                  pattern: '^[A-Z]{3}$'
+                  default: UZS
+                timezone:
+                  type: string
+                  description: Berilmasa foydalanuvchining vaqt mintaqasi olinadi
+      responses:
+        '201':
+          description: Xonadon yaratildi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdDetail'
+        '401':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/households/{householdId}:
+    get:
+      tags: [households]
+      operationId: getHousehold
+      summary: Xonadon va uning aʼzolari
+      parameters:
+        - name: householdId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdDetail'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Opaque sessiya tokeni (JWT emas)
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: rozgor_session
+      description: HttpOnly, SameSite=Lax, productionda Secure
+
+  responses:
+    Error:
+      description: Xato
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: |
+                Mashina oʻqiydigan kod. Hozirgi toʻplam: `bad_request`, `unauthorized`,
+                `forbidden`, `user_blocked`, `not_found`, `conflict`, `household_limit`,
+                `validation_failed`, `rate_limited`, `invalid_init_data`,
+                `telegram_not_configured`, `internal`.
+            message:
+              type: string
+              description: Odam oʻqiydigan qisqa izoh (oʻzbekcha)
+            details:
+              type: object
+              description: '`validation_failed` uchun `fields: {maydon: sabab}`'
+              additionalProperties: true
+
+    Health:
+      type: object
+      required: [status, version]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        version:
+          type: string
+
+    PublicConfig:
+      type: object
+      required: [version, botUsername, devLogin]
+      properties:
+        version:
+          type: string
+        botUsername:
+          type: [string, 'null']
+          description: Bot sozlanmagan boʻlsa `null` (kirish imkoni yoʻq)
+        devLogin:
+          type: boolean
+          description: Dev-login yoqilganmi
+
+    Locale:
+      type: string
+      enum: [uz, uz-Cyrl, ru]
+
+    Role:
+      type: string
+      enum: [owner, adult, child, viewer, proxy]
+      description: |
+        owner — boshliq; adult — toʻliq aʼzo; child — bola (faqat oʻz hamyoni);
+        viewer — kuzatuvchi; proxy — vakil (boshqa aʼzo nomidan yozadi).
+
+    User:
+      type: object
+      required: [id, firstName, lastName, username, photoUrl, locale, timezone]
+      properties:
+        id:
+          type: integer
+          format: int64
+        firstName:
+          type: string
+        lastName:
+          type: [string, 'null']
+        username:
+          type: [string, 'null']
+        photoUrl:
+          type: [string, 'null']
+        locale:
+          $ref: '#/components/schemas/Locale'
+        timezone:
+          type: string
+
+    AuthSession:
+      type: object
+      required: [token, expiresAt, user]
+      properties:
+        token:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        user:
+          $ref: '#/components/schemas/User'
+
+    LoginLink:
+      type: object
+      required: [deepLink, matchCode, pollToken, expiresAt, pollIntervalMs]
+      properties:
+        deepLink:
+          type: string
+          description: '`https://t.me/<bot>?start=login_<code>`'
+        matchCode:
+          type: string
+          pattern: '^[0-9]{2}$'
+          description: Brauzer koʻrsatadigan ikki xonali raqam; foydalanuvchi botda shuni tanlaydi
+        pollToken:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        pollIntervalMs:
+          type: integer
+          description: Brauzer shu oraliqda `/poll` qilishi kerak (odatda 2000)
+
+    LoginPollResult:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [pending, approved, rejected, expired]
+        user:
+          $ref: '#/components/schemas/User'
+          description: Faqat `approved` holatida
+
+    Household:
+      type: object
+      required: [id, name, baseCurrency, timezone, myRole, myMemberId, memberCount, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        baseCurrency:
+          type: string
+        timezone:
+          type: string
+        myRole:
+          $ref: '#/components/schemas/Role'
+        myMemberId:
+          type: integer
+          format: int64
+        memberCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+
+    Member:
+      type: object
+      required: [id, userId, displayName, role, isVirtual, isMe, username, photoUrl, joinedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        userId:
+          type: [integer, 'null']
+          format: int64
+          description: Virtual aʼzoda `null`
+        displayName:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        isVirtual:
+          type: boolean
+        isMe:
+          type: boolean
+        username:
+          type: [string, 'null']
+        photoUrl:
+          type: [string, 'null']
+        joinedAt:
+          type: string
+          format: date-time
+
+    HouseholdDetail:
+      allOf:
+        - $ref: '#/components/schemas/Household'
+        - type: object
+          required: [members]
+          properties:
+            members:
+              type: array
+              items:
+                $ref: '#/components/schemas/Member'
+
+    MeResponse:
+      type: object
+      required: [user, households]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        households:
+          type: array
+          items:
+            $ref: '#/components/schemas/Household'

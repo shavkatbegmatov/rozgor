@@ -1,0 +1,124 @@
+# Roʻzgʻor — oilaviy moliya tizimi rejasi
+
+Tasdiqlangan: 2026-11-14. Qoidalar va buyruqlar: [CLAUDE.md](../CLAUDE.md). API shartnomasi: [openapi.yaml](openapi.yaml).
+
+## 1. Stek qarorlari
+
+| Qatlam | Tanlov | Izoh |
+|---|---|---|
+| Backend | Go 1.27, stdlib `net/http`, `pgx/v5`, `sqlc` | ORM yoʻq; yukflow backend uslubi |
+| Maʼlumotlar bazasi | PostgreSQL 16-alpine, siqilgan sozlama | Koʻp oilali izolyatsiya (RLS) uchun |
+| Bot | Oʻsha binar ichida, prod'da webhook | Long-polling faqat lokalda |
+| Web + Mini App | Bitta SPA: React 19, Vite, TS, Tailwind, TanStack Query | Telegram ichida va brauzerda (PWA) |
+| Kirish | Telegram `initData` (HMAC); brauzerda bot orqali QR/havola | Parolsiz |
+| CI/CD | GitHub Actions → ghcr.io → Coolify webhook | Serverda build yoʻq |
+
+**Nega Go:** Spring Boot backendning oʻzi odatda 300–500 MB RAM oladi, Go binar 20–40 MB da ishlaydi
+va boʻsh turganda CPU sarflamaydi.
+
+**Nega React (toza TS emas):** frontend statik fayl, VPS resursiga taʼsir qilmaydi. 25+ ekran, formalar
+va grafiklar uchun toza TS'da state va router'ni qoʻlda yozishga toʻgʻri keladi.
+
+**Eng katta tejash:** API, bot, rejalashtirgich va SPA bitta Go jarayonda. nginx, Node, Redis va
+alohida bot konteyneri yoʻq.
+
+| Konteyner | RAM maqsadi | Docker limiti |
+|---|---|---|
+| Go ilova (`rozgor-app`) | 20–40 MB | 96 MB |
+| PostgreSQL (`rozgor-db`) | 40–60 MB | 160 MB |
+
+## 2. Arxitektura
+
+```
+Telegram (bot, oilaviy guruh) ──webhook──┐
+Mini App (Telegram ichida) ──────────────┤              ┌ REST API /api/v1
+Brauzer / PWA ───────────────────────────┴─► Traefik ──►│ Bot webhook
+                                            (Coolify)   │ Rejalashtirgich (eslatma, kurs, backup)
+                                                        └ SPA (embed)
+                                                          bitta Go binar ──► PostgreSQL
+```
+
+- **Pul** faqat `BIGINT` tiyinda. Har hisobning oʻz valyutasi bor; kurs Markaziy bank API'sidan kuniga bir marta.
+- **Ikki yoqlama yozuv:** har bir amal yigʻindisi nolga teng yozuvlardan iborat. Balans, oʻtkazma va
+  qarzlar bir-biriga zid chiqmaydi.
+- **Izolyatsiya:** har jadvalda `household_id`, ustiga Postgres RLS; CI'da "boshqa xonadon maʼlumotiga
+  kira olmaslik" testi.
+- **Navbat va eslatmalar** Postgres jadvalida (`SKIP LOCKED`).
+- **Chek rasmlari** Telegram'da qoladi, bizda faqat `file_id`.
+- **Backup:** tungi `pg_dump` shifrlanib, egasining Telegram'iga fayl boʻlib yuboriladi.
+
+## 3. Oilalar modeli
+
+- **Xonadon** — byudjet birligi: oʻz hisoblari, toifalari, kommunallari. Bir odam bir nechta xonadonda boʻla oladi.
+- **Oila doirasi** — xonadonlar ittifoqi (oʻz oilangiz, ukangiz oilasi, ota-onangiz). Doirada faqat umumiy
+  narsalar koʻrinadi, har xonadonning ichki xarajati yopiq.
+- **Rollar:** boshliq (`owner`), toʻliq aʼzo (`adult`), bola (`child`, faqat oʻz hamyoni),
+  kuzatuvchi (`viewer`), vakil (`proxy`).
+- **Virtual aʼzo:** Telegram ishlatmaydigan ota-ona uchun yozuvlarni vakil kiritadi.
+- **Hisoblar:** naqd, karta (faqat oxirgi 4 raqam), omonat, valyuta, elektron hamyon; shaxsiy yoki umumiy.
+
+## 4. Funksiyalar
+
+### Oldi-berdi (aʼzolar oʻrtasida)
+Toʻrt xil amal, chunki ular hisobotga turlicha taʼsir qiladi:
+- **Oʻtkazma:** roʻzgʻorga pul berish; xarajat ham, qarz ham emas.
+- **Qarz:** muddat va eslatma bilan.
+- **Sovgʻa yoki choʻntak puli:** qaytarilmaydi.
+- **Birovning oʻrniga toʻlash:** avtomatik qarz yoki umumiy xarajat boʻladi.
+
+Usul alohida belgilanadi: karta→karta (komissiya alohida xarajat), naqd→naqd, bankomatdan yechish.
+Qabul qiluvchiga botda "Tasdiqlash / Rad etish" keladi. Tashqi qarzlar, doʻkon nasiyasi va kredit jadvali
+ham shu boʻlimda.
+
+### Kommunal
+- Obyektlar (uy, kvartira, dala hovli, ota-ona uyi) va har birining shaxsiy hisob raqamlari.
+- Hisoblagich koʻrsatkichlari rasm bilan; pogʻonali tarif boʻyicha kutilgan summa.
+- Oldindan toʻlangan balans necha kunga yetishi, sarf grafigi, keskin oʻsish ogohlantirishi.
+- Ota-onaning kommunalini farzand toʻlasa: unda "Ota-onaga yordam" xarajati, ota-onada toʻlangan hisob.
+
+### Oilalararo
+- **Umumiy jamgʻarma:** masalan ota-onaga yordam fondi, kim qancha qoʻshgani bilan.
+- **Tadbirlar:** toʻy, maʼraka, safar xarajatini ulush boʻyicha boʻlish, eng kam oʻtkazma bilan hisob-kitob.
+- **Toʻyona daftari:** kimga qancha berdik, bizga kim qancha bergan; taklif kelganda bot eslatadi.
+- **Gap:** navbatli jamgʻarma, navbat va badal eslatmalari.
+
+### Bot va kiritish
+- Matn bilan: `150 ming bozor naqd`; tugmalar bilan tuzatish.
+- Oilaviy guruhda kunlik va haftalik xulosa; byudjet 80% ga yetganda ogohlantirish.
+- Bank xabarnomasini botga forward qilish → tayyor qoralama.
+- Chekdagi soliq QR kodini Mini App'da skanerlash → mahsulotlar boʻyicha xarajat.
+
+Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda tekshiriladi.
+
+### Rejalashtirish va tahlil
+- Toifa byudjetlari va "bugun yana qancha sarflash mumkin" koʻrsatkichi.
+- Maqsadlar (mashina, toʻy, kontrakt), takrorlanuvchi toʻlovlar.
+- Aʼzo, hisob, naqd/karta kesimida hisobotlar; Excel eksport.
+- Bolalar hamyoni va jamgʻarish maqsadi.
+- Shaxsiy inflyatsiya: cheklardan goʻsht, yogʻ, un narxi oʻzgarishi.
+- "Sirli xarajat": sovgʻa belgilangan sanagacha boshqalardan yashirin turadi.
+
+## 5. Bosqichlar
+
+| # | Bosqich | Tayyor mezoni | Holat |
+|---|---|---|---|
+| 0 | Poydevor: repo, sxema, OpenAPI, CI/CD, Telegram orqali kirish | VPS'da boʻsh ilova ochiladi, RAM oʻlchangan | kod tayyor (lokalda 17 MB); VPS deployi kutilmoqda |
+| 1 | MVP: xonadon, aʼzolar, hisoblar, kirim/chiqim/oʻtkazma, bot orqali kiritish, tarix | Oila bir hafta real ishlatadi | — |
+| 2 | Oldi-berdi va qarzlar, tasdiqlash, eslatmalar | Qarz balansi ikki tomonda bir xil | — |
+| 3 | Kommunal va takrorlanuvchi toʻlovlar | Bir oylik toʻlov sikli botda oʻtadi | — |
+| 4 | Byudjet, maqsadlar, tahlil, valyuta, eksport | Oylik hisobot guruhga keladi | — |
+| 5 | Oila doirasi: jamgʻarma, tadbirlar, toʻyona, gap, vakil | Uch xonadon birga hisob-kitob qiladi | — |
+| 6 | Aqlli kiritish (bank xabari, QR chek), bolalar rejimi, PWA oflayn | Namunalarda tekshirilgan | — |
+
+## 6. Ish tartibi
+
+- Poydevor (sxema, OpenAPI shartnomasi, `CLAUDE.md`) orkestrator tomonidan yoziladi.
+- Har bosqichda 2–3 ta Opus 5.5 agent parallel ishlaydi: backend, web, bot+infra; fayllari kesishmaydi.
+- Bosqich oxirida testlar, mustaqil kod-review va qisqa demo; keyingisiga egasi tasdiqlagach oʻtiladi.
+
+## 7. Egasidan kerak boʻladiganlar
+
+1. **Bot tokeni** @BotFather'dan (0-bosqich deployi uchun).
+2. **Domen yoki subdomen** va Coolify'da yangi resurs (birinchi deploy paytida).
+3. **GitHub repozitoriy** `shavkatbegmatov/rozgor` (CI/CD uchun).
+4. **Doira:** boshida yopiq, faqat taklif havolasi bilan; arxitektura koʻp oilali.

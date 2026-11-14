@@ -1,0 +1,21 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "rozgor-api",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": [
+        "-NoProfile",
+        "-Command",
+        "$env:APP_ENV='development'; $env:AUTH_DEV_LOGIN='true'; go -C rozgor-api run ./cmd/server"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "rozgor-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "rozgor-web", "run", "dev"],
+      "port": 5173
+    }
+  ]
+}

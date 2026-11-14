@@ -1,0 +1,40 @@
+# Build context = repository root. Only rozgor-web/ and rozgor-api/ sources are needed.
+
+# VCS, CI and editor files
+.git
+.github
+.gitignore
+.gitattributes
+.editorconfig
+.idea
+.vscode
+**/.DS_Store
+**/Thumbs.db
+
+# Docs and infra are not part of the image
+docs
+infra
+*.md
+Dockerfile
+.dockerignore
+docker-compose*.yml
+
+# Local environment files (secrets); .env.example is harmless but unused
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Web build artefacts and dependencies (rebuilt inside the image)
+**/node_modules
+**/dist
+rozgor-web/coverage
+**/*.tsbuildinfo
+
+# Go build artefacts
+rozgor-api/bin
+rozgor-api/tmp
+**/*.exe
+**/*.test
+**/*.out
+**/*.log

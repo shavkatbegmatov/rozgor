@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { formatMoney } from './money';
+
+// Output uses U+00A0 (no-break space) between groups and before the symbol; normalised for readability.
+const NBSP = String.fromCharCode(0x00a0);
+const MINUS = String.fromCharCode(0x2212);
+const plain = (s: string) => s.split(NBSP).join(' ');
+
+describe('formatMoney', () => {
+  it('formats UZS tiyin as soʻm with grouped thousands', () => {
+    expect(plain(formatMoney(125_000_000, 'UZS'))).toBe('1 250 000 soʻm');
+    expect(formatMoney(125_000_000, 'UZS')).toBe(`1${NBSP}250${NBSP}000${NBSP}soʻm`);
+  });
+
+  it('shows tiyin only when present, with a decimal comma', () => {
+    expect(plain(formatMoney(125_000_050, 'UZS'))).toBe('1 250 000,50 soʻm');
+    expect(plain(formatMoney(5, 'UZS'))).toBe('0,05 soʻm');
+    expect(plain(formatMoney(100, 'UZS', { fraction: 'always' }))).toBe('1,00 soʻm');
+  });
+
+  it('handles zero, small and negative amounts', () => {
+    expect(plain(formatMoney(0, 'UZS'))).toBe('0 soʻm');
+    expect(plain(formatMoney(99_900, 'UZS'))).toBe('999 soʻm');
+    expect(plain(formatMoney(-1999, 'USD'))).toBe(`${MINUS}19,99 $`);
+  });
+
+  it('uses integer math: no float drift on large values', () => {
+    // 9 007 199 254 740 991 is Number.MAX_SAFE_INTEGER; a float division would round.
+    expect(plain(formatMoney(Number.MAX_SAFE_INTEGER, 'UZS'))).toBe('90 071 992 547 409,91 soʻm');
+    expect(plain(formatMoney(12_345_678_901_234_567_890n, 'UZS'))).toBe('123 456 789 012 345 678,90 soʻm');
+  });
+
+  it('respects zero-exponent currencies and unknown codes', () => {
+    expect(plain(formatMoney(1500, 'JPY'))).toBe('1 500 ¥');
+    expect(plain(formatMoney(150, 'xyz'))).toBe('1,50 XYZ');
+  });
+
+  it('rejects non-integer input', () => {
+    expect(() => formatMoney(1.5, 'UZS')).toThrow(RangeError);
+    expect(() => formatMoney(Number.NaN, 'UZS')).toThrow(RangeError);
+  });
+});

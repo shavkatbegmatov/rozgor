@@ -1,0 +1,42 @@
+# Lokal ishlab chiqish: faqat PostgreSQL.
+# Ilovaning oʻzi hostda ishlaydi (`go run ./cmd/server`, `npm run dev`).
+# Port 5439: kompyuterdagi boshqa PostgreSQL (5432) bilan toʻqnashmasligi uchun.
+name: rozgor-dev
+
+services:
+  rozgor-db:
+    image: postgres:16-alpine
+    container_name: rozgor-dev-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: rozgor
+      POSTGRES_USER: rozgor
+      POSTGRES_PASSWORD: rozgor-dev
+      TZ: Asia/Tashkent
+    # Prod bilan bir xil siqilgan sozlama; max_connections testlar uchun biroz kattaroq.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - max_connections=40
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=16MB
+      - -c
+      - wal_buffers=1MB
+      - -c
+      - effective_cache_size=96MB
+    ports:
+      - "127.0.0.1:5439:5432"
+    volumes:
+      - rozgor_dev_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rozgor -d rozgor"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  rozgor_dev_pg:

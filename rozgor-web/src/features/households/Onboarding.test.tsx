@@ -14,6 +14,7 @@ const user: User = {
   photoUrl: null,
   locale: 'uz',
   timezone: 'Asia/Tashkent',
+  defaultHouseholdId: null,
 };
 
 const created: HouseholdDetail = {

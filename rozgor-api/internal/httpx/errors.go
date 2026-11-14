@@ -20,6 +20,10 @@ const (
 	CodeInvalidInitData       = "invalid_init_data"
 	CodeTelegramNotConfigured = "telegram_not_configured"
 	CodeInternal              = "internal"
+	CodeLastOwner             = "last_owner"
+	CodeCurrencyMismatch      = "currency_mismatch"
+	CodeArchived              = "archived"
+	CodeLimitReached          = "limit_reached"
 )
 
 // Error is an API error that maps directly onto the contract's error body.

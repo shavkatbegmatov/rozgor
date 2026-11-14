@@ -64,6 +64,7 @@ type CreateInput struct {
 // Service reads households under RLS and creates them on the system path.
 type Service struct {
 	Store *store.Store
+	Now   func() time.Time // nil: time.Now (invite expiry)
 }
 
 // List returns the households userID is an active member of.
@@ -151,9 +152,14 @@ func (s *Service) Create(ctx context.Context, user db.User, in CreateInput) (Det
 			return err
 		}
 		uid := user.ID
-		_, err = tx.CreateMembership(ctx, db.CreateMembershipParams{
+		memberID, err := tx.CreateMembership(ctx, db.CreateMembershipParams{
 			HouseholdID: id, UserID: &uid, Role: "owner", DisplayName: in.DisplayName,
 		})
+		if err != nil {
+			return err
+		}
+		// Default categories and the owner's cash wallet, in the same transaction.
+		_, err = tx.Raw.Exec(ctx, "SELECT seed_household_defaults($1, $2)", id, memberID)
 		return err
 	})
 	if err != nil {

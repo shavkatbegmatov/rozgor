@@ -1,0 +1,299 @@
+// Package ledger owns accounts, categories and transactions. It is the only
+// package that writes `transactions` and `postings`; the HTTP API and the bot
+// both go through Service.
+//
+// Every Service method runs in one store.WithUser transaction: the caller's
+// membership and role are checked first (access package), all ids in the
+// input are resolved inside the caller's household (another household's id is
+// ErrNotFound), and the database's deferred ledger checks run at commit.
+//
+// Money is int64 minor units throughout; balances and totals are computed from
+// postings, per currency, never mixing currencies.
+package ledger
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
+)
+
+// Transaction types.
+const (
+	TypeExpense    = "expense"
+	TypeIncome     = "income"
+	TypeTransfer   = "transfer"
+	TypeOpening    = "opening"
+	TypeAdjustment = "adjustment"
+)
+
+// Sources of a transaction.
+const (
+	SourceApp    = "app"
+	SourceBot    = "bot"
+	SourceSystem = "system"
+)
+
+// Posting legs.
+const (
+	LegAccount  = "account"
+	LegCategory = "category"
+	LegEquity   = "equity"
+	LegTrading  = "trading"
+)
+
+// MaxAmountMinor bounds every single amount (also the signed amount of an
+// opening or adjustment): 10^13 minor units, the same bound as
+// quickentry.MaxAmount (100 billion soʻm).
+const MaxAmountMinor int64 = 10_000_000_000_000
+
+// MaxBalanceMinor bounds every account balance (±). A write that would leave
+// a balance outside it is rejected with out_of_range. Every balance is then
+// an exact integer in JavaScript (2^53 ≈ 9.007·10^15), and sums over a
+// household's accounts stay far inside int64.
+const MaxBalanceMinor int64 = 9_000_000_000_000_000
+
+// MaxFuture is how far in the future occurredAt may lie.
+const MaxFuture = 24 * time.Hour
+
+// MaxNoteRunes is the note length limit (characters).
+const MaxNoteRunes = 500
+
+// Service implements the ledger on top of the store.
+type Service struct {
+	Store *store.Store
+	Now   func() time.Time // nil: time.Now
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+// withUser runs fn under RLS and classifies commit-time database errors.
+func (s *Service) withUser(ctx context.Context, userID int64, fn func(tx *store.Tx) error) error {
+	return access.Classify(ctx, s.Store.WithUser(ctx, userID, fn))
+}
+
+// Account is the contract's Account schema.
+type Account struct {
+	ID            int64     `json:"id"`
+	Name          string    `json:"name"`
+	Type          string    `json:"type"`
+	Currency      string    `json:"currency"`
+	OwnerMemberID *int64    `json:"ownerMemberId"`
+	CardLast4     *string   `json:"cardLast4"`
+	BalanceMinor  int64     `json:"balanceMinor"`
+	SortOrder     int32     `json:"sortOrder"`
+	Archived      bool      `json:"archived"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+// Category is the contract's Category schema.
+type Category struct {
+	ID        int64   `json:"id"`
+	Kind      string  `json:"kind"`
+	ParentID  *int64  `json:"parentId"`
+	Name      string  `json:"name"`
+	Icon      string  `json:"icon"`
+	SystemKey *string `json:"systemKey"`
+	SortOrder int32   `json:"sortOrder"`
+	Archived  bool    `json:"archived"`
+}
+
+// Transaction is the contract's Transaction schema.
+type Transaction struct {
+	ID            int64     `json:"id"`
+	Type          string    `json:"type"`
+	OccurredAt    time.Time `json:"occurredAt"`
+	AmountMinor   int64     `json:"amountMinor"`
+	Currency      string    `json:"currency"`
+	AccountID     int64     `json:"accountId"`
+	ToAccountID   *int64    `json:"toAccountId"`
+	ToAmountMinor *int64    `json:"toAmountMinor"`
+	ToCurrency    *string   `json:"toCurrency"`
+	CategoryID    *int64    `json:"categoryId"`
+	MemberID      int64     `json:"memberId"`
+	Note          string    `json:"note"`
+	Source        string    `json:"source"`
+	CreatedBy     int64     `json:"createdBy"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+// Posting is one double-entry line (also the shape written to audit_log).
+type Posting struct {
+	Leg         string `json:"leg"`
+	AccountID   *int64 `json:"accountId,omitempty"`
+	CategoryID  *int64 `json:"categoryId,omitempty"`
+	AmountMinor int64  `json:"amountMinor"`
+	Currency    string `json:"currency"`
+}
+
+func accountFrom(id int64, name, typ, currency string, owner *int64, last4 *string, sort int32, archived *time.Time, created time.Time, balance int64) Account {
+	return Account{
+		ID: id, Name: name, Type: typ, Currency: currency, OwnerMemberID: owner, CardLast4: last4,
+		BalanceMinor: balance, SortOrder: sort, Archived: archived != nil, CreatedAt: created.UTC(),
+	}
+}
+
+func categoryFrom(c db.Category) Category {
+	return Category{
+		ID: c.ID, Kind: c.Kind, ParentID: c.ParentID, Name: c.Name, Icon: c.Icon,
+		SystemKey: c.SystemKey, SortOrder: c.SortOrder, Archived: c.ArchivedAt != nil,
+	}
+}
+
+func transactionFrom(t db.Transaction) Transaction {
+	return Transaction{
+		ID: t.ID, Type: t.Type, OccurredAt: t.OccurredAt.UTC(), AmountMinor: t.AmountMinor,
+		Currency: t.Currency, AccountID: t.AccountID, ToAccountID: t.ToAccountID,
+		ToAmountMinor: t.ToAmountMinor, ToCurrency: t.ToCurrency, CategoryID: t.CategoryID,
+		MemberID: t.MemberID, Note: t.Note, Source: t.Source, CreatedBy: t.CreatedBy,
+		CreatedAt: t.CreatedAt.UTC(), UpdatedAt: t.UpdatedAt.UTC(),
+	}
+}
+
+func postingFrom(p db.Posting) Posting {
+	return Posting{Leg: p.Leg, AccountID: p.AccountID, CategoryID: p.CategoryID, AmountMinor: p.AmountMinor, Currency: p.Currency}
+}
+
+// ── Audit ───────────────────────────────────────────────────────────────────
+
+// Audit writes one audit_log row as actor; before/after are JSON-encoded
+// (nil stays NULL). The household and member packages use it too.
+func Audit(ctx context.Context, tx *store.Tx, householdID, actorMemberID int64, action string, entityID int64, before, after any) error {
+	enc := func(v any) ([]byte, error) {
+		if v == nil {
+			return nil, nil
+		}
+		return json.Marshal(v)
+	}
+	b, err := enc(before)
+	if err != nil {
+		return err
+	}
+	a, err := enc(after)
+	if err != nil {
+		return err
+	}
+	var actor *int64
+	if actorMemberID > 0 {
+		actor = &actorMemberID
+	}
+	return tx.InsertAudit(ctx, db.InsertAuditParams{
+		HouseholdID: householdID, ActorMemberID: actor, Action: action,
+		EntityID: &entityID, Before: b, After: a,
+	})
+}
+
+// ── Shared validation ───────────────────────────────────────────────────────
+
+// CleanText trims s and validates it as a single-line name of at most max
+// characters; reason is "" when valid.
+func CleanText(s string, max int) (clean, reason string) {
+	if httpx.HasControl(s) {
+		return "", httpx.ReasonInvalid
+	}
+	clean = strings.TrimSpace(s)
+	switch n := utf8.RuneCountInString(clean); {
+	case n == 0:
+		return "", httpx.ReasonRequired
+	case n > max:
+		return "", httpx.ReasonTooLong
+	}
+	return clean, ""
+}
+
+// cleanNote trims a note; newlines and tabs are allowed, other controls are not.
+func cleanNote(s string) (string, string) {
+	if !utf8.ValidString(s) {
+		return "", httpx.ReasonInvalid
+	}
+	for _, r := range s {
+		if r != '\n' && r != '\t' && (r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0)) {
+			return "", httpx.ReasonInvalid
+		}
+	}
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > MaxNoteRunes {
+		return "", httpx.ReasonTooLong
+	}
+	return s, ""
+}
+
+func validCurrency(c string) bool {
+	if len(c) != 3 {
+		return false
+	}
+	for i := range 3 {
+		if c[i] < 'A' || c[i] > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+func inRange(v int64) bool { return v >= -MaxAmountMinor && v <= MaxAmountMinor }
+
+// ── Account balances ────────────────────────────────────────────────────────
+
+// lockAccounts serialises balance-changing writes on the given accounts until
+// the end of the transaction: every write that changes postings of an
+// account (create, update, delete, adjust) takes this lock first, so a
+// balance read after it (adjust, the range check) cannot be overtaken by a
+// concurrent write. The locks are taken in ascending id order, which rules
+// out deadlocks between writers that touch overlapping sets of accounts.
+//
+// Advisory locks rather than SELECT … FOR UPDATE: row locks on accounts need
+// the accounts UPDATE policy, which a proxy (who may edit and delete
+// transactions) does not have.
+func lockAccounts(ctx context.Context, tx *store.Tx, ids ...int64) error {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	for _, id := range slices.Compact(ids) {
+		if err := access.XactLock(ctx, tx, access.LockClassAccountBalance, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const balancesOutOfRangeSQL = `
+SELECT EXISTS (
+  SELECT 1 FROM postings
+  WHERE household_id = $1 AND account_id = ANY($2::bigint[])
+  GROUP BY account_id
+  HAVING abs(SUM(amount_minor)) > $3
+)`
+
+// checkBalances runs after a write (with the accounts locked): if any of the
+// accounts' balances left ±MaxBalanceMinor, the write is rejected as field
+// out_of_range (the transaction rolls back).
+func checkBalances(ctx context.Context, tx *store.Tx, householdID int64, field string, ids ...int64) error {
+	var bad bool
+	if err := tx.Raw.QueryRow(ctx, balancesOutOfRangeSQL, householdID, ids, MaxBalanceMinor).Scan(&bad); err != nil {
+		return err
+	}
+	if bad {
+		return access.Invalid(field, access.ReasonOutOfRange)
+	}
+	return nil
+}
+
+// headerAccounts are the accounts a header posts to.
+func headerAccounts(h header) []int64 {
+	if h.ToAccountID != nil {
+		return []int64{h.AccountID, *h.ToAccountID}
+	}
+	return []int64{h.AccountID}
+}

@@ -48,7 +48,7 @@ func TestDrainWaitsForInFlightHandlers(t *testing.T) {
 	b, err := New(Config{
 		Token: "1:x", Mode: config.TelegramWebhook, WebhookSecret: "s", PublicBaseURL: "https://r.example",
 		APIServerURL: api.URL,
-	}, links, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}, Services{Logins: links}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,85 @@
+package access
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
+)
+
+// Limit is one per-household limit of the contract ("Chegaralar").
+type Limit struct {
+	Kind  string // accounts | categories | members | invites
+	Max   int64
+	class int32  // advisory lock class
+	count string // counts the household's rows ($1 = household id)
+}
+
+// The household limits. Archived accounts and categories count (they are
+// still rows); members are the active ones (virtual members included);
+// invites are the usable ones (not revoked, not expired, not used up).
+var (
+	LimitAccounts   = Limit{"accounts", 100, lockClassAccounts, `SELECT count(*) FROM accounts WHERE household_id = $1`}
+	LimitCategories = Limit{"categories", 300, lockClassCategories, `SELECT count(*) FROM categories WHERE household_id = $1`}
+	LimitMembers    = Limit{"members", 50, lockClassMembers, `SELECT count(*) FROM memberships WHERE household_id = $1 AND left_at IS NULL`}
+	LimitInvites    = Limit{"invites", 20, lockClassInvites, `SELECT count(*) FROM household_invites
+		WHERE household_id = $1 AND revoked_at IS NULL AND expires_at > now() AND used_count < max_uses`}
+)
+
+// Advisory lock classes (the first key of pg_advisory_xact_lock(int, int)).
+// The second key is the household or account id folded into 31 bits; a
+// collision only makes two unrelated writers wait for each other.
+const (
+	lockClassAccounts   int32 = 0x525a0001
+	lockClassCategories int32 = 0x525a0002
+	lockClassMembers    int32 = 0x525a0003
+	lockClassInvites    int32 = 0x525a0004
+	// LockClassAccountBalance serialises writes that change or depend on an
+	// account's balance (ledger package).
+	LockClassAccountBalance int32 = 0x525a0010
+)
+
+// LimitError is the concrete ErrLimitReached.
+type LimitError struct {
+	Kind string
+	Max  int64
+}
+
+func (e *LimitError) Error() string {
+	return "limit reached: at most " + strconv.FormatInt(e.Max, 10) + " " + e.Kind
+}
+
+func (e *LimitError) Is(target error) bool { return target == ErrLimitReached }
+
+// XactLock takes a transaction-scoped advisory lock (released at commit or
+// rollback). It needs no table privileges, so it works under RLS for every
+// role, unlike SELECT … FOR UPDATE.
+func XactLock(ctx context.Context, tx *store.Tx, class int32, id int64) error {
+	_, err := tx.Raw.Exec(ctx, "SELECT pg_advisory_xact_lock($1::int, $2::int)", class, int32(id&0x7fffffff))
+	return err
+}
+
+// Room serialises creations of l's kind in the household until the end of
+// the transaction and reports whether one more fits. Because the count runs
+// after the lock is granted (READ COMMITTED: a fresh snapshot per statement),
+// it sees every row committed by the previous holder, so concurrent creates
+// cannot overshoot the limit.
+func Room(ctx context.Context, tx *store.Tx, householdID int64, l Limit) (bool, error) {
+	if err := XactLock(ctx, tx, l.class, householdID); err != nil {
+		return false, err
+	}
+	var n int64
+	if err := tx.Raw.QueryRow(ctx, l.count, householdID).Scan(&n); err != nil {
+		return false, err
+	}
+	return n < l.Max, nil
+}
+
+// Reserve is Room that answers a *LimitError when the limit is reached.
+func Reserve(ctx context.Context, tx *store.Tx, householdID int64, l Limit) error {
+	ok, err := Room(ctx, tx, householdID, l)
+	if err == nil && !ok {
+		return &LimitError{Kind: l.Kind, Max: l.Max}
+	}
+	return err
+}

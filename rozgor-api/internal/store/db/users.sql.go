@@ -10,7 +10,7 @@ import (
 )
 
 const getUser = `-- name: GetUser :one
-SELECT id, telegram_id, first_name, last_name, username, photo_url, locale, timezone, blocked_at, created_at, updated_at, last_seen_at FROM users WHERE id = $1
+SELECT id, telegram_id, first_name, last_name, username, photo_url, locale, timezone, blocked_at, created_at, updated_at, last_seen_at, default_household_id FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -29,8 +29,20 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastSeenAt,
+		&i.DefaultHouseholdID,
 	)
 	return i, err
+}
+
+const getUserIDByTelegramID = `-- name: GetUserIDByTelegramID :one
+SELECT id FROM users WHERE telegram_id = $1
+`
+
+func (q *Queries) GetUserIDByTelegramID(ctx context.Context, telegramID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, getUserIDByTelegramID, telegramID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lockUser = `-- name: LockUser :one
@@ -56,19 +68,30 @@ func (q *Queries) TouchUserLastSeen(ctx context.Context, id int64) error {
 const updateMyPreferences = `-- name: UpdateMyPreferences :one
 UPDATE users SET
   locale   = COALESCE($1, locale),
-  timezone = COALESCE($2, timezone)
-WHERE id = $3
-RETURNING id, telegram_id, first_name, last_name, username, photo_url, locale, timezone, blocked_at, created_at, updated_at, last_seen_at
+  timezone = COALESCE($2, timezone),
+  default_household_id = CASE WHEN $3::bool
+                              THEN $4::bigint
+                              ELSE default_household_id END
+WHERE id = $5
+RETURNING id, telegram_id, first_name, last_name, username, photo_url, locale, timezone, blocked_at, created_at, updated_at, last_seen_at, default_household_id
 `
 
 type UpdateMyPreferencesParams struct {
-	Locale   *string
-	Timezone *string
-	ID       int64
+	Locale              *string
+	Timezone            *string
+	SetDefaultHousehold bool
+	DefaultHouseholdID  *int64
+	ID                  int64
 }
 
 func (q *Queries) UpdateMyPreferences(ctx context.Context, arg UpdateMyPreferencesParams) (User, error) {
-	row := q.db.QueryRow(ctx, updateMyPreferences, arg.Locale, arg.Timezone, arg.ID)
+	row := q.db.QueryRow(ctx, updateMyPreferences,
+		arg.Locale,
+		arg.Timezone,
+		arg.SetDefaultHousehold,
+		arg.DefaultHouseholdID,
+		arg.ID,
+	)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -83,6 +106,7 @@ func (q *Queries) UpdateMyPreferences(ctx context.Context, arg UpdateMyPreferenc
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastSeenAt,
+		&i.DefaultHouseholdID,
 	)
 	return i, err
 }
@@ -95,7 +119,7 @@ ON CONFLICT (telegram_id) DO UPDATE SET
   last_name  = EXCLUDED.last_name,
   username   = EXCLUDED.username,
   photo_url  = COALESCE(EXCLUDED.photo_url, users.photo_url)
-RETURNING id, telegram_id, first_name, last_name, username, photo_url, locale, timezone, blocked_at, created_at, updated_at, last_seen_at
+RETURNING id, telegram_id, first_name, last_name, username, photo_url, locale, timezone, blocked_at, created_at, updated_at, last_seen_at, default_household_id
 `
 
 type UpsertTelegramUserParams struct {
@@ -130,6 +154,7 @@ func (q *Queries) UpsertTelegramUser(ctx context.Context, arg UpsertTelegramUser
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastSeenAt,
+		&i.DefaultHouseholdID,
 	)
 	return i, err
 }

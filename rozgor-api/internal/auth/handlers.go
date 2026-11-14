@@ -14,13 +14,14 @@ import (
 
 // UserJSON is the contract's User schema.
 type UserJSON struct {
-	ID        int64   `json:"id"`
-	FirstName string  `json:"firstName"`
-	LastName  *string `json:"lastName"`
-	Username  *string `json:"username"`
-	PhotoURL  *string `json:"photoUrl"`
-	Locale    string  `json:"locale"`
-	Timezone  string  `json:"timezone"`
+	ID                 int64   `json:"id"`
+	FirstName          string  `json:"firstName"`
+	LastName           *string `json:"lastName"`
+	Username           *string `json:"username"`
+	PhotoURL           *string `json:"photoUrl"`
+	Locale             string  `json:"locale"`
+	Timezone           string  `json:"timezone"`
+	DefaultHouseholdID *int64  `json:"defaultHouseholdId"`
 }
 
 // NewUserJSON converts a database user.
@@ -28,6 +29,7 @@ func NewUserJSON(u db.User) UserJSON {
 	return UserJSON{
 		ID: u.ID, FirstName: u.FirstName, LastName: u.LastName, Username: u.Username,
 		PhotoURL: u.PhotoUrl, Locale: u.Locale, Timezone: u.Timezone,
+		DefaultHouseholdID: u.DefaultHouseholdID,
 	}
 }
 

@@ -1,21 +1,39 @@
+import { lazy, Suspense, useMemo, type ReactNode } from 'react';
 import { Link, Route, Routes } from 'react-router';
 import { RotateCw, ShieldAlert, X } from 'lucide-react';
 import { useMe } from '../api/queries';
 import type { MeResponse } from '../api/types';
+import { AccountsScreen } from '../features/accounts/AccountsScreen';
 import { HomeScreen } from '../features/home/HomeScreen';
-import { HouseholdScreen } from '../features/households/HouseholdScreen';
-import { NewHouseholdScreen } from '../features/households/NewHouseholdScreen';
+import { CurrentHouseholdContext, makeCurrentHousehold } from '../features/households/current';
 import { OnboardingScreen } from '../features/households/OnboardingScreen';
+import { useSelectedHousehold } from '../features/households/selection';
 import { LoginScreen } from '../features/login/LoginScreen';
-import { SettingsScreen } from '../features/settings/SettingsScreen';
+import { HistoryScreen } from '../features/transactions/HistoryScreen';
+import { EditTransactionScreen, NewTransactionScreen } from '../features/transactions/TransactionFormScreen';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { useT } from '../i18n/context';
 import { useShell } from '../shell/ShellContext';
 import { Button } from '../ui/Button';
 import { buttonClass } from '../ui/buttonClass';
-import { ErrorState } from '../ui/ErrorState';
+import { ErrorState, LoadingState } from '../ui/ErrorState';
 import { Splash } from '../ui/Splash';
 import { AppLayout, ScreenHeader } from './layout';
+
+// Less-used screens are split into their own chunks to keep the initial JS small.
+const SettingsScreen = lazy(() => import('../features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
+const CategoriesScreen = lazy(() => import('../features/categories/CategoriesScreen').then((m) => ({ default: m.CategoriesScreen })));
+const HouseholdScreen = lazy(() => import('../features/households/HouseholdScreen').then((m) => ({ default: m.HouseholdScreen })));
+const NewHouseholdScreen = lazy(() =>
+  import('../features/households/NewHouseholdScreen').then((m) => ({ default: m.NewHouseholdScreen })),
+);
+const SummaryScreen = lazy(() => import('../features/summary/SummaryScreen').then((m) => ({ default: m.SummaryScreen })));
+const AccountNewScreen = lazy(() =>
+  import('../features/accounts/AccountManageScreens').then((m) => ({ default: m.AccountNewScreen })),
+);
+const AccountDetailScreen = lazy(() =>
+  import('../features/accounts/AccountManageScreens').then((m) => ({ default: m.AccountDetailScreen })),
+);
 
 /**
  * Session gate:
@@ -46,17 +64,34 @@ export function App() {
 }
 
 function SignedIn({ me }: { me: MeResponse }) {
+  const { selected } = useSelectedHousehold(me.households);
+  const current = useMemo(() => (selected ? makeCurrentHousehold(selected, me) : null), [selected, me]);
+  if (!current) return null;
   return (
-    <Routes>
-      <Route element={<AppLayout />}>
-        <Route index element={<HomeScreen me={me} />} />
-        <Route path="households/new" element={<NewHouseholdScreen user={me.user} />} />
-        <Route path="households/:householdId" element={<HouseholdScreen />} />
-        <Route path="settings" element={<SettingsScreen user={me.user} />} />
-        <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>
+    <CurrentHouseholdContext.Provider value={current}>
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route index element={<HomeScreen me={me} />} />
+          <Route path="history" element={<HistoryScreen />} />
+          <Route path="tx/new" element={<NewTransactionScreen />} />
+          <Route path="tx/:transactionId" element={<EditTransactionScreen />} />
+          <Route path="accounts" element={<AccountsScreen />} />
+          <Route path="accounts/new" element={<Lazy><AccountNewScreen /></Lazy>} />
+          <Route path="accounts/:accountId" element={<Lazy><AccountDetailScreen /></Lazy>} />
+          <Route path="summary" element={<Lazy><SummaryScreen /></Lazy>} />
+          <Route path="settings" element={<Lazy><SettingsScreen user={me.user} /></Lazy>} />
+          <Route path="settings/categories" element={<Lazy><CategoriesScreen /></Lazy>} />
+          <Route path="households/new" element={<Lazy><NewHouseholdScreen user={me.user} /></Lazy>} />
+          <Route path="households/:householdId" element={<Lazy><HouseholdScreen /></Lazy>} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </CurrentHouseholdContext.Provider>
   );
+}
+
+function Lazy({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<LoadingState />}>{children}</Suspense>;
 }
 
 function NotFound() {

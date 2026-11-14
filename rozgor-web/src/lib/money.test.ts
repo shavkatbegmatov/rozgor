@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMoney } from './money';
+import { formatDirected, formatMoney, sumByCurrency } from './money';
 
 // Output uses U+00A0 (no-break space) between groups and before the symbol; normalised for readability.
 const NBSP = String.fromCharCode(0x00a0);
@@ -35,8 +35,20 @@ describe('formatMoney', () => {
     expect(plain(formatMoney(150, 'xyz'))).toBe('1,50 XYZ');
   });
 
-  it('rejects non-integer input', () => {
-    expect(() => formatMoney(1.5, 'UZS')).toThrow(RangeError);
-    expect(() => formatMoney(Number.NaN, 'UZS')).toThrow(RangeError);
+  it('never throws: out-of-range numbers are shown rounded and marked approximate', () => {
+    // 2^60 tiyin arrived as a JSON number: it is no longer exact, so no tiyin and a "≈".
+    expect(plain(formatMoney(2 ** 60, 'UZS'))).toBe('≈11 529 215 046 068 470 soʻm');
+    expect(plain(formatMoney(-(2 ** 60), 'UZS'))).toBe(`${MINUS}≈11 529 215 046 068 470 soʻm`);
+    expect(plain(formatMoney(1.5, 'UZS'))).toBe('≈0 soʻm');
+    expect(plain(formatMoney(Number.NaN, 'UZS'))).toBe('— soʻm');
+    expect(plain(formatMoney(Number.POSITIVE_INFINITY, 'USD'))).toBe('— $');
+    expect(plain(formatDirected(2 ** 60, 'UZS', 'out'))).toBe(`${MINUS}≈11 529 215 046 068 470 soʻm`);
+    expect(() => formatDirected(Number.NaN, 'UZS', 'in')).not.toThrow();
+  });
+
+  it('sums by currency without throwing on odd input', () => {
+    const totals = sumByCurrency([{ c: 'UZS', a: 2 ** 60 }, { c: 'UZS', a: 1 }, { c: 'USD', a: Number.NaN }], (x) => x.c, (x) => x.a);
+    expect(totals.get('UZS')).toBe(2n ** 60n + 1n);
+    expect(totals.get('USD')).toBe(0n);
   });
 });

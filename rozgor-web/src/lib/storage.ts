@@ -39,4 +39,6 @@ export function storageRemove(kind: StorageArea, key: string): void {
 export const STORAGE_KEYS = {
   householdId: 'rozgor.householdId',
   telegramToken: 'rozgor.tgToken',
+  /** + `${householdId}.${type}` — the account last used for that transaction type. */
+  lastAccountPrefix: 'rozgor.lastAccount.',
 } as const;

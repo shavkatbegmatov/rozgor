@@ -8,6 +8,12 @@ const BY_CODE: Partial<Record<string, MessageKey>> = {
   not_found: 'error.not_found',
   telegram_not_configured: 'error.telegram_not_configured',
   user_blocked: 'error.user_blocked',
+  forbidden: 'error.forbidden',
+  conflict: 'error.conflict',
+  last_owner: 'error.last_owner',
+  currency_mismatch: 'error.currency_mismatch',
+  archived: 'error.archived',
+  limit_reached: 'error.limit_reached',
 };
 
 /** Maps any thrown value to a dictionary key. The server's `message` is not shown verbatim. */

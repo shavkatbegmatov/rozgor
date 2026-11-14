@@ -14,6 +14,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/household"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 )
 
@@ -104,7 +105,8 @@ func New(d Deps) *App {
 		Poll:       lim.Poll.Middleware,
 		Other:      lim.Other.Middleware,
 	}, require)
-	(&household.Handlers{Service: &household.Service{Store: d.Store}}).Register(api, require)
+	(&household.Handlers{Service: &household.Service{Store: d.Store}, Bot: botInfo}).Register(api, require)
+	(&ledger.Handlers{Service: &ledger.Service{Store: d.Store}}).Register(api, require)
 
 	cop := http.NewCrossOriginProtection()
 	if origin := cfg.PublicOrigin(); origin != "" {

@@ -1,0 +1,496 @@
+package ledger
+
+import (
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+)
+
+// Handlers serves accounts, categories, transactions and the summary.
+type Handlers struct {
+	Service *Service
+}
+
+// Register mounts the routes; all of them require a session.
+func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.Handler) {
+	const base = "/api/v1/households/{householdId}"
+	route := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, require(fn)) }
+	route("GET "+base+"/accounts", h.listAccounts)
+	route("POST "+base+"/accounts", h.createAccount)
+	route("PATCH "+base+"/accounts/{accountId}", h.updateAccount)
+	route("POST "+base+"/accounts/{accountId}/adjust", h.adjustAccount)
+	route("GET "+base+"/categories", h.listCategories)
+	route("POST "+base+"/categories", h.createCategory)
+	route("PATCH "+base+"/categories/{categoryId}", h.updateCategory)
+	route("GET "+base+"/transactions", h.listTransactions)
+	route("POST "+base+"/transactions", h.createTransaction)
+	route("GET "+base+"/transactions/{transactionId}", h.getTransaction)
+	route("PATCH "+base+"/transactions/{transactionId}", h.updateTransaction)
+	route("DELETE "+base+"/transactions/{transactionId}", h.deleteTransaction)
+	route("GET "+base+"/summary", h.summary)
+}
+
+func fail(w http.ResponseWriter, r *http.Request, err error) {
+	httpx.WriteError(w, r, access.HTTP(err))
+}
+
+// ids parses the household id and, optionally, a second path id.
+func ids(r *http.Request, second string) (userID, householdID, id int64, err error) {
+	userID = auth.PrincipalFrom(r.Context()).User.ID
+	if householdID, err = access.PathID(r, "householdId"); err != nil {
+		return
+	}
+	if second != "" {
+		id, err = access.PathID(r, second)
+	}
+	return
+}
+
+func queryBool(q url.Values, name string, f access.Fields) bool {
+	switch q.Get(name) {
+	case "", "false":
+		return false
+	case "true":
+		return true
+	}
+	f.Set(name, httpx.ReasonInvalid)
+	return false
+}
+
+func queryTime(q url.Values, name string, f access.Fields) *time.Time {
+	s := q.Get(name)
+	if s == "" {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		f.Set(name, httpx.ReasonInvalid)
+		return nil
+	}
+	return &t
+}
+
+func queryInt(q url.Values, name string, f access.Fields) int64 {
+	s := q.Get(name)
+	if s == "" {
+		return 0
+	}
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || v <= 0 {
+		f.Set(name, httpx.ReasonInvalid)
+		return 0
+	}
+	return v
+}
+
+// ── Accounts ────────────────────────────────────────────────────────────────
+
+func (h *Handlers) listAccounts(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	f := access.Fields{}
+	inc := queryBool(r.URL.Query(), "includeArchived", f)
+	if err := f.Err(); err != nil {
+		fail(w, r, err)
+		return
+	}
+	items, err := h.Service.ListAccounts(r.Context(), uid, hid, inc)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, struct {
+		Items []Account `json:"items"`
+	}{items})
+}
+
+func (h *Handlers) createAccount(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in struct {
+		Name                *string `json:"name"`
+		Type                *string `json:"type"`
+		Currency            *string `json:"currency"`
+		OwnerMemberID       *int64  `json:"ownerMemberId"`
+		CardLast4           *string `json:"cardLast4"`
+		OpeningBalanceMinor int64   `json:"openingBalanceMinor"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	f := access.Fields{}
+	if in.Name == nil {
+		f.Set("name", httpx.ReasonRequired)
+	}
+	if in.Type == nil {
+		f.Set("type", httpx.ReasonRequired)
+	}
+	if in.Currency != nil && *in.Currency == "" {
+		f.Set("currency", httpx.ReasonInvalid)
+	}
+	if err := f.Err(); err != nil {
+		fail(w, r, err)
+		return
+	}
+	ac := AccountCreate{Name: *in.Name, Type: *in.Type, OwnerMemberID: in.OwnerMemberID, CardLast4: in.CardLast4, OpeningBalanceMinor: in.OpeningBalanceMinor}
+	if in.Currency != nil {
+		ac.Currency = *in.Currency
+	}
+	a, err := h.Service.CreateAccount(r.Context(), uid, hid, ac)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, a)
+}
+
+func (h *Handlers) updateAccount(w http.ResponseWriter, r *http.Request) {
+	uid, hid, id, err := ids(r, "accountId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in struct {
+		Name          *string                `json:"name"`
+		OwnerMemberID httpx.Optional[int64]  `json:"ownerMemberId"`
+		CardLast4     httpx.Optional[string] `json:"cardLast4"`
+		SortOrder     *int64                 `json:"sortOrder"`
+		Archived      *bool                  `json:"archived"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	if in.Name == nil && !in.OwnerMemberID.Set && !in.CardLast4.Set && in.SortOrder == nil && in.Archived == nil {
+		fail(w, r, access.Invalid("body", httpx.ReasonRequired))
+		return
+	}
+	a, err := h.Service.UpdateAccount(r.Context(), uid, hid, id, AccountPatch{
+		Name: in.Name, OwnerMemberID: in.OwnerMemberID, CardLast4: in.CardLast4, SortOrder: in.SortOrder, Archived: in.Archived,
+	})
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, a)
+}
+
+func (h *Handlers) adjustAccount(w http.ResponseWriter, r *http.Request) {
+	uid, hid, id, err := ids(r, "accountId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in struct {
+		ActualBalanceMinor *int64 `json:"actualBalanceMinor"`
+		Note               string `json:"note"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	if in.ActualBalanceMinor == nil {
+		fail(w, r, access.Invalid("actualBalanceMinor", httpx.ReasonRequired))
+		return
+	}
+	a, t, err := h.Service.AdjustAccount(r.Context(), uid, hid, id, *in.ActualBalanceMinor, in.Note)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, struct {
+		Account     Account      `json:"account"`
+		Transaction *Transaction `json:"transaction"`
+	}{a, t})
+}
+
+// ── Categories ──────────────────────────────────────────────────────────────
+
+func (h *Handlers) listCategories(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	f := access.Fields{}
+	inc := queryBool(r.URL.Query(), "includeArchived", f)
+	if err := f.Err(); err != nil {
+		fail(w, r, err)
+		return
+	}
+	items, err := h.Service.ListCategories(r.Context(), uid, hid, inc)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, struct {
+		Items []Category `json:"items"`
+	}{items})
+}
+
+func (h *Handlers) createCategory(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in struct {
+		Kind     *string `json:"kind"`
+		Name     *string `json:"name"`
+		Icon     *string `json:"icon"`
+		ParentID *int64  `json:"parentId"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	f := access.Fields{}
+	if in.Kind == nil {
+		f.Set("kind", httpx.ReasonRequired)
+	}
+	if in.Name == nil {
+		f.Set("name", httpx.ReasonRequired)
+	}
+	if in.Icon != nil && *in.Icon == "" {
+		f.Set("icon", httpx.ReasonInvalid)
+	}
+	if err := f.Err(); err != nil {
+		fail(w, r, err)
+		return
+	}
+	cc := CategoryCreate{Kind: *in.Kind, Name: *in.Name, ParentID: in.ParentID}
+	if in.Icon != nil {
+		cc.Icon = *in.Icon
+	}
+	c, err := h.Service.CreateCategory(r.Context(), uid, hid, cc)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, c)
+}
+
+func (h *Handlers) updateCategory(w http.ResponseWriter, r *http.Request) {
+	uid, hid, id, err := ids(r, "categoryId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in struct {
+		Name      *string               `json:"name"`
+		Icon      *string               `json:"icon"`
+		ParentID  httpx.Optional[int64] `json:"parentId"`
+		SortOrder *int64                `json:"sortOrder"`
+		Archived  *bool                 `json:"archived"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	if in.Name == nil && in.Icon == nil && !in.ParentID.Set && in.SortOrder == nil && in.Archived == nil {
+		fail(w, r, access.Invalid("body", httpx.ReasonRequired))
+		return
+	}
+	c, err := h.Service.UpdateCategory(r.Context(), uid, hid, id, CategoryPatch{
+		Name: in.Name, Icon: in.Icon, ParentID: in.ParentID, SortOrder: in.SortOrder, Archived: in.Archived,
+	})
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, c)
+}
+
+// ── Transactions ────────────────────────────────────────────────────────────
+
+func (h *Handlers) listTransactions(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	q := r.URL.Query()
+	f := access.Fields{}
+	flt := Filter{
+		From: queryTime(q, "from", f), To: queryTime(q, "to", f), Type: q.Get("type"),
+		AccountID: queryInt(q, "accountId", f), CategoryID: queryInt(q, "categoryId", f),
+		MemberID: queryInt(q, "memberId", f), Q: q.Get("q"), Cursor: q.Get("cursor"),
+	}
+	if s := q.Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > MaxPageSize {
+			f.Set("limit", access.ReasonOutOfRange)
+		}
+		flt.Limit = n
+	}
+	if len(flt.Cursor) > 200 {
+		f.Set("cursor", httpx.ReasonInvalid)
+	}
+	if err := f.Err(); err != nil {
+		fail(w, r, err)
+		return
+	}
+	page, err := h.Service.ListTransactions(r.Context(), uid, hid, flt)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, page)
+}
+
+func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in struct {
+		Type          *string    `json:"type"`
+		AmountMinor   *int64     `json:"amountMinor"`
+		AccountID     *int64     `json:"accountId"`
+		CategoryID    int64      `json:"categoryId"`
+		ToAccountID   int64      `json:"toAccountId"`
+		ToAmountMinor *int64     `json:"toAmountMinor"`
+		OccurredAt    *time.Time `json:"occurredAt"`
+		MemberID      *int64     `json:"memberId"`
+		Note          string     `json:"note"`
+		ClientID      string     `json:"clientId"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	f := access.Fields{}
+	if in.Type == nil {
+		f.Set("type", httpx.ReasonRequired)
+	} else if *in.Type == TypeOpening || *in.Type == TypeAdjustment {
+		f.Set("type", access.ReasonNotAllowed)
+	}
+	if in.AmountMinor == nil {
+		f.Set("amountMinor", httpx.ReasonRequired)
+	}
+	if in.AccountID == nil {
+		f.Set("accountId", httpx.ReasonRequired)
+	}
+	if err := f.Err(); err != nil {
+		fail(w, r, err)
+		return
+	}
+	t, created, err := h.Service.CreateTransaction(r.Context(), uid, hid, NewTransaction{
+		Type: *in.Type, AmountMinor: *in.AmountMinor, AccountID: *in.AccountID, CategoryID: in.CategoryID,
+		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, OccurredAt: in.OccurredAt,
+		MemberID: in.MemberID, Note: in.Note, ClientID: in.ClientID, Source: SourceApp,
+	})
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	status := http.StatusCreated
+	if !created {
+		status = http.StatusOK
+	}
+	httpx.WriteJSON(w, status, t)
+}
+
+func (h *Handlers) getTransaction(w http.ResponseWriter, r *http.Request) {
+	uid, hid, id, err := ids(r, "transactionId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	t, err := h.Service.GetTransaction(r.Context(), uid, hid, id)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, t)
+}
+
+func (h *Handlers) updateTransaction(w http.ResponseWriter, r *http.Request) {
+	uid, hid, id, err := ids(r, "transactionId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in struct {
+		AmountMinor   *int64     `json:"amountMinor"`
+		AccountID     *int64     `json:"accountId"`
+		CategoryID    *int64     `json:"categoryId"`
+		ToAccountID   *int64     `json:"toAccountId"`
+		ToAmountMinor *int64     `json:"toAmountMinor"`
+		OccurredAt    *time.Time `json:"occurredAt"`
+		MemberID      *int64     `json:"memberId"`
+		Note          *string    `json:"note"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	p := TransactionPatch{
+		AmountMinor: in.AmountMinor, AccountID: in.AccountID, CategoryID: in.CategoryID,
+		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, OccurredAt: in.OccurredAt,
+		MemberID: in.MemberID, Note: in.Note,
+	}
+	if p.Empty() {
+		fail(w, r, access.Invalid("body", httpx.ReasonRequired))
+		return
+	}
+	t, err := h.Service.UpdateTransaction(r.Context(), uid, hid, id, p)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, t)
+}
+
+func (h *Handlers) deleteTransaction(w http.ResponseWriter, r *http.Request) {
+	uid, hid, id, err := ids(r, "transactionId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	if err := h.Service.DeleteTransaction(r.Context(), uid, hid, id); err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handlers) summary(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	q := r.URL.Query()
+	f := access.Fields{}
+	from, to := queryTime(q, "from", f), queryTime(q, "to", f)
+	if q.Get("from") == "" {
+		f.Set("from", httpx.ReasonRequired)
+	}
+	if q.Get("to") == "" {
+		f.Set("to", httpx.ReasonRequired)
+	}
+	if err := f.Err(); err != nil {
+		fail(w, r, err)
+		return
+	}
+	s, err := h.Service.Summary(r.Context(), uid, hid, *from, *to)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, s)
+}

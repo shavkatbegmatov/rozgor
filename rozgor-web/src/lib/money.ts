@@ -45,25 +45,77 @@ function groupThousands(digits: string): string {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, NBSP);
 }
 
+/**
+ * Number → BigInt minor units without ever throwing. Integers convert exactly (even beyond the safe
+ * range, where the number itself is already imprecise); a fraction is truncated; NaN/±Infinity → null.
+ */
+export function toMinor(minorUnits: number | bigint): bigint | null {
+  if (typeof minorUnits === 'bigint') return minorUnits;
+  if (!Number.isFinite(minorUnits)) return null;
+  return BigInt(Math.trunc(minorUnits));
+}
+
+/** True when a number can be shown exactly: a safe integer (BigInt is always exact). */
+export function isExactMinor(minorUnits: number | bigint): boolean {
+  return typeof minorUnits === 'bigint' || Number.isSafeInteger(minorUnits);
+}
+
+const APPROX = '≈';
+const DASH = '—';
+
+/**
+ * Never throws: a rendering crash would blank the whole app. A number outside the safe integer range
+ * (or with a fraction) is shown rounded to whole units with "≈"; NaN/Infinity as "—".
+ */
 export function formatMoney(
   minorUnits: number | bigint,
   currency: string,
   options: FormatMoneyOptions = {},
 ): string {
-  if (typeof minorUnits === 'number' && !Number.isSafeInteger(minorUnits)) {
-    throw new RangeError(`formatMoney expects an integer number of minor units, got ${minorUnits}`);
-  }
   const { exponent, symbol } = currencyInfo(currency);
-  const value = BigInt(minorUnits);
+  const value = toMinor(minorUnits);
+  if (value === null) return `${DASH}${NBSP}${symbol}`;
+  const exact = isExactMinor(minorUnits);
   const negative = value < 0n;
   const abs = negative ? -value : value;
   const divisor = 10n ** BigInt(exponent);
-  const major = abs / divisor;
+  let major = abs / divisor;
   const minor = abs % divisor;
 
-  let text = groupThousands(major.toString());
-  if (exponent > 0 && (minor !== 0n || options.fraction === 'always')) {
-    text += ',' + minor.toString().padStart(exponent, '0');
+  let text: string;
+  if (!exact) {
+    // The low digits are noise: round half up to whole units and mark it as approximate.
+    if (minor * 2n >= divisor && exponent > 0) major += 1n;
+    text = APPROX + groupThousands(major.toString());
+  } else {
+    text = groupThousands(major.toString());
+    if (exponent > 0 && (minor !== 0n || options.fraction === 'always')) {
+      text += ',' + minor.toString().padStart(exponent, '0');
+    }
   }
   return `${negative ? MINUS : ''}${text}${NBSP}${symbol}`;
+}
+
+/**
+ * An amount with an explicit direction mark, so income and expense differ without colour:
+ * `out` → "−150 000 soʻm", `in` → "+150 000 soʻm", `none` → as formatMoney (keeps its own sign).
+ */
+export function formatDirected(minorUnits: number | bigint, currency: string, direction: 'in' | 'out' | 'none'): string {
+  if (direction === 'none') return formatMoney(minorUnits, currency);
+  const value = toMinor(minorUnits);
+  if (value === null) return formatMoney(minorUnits, currency);
+  const abs = value < 0n ? -value : value;
+  // Keep the approximate marker: format the original magnitude, not the converted BigInt.
+  const magnitude = isExactMinor(minorUnits) ? abs : Math.abs(minorUnits as number);
+  return `${direction === 'out' ? MINUS : '+'}${formatMoney(magnitude, currency)}`;
+}
+
+/** Sums integer amounts per currency (BigInt), keeping first-seen currency order. Never mixes currencies. */
+export function sumByCurrency<T>(items: readonly T[], currencyOf: (item: T) => string, amountOf: (item: T) => number | bigint) {
+  const totals = new Map<string, bigint>();
+  for (const item of items) {
+    const currency = currencyOf(item);
+    totals.set(currency, (totals.get(currency) ?? 0n) + (toMinor(amountOf(item)) ?? 0n));
+  }
+  return totals;
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/go-telegram/bot/models"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/household"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
 )
 
@@ -28,11 +29,21 @@ type Config struct {
 	APIServerURL string
 }
 
+// Services are the domain services the bot calls. Ledger and Data are both
+// needed for recording and reports; without them the bot only greets.
+type Services struct {
+	Logins  LoginService
+	Invites InviteService
+	Ledger  Ledger
+	Data    Data
+}
+
 // Bot is the Telegram I/O layer.
 type Bot struct {
 	api   *tgbot.Bot
 	cfg   Config
-	links LoginService
+	svc   Services
+	money *Money // nil: no ledger features
 	log   *slog.Logger
 
 	mu       sync.RWMutex
@@ -50,11 +61,17 @@ const handlerTimeout = 15 * time.Second
 
 // New returns nil (bot disabled) when the token is empty or the mode is off.
 // It performs no network calls; Run does.
-func New(cfg Config, links LoginService, log *slog.Logger) (*Bot, error) {
+func New(cfg Config, svc Services, log *slog.Logger) (*Bot, error) {
 	if cfg.Token == "" || cfg.Mode == config.TelegramOff {
 		return nil, nil
 	}
-	b := &Bot{cfg: cfg, links: links, log: log}
+	b := &Bot{cfg: cfg, svc: svc, log: log}
+	if svc.Ledger != nil && svc.Data != nil {
+		b.money = &Money{
+			Data: svc.Data, Ledger: svc.Ledger, AppURL: cfg.PublicBaseURL,
+			Limit: NewLimiter(entryPerMinute, entryBurst, maxLimitedUsers),
+		}
+	}
 	opts := []tgbot.Option{
 		tgbot.WithSkipGetMe(),
 		tgbot.WithDefaultHandler(b.handle),
@@ -131,9 +148,17 @@ func (b *Bot) setup(ctx context.Context) {
 			b.log.Error("telegram setWebhook failed", "error", err)
 		}
 	}
-	if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{
-		Commands: []models.BotCommand{{Command: "start", Description: T(defaultLocale, msgCommandStart)}},
-	}); err != nil {
+	commands := []models.BotCommand{{Command: "start", Description: T(defaultLocale, msgCommandStart)}}
+	if b.money != nil {
+		commands = append(commands,
+			models.BotCommand{Command: "balans", Description: T(defaultLocale, msgCommandBalance)},
+			models.BotCommand{Command: "bugun", Description: T(defaultLocale, msgCommandToday)},
+			models.BotCommand{Command: "oy", Description: T(defaultLocale, msgCommandMonth)},
+			models.BotCommand{Command: "xonadon", Description: T(defaultLocale, msgCommandHousehold)},
+			models.BotCommand{Command: "yordam", Description: T(defaultLocale, msgCommandHelp)},
+		)
+	}
+	if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{Commands: commands}); err != nil {
 		b.log.Warn("telegram setMyCommands failed", "error", err)
 	}
 	var menu models.InputMenuButton = &models.MenuButtonCommands{Type: models.MenuButtonTypeCommands}
@@ -234,24 +259,60 @@ func (b *Bot) dispatch(ctx context.Context, upd *models.Update) {
 	case upd.Message != nil && upd.Message.From != nil && upd.Message.Chat.Type == models.ChatTypePrivate:
 		b.onMessage(ctx, upd.Message)
 	}
+	// Group and channel messages are ignored for now: no replies there.
+}
+
+func incoming(m *models.Message) Incoming {
+	in := Incoming{ChatID: m.Chat.ID, ChatType: string(m.Chat.Type), MessageID: m.ID, Text: m.Text}
+	if m.From != nil {
+		in.From = telegramUser(m.From)
+	}
+	return in
 }
 
 func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
 	locale := localeFor(m.From.LanguageCode)
 	payload, isStart := parseStart(m.Text)
 	var rep reply
-	if isStart && strings.HasPrefix(payload, loginPayloadPrefix) {
+	switch {
+	case isStart && strings.HasPrefix(payload, loginPayloadPrefix):
 		var err error
-		rep, err = startLogin(ctx, b.links, locale, strings.TrimPrefix(payload, loginPayloadPrefix), mrand.IntN)
+		rep, err = startLogin(ctx, b.svc.Logins, locale, strings.TrimPrefix(payload, loginPayloadPrefix), mrand.IntN)
 		if err != nil {
 			b.log.Error("bot login lookup failed", "error", err)
 		}
-	} else {
+	case isStart && strings.HasPrefix(payload, household.JoinPayloadPrefix) && b.svc.Invites != nil:
+		var err error
+		rep, err = startJoin(ctx, b.svc.Invites, locale, strings.TrimPrefix(payload, household.JoinPayloadPrefix), m.From.ID)
+		if err != nil {
+			b.log.Error("bot invite lookup failed", "error", err)
+		}
+	case isStart || b.money == nil:
 		rep = startReply(locale, m.From.FirstName, b.cfg.PublicBaseURL)
+	default:
+		var ok bool
+		var err error
+		rep, ok, err = b.money.Message(ctx, incoming(m))
+		if err != nil {
+			b.log.Error("bot ledger message failed", "error", err)
+		}
+		if !ok {
+			return
+		}
 	}
-	params := &tgbot.SendMessageParams{ChatID: m.Chat.ID, Text: rep.Text}
+	b.send(ctx, m.Chat.ID, rep)
+}
+
+func (b *Bot) send(ctx context.Context, chatID int64, rep reply) {
+	params := &tgbot.SendMessageParams{ChatID: chatID, Text: rep.Text}
 	if rep.Markup != nil {
 		params.ReplyMarkup = rep.Markup
+	}
+	if rep.HTML {
+		params.ParseMode = models.ParseModeHTML
+	}
+	if rep.ReplyTo > 0 {
+		params.ReplyParameters = &models.ReplyParameters{MessageID: rep.ReplyTo, AllowSendingWithoutReply: true}
 	}
 	if _, err := b.api.SendMessage(ctx, params); err != nil {
 		b.log.Warn("telegram sendMessage failed", "error", err)
@@ -260,9 +321,19 @@ func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
 
 func (b *Bot) onCallback(ctx context.Context, cq *models.CallbackQuery) {
 	locale := localeFor(cq.From.LanguageCode)
-	text, ok, err := decideLogin(ctx, b.links, locale, cq.Data, telegramUser(&cq.From))
+	text, ok, err := decideLogin(ctx, b.svc.Logins, locale, cq.Data, telegramUser(&cq.From))
 	if err != nil {
 		b.log.Error("bot login decision failed", "error", err)
+	}
+	if !ok && b.svc.Invites != nil {
+		if text, ok, err = decideJoin(ctx, b.svc.Invites, locale, cq.Data, telegramUser(&cq.From)); err != nil {
+			b.log.Error("bot invite acceptance failed", "error", err)
+		}
+	}
+	if !ok && b.money != nil {
+		if b.onLedgerCallback(ctx, cq) {
+			return
+		}
 	}
 	if _, aerr := b.api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{
 		CallbackQueryID: cq.ID, Text: text,
@@ -280,4 +351,46 @@ func (b *Bot) onCallback(ctx context.Context, cq *models.CallbackQuery) {
 	}); eerr != nil {
 		b.log.Warn("telegram editMessageText failed", "error", eerr)
 	}
+}
+
+// onLedgerCallback handles a ledger button; false when the data is not one.
+func (b *Bot) onLedgerCallback(ctx context.Context, cq *models.CallbackQuery) bool {
+	msg := cq.Message.Message // nil when the message is too old to be accessible
+	cb := Callback{From: telegramUser(&cq.From), Data: cq.Data}
+	if msg != nil && msg.ReplyToMessage != nil && msg.Chat.Type == models.ChatTypePrivate {
+		r := incoming(msg.ReplyToMessage)
+		r.ChatID, r.ChatType = msg.Chat.ID, string(msg.Chat.Type)
+		cb.ReplyTo = &r
+	}
+	res, ok, err := b.money.Callback(ctx, cb)
+	if err != nil {
+		b.log.Error("bot ledger callback failed", "error", err)
+	}
+	if !ok {
+		return false
+	}
+	if _, aerr := b.api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{
+		CallbackQueryID: cq.ID, Text: clip(res.Toast, 200),
+	}); aerr != nil {
+		b.log.Warn("telegram answerCallbackQuery failed", "error", aerr)
+	}
+	if msg == nil {
+		return true
+	}
+	if res.Edit != nil {
+		params := &tgbot.EditMessageTextParams{ChatID: msg.Chat.ID, MessageID: msg.ID, Text: res.Edit.Text}
+		if res.Edit.HTML {
+			params.ParseMode = models.ParseModeHTML
+		}
+		if res.Edit.Markup != nil {
+			params.ReplyMarkup = res.Edit.Markup
+		}
+		if _, eerr := b.api.EditMessageText(ctx, params); eerr != nil {
+			b.log.Warn("telegram editMessageText failed", "error", eerr)
+		}
+	}
+	if res.Send != nil {
+		b.send(ctx, msg.Chat.ID, *res.Send)
+	}
+	return true
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
@@ -18,6 +19,7 @@ import (
 // Handlers serves /api/v1/households* and /api/v1/me.
 type Handlers struct {
 	Service *Service
+	Bot     auth.BotInfo // invite links need the bot's username; may be nil
 }
 
 // Register mounts the routes; every one of them requires a session.
@@ -27,6 +29,13 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	mux.Handle("GET /api/v1/households", require(http.HandlerFunc(h.list)))
 	mux.Handle("POST /api/v1/households", require(http.HandlerFunc(h.create)))
 	mux.Handle("GET /api/v1/households/{householdId}", require(http.HandlerFunc(h.get)))
+	mux.Handle("PATCH /api/v1/households/{householdId}", require(http.HandlerFunc(h.update)))
+	mux.Handle("POST /api/v1/households/{householdId}/members", require(http.HandlerFunc(h.addMember)))
+	mux.Handle("PATCH /api/v1/households/{householdId}/members/{memberId}", require(http.HandlerFunc(h.updateMember)))
+	mux.Handle("DELETE /api/v1/households/{householdId}/members/{memberId}", require(http.HandlerFunc(h.removeMember)))
+	mux.Handle("GET /api/v1/households/{householdId}/invites", require(http.HandlerFunc(h.listInvites)))
+	mux.Handle("POST /api/v1/households/{householdId}/invites", require(http.HandlerFunc(h.createInvite)))
+	mux.Handle("DELETE /api/v1/households/{householdId}/invites/{inviteId}", require(http.HandlerFunc(h.revokeInvite)))
 }
 
 var currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
@@ -69,15 +78,16 @@ func (h *Handlers) getMe(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) patchMe(w http.ResponseWriter, r *http.Request) {
 	p := auth.PrincipalFrom(r.Context())
 	var in struct {
-		Locale   *string `json:"locale"`
-		Timezone *string `json:"timezone"`
+		Locale             *string               `json:"locale"`
+		Timezone           *string               `json:"timezone"`
+		DefaultHouseholdID httpx.Optional[int64] `json:"defaultHouseholdId"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 	fields := map[string]string{}
-	if in.Locale == nil && in.Timezone == nil {
+	if in.Locale == nil && in.Timezone == nil && !in.DefaultHouseholdID.Set {
 		fields["locale"] = httpx.ReasonRequired
 		fields["timezone"] = httpx.ReasonRequired
 	}
@@ -87,20 +97,17 @@ func (h *Handlers) patchMe(w http.ResponseWriter, r *http.Request) {
 	if in.Timezone != nil && !ValidTimezone(*in.Timezone) {
 		fields["timezone"] = httpx.ReasonInvalid
 	}
+	if in.DefaultHouseholdID.Set && !in.DefaultHouseholdID.Null && in.DefaultHouseholdID.Value <= 0 {
+		fields["defaultHouseholdId"] = httpx.ReasonInvalid
+	}
 	if len(fields) > 0 {
 		httpx.WriteError(w, r, httpx.Validation(fields))
 		return
 	}
-	var user db.User
-	err := h.Service.Store.WithUser(r.Context(), p.User.ID, func(tx *store.Tx) error {
-		var err error
-		user, err = tx.UpdateMyPreferences(r.Context(), db.UpdateMyPreferencesParams{
-			Locale: in.Locale, Timezone: in.Timezone, ID: p.User.ID,
-		})
-		return err
-	})
+	user, err := h.Service.SetPreferences(r.Context(), p.User.ID, in.Locale, in.Timezone,
+		in.DefaultHouseholdID.Set, in.DefaultHouseholdID.Ptr())
 	if err != nil {
-		httpx.WriteError(w, r, err)
+		httpx.WriteError(w, r, access.HTTP(err))
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, auth.NewUserJSON(user))

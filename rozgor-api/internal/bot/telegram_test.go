@@ -13,7 +13,7 @@ import (
 func TestNewDisabled(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	for _, cfg := range []Config{{Token: "", Mode: config.TelegramPolling}, {Token: "1:x", Mode: config.TelegramOff}} {
-		b, err := New(cfg, newFake(), log)
+		b, err := New(cfg, Services{Logins: newFake()}, log)
 		if err != nil || b != nil {
 			t.Fatalf("%+v: want disabled bot, got %v %v", cfg, b, err)
 		}
@@ -25,7 +25,7 @@ func TestNewDisabled(t *testing.T) {
 
 func TestWebhookSecret(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	b, err := New(Config{Token: "1:x", Mode: config.TelegramWebhook, WebhookSecret: "s3cret", PublicBaseURL: "https://rozgor.example"}, newFake(), log)
+	b, err := New(Config{Token: "1:x", Mode: config.TelegramWebhook, WebhookSecret: "s3cret", PublicBaseURL: "https://rozgor.example"}, Services{Logins: newFake()}, log)
 	if err != nil || b == nil {
 		t.Fatalf("new: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestWebhookSecret(t *testing.T) {
 	}
 
 	// Polling-mode bots do not accept webhooks.
-	p, _ := New(Config{Token: "1:x", Mode: config.TelegramPolling}, newFake(), log)
+	p, _ := New(Config{Token: "1:x", Mode: config.TelegramPolling}, Services{Logins: newFake()}, log)
 	w := httptest.NewRecorder()
 	p.WebhookHandler().ServeHTTP(w, httptest.NewRequest("POST", "/tg/webhook", strings.NewReader(`{}`)))
 	if w.Code != 404 {

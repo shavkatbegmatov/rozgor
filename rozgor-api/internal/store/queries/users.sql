@@ -22,6 +22,12 @@ UPDATE users SET last_seen_at = now() WHERE id = $1;
 -- name: UpdateMyPreferences :one
 UPDATE users SET
   locale   = COALESCE(sqlc.narg(locale), locale),
-  timezone = COALESCE(sqlc.narg(timezone), timezone)
+  timezone = COALESCE(sqlc.narg(timezone), timezone),
+  default_household_id = CASE WHEN @set_default_household::bool
+                              THEN sqlc.narg(default_household_id)::bigint
+                              ELSE default_household_id END
 WHERE id = @id
 RETURNING *;
+
+-- name: GetUserIDByTelegramID :one
+SELECT id FROM users WHERE telegram_id = $1;

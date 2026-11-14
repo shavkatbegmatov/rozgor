@@ -1,0 +1,41 @@
+import type { Role, TransactionType } from '../../api/types';
+
+/**
+ * The contract's role table (docs/openapi.yaml header). The server enforces it; the UI uses the
+ * same table so it never offers an action that would come back 403.
+ *
+ *   ledger.read      — accounts, categories, transactions, summary
+ *   tx.write         — create, edit, delete transactions
+ *   ledger.manage    — accounts and categories
+ *   household.manage — members, invites, household settings
+ */
+export type Capability = 'ledger.read' | 'tx.write' | 'ledger.manage' | 'household.manage';
+
+const TABLE: Record<Role, readonly Capability[]> = {
+  owner: ['ledger.read', 'tx.write', 'ledger.manage', 'household.manage'],
+  adult: ['ledger.read', 'tx.write', 'ledger.manage'],
+  proxy: ['ledger.read', 'tx.write'],
+  viewer: ['ledger.read'],
+  child: [],
+};
+
+export function can(role: Role, capability: Capability): boolean {
+  return TABLE[role].includes(capability);
+}
+
+/**
+ * Editing or deleting one transaction: `tx.write`, and for the system rows `opening` / `adjustment`
+ * also `ledger.manage` (contract: a proxy records transactions but does not touch balance entries).
+ */
+export function canEditTransaction(role: Role, type: TransactionType): boolean {
+  if (!can(role, 'tx.write')) return false;
+  return type === 'opening' || type === 'adjustment' ? can(role, 'ledger.manage') : true;
+}
+
+/** Roles a member can be given (contract: updateMember). Virtual members are adult or child only. */
+export function assignableRoles(isVirtual: boolean): Role[] {
+  return isVirtual ? ['adult', 'child'] : ['owner', 'adult', 'proxy', 'viewer'];
+}
+
+/** Invite roles (contract: createInvite). */
+export const INVITE_ROLES = ['adult', 'proxy', 'viewer'] as const;

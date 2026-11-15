@@ -250,7 +250,8 @@ export interface paths {
         head?: never;
         /**
          * Aʼzo ismi yoki rolini oʻzgartirish (faqat boshliq)
-         * @description Haqiqiy aʼzo roli: `owner`, `adult`, `viewer`, `proxy`. Virtual aʼzo roli: `adult`, `child`.
+         * @description Haqiqiy aʼzo roli: `owner`, `adult`, `viewer`, `proxy`, `child` (6-bosqichdan — bolalar
+         *     rejimi). Virtual aʼzo roli: `adult`, `child`.
          *     Boshqa boshliqning qatorini oʻzgartirib boʻlmaydi (`403`). Boshliq oʻz rolini tushira
          *     oladi, lekin oxirgi boshliq boʻlsa `409 last_owner`.
          */
@@ -475,6 +476,16 @@ export interface paths {
          *       aʼzoniki boʻlsa yoki ichki qarzning ikkinchi tomoni shunday aʼzo boʻlsa, amal
          *       `confirmStatus: pending` bilan yoziladi va oʻsha aʼzoga botda soʻrov boradi. Balansga
          *       darhol taʼsir qiladi. Summa, hisob yoki qarz oʻzgartirilsa, holat yana `pending`.
+         *
+         *     6-bosqichdan:
+         *     - `receiptRef` (faqat `expense`): soliq cheki identifikatori (`parseReceipt` beradi).
+         *       Bitta chek xonadonda bir marta yoziladi: takror boʻlsa `409 duplicate_receipt`
+         *       (`details.transactionId` — soʻrovchi oʻsha amalni koʻra olsa).
+         *     - `rememberPhrase` (faqat `expense` / `income`): shu ibora (masalan bank xabaridagi savdo
+         *       nuqtasi nomi) keyingi safar shu toifaga tushsin — bot va `parseBankMessage` shu lugʻatdan
+         *       foydalanadi. Bola yuborsa eʼtiborga olinmaydi. Xonadonda koʻpi bilan 500 ibora saqlanadi:
+         *       toʻlganda eng uzoq vaqt ishlatilmagani oʻrnini yangisi egallaydi.
+         *     - Bola (`child`) uchun cheklovlar — sarlavhadagi "Bolalar rejimi" boʻlimida.
          */
         post: operations["createTransaction"];
         delete?: never;
@@ -1504,6 +1515,76 @@ export interface paths {
         patch: operations["updateGift"];
         trace?: never;
     };
+    "/api/v1/households/{householdId}/bank-messages/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bank xabarnomasi matnidan amal qoralamasi
+         * @description Bank SMS'i yoki bank botining xabari (Uzcard, Humo va boshqalar) matnidan summa, valyuta,
+         *     yoʻnalish (chiqim / kirim), karta oxirgi 4 raqami, savdo nuqtasi, vaqt va qoldiqni
+         *     ajratib oladi. Hech narsa yozilmaydi va saqlanmaydi.
+         *     - `accountId`: soʻrovchi koʻra oladigan arxivlanmagan hisoblar ichida `cardLast4` va
+         *       valyuta aynan bittasiga mos kelsa — oʻsha; aks holda `null` (foydalanuvchi tanlaydi).
+         *     - `categoryId`: shu savdo nuqtasi uchun avval eslab qolingan toifa (`rememberPhrase`),
+         *       yoʻnalishga mos turdagi; boʻlmasa `null`.
+         *     - `clientId`: xabar mazmunidan hosil qilingan barqaror kalit. Uni `createTransaction`ga
+         *       bering — oʻsha xabar ikki marta yuborilsa ham amal bitta boʻladi.
+         *       `existingTransactionId` — soʻrovchi shu xabar boʻyicha amalni allaqachon yozgan boʻlsa.
+         *     - `balanceDiffMinor`: xabardagi qoldiq bilan hisobning (shu amal yozilgandan keyingi)
+         *       balansi orasidagi farq (xabardagi − hisobdagi) — faqat koʻrsatish uchun; `accountId`
+         *       yoki qoldiq boʻlmasa, yoki amal allaqachon yozilgan boʻlsa `null`.
+         *     Xabar tanilmasa — `422 validation_failed` (`text: unrecognized`). Bank formatlari rasmiy
+         *     emas: tanilmagan xabarni foydalanuvchi qoʻlda kiritadi.
+         *     - Pul harakati boʻlmagan xabarlar tanilmaydi: rad etilgan yoki amalga oshmagan toʻlov,
+         *       tasdiqlash kodi (OTP), reklama va aksiya. Bekor qilingan xarid (pul qaytdi) — kirim.
+         *     - Komissiya summasi asosiy summa emas. Xabarda turli valyutadagi bir nechta summa boʻlib,
+         *       qaysi biri kartadan yechilgani aniq boʻlmasa — tanilmaydi (taxmin qilinmaydi).
+         *     - Xabarda vaqt ham, qoldiq ham boʻlmasa, uni xuddi shunday ikkinchi xariddan ajratib
+         *       boʻlmaydi: `clientId` tasodifiy boʻladi va `existingTransactionId` har doim `null`.
+         */
+        post: operations["parseBankMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/receipts/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Soliq cheki QR kodidan xarajat qoralamasi
+         * @description `text` — chekdagi QR kod mazmuni: `https://ofd.soliq.uz/check?t=...&r=...&c=...&s=...`
+         *     (yoki `/epi?...`) koʻrinishidagi havola. Faqat havolaning oʻzidagi maʼlumot oʻqiladi:
+         *     terminal (`t`), chek raqami (`r`), vaqt (`c`, YYYYMMDDHHMMSS, Toshkent vaqti) va fiskal
+         *     belgi (`s`). **QR kodda summa yoʻq** — `amountMinor` har doim `null`, summani
+         *     foydalanuvchi kiritadi (chekni `url` orqali ochib koʻrishi mumkin). Server soliq saytiga
+         *     murojaat qilmaydi; summa va mahsulotlar roʻyxatini chekdan olish bu bosqichda yoʻq. Faqat
+         *     `ofd.soliq.uz` havolalari (`/check` yoki `/epi`) qabul qilinadi; boshqasi yoki
+         *     parametrlari yetishmasa — `422 validation_failed` (`text: unrecognized`).
+         *     `receiptRef`ni `createTransaction`ga bering: bitta chek xonadonda bir marta yoziladi.
+         *     Chek allaqachon yozilgan boʻlsa `duplicate: true`; `existingTransactionId` — soʻrovchi
+         *     oʻsha amalni koʻra olsa, aks holda `null`.
+         */
+        post: operations["parseReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1515,7 +1596,8 @@ export interface components {
                  *     `forbidden`, `user_blocked`, `not_found`, `conflict`, `household_limit`,
                  *     `validation_failed`, `rate_limited`, `invalid_init_data`,
                  *     `telegram_not_configured`, `internal`; 1-bosqichdan: `last_owner` (409),
-                 *     `limit_reached` (409), `currency_mismatch` (422), `archived` (422).
+                 *     `limit_reached` (409), `currency_mismatch` (422), `archived` (422);
+                 *     6-bosqichdan: `duplicate_receipt` (409).
                  */
                 code: string;
                 /** @description Odam oʻqiydigan qisqa izoh (oʻzbekcha) */
@@ -1625,7 +1707,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** @enum {string} */
-            role: "adult" | "viewer" | "proxy";
+            role: "adult" | "viewer" | "proxy" | "child";
             /**
              * Format: int64
              * @description Oʻrni egallanadigan virtual aʼzo
@@ -1745,6 +1827,14 @@ export interface components {
          */
         TransactionType: "expense" | "income" | "transfer" | "opening" | "adjustment" | "debt_out" | "debt_in" | "debt_charge" | "debt_opening";
         Transaction: {
+            /** @description Soliq cheki identifikatori (QR'dan); chek bilan yozilmagan amalda `null` */
+            receiptRef: string | null;
+            /**
+             * @description Chekni soliq saytida ochish uchun havola (`receiptRef`dan server tuzadi; har doim
+             *     `https://ofd.soliq.uz/` bilan boshlanadi); cheksiz amalda `null`. Mijoz havolani oʻzi
+             *     tuzmaydi.
+             */
+            receiptUrl: string | null;
             /**
              * Format: int64
              * @description Toʻlov bogʻlangan kommunal xizmat
@@ -1902,6 +1992,10 @@ export interface components {
              */
             memberId?: number;
             note?: string;
+            /** @description Faqat `expense` — `parseReceipt` bergan chek identifikatori */
+            receiptRef?: string;
+            /** @description Faqat `expense` / `income` — shu ibora keyingi safar shu toifaga tushsin */
+            rememberPhrase?: string;
             /**
              * Format: uuid
              * @description Mijoz yaratgan kalit; takroriy yuborishdan himoya
@@ -2733,6 +2827,51 @@ export interface components {
              */
             clientId?: string;
         };
+        BankDraft: {
+            /** @enum {string} */
+            type: "expense" | "income";
+            /** Format: int64 */
+            amountMinor: number;
+            currency: string;
+            /**
+             * Format: date-time
+             * @description Xabardagi vaqt (xonadon vaqt mintaqasida oʻqiladi); boʻlmasa `null`
+             */
+            occurredAt: string | null;
+            cardLast4: string | null;
+            /** Format: int64 */
+            accountId: number | null;
+            /** @description Savdo nuqtasi yoki joʻnatuvchi nomi (izohga va `rememberPhrase`ga taklif qilinadi) */
+            merchant: string | null;
+            /** Format: int64 */
+            categoryId: number | null;
+            /** Format: int64 */
+            balanceAfterMinor: number | null;
+            /** Format: int64 */
+            balanceDiffMinor: number | null;
+            /** Format: uuid */
+            clientId: string;
+            /** Format: int64 */
+            existingTransactionId: number | null;
+        };
+        ReceiptDraft: {
+            /** @description `<terminal>:<chek raqami>:<YYYYMMDDHHMMSS>:<fiskal belgi>`, `/epi` havolasida oxirida `:epi` */
+            receiptRef: string;
+            /**
+             * Format: int64
+             * @description Bu bosqichda har doim `null` — QR kodda summa yoʻq
+             */
+            amountMinor: number | null;
+            /** @enum {string} */
+            currency: "UZS";
+            /** Format: date-time */
+            occurredAt: string;
+            /** @description Chekni soliq saytida ochish uchun havola (server tuzadi) */
+            url: string;
+            duplicate: boolean;
+            /** Format: int64 */
+            existingTransactionId: number | null;
+        };
     };
     responses: {
         /** @description Xato */
@@ -3245,7 +3384,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    role: "adult" | "viewer" | "proxy";
+                    role: "adult" | "viewer" | "proxy" | "child";
                     /**
                      * Format: int64
                      * @description Oʻrni egallanadigan virtual aʼzo (ixtiyoriy). Berilsa `maxUses` 1 boʻladi.
@@ -5683,6 +5822,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Gift"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    parseBankMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Qoralama */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDraft"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    parseReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Qoralama */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptDraft"];
                 };
             };
             401: components["responses"]["Error"];

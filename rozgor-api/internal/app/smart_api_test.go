@@ -1,0 +1,402 @@
+package app
+
+import (
+	"bytes"
+	"io"
+	"log/slog"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/testdb"
+)
+
+// ── 6-bosqich: aqlli kiritish ───────────────────────────────────────────────
+
+// humoMsg is an invented Humo-bot notification for card last4.
+func humoMsg(last4 string, amount, balance string) string {
+	return "💸 Oplata ➖ " + amount + " UZS\n📍 KORZINKA CHILONZOR\n💳 HUMOCARD *" + last4 + "\n🕓 14:32 15.11.2026\n💰 " + balance + " UZS"
+}
+
+func fieldReason(r resp, field string) string {
+	e, _ := r.body["error"].(map[string]any)
+	d, _ := e["details"].(map[string]any)
+	f, _ := d["fields"].(map[string]any)
+	s, _ := f[field].(string)
+	return s
+}
+
+func TestParseBankMessageAPI(t *testing.T) {
+	w := newKidsWorld(t)
+	o := w.owner
+	p := w.pa + "/bank-messages/parse"
+	s := func(v int64) string { return strconv.FormatInt(v, 10) }
+
+	// The parent's card holds 7 727 700 tiyin; the message reports a 450.00 soʻm
+	// purchase and a balance of 72 820.00 soʻm after it.
+	text := humoMsg("1234", "450.00", "72 820.00")
+	r := o.do("POST", p, map[string]any{"text": text}, nil)
+	expect(t, "parse", r, 200, "")
+	if r.body["type"] != "expense" || num(r, "amountMinor") != 45_000 || r.body["currency"] != "UZS" || r.body["cardLast4"] != "1234" ||
+		num(r, "accountId") != w.parentCard || r.body["merchant"] != "KORZINKA CHILONZOR" || r.body["categoryId"] != nil ||
+		num(r, "balanceAfterMinor") != 7_282_000 || r.body["existingTransactionId"] != nil || r.body["occurredAt"] != "2026-11-15T09:32:00Z" {
+		t.Fatalf("draft: %s", r.raw)
+	}
+	// 7 282 000 − (7 727 700 − 45 000) = −400 700.
+	if num(r, "balanceDiffMinor") != -400_700 {
+		t.Fatalf("balance diff: %s", r.raw)
+	}
+	for _, k := range []string{"type", "amountMinor", "currency", "occurredAt", "cardLast4", "accountId", "merchant", "categoryId",
+		"balanceAfterMinor", "balanceDiffMinor", "clientId", "existingTransactionId"} {
+		if _, ok := r.body[k]; !ok {
+			t.Fatalf("BankDraft lacks %s: %s", k, r.raw)
+		}
+	}
+	clientID := r.body["clientId"].(string)
+	if len(clientID) != 36 || clientID[14] != '5' {
+		t.Fatalf("clientId %q", clientID)
+	}
+	// Deterministic: the same message (with other spacing) gives the same key;
+	// another message or another household another one.
+	if r2 := o.do("POST", p, map[string]any{"text": "  " + strings.ReplaceAll(text, " ", "  ") + "\n"}, nil); r2.body["clientId"] != clientID {
+		t.Fatalf("same message, other key: %s", r2.raw)
+	}
+	if r2 := o.do("POST", p, map[string]any{"text": humoMsg("1234", "451.00", "72 820.00")}, nil); r2.body["clientId"] == clientID {
+		t.Fatal("another message, same key")
+	}
+	rb := w.outsider.do("POST", w.pb+"/bank-messages/parse", map[string]any{"text": text}, nil)
+	if rb.status != 200 || rb.body["clientId"] == clientID || rb.body["accountId"] != nil {
+		t.Fatalf("B: %s", rb.raw)
+	}
+
+	// Learn the merchant, record with the draft's key: the next parse finds both.
+	created := o.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 45_000, "accountId": w.parentCard,
+		"categoryId": w.foodA, "clientId": clientID, "rememberPhrase": "Korzinka  chilonzor", "note": "KORZINKA CHILONZOR"}, nil)
+	expect(t, "record the draft", created, 201, "")
+	r = o.do("POST", p, map[string]any{"text": text}, nil)
+	if num(r, "categoryId") != w.foodA || num(r, "existingTransactionId") != num(created, "id") || r.body["balanceDiffMinor"] != nil {
+		t.Fatalf("after recording: %s", r.raw)
+	}
+	expect(t, "same key again", o.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 45_000, "accountId": w.parentCard,
+		"categoryId": w.foodA, "clientId": clientID}, nil), 200, "")
+	// existingTransactionId is the caller's own: the adult has not recorded it.
+	if r = w.roles["adult"].do("POST", p, map[string]any{"text": text}, nil); r.body["existingTransactionId"] != nil || num(r, "categoryId") != w.foodA {
+		t.Fatalf("adult's draft: %s", r.raw)
+	}
+	// The learned category is of the message's kind: an income message gets none.
+	income := "🎉 Popolnenie ➕ 100.00 UZS\n📍 KORZINKA CHILONZOR\n💳 HUMOCARD *1234"
+	if r = o.do("POST", p, map[string]any{"text": income}, nil); r.body["type"] != "income" || r.body["categoryId"] != nil {
+		t.Fatalf("income draft: %s", r.raw)
+	}
+
+	// Account matching: currency must match; two candidates → none.
+	if r = o.do("POST", p, map[string]any{"text": "Payment $9.99, card *1234"}, nil); r.status != 200 || r.body["accountId"] != nil {
+		t.Fatalf("USD on a UZS card: %s", r.raw)
+	}
+	other := o.do("POST", w.pa+"/accounts", map[string]any{"name": "Ikkinchi", "type": "card", "cardLast4": "1234"}, nil)
+	expect(t, "second 1234 card", other, 201, "")
+	if r = o.do("POST", p, map[string]any{"text": text}, nil); r.body["accountId"] != nil || r.body["balanceDiffMinor"] != nil {
+		t.Fatalf("two candidates: %s", r.raw)
+	}
+	expect(t, "archive it", o.do("PATCH", w.pa+"/accounts/"+s(num(other, "id")), map[string]any{"archived": true}, nil), 200, "")
+	if r = o.do("POST", p, map[string]any{"text": text}, nil); num(r, "accountId") != w.parentCard {
+		t.Fatalf("archived candidate counted: %s", r.raw)
+	}
+
+	// The kid: its own card matches (B's and the parent's never), no learned categories.
+	kidMsg := humoMsg("5678", "70.00", "100.00")
+	r = w.kid.do("POST", p, map[string]any{"text": kidMsg}, nil)
+	if r.status != 200 || num(r, "accountId") != w.kidCard || r.body["categoryId"] != nil {
+		t.Fatalf("kid's draft: %s", r.raw)
+	}
+	noLeak(t, "kid's draft", r)
+	if r = w.kid.do("POST", p, map[string]any{"text": text}, nil); r.status != 200 || r.body["accountId"] != nil || r.body["balanceDiffMinor"] != nil {
+		t.Fatalf("kid with the parent's card: %s", r.raw)
+	}
+	noLeak(t, "kid with the parent's card", r)
+	if r = w.outsider.do("POST", w.pb+"/bank-messages/parse", map[string]any{"text": kidMsg}, nil); num(r, "accountId") != w.accountB2 {
+		t.Fatalf("B's own 5678: %s", r.raw)
+	}
+
+	// Roles and errors. The text never comes back in an error.
+	expect(t, "viewer", w.roles["viewer"].do("POST", p, map[string]any{"text": text}, nil), 403, httpx.CodeForbidden)
+	expect(t, "proxy", w.roles["proxy"].do("POST", p, map[string]any{"text": text}, nil), 200, "")
+	expect(t, "outsider on A", w.outsider.do("POST", p, map[string]any{"text": text}, nil), 404, httpx.CodeNotFound)
+	secret := "Salom MAXFIYMATN 123"
+	r = o.do("POST", p, map[string]any{"text": secret}, nil)
+	if r.status != 422 || fieldReason(r, "text") != "unrecognized" || strings.Contains(r.raw, "MAXFIY") {
+		t.Fatalf("unrecognized: %s", r.raw)
+	}
+	if r = o.do("POST", p, map[string]any{"text": strings.Repeat("MAXFIY ", 300)}, nil); r.status != 422 || fieldReason(r, "text") != "too_long" || strings.Contains(r.raw, "MAXFIY") {
+		t.Fatalf("too long: %s", r.raw)
+	}
+	expect(t, "empty", o.do("POST", p, map[string]any{"text": ""}, nil), 422, httpx.CodeValidationFailed)
+	expect(t, "missing", o.do("POST", p, map[string]any{}, nil), 422, httpx.CodeValidationFailed)
+	if r = o.do("POST", p, `{"text": "MAXFIY", "x": 1}`, nil); r.status != 400 || strings.Contains(r.raw, "MAXFIY") {
+		t.Fatalf("unknown field: %s", r.raw)
+	}
+	if r = o.do("POST", p, `{"text": MAXFIY}`, nil); r.status != 400 || strings.Contains(r.raw, "MAXFIY") {
+		t.Fatalf("bad json: %s", r.raw)
+	}
+	// Nothing was written by parsing.
+	if n := sqlID(t, w.st, "SELECT count(*) FROM transactions WHERE household_id = $1 AND client_id IS NOT NULL", w.a); n != 1 {
+		t.Fatalf("parsing wrote: %d keyed transactions", n)
+	}
+	if n := sqlID(t, w.st, "SELECT hits FROM entry_aliases WHERE household_id = $1 AND phrase = 'korzinka chilonzor'", w.a); n != 1 {
+		t.Fatalf("parsing counted the phrase: %d", n)
+	}
+}
+
+func TestParseReceiptAPI(t *testing.T) {
+	w := newKidsWorld(t)
+	o := w.owner
+	p := w.pa + "/receipts/parse"
+	// The vendor documentation's example shape: s is the fiscal sign, no sum.
+	link := "https://ofd.soliq.uz/check?t=UZ170703100597&r=2421&c=20261115143205&s=514343190161"
+	r := o.do("POST", p, map[string]any{"text": link}, nil)
+	expect(t, "parse receipt", r, 200, "")
+	if r.body["receiptRef"] != "UZ170703100597:2421:20261115143205:514343190161" || r.body["amountMinor"] != nil || r.body["currency"] != "UZS" ||
+		r.body["occurredAt"] != "2026-11-15T09:32:05Z" || r.body["url"] != link || r.body["duplicate"] != false || r.body["existingTransactionId"] != nil {
+		t.Fatalf("receipt draft: %s", r.raw)
+	}
+	if _, ok := r.body["amountMinor"]; !ok {
+		t.Fatalf("ReceiptDraft lacks amountMinor: %s", r.raw)
+	}
+	ref := r.body["receiptRef"].(string)
+	epi := o.do("POST", p, map[string]any{"text": "https://ofd.soliq.uz/epi?t=EZ000000000102&r=2121&c=20220929013159&s=420808230750"}, nil)
+	if epi.body["receiptRef"] != "EZ000000000102:2121:20220929013159:420808230750:epi" ||
+		epi.body["url"] != "https://ofd.soliq.uz/epi?t=EZ000000000102&r=2121&c=20220929013159&s=420808230750" {
+		t.Fatalf("epi draft: %s", epi.raw)
+	}
+	// A look-alike is refused; the URL in the draft is never the input.
+	for _, bad := range []string{"https://ofd.soliq.uz.evil.example/check?t=UZ1&r=1&c=20261115143205&s=1", "http://ofd.soliq.uz/check?t=UZ1&r=1&c=20261115143205&s=1",
+		"https://user@ofd.soliq.uz/check?t=UZ1&r=1&c=20261115143205&s=1", "https://ofd.soliq.uz/other?t=UZ1&r=1&c=20261115143205&s=1", "chek MAXFIY"} {
+		if r := o.do("POST", p, map[string]any{"text": bad}, nil); r.status != 422 || fieldReason(r, "text") != "unrecognized" || strings.Contains(r.raw, "MAXFIY") {
+			t.Fatalf("%s: %s", bad, r.raw)
+		}
+	}
+	if r := o.do("POST", p, map[string]any{"text": "https://ofd.soliq.uz/check?s=1&c=20261115143205&r=1&t=UZ1&utm=x"}, nil); r.body["url"] != "https://ofd.soliq.uz/check?t=UZ1&r=1&c=20261115143205&s=1" {
+		t.Fatalf("canonical url: %s", r.raw)
+	}
+
+	// The parent records it with the sum they read; receiptUrl is rebuilt by
+	// the server. A second time is 409 duplicate_receipt with the id.
+	body := map[string]any{"type": "expense", "amountMinor": 4_500_050, "accountId": w.parentCash, "categoryId": w.foodA, "receiptRef": ref}
+	created := o.do("POST", w.pa+"/transactions", body, nil)
+	if created.status != 201 || created.body["receiptRef"] != ref || created.body["receiptUrl"] != link {
+		t.Fatalf("record receipt: %s", created.raw)
+	}
+	id := num(created, "id")
+	if g := o.do("GET", w.pa+"/transactions/"+strconv.FormatInt(id, 10), nil, nil); g.body["receiptUrl"] != link {
+		t.Fatalf("get receipt url: %s", g.raw)
+	}
+	if g := o.do("GET", w.pa+"/transactions/"+strconv.FormatInt(w.txParent, 10), nil, nil); g.body["receiptUrl"] != nil {
+		t.Fatalf("no receipt, url: %s", g.raw)
+	}
+	r = o.do("POST", w.pa+"/transactions", body, nil)
+	expect(t, "duplicate", r, 409, httpx.CodeDuplicateReceipt)
+	if d, _ := r.body["error"].(map[string]any)["details"].(map[string]any); d == nil || int64(d["transactionId"].(float64)) != id {
+		t.Fatalf("duplicate details: %s", r.raw)
+	}
+	r = o.do("POST", p, map[string]any{"text": link}, nil)
+	if r.body["duplicate"] != true || num(r, "existingTransactionId") != id {
+		t.Fatalf("parse after recording: %s", r.raw)
+	}
+	// The kid cannot see the parent's transaction: duplicate, but no id.
+	r = w.kid.do("POST", p, map[string]any{"text": link}, nil)
+	if r.status != 200 || r.body["duplicate"] != true || r.body["existingTransactionId"] != nil {
+		t.Fatalf("kid's receipt draft: %s", r.raw)
+	}
+	r = w.kid.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 4_500_050, "accountId": w.kidCash, "categoryId": w.foodA, "receiptRef": ref}, nil)
+	expect(t, "kid records a recorded receipt", r, 409, httpx.CodeDuplicateReceipt)
+	if strings.Contains(r.raw, "transactionId") {
+		t.Fatalf("the kid learns the parent's transaction: %s", r.raw)
+	}
+	// Another household is another book: B may record the same receipt.
+	rb := w.outsider.do("POST", w.pb+"/receipts/parse", map[string]any{"text": link}, nil)
+	if rb.body["duplicate"] != false {
+		t.Fatalf("B sees A's receipt: %s", rb.raw)
+	}
+	expect(t, "B records it", w.outsider.do("POST", w.pb+"/transactions", map[string]any{"type": "expense", "amountMinor": 1, "accountId": w.cashB,
+		"categoryId": w.foodB, "receiptRef": ref}, nil), 201, "")
+	// Deleting the transaction frees the receipt.
+	expect(t, "delete", o.do("DELETE", w.pa+"/transactions/"+strconv.FormatInt(id, 10), nil, nil), 204, "")
+	if r = w.kid.do("POST", p, map[string]any{"text": link}, nil); r.body["duplicate"] != false {
+		t.Fatalf("after delete: %s", r.raw)
+	}
+
+	// Concurrent creates of one receipt: exactly one is recorded.
+	ref2 := "UZ170703100597:999:20261115143205:1"
+	var wg sync.WaitGroup
+	statuses := make([]int, 8)
+	for i := range 8 {
+		wg.Go(func() {
+			r := o.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 100, "accountId": w.parentCash,
+				"categoryId": w.foodA, "receiptRef": ref2}, nil)
+			statuses[i] = r.status
+			if r.status == 409 && r.errCode() != httpx.CodeDuplicateReceipt {
+				t.Errorf("concurrent duplicate: %s", r.raw)
+			}
+		})
+	}
+	wg.Wait()
+	ok := 0
+	for _, st := range statuses {
+		switch st {
+		case 201:
+			ok++
+		case 409:
+		default:
+			t.Fatalf("concurrent statuses %v", statuses)
+		}
+	}
+	if ok != 1 || sqlID(t, w.st, "SELECT count(*) FROM transactions WHERE household_id = $1 AND receipt_ref = $2", w.a, ref2) != 1 {
+		t.Fatalf("concurrent receipt recorded %d times (%v)", ok, statuses)
+	}
+
+	// receiptRef: expense only, in its format.
+	r = o.do("POST", w.pa+"/transactions", map[string]any{"type": "income", "amountMinor": 1, "accountId": w.parentCash, "categoryId": w.salaryA, "receiptRef": ref2}, nil)
+	if r.status != 422 || fieldReason(r, "receiptRef") != "not_allowed" {
+		t.Fatalf("income with a receipt: %s", r.raw)
+	}
+	for _, bad := range []string{"UZ1:1:20261115143205", "UZ1:1:20261115143205:1:check", "UZ1:1:2026:1"} {
+		r = o.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 1, "accountId": w.parentCash, "categoryId": w.foodA, "receiptRef": bad}, nil)
+		if r.status != 422 || fieldReason(r, "receiptRef") != "invalid" {
+			t.Fatalf("bad receipt ref %s: %s", bad, r.raw)
+		}
+	}
+	expect(t, "viewer", w.roles["viewer"].do("POST", p, map[string]any{"text": link}, nil), 403, httpx.CodeForbidden)
+	expect(t, "viewer, junk", w.roles["viewer"].do("POST", p, map[string]any{"text": "junk"}, nil), 403, httpx.CodeForbidden)
+	expect(t, "outsider on A", w.outsider.do("POST", p, map[string]any{"text": link}, nil), 404, httpx.CodeNotFound)
+	if r = o.do("POST", p, map[string]any{"text": strings.Repeat("x", 601)}, nil); fieldReason(r, "text") != "too_long" {
+		t.Fatalf("receipt too long: %s", r.raw)
+	}
+}
+
+func TestRememberPhrase(t *testing.T) {
+	w := newWorld(t)
+	o := w.owner
+	tx := w.pa + "/transactions"
+	cafe := sqlID(t, w.st, "SELECT id FROM categories WHERE household_id = $1 AND system_key = 'cafe'", w.a)
+	expect(t, "teach", o.do("POST", tx, map[string]any{"type": "expense", "amountMinor": 1, "accountId": w.cashA, "categoryId": cafe, "rememberPhrase": "EVOS  Magic-City"}, nil), 201, "")
+	if got := sqlID(t, w.st, "SELECT category_id FROM entry_aliases WHERE household_id = $1 AND phrase = 'evos magic city'", w.a); got != cafe {
+		t.Fatalf("learned %d", got)
+	}
+	// Teaching again moves the phrase to the new category.
+	expect(t, "reteach", o.do("POST", tx, map[string]any{"type": "expense", "amountMinor": 1, "accountId": w.cashA, "categoryId": w.foodA, "rememberPhrase": "Evos magic city"}, nil), 201, "")
+	r := o.do("POST", w.pa+"/bank-messages/parse", map[string]any{"text": "Pokupka: EVOS MAGIC CITY, karta *0000. summa: 10 000 UZS"}, nil)
+	if num(r, "categoryId") != w.foodA {
+		t.Fatalf("parse after teaching: %s", r.raw)
+	}
+	// Only for expense and income, and a usable phrase.
+	acc := w.freshAccount()
+	for name, body := range map[string]map[string]any{
+		"transfer": {"type": "transfer", "amountMinor": 1, "accountId": w.cashA, "toAccountId": acc, "rememberPhrase": "x"},
+		"blank":    {"type": "expense", "amountMinor": 1, "accountId": w.cashA, "categoryId": cafe, "rememberPhrase": " !!! "},
+		"control":  {"type": "expense", "amountMinor": 1, "accountId": w.cashA, "categoryId": cafe, "rememberPhrase": "a\u0007b"},
+	} {
+		expect(t, "rememberPhrase "+name, o.do("POST", tx, body, nil), 422, httpx.CodeValidationFailed)
+	}
+	if n := sqlID(t, w.st, "SELECT count(*) FROM entry_aliases WHERE household_id = $1", w.a); n != 1 {
+		t.Fatalf("aliases: %d", n)
+	}
+	// Another household's alias never answers A.
+	r = w.outsider.do("POST", w.pb+"/bank-messages/parse", map[string]any{"text": "Pokupka: EVOS MAGIC CITY, karta *0000. summa: 10 000 UZS"}, nil)
+	if r.body["categoryId"] != nil {
+		t.Fatalf("B gets A's phrase: %s", r.raw)
+	}
+}
+
+// TestSmartEntryNotLogged: the text of a bank message or a receipt reaches
+// neither the access log nor an error log, whatever the outcome.
+func TestSmartEntryNotLogged(t *testing.T) {
+	var buf bytes.Buffer
+	var mu sync.Mutex
+	logger := slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return buf.Write(p)
+	}), &slog.HandlerOptions{Level: slog.LevelDebug}))
+	prev := slog.Default()
+	slog.SetDefault(logger)
+	defer slog.SetDefault(prev)
+
+	st := testdb.Store(t)
+	cfg, err := config.Load(func(k string) string { return devEnv[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(New(Deps{Config: cfg, Store: st, Version: "test", Log: logger, Bot: fakeBot("rozgor_test_bot")}).Handler)
+	defer srv.Close()
+	o := signIn(t, srv, "Ota")
+	r := o.do("POST", "/api/v1/households", map[string]any{"name": "Uy"}, nil)
+	pa := "/api/v1/households/" + strconv.FormatInt(num(r, "id"), 10)
+	for _, c := range []struct{ path, body string }{
+		{pa + "/bank-messages/parse", `{"text": "Oplata ➖ 1 000 UZS MAXFIYDOKON karta *1234"}`},
+		{pa + "/bank-messages/parse", `{"text": "MAXFIYMATN"}`},
+		{pa + "/bank-messages/parse", `{"text": "MAXFIYMATN", "extra": "MAXFIY2"}`},
+		{pa + "/bank-messages/parse", `{"text": MAXFIY3}`},
+		{pa + "/receipts/parse", `{"text": "https://ofd.soliq.uz/check?t=MAXFIYT&r=1&c=20261115143205&s=1"}`},
+		{pa + "/receipts/parse", `{"text": "https://evil.example/MAXFIYURL"}`},
+		{"/api/v1/households/999999/receipts/parse", `{"text": "MAXFIY4"}`},
+	} {
+		o.do("POST", c.path, c.body, nil)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Contains(buf.String(), "MAXFIY") {
+		t.Fatalf("the text reached the log:\n%s", buf.String())
+	}
+	if !strings.Contains(buf.String(), "/bank-messages/parse") {
+		t.Fatalf("no access log at all:\n%s", buf.String())
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+var _ io.Writer = writerFunc(nil)
+
+// TestPWAStatic: through the whole handler chain, /sw.js and the manifest
+// come from the build with no-cache and the CSP that allows the own worker;
+// a missing worker is a 404, not the app.
+func TestPWAStatic(t *testing.T) {
+	st := testdb.Store(t)
+	cfg, err := config.Load(func(k string) string { return devEnv[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui := fstest.MapFS{
+		"index.html":           {Data: []byte("<!doctype html><title>app</title>")},
+		"sw.js":                {Data: []byte("self.addEventListener('install', () => {})")},
+		"manifest.webmanifest": {Data: []byte(`{"name":"Roʻzgʻor"}`)},
+	}
+	for _, c := range []struct {
+		fs                     fstest.MapFS
+		path, status, ct, body string
+	}{
+		{ui, "/sw.js", "200", "text/javascript; charset=utf-8", "addEventListener"},
+		{ui, "/manifest.webmanifest", "200", "application/manifest+json", "Roʻzgʻor"},
+		{fstest.MapFS{"index.html": ui["index.html"]}, "/sw.js", "404", "", ""},
+	} {
+		srv := httptest.NewServer(New(Deps{Config: cfg, Store: st, Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), WebUI: c.fs}).Handler)
+		r := newClient(t, srv).do("GET", c.path, nil, nil)
+		srv.Close()
+		if strconv.Itoa(r.status) != c.status || (c.ct != "" && r.header.Get("Content-Type") != c.ct) || !strings.Contains(r.raw, c.body) ||
+			strings.Contains(r.raw, "<title>app</title>") {
+			t.Fatalf("%s: %d %v %q", c.path, r.status, r.header, r.raw)
+		}
+		if c.status == "200" && r.header.Get("Cache-Control") != "no-cache" {
+			t.Fatalf("%s cache: %v", c.path, r.header)
+		}
+		if csp := r.header.Get("Content-Security-Policy"); !strings.Contains(csp, "worker-src 'self'") || !strings.Contains(csp, "manifest-src 'self'") {
+			t.Fatalf("%s csp: %q", c.path, csp)
+		}
+	}
+}

@@ -148,12 +148,7 @@ func TestUtilitiesRolesAndIsolation(t *testing.T) {
 		for role, a := range actors {
 			req := c.prep()
 			r := a.do(req.method, req.path, req.body, nil)
-			switch {
-			case granted[c.perm][role]:
-				expect(t, c.name+" as "+role, r, c.ok, "")
-			default:
-				expect(t, c.name+" as "+role, r, 403, httpx.CodeForbidden)
-			}
+			expectRole(t, c.name, role, r, granted[c.perm][role], c.ok, childUtilitiesMatrix)
 		}
 		req := c.prep()
 		expect(t, c.name+" from another household", w.outsider.do(req.method, req.path, req.body, nil), 404, httpx.CodeNotFound)

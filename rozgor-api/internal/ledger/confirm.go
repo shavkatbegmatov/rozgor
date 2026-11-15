@@ -69,11 +69,17 @@ func (s *Service) ConfirmTransactionVersion(ctx context.Context, userID, househo
 		if err != nil {
 			return err
 		}
-		if !m.Can(access.ReadLedger) {
-			return access.ErrForbidden // a child is never asked (confirmTarget)
+		if !m.Can(access.ReadWallet) {
+			return access.ErrForbidden
+		}
+		// A child is asked only about a transfer into its own wallet
+		// (confirmTarget), so it decides only what it can see.
+		w, err := LoadWallet(ctx, tx, m)
+		if err != nil {
+			return err
 		}
 		row, err := tx.GetTransaction(ctx, db.GetTransactionParams{ID: id, HouseholdID: householdID})
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !w.touches(row)) {
 			return access.ErrNotFound
 		}
 		if err != nil {
@@ -118,7 +124,7 @@ func (s *Service) ConfirmTransactionVersion(ctx context.Context, userID, househo
 		if row, err = tx.GetTransaction(ctx, db.GetTransactionParams{ID: id, HouseholdID: householdID}); err != nil {
 			return err
 		}
-		out = transactionFrom(row)
+		out = forMember(m, transactionFrom(row))
 		type decision struct {
 			ConfirmStatus string `json:"confirmStatus"`
 		}

@@ -347,8 +347,14 @@ func confirmTarget(ctx context.Context, tx *store.Tx, householdID, author int64,
 		if err != nil {
 			return nil, err
 		}
-		// A member who cannot see the ledger (child) is never asked.
-		if mem.UserID != nil && mem.LeftAt == nil && (access.Membership{Role: mem.Role}).Can(access.ReadLedger) {
+		if mem.UserID == nil || mem.LeftAt != nil {
+			continue
+		}
+		role := access.Membership{Role: mem.Role}
+		// A child (6-bosqich) is asked only about a transfer into its own
+		// wallet: it cannot see anything else (e.g. a parent's expense for it).
+		childAsked := role.IsChild() && h.Type == TypeTransfer && toAcc.OwnerMemberID != nil && *toAcc.OwnerMemberID == *c
+		if role.Can(access.ReadLedger) || childAsked {
 			v := *c
 			return &v, nil
 		}

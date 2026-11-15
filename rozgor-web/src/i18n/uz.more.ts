@@ -118,7 +118,7 @@ export const uzMore = {
   'role.hint.adult': 'Amallarni yozadi, hisob va toifalarni boshqaradi.',
   'role.hint.proxy': 'Amallarni yozadi (boshqa aʼzo nomidan ham), lekin hisob va toifalarni boshqarmaydi.',
   'role.hint.viewer': 'Faqat koʻradi, hech narsani oʻzgartirmaydi.',
-  'role.hint.child': 'Hozircha faqat virtual aʼzo sifatida: uning nomidan boshqalar yozadi.',
+  'role.hint.child': 'Faqat oʻz hamyonini koʻradi va undagi pulni oʻzi yozib boradi.',
 
   'amount.err.invalid': 'Summa notoʻgʻri yozilgan. Masalan: 150 000 yoki 12,50.',
   'amount.err.tooPrecise': 'Kasr qismida xonalar juda koʻp.',
@@ -504,4 +504,23 @@ export const uzMore = {
   'locale.uz': 'Oʻzbekcha',
   'locale.uz-Cyrl': 'Ўзбекча',
   'locale.ru': 'Русский',
+
+  // Phase 6: smart entry in the transaction form, the receipt link, children in household screens.
+  'error.duplicate_receipt': 'Bu chek allaqachon yozilgan.',
+  'error.unrecognized': 'Matnni tanib boʻlmadi.',
+  'tx.err.duplicateReceipt': 'Bu chek xonadonda allaqachon yozilgan — bitta chek bir marta yoziladi.',
+  'tx.remember': 'Bu doʻkonni eslab qol',
+  'tx.rememberHint': 'Keyingi safar «{phrase}» oʻzi «{category}» toifasiga tushadi.',
+  'tx.toOutbox': 'Navbatga qoʻyish — aloqa tiklanganda yuboriladi',
+  'tx.openReceipt': 'Chekni soliq saytida ochish',
+  'smart.fromBank': 'Bank xabaridan',
+  'smart.scanReceipt': 'Chekni skanerlash',
+  'smart.openExisting': 'Yozilgan amalni ochish',
+  'invite.childExplain':
+    'Bola faqat oʻz hamyonini koʻradi: oʻz hisoblari, ularga tegadigan amallar va oʻz maqsadi. Oilaning boshqa hisoblari, xarajatlari, qarzlari unga koʻrinmaydi. Siz bergan pulni u koʻradi, lekin qaysi hisobdan berilganini emas.',
+  'settings.kids': 'Bolalar',
+  'offline.lose.title': 'Yuborilmagan yozuvlar oʻchib ketadi',
+  'offline.lose.body': '{count} ta yuborilmagan yozuv oʻchib ketadi: ular hali serverga yetmagan va qaytarib boʻlmaydi.',
+  'offline.lose.confirm': 'Oʻchirib, chiqish',
+  'offline.lose.sending': 'Yuborilmagan yozuvlar yuborilmoqda…',
 } as const;

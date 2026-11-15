@@ -1,15 +1,67 @@
 {
+  "id": "/",
   "name": "Roʻzgʻor",
   "short_name": "Roʻzgʻor",
   "description": "Oilaviy moliya: xarajatlar, oldi-berdi va kommunal toʻlovlar.",
   "lang": "uz",
+  "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f6f3ec",
-  "theme_color": "#1f6b58",
+  "theme_color": "#f6f3ec",
+  "categories": [
+    "finance",
+    "productivity"
+  ],
+  "prefer_related_applications": false,
   "icons": [
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "share_target": {
+    "action": "/share-target",
+    "method": "POST",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": {
+      "title": "title",
+      "text": "text"
+    }
+  },
+  "shortcuts": [
+    {
+      "name": "Xarajat yozish",
+      "short_name": "Xarajat",
+      "url": "/tx/new?type=expense",
+      "icons": [
+        {
+          "src": "/icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Bank xabaridan",
+      "short_name": "Bank xabari",
+      "url": "/tx/bank",
+      "icons": [
+        {
+          "src": "/icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    }
   ]
 }

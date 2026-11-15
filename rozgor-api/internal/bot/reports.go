@@ -21,8 +21,14 @@ const (
 type reportFunc func(ctx context.Context, u BotUser, m Membership, locale string) (reply, error)
 
 // report resolves the user and household (as for an entry), checks that the
-// role may read the ledger and renders fn.
+// role may read the ledger and renders fn. A child gets one friendly line.
 func (c *Money) report(ctx context.Context, in Incoming, locale string, fn reportFunc) (reply, bool, error) {
+	return c.reportAs(ctx, in, locale, fn, nil, access.ReadLedger)
+}
+
+// reportAs is report with a child's own rendering (forChild; nil: the
+// friendly refusal) and the permission the other roles need.
+func (c *Money) reportAs(ctx context.Context, in Incoming, locale string, fn, forChild reportFunc, need access.Permission) (reply, bool, error) {
 	u, rep, ok, err := c.user(ctx, in.From.ID, locale)
 	if !ok {
 		return rep, true, err
@@ -31,7 +37,12 @@ func (c *Money) report(ctx context.Context, in Incoming, locale string, fn repor
 	if !ok {
 		return rep, true, err
 	}
-	if !(access.Membership{Role: m.Role}).Can(access.ReadLedger) {
+	if m.Role == access.RoleChild {
+		if forChild == nil {
+			return childRefusal(locale), true, nil
+		}
+		fn = forChild
+	} else if !(access.Membership{Role: m.Role}).Can(need) {
 		return roleRefusal(locale, m, msgForbiddenRead), true, nil
 	}
 	rep, err = fn(ctx, u, m, locale)

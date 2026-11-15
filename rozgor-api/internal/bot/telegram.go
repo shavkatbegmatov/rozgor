@@ -15,6 +15,7 @@ import (
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/circle"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/household"
@@ -68,6 +69,10 @@ type Bot struct {
 	handlersMu sync.Mutex
 	closed     bool
 	handlers   sync.WaitGroup
+
+	// Private chats given the child's command hints (applyScope).
+	scopeMu    sync.Mutex
+	childChats map[int64]bool
 }
 
 // allowedUpdates: my_chat_member tells when the bot is added to or removed
@@ -100,6 +105,14 @@ func New(cfg Config, svc Services, log *slog.Logger) (*Bot, error) {
 		}
 		b.money.Circles = svc.Circles
 		b.money.Gifts = svc.Gifts
+		// 6-bosqich: smart entry, when the ledger reads drafts (ledger.Service does).
+		if s, ok := svc.Ledger.(Smart); ok {
+			b.money.Smart = s
+			b.money.Drafts = NewDrafts(nil)
+			if b.money.Dialogs == nil {
+				b.money.Dialogs = NewDialogs(nil) // a receipt's sum is asked as a question
+			}
+		}
 	}
 	opts := []tgbot.Option{
 		tgbot.WithSkipGetMe(),
@@ -181,6 +194,7 @@ func (b *Bot) setup(ctx context.Context) {
 	commands := []models.BotCommand{{Command: "start", Description: T(defaultLocale, msgCommandStart)}}
 	if b.money != nil {
 		commands = append(commands,
+			models.BotCommand{Command: "hamyon", Description: T(defaultLocale, msgCommandWallet)},
 			models.BotCommand{Command: "balans", Description: T(defaultLocale, msgCommandBalance)},
 			models.BotCommand{Command: "bugun", Description: T(defaultLocale, msgCommandToday)},
 			models.BotCommand{Command: "oy", Description: T(defaultLocale, msgCommandMonth)},
@@ -343,6 +357,13 @@ func incoming(m *models.Message) Incoming {
 	if r := m.ReplyToMessage; r != nil && r.From != nil && r.From.IsBot {
 		in.ReplyText = r.Text
 	}
+	in.Forwarded = m.ForwardOrigin != nil
+	if in.Forwarded && m.Text == "" && m.Caption != "" {
+		// A bank bot may send the notification as a picture's caption: the
+		// forwarded caption is read as the message (a smart-entry candidate),
+		// not the picture as a meter photo.
+		in.Text, in.PhotoID = m.Caption, ""
+	}
 	return in
 }
 
@@ -372,6 +393,8 @@ func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
 		if err != nil {
 			b.log.Error("bot circle invite lookup failed", "error", err)
 		}
+	case isStart && b.money != nil:
+		rep = b.money.Start(ctx, telegramUser(m.From), b.cfg.PublicBaseURL)
 	case isStart || b.money == nil:
 		rep = startReply(locale, m.From.FirstName, b.cfg.PublicBaseURL)
 	default:
@@ -388,6 +411,52 @@ func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
 	// Documents are never sent inline (an update's time is short): /nusxa
 	// queues its file in the outbox.
 	b.send(ctx, m.Chat.ID, rep)
+	b.applyScope(ctx, m.Chat.ID, rep.Scope, isStart)
+}
+
+// Chat-scoped command hints (6-bosqich): a child's private chat lists only
+// the child's commands. childChats remembers (bounded, in memory) the chats
+// given that list, so it is taken back without a call per message; /start
+// of anyone else always resets it (after a restart nothing is remembered).
+const maxChildChats = 5000
+
+func (b *Bot) applyScope(ctx context.Context, chatID int64, s cmdScope, always bool) {
+	if s == scopeKeep {
+		return
+	}
+	b.scopeMu.Lock()
+	if b.childChats == nil {
+		b.childChats = map[int64]bool{}
+	}
+	had := b.childChats[chatID]
+	switch {
+	case s == scopeChild && !had && len(b.childChats) < maxChildChats:
+		b.childChats[chatID] = true
+	case s == scopeChild:
+		b.scopeMu.Unlock()
+		return // already set (or too many remembered: set on /start only)
+	case s == scopeAdult:
+		delete(b.childChats, chatID)
+	}
+	b.scopeMu.Unlock()
+	scope := &models.BotCommandScopeChat{ChatID: chatID}
+	if s == scopeChild {
+		var cmds []models.BotCommand
+		for _, name := range childCommands {
+			key := map[string]string{"hamyon": msgCommandWallet, "bugun": msgCommandToday, "yordam": msgCommandHelp}[name]
+			cmds = append(cmds, models.BotCommand{Command: name, Description: T(defaultLocale, key)})
+		}
+		if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{Commands: cmds, Scope: scope}); err != nil {
+			b.log.Warn("telegram setMyCommands (child) failed", "error", err)
+		}
+		return
+	}
+	if !had && !always {
+		return
+	}
+	if _, err := b.api.DeleteMyCommands(ctx, &tgbot.DeleteMyCommandsParams{Scope: scope}); err != nil {
+		b.log.Warn("telegram deleteMyCommands failed", "error", err)
+	}
 }
 
 func (b *Bot) send(ctx context.Context, chatID int64, rep reply) {
@@ -417,8 +486,12 @@ func (b *Bot) onCallback(ctx context.Context, cq *models.CallbackQuery) {
 		b.log.Error("bot login decision failed", "error", err)
 	}
 	if !ok && b.svc.Invites != nil {
-		if text, ok, err = decideJoin(ctx, b.svc.Invites, locale, cq.Data, telegramUser(&cq.From)); err != nil {
+		var role string
+		if text, role, ok, err = decideJoinAs(ctx, b.svc.Invites, locale, cq.Data, telegramUser(&cq.From)); err != nil {
 			b.log.Error("bot invite acceptance failed", "error", err)
+		}
+		if role == access.RoleChild && b.money != nil {
+			b.applyScope(ctx, cq.From.ID, scopeChild, false)
 		}
 	}
 	if !ok && b.money != nil {

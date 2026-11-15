@@ -75,7 +75,13 @@ func startJoin(ctx context.Context, svc InviteService, locale, token string, tel
 		return reply{Text: text}, err
 	}
 	text := T(locale, msgJoinPrompt, p.HouseholdName, roleName(locale, p.Role))
-	if p.MemberName != "" {
+	switch {
+	case p.Role == access.RoleChild && p.MemberName != "":
+		text = T(locale, msgJoinPromptChildM, p.HouseholdName, p.MemberName)
+	case p.Role == access.RoleChild:
+		// 6-bosqich: what a child will see, in friendly words.
+		text = T(locale, msgJoinPromptChild, p.HouseholdName)
+	case p.MemberName != "":
 		text = T(locale, msgJoinPromptMember, p.HouseholdName, roleName(locale, p.Role), p.MemberName)
 	}
 	return reply{Text: text, Markup: &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
@@ -87,19 +93,30 @@ func startJoin(ctx context.Context, svc InviteService, locale, token string, tel
 // decideJoin applies a press on the invite prompt and returns the text that
 // replaces it. ok is false for callback data that is not an invite callback.
 func decideJoin(ctx context.Context, svc InviteService, locale, data string, from auth.TelegramUser) (text string, ok bool, err error) {
+	text, _, ok, err = decideJoinAs(ctx, svc, locale, data, from)
+	return text, ok, err
+}
+
+// decideJoinAs is decideJoin that also returns the role joined with ("" when
+// nothing was joined). A child is welcomed with what its wallet is and how
+// to note spending.
+func decideJoinAs(ctx context.Context, svc InviteService, locale, data string, from auth.TelegramUser) (text, role string, ok bool, err error) {
 	switch {
 	case strings.HasPrefix(data, cbJoinDecline) && len(data) > len(cbJoinDecline):
-		return T(locale, msgJoinDeclined), true, nil
+		return T(locale, msgJoinDeclined), "", true, nil
 	case strings.HasPrefix(data, cbJoin) && len(data) > len(cbJoin):
 		p, err := svc.AcceptInvite(ctx, strings.TrimPrefix(data, cbJoin), from)
 		if err != nil {
 			text, known := inviteErrorText(locale, err)
 			if known {
-				return text, true, nil
+				return text, "", true, nil
 			}
-			return text, true, err
+			return text, "", true, err
 		}
-		return T(locale, msgJoinAccepted, p.HouseholdName), true, nil
+		if p.Role == access.RoleChild {
+			return T(locale, msgJoinWelcomeChild, p.HouseholdName), p.Role, true, nil
+		}
+		return T(locale, msgJoinAccepted, p.HouseholdName), p.Role, true, nil
 	}
-	return "", false, nil
+	return "", "", false, nil
 }

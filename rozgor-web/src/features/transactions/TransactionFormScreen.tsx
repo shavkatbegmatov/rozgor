@@ -1,12 +1,17 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, CircleX, Hourglass, Info, Trash } from 'lucide-react';
 import { ApiError } from '../../api/errors';
+import { isOnline } from '../../offline/online';
+import { isNetworkError, offlineEligible, useQueueTransaction } from '../../offline/queue';
+import { safeReceiptUrl } from '../../lib/receipt';
+import { ExternalLink } from '../../ui/ExternalLink';
+import { DuplicateReceiptLink, SmartEntryLinks } from '../smart/SmartLinks';
 import { isTransactionDeleted, useCreateTransaction, useDeleteTransaction, useRelatedTransactions, useTransaction, useUpdateTransaction } from '../../api/ledger';
 import { useProperties, useUtilityServices } from '../../api/utilities';
-import type { InternalDebtMode, Member, Property, Transaction, UtilityService } from '../../api/types';
+import type { InternalDebtMode, Member, Property, Transaction, TransactionCreate, UtilityService } from '../../api/types';
 import { ScreenHeader, StickyActions } from '../../app/layout';
 import { iconButton, useGoBack } from '../../app/navigation';
 import type { MessageKey } from '../../i18n';
@@ -106,6 +111,7 @@ function txErrorKey(field: TxField, code: TxErrorCode): MessageKey {
 function saveErrorKey(error: unknown, debtMovement = false, picked: Parameters<typeof archivedKey>[1] = {}): MessageKey {
   if (isFeeCurrency(error)) return 'tx.err.feeCurrency';
   if (error instanceof ApiError) {
+    if (error.code === 'duplicate_receipt') return 'tx.err.duplicateReceipt';
     if (error.code === 'conflict') return 'tx.err.conflict';
     if (error.code === 'currency_mismatch') return 'tx.err.currencyMismatch';
     if (error.code === 'archived') return archivedKey(error, picked, debtMovement);
@@ -165,6 +171,9 @@ export function NewTransactionScreen() {
   const rawLoan = params.get('loan');
   const loan: TransferChoice | null =
     linkedFrom !== null && linkedTo !== null && linkedTo !== linkedFrom && (rawLoan === 'lend' || rawLoan === 'repay') ? rawLoan : null;
+  // `purpose`: e.g. "Choʻntak puli berish" from the children's screen — only towards a named account.
+  const rawPurpose = params.get('purpose');
+  const purpose = linkedTo !== null && (PURPOSE_CHOICES as readonly string[]).includes(rawPurpose ?? '') ? (rawPurpose as TransferChoice) : null;
   const initial: TxFormState = {
     type,
     amount: '',
@@ -175,7 +184,7 @@ export function NewTransactionScreen() {
     day: dayKey(new Date(), current.timezone),
     memberId: myMemberId,
     note: '',
-    purpose: loan,
+    purpose: loan ?? purpose,
     fee: '',
     expenseLoan: false,
     utilityServiceId: linkedService?.id ?? null,
@@ -240,16 +249,55 @@ const EDIT_TITLE: Record<Transaction['type'], MessageKey> = {
   debt_opening: 'tx.edit.debt',
 };
 
-function TransactionForm({
+/** What a smart draft adds to the create body (see SmartDraft). */
+function withSmart(body: TransactionCreate, state: TxFormState, smart: SmartDraft | undefined, remember: boolean, timezone: string): TransactionCreate {
+  if (!smart) return body;
+  const out: TransactionCreate = { ...body };
+  if (smart.receiptRef && body.type === 'expense') out.receiptRef = smart.receiptRef;
+  if (smart.occurredAt && state.day === dayKey(smart.occurredAt, timezone)) out.occurredAt = smart.occurredAt;
+  const phrase = smart.remember?.phrase.trim().slice(0, 60);
+  if (remember && phrase && (body.type === 'expense' || body.type === 'income') && body.categoryId !== undefined) out.rememberPhrase = phrase;
+  return out;
+}
+
+/**
+ * A new transaction prefilled from a bank message or a receipt (features/smart). The form stays the
+ * same; these only add what the draft brings along.
+ */
+export interface SmartDraft {
+  /** The bank message's stable key: the same message can never be recorded twice. */
+  clientId?: string;
+  /** Receipt identifier (expense only): one receipt, one transaction in the household. */
+  receiptRef?: string;
+  /** The exact time from the message or receipt, used while the day is left as it was. */
+  occurredAt?: string | null;
+  /** Only accounts in this currency are offered (when there is one). */
+  currency?: string;
+  /** A receipt is always an expense. */
+  lockType?: boolean;
+  /** "Bu doʻkonni eslab qol" for this merchant (→ rememberPhrase); `on` is the initial state. */
+  remember?: { phrase: string; on: boolean } | null;
+  /** Hints above the form (card digits, the balance difference). */
+  notices?: ReactNode;
+  /**
+   * The bank message's key met `409 conflict`: this user saved the message before, differently.
+   * Returns that transaction (asked again from the parse endpoint), or null if it cannot be found.
+   */
+  findRecorded?: () => Promise<number | null>;
+}
+
+export function TransactionForm({
   original,
   originalLoan = null,
   initial,
   lookups,
+  smart,
 }: {
   original: Transaction | null;
   originalLoan?: InternalDebtMode | null;
   initial: TxFormState;
   lookups: Lookups;
+  smart?: SmartDraft;
 }) {
   const { t } = useT();
   const { haptic } = useShell();
@@ -257,8 +305,21 @@ function TransactionForm({
   const { household, timezone } = current;
   const hid = household.id;
   const goBack = useGoBack(original ? '/history' : '/');
+  const navigate = useNavigate();
+  const queue = useQueueTransaction(current.me.user.id);
   const [state, setState] = useState(initial);
   const [submitted, setSubmitted] = useState(false);
+  const [remember, setRemember] = useState(smart?.remember?.on ?? false);
+  // No connection on save: a plain expense or income can wait in the outbox (offered after a failure).
+  const [queueable, setQueueable] = useState<TransactionCreate | null>(null);
+  // The bank message's key (smart.clientId): used until it cannot be — after a failed attempt the
+  // user changed what was drafted (a new request), or a 409 said this message is saved differently.
+  const [failedOnce, setFailedOnce] = useState(false);
+  const [bankKeyDropped, setBankKeyDropped] = useState(false);
+  const [recordedAs, setRecordedAs] = useState<number | null>(null);
+  const changedFromDraft =
+    state.type !== initial.type || state.amount !== initial.amount || state.accountId !== initial.accountId || state.categoryId !== initial.categoryId;
+  const bankKey = smart?.clientId && !bankKeyDropped && !(failedOnce && changedFromDraft) ? smart.clientId : null;
   // Idempotency keys per exact form content: an identical retry (the response was lost) reuses its
   // key, so the server returns the saved transaction instead of a duplicate; any change gets a new key.
   const clientIds = useRef(new Map<string, string>());
@@ -325,22 +386,48 @@ function TransactionForm({
     goBack();
   };
 
+  // Into the outbox with this very clientId: if an earlier attempt did reach the server, the replay
+  // gets that transaction back instead of writing a second one.
+  const toOutbox = (body: TransactionCreate) => {
+    if (!body.clientId) return;
+    haptic('success');
+    queue(hid, { ...body, clientId: body.clientId }, {
+      account: lookups.account(body.accountId)?.name ?? '…',
+      category: lookups.category(body.categoryId)?.name ?? null,
+      currency: lookups.account(body.accountId)?.currency ?? household.baseCurrency,
+    });
+    void navigate('/outbox', { replace: true });
+  };
+
   // mutateAsync, not mutate(…, { onSuccess }): its promise settles even if this component has been
   // remounted or replaced meanwhile, so "saved, go back" cannot be lost.
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (readOnly || pending) return;
     setSubmitted(true);
+    setQueueable(null);
     if (!original) {
       const signature = JSON.stringify(state);
-      let clientId = clientIds.current.get(signature);
+      let clientId = bankKey ?? clientIds.current.get(signature);
       if (!clientId) clientIds.current.set(signature, (clientId = uuid()));
-      const { body } = buildCreateBody(state, ctx, clientId);
-      if (!body) return haptic('error');
+      const { body: built } = buildCreateBody(state, ctx, clientId);
+      if (!built) return haptic('error');
+      const body = withSmart(built, state, smart, remember, timezone);
+      if (!isOnline() && offlineEligible(body)) return toOutbox(body);
       void create.mutateAsync(body).then(onSaved, (error: unknown) => {
         // 409 conflict: this key already saved something different (an earlier attempt whose answer
         // was lost). Never treated as success; the user is told, and the next tap uses a fresh key.
-        if (error instanceof ApiError && error.code === 'conflict') clientIds.current.delete(signature);
+        if (error instanceof ApiError && error.code === 'conflict') {
+          clientIds.current.delete(signature);
+          if (bankKey) {
+            // Saved before with other values: show that transaction; if it cannot be found, the
+            // message key is dropped and the next save is a new transaction under the form's key.
+            setBankKeyDropped(true);
+            void (smart?.findRecorded?.() ?? Promise.resolve(null)).then((id) => setRecordedAs(id));
+          }
+        }
+        setFailedOnce(true);
+        if (isNetworkError(error) && offlineEligible(body)) setQueueable(body);
         haptic('error');
       });
       return;
@@ -375,8 +462,13 @@ function TransactionForm({
   const toMoved = toCurrencyMoved(original, state, ctx);
 
   const currency = amountCurrency(state, ctx);
+  // A draft in USD is only offered the USD accounts (when there are any).
+  // A draft in USD is offered only USD accounts (the draft screens check that there is one).
+  const draftCurrency = smart?.currency ?? null;
   const activeAccounts = (keep: number | null) =>
-    lookups.accounts.filter((a) => (!a.archived || a.id === keep) && (!debtMovement || a.currency === original?.currency));
+    lookups.accounts.filter(
+      (a) => (!a.archived || a.id === keep) && (!debtMovement || a.currency === original?.currency) && (!draftCurrency || a.currency === draftCurrency),
+    );
   const accountOptions = (keep: number | null, exclude?: number | null) =>
     activeAccounts(keep)
       .filter((a) => a.id !== exclude)
@@ -401,9 +493,11 @@ function TransactionForm({
         }
       />
       {original ? <TransactionContext tx={original} lookups={lookups} fee={fee} /> : null}
+      {!original && !smart && current.can('smart.entry') ? <SmartEntryLinks /> : null}
+      {smart?.notices ? <div className="mb-4 flex flex-col gap-2">{smart.notices}</div> : null}
       <form onSubmit={onSubmit} noValidate aria-label={title}>
         <fieldset disabled={readOnly} className="flex min-w-0 flex-col gap-5">
-          {!original ? (
+          {!original && !smart?.lockType ? (
             <Segmented
               label={t('tx.type.label')}
               value={state.type as EntryType}
@@ -561,24 +655,50 @@ function TransactionForm({
             enterKeyHint="done"
             error={err('note')}
           />
+
+          {smart?.remember && (state.type === 'expense' || state.type === 'income') && state.categoryId !== null ? (
+            <CheckRow
+              checked={remember}
+              onChange={setRemember}
+              label={t('tx.remember')}
+              hint={t('tx.rememberHint', { phrase: smart.remember.phrase, category: lookups.category(state.categoryId)?.name ?? '…' })}
+            />
+          ) : null}
         </fieldset>
 
         {mutationError ? (
-          <p role="alert" className="mt-4 rounded-xl bg-surface px-4 py-3 text-[14px] text-danger">
-            {t(
-              saveErrorKey(mutationError, debtMovement, {
-                debtClosed: !!lookups.debt(original?.debtId)?.closed,
-                // Archived but already used by this transaction: allowed, so not the cause.
-                accountArchived:
-                  (!!lookups.account(state.accountId)?.archived && state.accountId !== original?.accountId) ||
-                  (!!lookups.account(state.toAccountId)?.archived && state.toAccountId !== original?.toAccountId),
-                categoryArchived: !!lookups.category(state.categoryId)?.archived && state.categoryId !== original?.categoryId,
-              }),
-            )}
-          </p>
+          <div role="alert" className="mt-4 flex flex-col gap-2 rounded-xl bg-surface px-4 py-3 text-[14px] text-danger">
+            <p>
+              {t(
+                smart?.clientId && mutationError instanceof ApiError && mutationError.code === 'conflict'
+                ? recordedAs !== null
+                  ? 'smart.bank.conflictRecorded'
+                  : 'smart.bank.conflictNew'
+                : saveErrorKey(mutationError, debtMovement, {
+                  debtClosed: !!lookups.debt(original?.debtId)?.closed,
+                  // Archived but already used by this transaction: allowed, so not the cause.
+                  accountArchived:
+                    (!!lookups.account(state.accountId)?.archived && state.accountId !== original?.accountId) ||
+                    (!!lookups.account(state.toAccountId)?.archived && state.toAccountId !== original?.toAccountId),
+                  categoryArchived: !!lookups.category(state.categoryId)?.archived && state.categoryId !== original?.categoryId,
+                }),
+              )}
+            </p>
+            <DuplicateReceiptLink error={mutationError} />
+            {recordedAs !== null ? (
+              <Link to={`/tx/${recordedAs}`} replace className="font-medium text-link">
+                {t('smart.openExisting')}
+              </Link>
+            ) : null}
+            {queueable ? (
+              <Button variant="secondary" onClick={() => toOutbox(queueable)}>
+                {t('tx.toOutbox')}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
 
-        {!readOnly ? (
+        {!readOnly && recordedAs === null ? (
           <StickyActions>
             <Button type="submit" block loading={pending} className="min-h-12 text-[16px]">
               {t('common.save')}
@@ -787,6 +907,8 @@ function TransactionContext({ tx, lookups, fee }: { tx: Transaction; lookups: Lo
       ),
     });
   }
+  const receipt = safeReceiptUrl(tx.receiptUrl);
+  if (receipt) lines.push({ key: 'receipt', node: <ExternalLink href={receipt}>{t('tx.openReceipt')}</ExternalLink> });
   if (tx.relatedId !== null) {
     lines.push({
       key: 'fee',

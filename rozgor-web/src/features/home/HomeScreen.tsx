@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, ChartBar, ChevronRight, HandCoins, Receipt, Repeat } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Baby, CalendarClock, ChartBar, ChevronRight, HandCoins, Receipt, Repeat } from 'lucide-react';
 import { useDebts } from '../../api/debts';
 import { useAccounts, useSummary, useTransactionPages } from '../../api/ledger';
 import { useProperties, useRecurringRules, useUtilityServices } from '../../api/utilities';
@@ -135,6 +135,19 @@ export function HomeScreen({ me }: { me: MeResponse }) {
       <UpcomingPayments />
 
       <DebtsCard />
+
+      {(household.myRole === 'owner' || household.myRole === 'adult') && lookups.members.some((m) => m.role === 'child') ? (
+        <Section>
+          <Link to="/kids" className={rowLink}>
+            <Row>
+              <Baby size={20} className="text-accent" aria-hidden="true" />
+              <span className="flex-1">{t('home.kids')}</span>
+              <span className="text-[14px] text-ink-muted tabular">{t('home.kidsCount', { count: lookups.members.filter((m) => m.role === 'child').length })}</span>
+              <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+            </Row>
+          </Link>
+        </Section>
+      ) : null}
 
       {active.length > 0 ? (
         <Section title={t('home.accounts')}>

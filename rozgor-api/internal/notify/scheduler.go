@@ -426,7 +426,8 @@ func truncate(s string, n int) string {
 
 // stillCurrent re-checks a row before sending. Every kind needs a recipient
 // who is still an active member of the household (not archived) with a role
-// that can read the ledger. Beyond that, a confirmation request whose
+// that can read the ledger; a child (6-bosqich) receives confirmation
+// requests only (planning kinds need an owner, see planningCurrent). Beyond that, a confirmation request whose
 // transaction is no longer pending for them (decided, edited again, deleted)
 // or a reminder of a debt that was settled or closed meanwhile is dropped;
 // so is a bill reminder once the bill is paid, a reading reminder once the
@@ -437,6 +438,16 @@ func truncate(s string, n int) string {
 //
 // 4-bosqich rows (budget alerts, digests, reports, backups; a group chat or
 // an owner) are re-checked by planningCurrent.
+// childTransferSQL: transaction $1 of household $2 is a transfer into an
+// account owned by user $3's active membership (a child's wallet).
+const childTransferSQL = `
+SELECT EXISTS (
+  SELECT 1 FROM transactions t
+  JOIN accounts a ON a.id = t.to_account_id AND a.household_id = t.household_id
+  JOIN memberships m ON m.id = a.owner_member_id AND m.left_at IS NULL
+  WHERE t.id = $1 AND t.household_id = $2 AND t.type = 'transfer' AND m.user_id = $3
+)`
+
 func stillCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsRow, now time.Time, retention time.Duration) (bool, error) {
 	if current, handled, err := planningCurrent(ctx, tx, r, now, retention); handled || err != nil {
 		return current, err
@@ -452,7 +463,14 @@ func stillCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsR
 	if err != nil {
 		return false, err
 	}
-	if !(access.Membership{Role: role}).Can(access.ReadLedger) {
+	switch rm := (access.Membership{Role: role}); {
+	case rm.IsChild():
+		// 6-bosqich: a child receives only the confirmation requests of
+		// transfers into its wallet; nothing else about the household.
+		if r.Kind != KindConfirmRequest {
+			return false, nil
+		}
+	case !rm.Can(access.ReadLedger):
 		return false, nil
 	}
 	// A reminder goes to someone who can act on it (the role may have
@@ -482,6 +500,13 @@ func stillCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsR
 	case KindConfirmRequest:
 		if err := json.Unmarshal(r.Payload, &p); err != nil {
 			return false, nil
+		}
+		if role == access.RoleChild {
+			// Only a transfer into the child's own wallet (what it can see).
+			var mine bool
+			if err := tx.Raw.QueryRow(ctx, childTransferSQL, p.TransactionID, r.HouseholdID, uid).Scan(&mine); err != nil || !mine {
+				return false, err
+			}
 		}
 		return tx.ConfirmRequestCurrent(ctx, db.ConfirmRequestCurrentParams{TransactionID: p.TransactionID, UserID: &uid, ID: r.ID})
 	case KindDebtDue, KindDebtPlan:

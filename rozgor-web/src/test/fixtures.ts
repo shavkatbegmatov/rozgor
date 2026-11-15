@@ -30,6 +30,8 @@ export function makeTx(partial: Partial<Transaction> & Pick<Transaction, 'type'>
     utilityServiceId: null,
     utilityPeriod: null,
     recurringRuleId: null,
+    receiptRef: null,
+    receiptUrl: null,
     ...partial,
   };
 }

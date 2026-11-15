@@ -64,6 +64,12 @@ export interface TelegramWebApp {
   openTelegramLink?(url: string): void;
   /** Opens a link outside Telegram, in the device's browser. */
   openLink?(url: string, options?: { try_instant_view?: boolean }): void;
+  /**
+   * Bot API 6.4+: the native QR scanner. The callback gets each scanned text; returning true closes
+   * the popup.
+   */
+  showScanQrPopup?(params: { text?: string }, callback?: (text: string) => boolean | void): void;
+  closeScanQrPopup?(): void;
   onEvent(event: TelegramEvent, cb: () => void): void;
   offEvent(event: TelegramEvent, cb: () => void): void;
 }

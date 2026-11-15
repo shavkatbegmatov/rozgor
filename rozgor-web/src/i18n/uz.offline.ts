@@ -1,0 +1,40 @@
+/**
+ * Uzbek (Latin) strings of the offline screens (phase 6): the page shown instead of balances, the
+ * short entry form and the outbox. They ship with that lazy chunk (i18n/offline.ts adds them); the
+ * strip above every screen lives in uz.core.ts. Orthography as in uz.core.ts.
+ */
+export const uzOffline = {
+  'offline.home.title': 'Internet yoʻq',
+  'offline.home.body': 'Balans va amallar tarixi internetsiz koʻrsatilmaydi — eskirgan raqamlar chalgʻitmasin.',
+  'offline.home.can': 'Xarajat yoki daromadni hozir yozib qoʻyishingiz mumkin: aloqa tiklanganda u oʻzi yuboriladi.',
+  'offline.home.childCan': 'Nimaga pul sarflaganingizni hozir yozib qoʻying: aloqa tiklanganda u oʻzi yuboriladi.',
+  'offline.home.noSnapshot': 'Bu xonadonning hisoblar roʻyxati bu qurilmada hali saqlanmagan, shuning uchun internetsiz yozib boʻlmaydi. Internet tiklanganda shu xonadonni bir marta oching.',
+  'offline.entry.title': 'Internetsiz yozish',
+  'offline.entry.spent': 'Sarfladim',
+  'offline.entry.received': 'Pul oldim',
+  'offline.entry.wallet': 'Qaysi hamyon?',
+  'offline.entry.for': 'Xonadon: {name}',
+  'offline.entry.hint': 'Yozuv shu qurilmada navbatda turadi va internet tiklanganda bir marta yuboriladi.',
+  'offline.entry.save': 'Navbatga qoʻyish',
+  'offline.outbox.title': 'Navbatdagi yozuvlar',
+  'offline.outbox.empty': 'Navbat boʻsh: hammasi yuborilgan.',
+  'offline.outbox.queued': 'Navbatda',
+  'offline.outbox.failed': 'Yuborilmadi. {reason}',
+  'offline.outbox.forbidden': 'Bu yozuvga ruxsatingiz yoʻq.',
+  'offline.outbox.conflict': 'Bu yozuv avval boshqa maʼlumot bilan saqlangan — ikkinchi marta yozilmaydi. Tarixdan tekshirib koʻring.',
+  'offline.outbox.toHistory': 'Tarixni ochish',
+  'offline.outbox.dismiss': 'Roʻyxatdan olib tashlash',
+  'offline.outbox.retry': 'Qayta urinish',
+  'offline.outbox.delete': 'Oʻchirish',
+  'offline.outbox.deleteTitle': 'Yozuv oʻchirilsinmi?',
+  'offline.outbox.deleteBody': 'U hali serverga yetmagan: oʻchirilsa, butunlay yoʻqoladi.',
+  'offline.outbox.sendNow': 'Hozir yuborish',
+  'offline.outbox.paused': 'Sessiya tugagan: yozuvlar yuborilishi uchun qayta kiring. Ular shu yerda kutib turadi.',
+  'offline.outbox.footerOnline': 'Yozuvlar navbat bilan yuboriladi.',
+  'offline.outbox.footerOffline': 'Internet tiklanganda yozuvlar oʻzi yuboriladi.',
+  'offline.outbox.privacy': 'Hisobdan chiqsangiz, navbat shu qurilmadan oʻchiriladi.',
+  'offline.foreign.title': 'Bu qurilmada yuborilmagan yozuvlar bor',
+  'offline.foreign.body': 'Avval shu qurilmada kirgan foydalanuvchining {count} ta yozuvi hali serverga yetmagan. Ular sizning nomingizdan yuborilmaydi. Oʻsha foydalanuvchi qayta kirsa, yozuvlar yuboriladi.',
+  'offline.foreign.keep': 'Saqlab qolish va chiqish',
+  'offline.foreign.wipe': 'Yozuvlarni oʻchirib, davom etish',
+} as const;

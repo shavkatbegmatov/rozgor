@@ -13,15 +13,29 @@ import type { Role, TransactionType } from '../../api/types';
  *   plan.manage      — budgets and savings goals (phase 4: owner, adult). Reading them, analytics and
  *                      the CSV export are ledger.read; the full household copy and the Telegram group
  *                      settings are household.manage (owner only).
+ *   wallet.own       — phase 6, children's mode: only the child's own wallet (their accounts, the
+ *                      transactions touching them, the goals on them). A child has none of the above:
+ *                      the child app (features/kids) is a separate shell built on this one capability.
+ *   smart.entry      — phase 6: drafts from a bank message or a receipt QR (parseBankMessage,
+ *                      parseReceipt) and offline entry — whoever records transactions, and a child
+ *                      for their own wallet.
  */
-export type Capability = 'ledger.read' | 'tx.write' | 'ledger.manage' | 'household.manage' | 'utilities.manage' | 'plan.manage';
+export type Capability =
+  | 'ledger.read'
+  | 'tx.write'
+  | 'ledger.manage'
+  | 'household.manage'
+  | 'utilities.manage'
+  | 'plan.manage'
+  | 'wallet.own'
+  | 'smart.entry';
 
 const TABLE: Record<Role, readonly Capability[]> = {
-  owner: ['ledger.read', 'tx.write', 'ledger.manage', 'household.manage', 'utilities.manage', 'plan.manage'],
-  adult: ['ledger.read', 'tx.write', 'ledger.manage', 'utilities.manage', 'plan.manage'],
-  proxy: ['ledger.read', 'tx.write'],
+  owner: ['ledger.read', 'tx.write', 'ledger.manage', 'household.manage', 'utilities.manage', 'plan.manage', 'smart.entry'],
+  adult: ['ledger.read', 'tx.write', 'ledger.manage', 'utilities.manage', 'plan.manage', 'smart.entry'],
+  proxy: ['ledger.read', 'tx.write', 'smart.entry'],
   viewer: ['ledger.read'],
-  child: [],
+  child: ['wallet.own', 'smart.entry'],
 };
 
 export function can(role: Role, capability: Capability): boolean {
@@ -37,10 +51,21 @@ export function canEditTransaction(role: Role, type: TransactionType): boolean {
   return type === 'opening' || type === 'adjustment' ? can(role, 'ledger.manage') : true;
 }
 
-/** Roles a member can be given (contract: updateMember). Virtual members are adult or child only. */
+/**
+ * A child edits and deletes only what they entered themselves, and only plain movements of their
+ * own wallet (contract: "Bolaning yozish qoidalari").
+ */
+export function childCanEdit(tx: { createdBy: number; type: TransactionType }, myMemberId: number): boolean {
+  return tx.createdBy === myMemberId && (tx.type === 'expense' || tx.type === 'income' || tx.type === 'transfer');
+}
+
+/**
+ * Roles a member can be given (contract: updateMember). Virtual members are adult or child only;
+ * real members any role (child since phase 6).
+ */
 export function assignableRoles(isVirtual: boolean): Role[] {
-  return isVirtual ? ['adult', 'child'] : ['owner', 'adult', 'proxy', 'viewer'];
+  return isVirtual ? ['adult', 'child'] : ['owner', 'adult', 'proxy', 'viewer', 'child'];
 }
 
 /** Invite roles (contract: createInvite). */
-export const INVITE_ROLES = ['adult', 'proxy', 'viewer'] as const;
+export const INVITE_ROLES = ['adult', 'proxy', 'viewer', 'child'] as const;

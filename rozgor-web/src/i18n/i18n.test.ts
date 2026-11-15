@@ -82,12 +82,15 @@ describe('uz dictionary orthography (CLAUDE.md rule 8)', () => {
 });
 
 describe('dictionary split (initial strings vs. lazily loaded ones)', () => {
-  it('core and more do not overlap, and together are the whole dictionary', async () => {
+  it('core, more and the phase 6 areas do not overlap, and together are the whole dictionary', async () => {
     const { uzCore } = await import('./uz.core');
     const { uzMore } = await import('./uz.more');
-    const core = Object.keys(uzCore);
-    const more = Object.keys(uzMore);
-    expect(core.filter((k) => more.includes(k))).toEqual([]);
-    expect([...core, ...more].sort()).toEqual(Object.keys(uz).sort());
+    const { uzKids } = await import('./uz.kids');
+    const { uzSmart } = await import('./uz.smart');
+    const { uzOffline } = await import('./uz.offline');
+    const parts = [uzCore, uzMore, uzKids, uzSmart, uzOffline].map((p) => Object.keys(p));
+    const all = parts.flat();
+    expect(all.filter((k, i) => all.indexOf(k) !== i)).toEqual([]);
+    expect([...all].sort()).toEqual(Object.keys(uz).sort());
   });
 });

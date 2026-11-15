@@ -453,7 +453,9 @@ var catalog = map[string]map[string]string{
 		// Ledger texts marked HTML are sent with Telegram's HTML parse mode;
 		// their %s arguments are escaped by the caller.
 		msgStartHowTo: "Xarajat yoki daromadni oddiy xabar bilan yozing, masalan: " +
-			"«150 ming bozor naqd» yoki «+5 mln oylik».\n\n" +
+			"«150 ming bozor naqd» yoki «+5 mln oylik». Bank xabarini yoki chekdagi QR havolani yuborsangiz, " +
+			"qoralama tayyorlayman.\n\n" +
+			"/hamyon — shaxsiy hisoblaringiz\n" +
 			"/balans — hisoblar qoldigʻi\n" +
 			"/bugun — bugungi yozuvlar\n" +
 			"/oy — shu oy hisoboti\n" +
@@ -478,7 +480,13 @@ var catalog = map[string]map[string]string{
 			"«naqd» yoki «karta» hisobni, «kecha» kunni bildiradi. Lotin, kirill va rus yozuvida yozish mumkin.\n\n" +
 			"Yozuvdan keyingi tugmalar bilan toifa va hisobni tuzatish yoki yozuvni oʻchirish mumkin. " +
 			"Tuzatgan toifangiz eslab qolinadi.\n\n" +
+			"<b>Bank xabari va chek</b>\n" +
+			"Bank kartangiz haqidagi SMS yoki bank botining xabarini shu yerga yuboring (forward qiling), " +
+			"yoki soliq chekidagi QR havolani (ofd.soliq.uz) joʻnating: summa, hisob, savdo nuqtasi va vaqtni " +
+			"qoralama qilib koʻrsataman. «Saqlash»ni bosmaguningizcha hech narsa yozilmaydi; bitta xabar yoki chek " +
+			"faqat bir marta yoziladi. Tanlagan toifangiz shu savdo nuqtasi uchun eslab qolinadi.\n\n" +
 			"<b>Buyruqlar</b>\n" +
+			"/hamyon — shaxsiy hisoblaringiz, maqsadlar va oxirgi yozuvlar\n" +
 			"/balans — hisoblar qoldigʻi\n" +
 			"/bugun — bugungi yozuvlar\n" +
 			"/oy — shu oy hisoboti\n" +

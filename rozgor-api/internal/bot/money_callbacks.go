@@ -119,7 +119,9 @@ func parseAction(data string) (a action, known, valid bool) {
 		return a, true, a.id >= 0 && a.id <= 1<<31-1
 	case a.id <= 0:
 		return a, true, false
-	case op == cbCategories:
+	case isDraftOp(op) && a.id >= maxDraftToken:
+		return a, true, false
+	case op == cbCategories || op == cbDraftCats:
 		return a, true, a.arg <= maxPage
 	case n == 3:
 		return a, true, a.arg > 0
@@ -165,6 +167,8 @@ func (c *Money) Callback(ctx context.Context, cb Callback) (res callbackResult, 
 	switch {
 	case isUtilityOp(a.op):
 		res, err = c.utilityAction(ctx, u, a, cb, locale)
+	case isDraftOp(a.op):
+		res, err = c.draftAction(ctx, u, a, cb, locale)
 	case a.op == cbAccept || a.op == cbReject:
 		res, err = c.confirmAction(ctx, u, a, locale)
 	default:
@@ -249,7 +253,12 @@ func (c *Money) txAction(ctx context.Context, u BotUser, a action, locale string
 			return callbackResult{}, err
 		}
 		toast := T(locale, msgCategoryChanged, cat.Name)
-		if phrase, ok := aliasPhrase(tx.Note); ok {
+		m, err := c.membership(ctx, u.ID, a.hh)
+		if err != nil {
+			return callbackResult{}, err
+		}
+		// A child's corrections teach nothing (it cannot read the phrases).
+		if phrase, ok := aliasPhrase(tx.Note); ok && m.Role != access.RoleChild {
 			if err := c.Data.TeachAlias(ctx, u.ID, a.hh, phrase, cat.ID); err != nil {
 				return callbackResult{}, err
 			}
@@ -380,8 +389,9 @@ func (c *Money) names(ctx context.Context, userID, hh int64, tx ledger.Transacti
 	return out, nil
 }
 
-// view re-renders the transaction view after a change.
-func (c *Money) view(ctx context.Context, u BotUser, hh int64, tx ledger.Transaction, locale string) (reply, error) {
+// view re-renders the transaction view after a change; more lines (already
+// escaped) follow the note.
+func (c *Money) view(ctx context.Context, u BotUser, hh int64, tx ledger.Transaction, locale string, more ...string) (reply, error) {
 	m, err := c.membership(ctx, u.ID, hh)
 	if err != nil {
 		return reply{}, err
@@ -414,48 +424,20 @@ func (c *Money) view(ctx context.Context, u BotUser, hh int64, tx ledger.Transac
 	if l := c.linkLine(ctx, u.ID, hh, tx.UtilityServiceID, locale); l != "" {
 		extra = append(extra, l)
 	}
+	extra = append(extra, more...)
 	return recordedView(locale, hh, tx, catName, accName, now, loc, total, fallback, isSmallSom(tx), extra...), nil
 }
 
 // categoryPicker lists the active categories of the transaction's kind, paged.
 func categoryPicker(locale string, hh int64, tx ledger.Transaction, cats []ledger.Category, page int) reply {
-	var kind []ledger.Category
-	for _, c := range cats {
-		if c.Kind == tx.Type && !c.Archived {
-			kind = append(kind, c)
-		}
+	var current int64
+	if tx.CategoryID != nil {
+		current = *tx.CategoryID
 	}
-	pages := max(1, (len(kind)+categoriesPerPage-1)/categoriesPerPage)
-	page = min(max(page, 0), pages-1)
-	var rows [][]models.InlineKeyboardButton
-	var row []models.InlineKeyboardButton
-	for _, c := range kind[page*categoriesPerPage : min(len(kind), (page+1)*categoriesPerPage)] {
-		label := c.Name
-		if tx.CategoryID != nil && *tx.CategoryID == c.ID {
-			label = "✅ " + label
-		}
-		row = append(row, models.InlineKeyboardButton{Text: label, CallbackData: cbData(cbSetCat, hh, tx.ID, c.ID)})
-		if len(row) == 2 {
-			rows, row = append(rows, row), nil
-		}
-	}
-	if len(row) > 0 {
-		rows = append(rows, row)
-	}
-	var nav []models.InlineKeyboardButton
-	if page > 0 {
-		nav = append(nav, models.InlineKeyboardButton{Text: T(locale, msgBtnPrev), CallbackData: cbData(cbCategories, hh, tx.ID, int64(page-1))})
-	}
-	nav = append(nav, models.InlineKeyboardButton{Text: T(locale, msgBtnBack), CallbackData: cbData(cbView, hh, tx.ID)})
-	if page < pages-1 {
-		nav = append(nav, models.InlineKeyboardButton{Text: T(locale, msgBtnNext), CallbackData: cbData(cbCategories, hh, tx.ID, int64(page+1))})
-	}
-	rows = append(rows, nav)
-	text := T(locale, msgPickCategory)
-	if pages > 1 {
-		text = T(locale, msgPickCategoryPage, page+1, pages)
-	}
-	return reply{Text: text, Markup: &models.InlineKeyboardMarkup{InlineKeyboard: rows}}
+	return pickerReply(locale, tx.Type, current, cats, page,
+		func(id int64) string { return cbData(cbSetCat, hh, tx.ID, id) },
+		func(p int) string { return cbData(cbCategories, hh, tx.ID, int64(p)) },
+		cbData(cbView, hh, tx.ID))
 }
 
 // accountPicker lists the member's own and shared accounts in the transaction's currency.

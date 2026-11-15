@@ -13,8 +13,13 @@ import { detectLaunch, safeSessionStorage } from './shell/detect';
 import { browserShell, ShellContext, type Shell } from './shell/ShellContext';
 import { createHaptics, initTelegramShell } from './shell/telegram';
 import { loadTelegramSdk } from './shell/telegram-sdk';
+import { stripSensitiveQuery } from './offline/strip';
 
 async function boot() {
+  // Shared text never stays in the address bar (it arrives by POST to the service worker now).
+  stripSensitiveQuery();
+  // The service worker is registered after the first paint, from its own small chunk.
+  if (import.meta.env.PROD) void import('./offline/swRegister').then((m) => m.registerServiceWorker()).catch(() => undefined);
   const launch = detectLaunch(window.location, safeSessionStorage());
   let shell: Shell = browserShell;
 
@@ -33,12 +38,16 @@ async function boot() {
   // Statically false in production builds unless VITE_API_MOCK=1, so the mock is tree-shaken away.
   if (import.meta.env.VITE_API_MOCK === '1') {
     const { createMockFetch } = await import('./api/mock');
-    // ?mock-seed=empty → no households (onboarding); ?mock-role=adult|proxy|viewer → your role.
+    // ?mock-seed=empty → no households (onboarding); ?mock-role=adult|proxy|viewer|child → your role
+    // (child: you are Sardor in the Karimovs' household); ?mock-second=adult → with child, also the
+    // owner of a second household of your own.
     const query = new URLSearchParams(window.location.search);
     const role = query.get('mock-role');
     fetchImpl = createMockFetch({
       seeded: query.get('mock-seed') !== 'empty',
-      role: role === 'adult' || role === 'proxy' || role === 'viewer' ? role : 'owner',
+      role: role === 'adult' || role === 'proxy' || role === 'viewer' || role === 'child' ? role : 'owner',
+      secondHousehold: query.get('mock-second') === 'adult',
+      smartSeed: true,
     });
   }
 

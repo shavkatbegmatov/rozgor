@@ -24,6 +24,7 @@ const (
 	CodeCurrencyMismatch      = "currency_mismatch"
 	CodeArchived              = "archived"
 	CodeLimitReached          = "limit_reached"
+	CodeDuplicateReceipt      = "duplicate_receipt" // 6-bosqich
 )
 
 // Error is an API error that maps directly onto the contract's error body.

@@ -65,7 +65,19 @@ type reply struct {
 	// then what is sent instead if the file cannot be (a command's reply),
 	// or nothing (a notification).
 	Doc *document
+	// Scope (6-bosqich) sets the command hints of the user's private chat
+	// after sending: the child's short list, or back to the default one.
+	Scope cmdScope
 }
+
+// cmdScope is what a reply does to its chat's command hints.
+type cmdScope uint8
+
+const (
+	scopeKeep  cmdScope = iota // leave them
+	scopeChild                 // a child: only its own commands
+	scopeAdult                 // anyone else: the bot's default list
+)
 
 // startReply greets the user, explains how to record and offers the Mini
 // App (only over https, which Telegram requires for web_app buttons).

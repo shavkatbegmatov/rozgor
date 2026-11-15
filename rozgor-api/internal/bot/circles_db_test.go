@@ -852,7 +852,7 @@ func TestGiftsCommand(t *testing.T) {
 	}
 	// A child does not read the ledger.
 	child := f.join(a, "child", "Bola")
-	mustContain(t, f.send(child, "/toyona bobur").Text, "rolingiz — bola")
+	mustContain(t, f.send(child, "/toyona bobur").Text, T("uz", msgChildNotForYou))
 }
 
 func TestQuickEntryGiftHint(t *testing.T) {

@@ -1,0 +1,99 @@
+/**
+ * Smart entry (phase 6) — turning a parse draft into the normal form's state. Pure functions.
+ * The server only drafts; the user always sees the form and saves it (contract: parseBankMessage,
+ * parseReceipt).
+ */
+import { ApiError } from '../../api/errors';
+import type { Account, Category } from '../../api/types';
+import { minorToInput } from '../../lib/amount';
+import { dayKey } from '../../lib/dates';
+import { formatMoney } from '../../lib/money';
+import type { TxFormState } from '../transactions/form';
+import type { BankDraft, ReceiptDraft } from './api';
+
+export const BANK_TEXT_MAX = 2000;
+export const RECEIPT_TEXT_MAX = 600;
+
+/** `422 validation_failed` with `text: unrecognized`: not a message (or receipt) the server knows. */
+export function isUnrecognized(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.code !== 'validation_failed') return false;
+  const fields = error.details?.fields;
+  return !!fields && typeof fields === 'object' && (fields as Record<string, unknown>).text === 'unrecognized';
+}
+
+const activeAccount = (accounts: readonly Account[], id: number | null) => (id === null ? undefined : accounts.find((a) => a.id === id && !a.archived));
+
+/** The remembered category, only if it is still there and fits the direction. */
+function draftCategory(categories: readonly Category[], id: number | null, kind: 'expense' | 'income'): number | null {
+  const c = id === null ? undefined : categories.find((x) => x.id === id);
+  return c && !c.archived && c.kind === kind ? c.id : null;
+}
+
+/**
+ * A bank draft as the form's starting point: the account only when the server matched one (else the
+ * user picks — with the card digits as a hint), the merchant as the note, the message's day.
+ */
+export function bankToForm(draft: BankDraft, ctx: { accounts: readonly Account[]; categories: readonly Category[]; timezone: string; myMemberId: number; now?: Date }): TxFormState {
+  return {
+    type: draft.type,
+    amount: minorToInput(draft.amountMinor, draft.currency),
+    toAmount: '',
+    categoryId: draftCategory(ctx.categories, draft.categoryId, draft.type),
+    accountId: activeAccount(ctx.accounts, draft.accountId)?.id ?? null,
+    toAccountId: null,
+    day: dayKey(draft.occurredAt ?? ctx.now ?? new Date(), ctx.timezone),
+    memberId: ctx.myMemberId,
+    note: draft.merchant ?? '',
+    purpose: null,
+    fee: '',
+    expenseLoan: false,
+    utilityServiceId: null,
+    utilityPeriod: null,
+  };
+}
+
+/**
+ * A receipt is an expense on its date. The QR code holds no amount (contract): the user types it,
+ * reading it from the receipt (or the tax site's page). The account is the usual default.
+ */
+export function receiptToForm(draft: ReceiptDraft, ctx: { timezone: string; myMemberId: number; accountId: number | null }): TxFormState {
+  return {
+    type: 'expense',
+    amount: draft.amountMinor !== null ? minorToInput(draft.amountMinor, draft.currency) : '',
+    toAmount: '',
+    categoryId: null,
+    accountId: ctx.accountId,
+    toAccountId: null,
+    day: dayKey(draft.occurredAt, ctx.timezone),
+    memberId: ctx.myMemberId,
+    note: '',
+    purpose: null,
+    fee: '',
+    expenseLoan: false,
+    utilityServiceId: null,
+    utilityPeriod: null,
+  };
+}
+
+/**
+ * "Bu doʻkonni eslab qol": offered for a merchant the household has not taught yet (on by default),
+ * or when the user picks another category than the remembered one (off by default). Never to a child
+ * (the server ignores it from them).
+ */
+export function rememberOffer(draft: BankDraft, isChild: boolean): { phrase: string; on: boolean } | null {
+  const phrase = draft.merchant?.trim();
+  if (!phrase || isChild) return null;
+  return { phrase: phrase.slice(0, 60), on: draft.categoryId === null };
+}
+
+/** The quiet hint: what the bank says is on the account versus what Roʻzgʻor has (after this transaction). */
+export function balanceHint(draft: BankDraft): { more: boolean; amount: string } | null {
+  if (draft.balanceDiffMinor === null || draft.balanceDiffMinor === 0 || draft.accountId === null || draft.existingTransactionId !== null) return null;
+  const diff = draft.balanceDiffMinor;
+  return { more: diff > 0, amount: formatMoney(Math.abs(diff), draft.currency) };
+}
+
+/** Active accounts a draft in `currency` may go to — never the same digits in another currency. */
+export function accountsInCurrency<T extends Pick<Account, 'archived' | 'currency'>>(accounts: readonly T[], currency: string): T[] {
+  return accounts.filter((a) => !a.archived && a.currency === currency);
+}

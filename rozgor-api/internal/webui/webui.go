@@ -95,9 +95,11 @@ func isVariant(name string) bool {
 }
 
 // New returns the SPA handler for fsys:
-//   - existing files are served; /assets/* as immutable, everything else no-cache;
+//   - existing files are served; /assets/* as immutable, everything else
+//     (index.html, /sw.js, /manifest.webmanifest) no-cache;
 //   - unknown paths fall back to index.html (client-side routing), or to a
-//     built-in page when the UI was not built;
+//     built-in page when the UI was not built — except a missing file with
+//     an extension (/sw.js, /x.png), which is a real 404;
 //   - /api/, /tg/ and /healthz are never answered with HTML: JSON 404.
 func New(fsys fs.FS) http.Handler {
 	h := &handler{fsys: fsys, etags: map[string]string{}}
@@ -125,6 +127,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, httpx.NotFound())
 		return
 	}
+	if r.Method == http.MethodPost && r.URL.Path == ShareTargetPath {
+		shareTarget(w, r)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		httpx.WriteError(w, r, &httpx.Error{Status: http.StatusMethodNotAllowed, Code: httpx.CodeBadRequest, Message: httpx.Message("method_not_allowed")})
@@ -135,8 +141,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if name != "" && h.serveFile(w, r, name) {
 		return
 	}
-	if strings.HasPrefix(name, "assets/") {
-		// A missing hashed asset must not be answered with HTML.
+	if strings.HasPrefix(name, "assets/") || hasExtension(name) {
+		// A missing file (a hashed asset, /sw.js, /manifest.webmanifest, ...)
+		// must not be answered with HTML: a browser would register the SPA's
+		// index.html as the service worker or parse it as a script.
 		http.NotFound(w, r)
 		return
 	}
@@ -146,6 +154,41 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(w, r, "index.html", time.Time{}, strings.NewReader(notBuiltPage))
+}
+
+// ShareTargetPath is the PWA's share target (the manifest's share_target,
+// 6-bosqich). The service worker answers its POST; when no worker controls
+// the page yet, the POST reaches the server with the shared bank text in its
+// body. ShareLandingPath is the screen the user lands on.
+const (
+	ShareTargetPath  = "/share-target"
+	ShareLandingPath = "/tx/bank"
+)
+
+// maxShareBody caps what is drained of a share-target body.
+const maxShareBody = 64 << 10
+
+// shareTarget answers a share-target POST that no service worker took with
+// 303 See Other to the bank-message screen (GET), so the app opens and the user pastes
+// the text again. The body is never parsed, kept or logged: at most
+// maxShareBody bytes are drained (so the connection can be reused) and
+// thrown away.
+func shareTarget(w http.ResponseWriter, r *http.Request) {
+	if r.Body != nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, maxShareBody))
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Location", ShareLandingPath)
+	w.WriteHeader(http.StatusSeeOther)
+}
+
+// hasExtension reports whether the last path segment names a file
+// ("sw.js", "app.css.map"), not a client-side route ("households/5"). A
+// leading dot alone (".gitkeep") is not an extension.
+func hasExtension(name string) bool {
+	base := path.Base(name)
+	i := strings.LastIndexByte(base, '.')
+	return i > 0 && i < len(base)-1
 }
 
 // serveFile serves name if it is a regular file and reports whether it did.

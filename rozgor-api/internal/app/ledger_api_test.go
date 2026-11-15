@@ -325,12 +325,7 @@ func TestRolesAndIsolationEveryEndpoint(t *testing.T) {
 		for role, a := range actors {
 			req := c.prep()
 			r := a.do(req.method, req.path, req.body, nil)
-			switch {
-			case granted[c.perm][role]:
-				expect(t, c.name+" as "+role, r, c.ok, "")
-			default:
-				expect(t, c.name+" as "+role, r, 403, httpx.CodeForbidden)
-			}
+			expectRole(t, c.name, role, r, granted[c.perm][role], c.ok, childLedgerMatrix)
 		}
 		req := c.prep()
 		expect(t, c.name+" from another household", w.outsider.do(req.method, req.path, req.body, nil), 404, httpx.CodeNotFound)
@@ -437,9 +432,12 @@ func TestMembersAndInvitesAPI(t *testing.T) {
 		t.Fatalf("rename self: %s", r.raw)
 	}
 
-	// Roles: a real member cannot be child; a virtual one only adult/child.
+	// Roles: a real member may be a child (6-bosqich); a virtual one only adult/child.
 	adult := w.roles["adult"]
-	expect(t, "real child", o.do("PATCH", w.pa+"/members/"+s(adult.memberID), map[string]any{"role": "child"}, nil), 422, httpx.CodeValidationFailed)
+	if r := o.do("PATCH", w.pa+"/members/"+s(adult.memberID), map[string]any{"role": "child"}, nil); r.status != 200 || r.body["role"] != "child" {
+		t.Fatalf("real child: %s", r.raw)
+	}
+	expect(t, "child back to adult", o.do("PATCH", w.pa+"/members/"+s(adult.memberID), map[string]any{"role": "adult"}, nil), 200, "")
 	v := w.freshVirtual()
 	expect(t, "virtual viewer", o.do("PATCH", w.pa+"/members/"+s(v), map[string]any{"role": "viewer"}, nil), 422, httpx.CodeValidationFailed)
 	expect(t, "add virtual owner", o.do("POST", w.pa+"/members", map[string]any{"displayName": "X", "role": "owner"}, nil), 422, httpx.CodeValidationFailed)

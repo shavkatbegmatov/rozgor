@@ -25,13 +25,12 @@ info:
 
     | Amal | owner | adult | proxy | viewer | child |
     |---|---|---|---|---|---|
-    | Hisob, toifa, amal, xulosani oʻqish | ha | ha | ha | ha | yoʻq |
-    | Amal qoʻshish, tahrirlash, oʻchirish | ha | ha | ha | yoʻq | yoʻq |
+    | Hisob, toifa, amal, xulosani oʻqish | ha | ha | ha | ha | faqat oʻz hamyoni |
+    | Amal qoʻshish, tahrirlash, oʻchirish | ha | ha | ha | yoʻq | faqat oʻz hamyonida |
     | Hisob va toifalarni boshqarish; `opening`/`adjustment` amallarini tahrirlash va oʻchirish | ha | ha | yoʻq | yoʻq | yoʻq |
     | Aʼzolar, takliflar, xonadon sozlamasi | ha | yoʻq | yoʻq | yoʻq | yoʻq |
 
-    Ruxsat yetmasa `403 forbidden`. `child` roli 1-bosqichda faqat virtual aʼzoga
-    beriladi (bolalar rejimi keyingi bosqichda); haqiqiy foydalanuvchiga berilmaydi.
+    Ruxsat yetmasa `403 forbidden`. Bolalar rejimi qoidalari pastda.
 
     Chegaralar:
     - Bitta amal summasi 10^13 minor birlikdan (100 mlrd soʻm) oshmaydi; amal natijasida
@@ -43,6 +42,36 @@ info:
       `budgets`, ...) va `details.max` uning qiymatini aytadi.
     - `422 archived` javobida `details.fields` aynan nima arxivlanganini aytadi: `debtId`
       (yopilgan qarz), `accountId` / `toAccountId`, `categoryId`, `counterpartyId`.
+
+    Bolalar rejimi (6-bosqichdan): `child` roli endi haqiqiy foydalanuvchiga ham beriladi (taklif
+    yoki boshliqning qarori bilan). Bola faqat OʻZ hamyonini koʻradi — egasi oʻzi boʻlgan hisoblar,
+    shu hisoblarga tegadigan amallar va shu hisoblarga bogʻlangan maqsadlar.
+    - Bolaga ochiq: `getMe`, xonadon va aʼzolar roʻyxati; `listAccounts` (faqat oʻz hisoblari);
+      `listCategories`; `listTransactions`, `getTransaction`, `createTransaction`,
+      `updateTransaction`, `deleteTransaction`, `confirmTransaction`; `getSummary` (faqat oʻz
+      hamyoni boʻyicha); `listGoals`, `createGoal`, `updateGoal` (faqat oʻz hisobiga bogʻlangan
+      maqsad); `parseReceipt`, `parseBankMessage`. Qolgan hammasi — `403 forbidden` (doiralar —
+      avvalgidek `404`).
+    - Bolaning yozish qoidalari: faqat `expense`, `income` va oʻz hisoblari orasidagi `transfer`;
+      `accountId` (va `toAccountId`) — oʻz hisobi; `memberId` — oʻzi (berilmaydi yoki oʻziga teng).
+      `debtId`, `internalDebt`, `feeMinor`, `utilityServiceId`, `recurringRuleId` berilsa — `403`.
+      Faqat oʻzi yozgan amalni tahrirlaydi va oʻchiradi (boshqasi — `403`).
+    - Begona hisob, amal va maqsad bolaga koʻrinmaydi: `404` (soʻrov tanasida koʻrsatilgan begona
+      `accountId` — `422 validation_failed`, `accountId: not_found`). Roʻyxat va xulosa filtrlari
+      faqat koʻrinadiganlar ichida ishlaydi.
+    - Ota-ona bergan pul (oʻtkazma) bolaga koʻrinadi: `accountId` — manba hisobning raqami, lekin
+      uning nomi va balansi yopiq. Bolaga qaytadigan amalda `debtId` va `debtDeltaMinor` har doim
+      `null` (qarzlar unga yopiq), `debtId` filtri esa hech narsa qaytarmaydi. Bolaga oʻtkazma odatdagidek `pending` boʻlib yoziladi va bola
+      uni tasdiqlaydi yoki rad etadi. Choʻntak puli — `purpose: allowance` bilan oddiy oʻtkazma.
+    - Bola hisob ochmaydi va oʻzgartirmaydi: unga hamyonni ota-ona ochadi (aʼzo qoʻshilganda
+      shaxsiy "Naqd pul" hisobi oʻzi ochiladi). Ota-ona (owner, adult) bolaning hamyonini va
+      amallarini odatdagidek toʻliq koʻradi.
+
+    Aqlli kiritish (6-bosqichdan): `parseBankMessage` — bank xabarnomasi matnidan, `parseReceipt`
+    — soliq cheki QR kodidan amal qoralamasini tayyorlaydi. Ikkalasi hech narsa yozmaydi va
+    tashqi tarmoqqa chiqmaydi; xom matn saqlanmaydi va logga yozilmaydi. Qoralamani foydalanuvchi
+    koʻrib, `createTransaction` bilan yozadi. Ruxsat: amal yozuvchilar (owner, adult, proxy) va
+    bola (oʻz hamyoni uchun).
 
     Oila doirasi (5-bosqichdan): doira — bir nechta xonadonning ittifoqi. Doira xonadonlarning ichki
     maʼlumotini (hisob, amal, qarz) hech qachon koʻrsatmaydi: unda faqat aʼzo xonadonlarning
@@ -107,6 +136,7 @@ tags:
   - name: utilities
   - name: planning
   - name: circles
+  - name: smart
 
 security:
   - bearerAuth: []
@@ -498,7 +528,8 @@ paths:
       operationId: updateMember
       summary: Aʼzo ismi yoki rolini oʻzgartirish (faqat boshliq)
       description: |
-        Haqiqiy aʼzo roli: `owner`, `adult`, `viewer`, `proxy`. Virtual aʼzo roli: `adult`, `child`.
+        Haqiqiy aʼzo roli: `owner`, `adult`, `viewer`, `proxy`, `child` (6-bosqichdan — bolalar
+        rejimi). Virtual aʼzo roli: `adult`, `child`.
         Boshqa boshliqning qatorini oʻzgartirib boʻlmaydi (`403`). Boshliq oʻz rolini tushira
         oladi, lekin oxirgi boshliq boʻlsa `409 last_owner`.
       requestBody:
@@ -580,7 +611,7 @@ paths:
               type: object
               required: [role]
               properties:
-                role: {type: string, enum: [adult, viewer, proxy]}
+                role: {type: string, enum: [adult, viewer, proxy, child]}
                 memberId:
                   type: integer
                   format: int64
@@ -898,6 +929,16 @@ paths:
           aʼzoniki boʻlsa yoki ichki qarzning ikkinchi tomoni shunday aʼzo boʻlsa, amal
           `confirmStatus: pending` bilan yoziladi va oʻsha aʼzoga botda soʻrov boradi. Balansga
           darhol taʼsir qiladi. Summa, hisob yoki qarz oʻzgartirilsa, holat yana `pending`.
+
+        6-bosqichdan:
+        - `receiptRef` (faqat `expense`): soliq cheki identifikatori (`parseReceipt` beradi).
+          Bitta chek xonadonda bir marta yoziladi: takror boʻlsa `409 duplicate_receipt`
+          (`details.transactionId` — soʻrovchi oʻsha amalni koʻra olsa).
+        - `rememberPhrase` (faqat `expense` / `income`): shu ibora (masalan bank xabaridagi savdo
+          nuqtasi nomi) keyingi safar shu toifaga tushsin — bot va `parseBankMessage` shu lugʻatdan
+          foydalanadi. Bola yuborsa eʼtiborga olinmaydi. Xonadonda koʻpi bilan 500 ibora saqlanadi:
+          toʻlganda eng uzoq vaqt ishlatilmagani oʻrnini yangisi egallaydi.
+        - Bola (`child`) uchun cheklovlar — sarlavhadagi "Bolalar rejimi" boʻlimida.
       requestBody:
         required: true
         content:
@@ -2673,6 +2714,95 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
 
+  # ── 6-bosqich: aqlli kiritish ──────────────────────────────────────────────
+  /api/v1/households/{householdId}/bank-messages/parse:
+    post:
+      tags: [smart]
+      operationId: parseBankMessage
+      summary: Bank xabarnomasi matnidan amal qoralamasi
+      description: |
+        Bank SMS'i yoki bank botining xabari (Uzcard, Humo va boshqalar) matnidan summa, valyuta,
+        yoʻnalish (chiqim / kirim), karta oxirgi 4 raqami, savdo nuqtasi, vaqt va qoldiqni
+        ajratib oladi. Hech narsa yozilmaydi va saqlanmaydi.
+        - `accountId`: soʻrovchi koʻra oladigan arxivlanmagan hisoblar ichida `cardLast4` va
+          valyuta aynan bittasiga mos kelsa — oʻsha; aks holda `null` (foydalanuvchi tanlaydi).
+        - `categoryId`: shu savdo nuqtasi uchun avval eslab qolingan toifa (`rememberPhrase`),
+          yoʻnalishga mos turdagi; boʻlmasa `null`.
+        - `clientId`: xabar mazmunidan hosil qilingan barqaror kalit. Uni `createTransaction`ga
+          bering — oʻsha xabar ikki marta yuborilsa ham amal bitta boʻladi.
+          `existingTransactionId` — soʻrovchi shu xabar boʻyicha amalni allaqachon yozgan boʻlsa.
+        - `balanceDiffMinor`: xabardagi qoldiq bilan hisobning (shu amal yozilgandan keyingi)
+          balansi orasidagi farq (xabardagi − hisobdagi) — faqat koʻrsatish uchun; `accountId`
+          yoki qoldiq boʻlmasa, yoki amal allaqachon yozilgan boʻlsa `null`.
+        Xabar tanilmasa — `422 validation_failed` (`text: unrecognized`). Bank formatlari rasmiy
+        emas: tanilmagan xabarni foydalanuvchi qoʻlda kiritadi.
+        - Pul harakati boʻlmagan xabarlar tanilmaydi: rad etilgan yoki amalga oshmagan toʻlov,
+          tasdiqlash kodi (OTP), reklama va aksiya. Bekor qilingan xarid (pul qaytdi) — kirim.
+        - Komissiya summasi asosiy summa emas. Xabarda turli valyutadagi bir nechta summa boʻlib,
+          qaysi biri kartadan yechilgani aniq boʻlmasa — tanilmaydi (taxmin qilinmaydi).
+        - Xabarda vaqt ham, qoldiq ham boʻlmasa, uni xuddi shunday ikkinchi xariddan ajratib
+          boʻlmaydi: `clientId` tasodifiy boʻladi va `existingTransactionId` har doim `null`.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, minLength: 1, maxLength: 2000}
+      responses:
+        '200':
+          description: Qoralama
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BankDraft'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/receipts/parse:
+    post:
+      tags: [smart]
+      operationId: parseReceipt
+      summary: Soliq cheki QR kodidan xarajat qoralamasi
+      description: |
+        `text` — chekdagi QR kod mazmuni: `https://ofd.soliq.uz/check?t=...&r=...&c=...&s=...`
+        (yoki `/epi?...`) koʻrinishidagi havola. Faqat havolaning oʻzidagi maʼlumot oʻqiladi:
+        terminal (`t`), chek raqami (`r`), vaqt (`c`, YYYYMMDDHHMMSS, Toshkent vaqti) va fiskal
+        belgi (`s`). **QR kodda summa yoʻq** — `amountMinor` har doim `null`, summani
+        foydalanuvchi kiritadi (chekni `url` orqali ochib koʻrishi mumkin). Server soliq saytiga
+        murojaat qilmaydi; summa va mahsulotlar roʻyxatini chekdan olish bu bosqichda yoʻq. Faqat
+        `ofd.soliq.uz` havolalari (`/check` yoki `/epi`) qabul qilinadi; boshqasi yoki
+        parametrlari yetishmasa — `422 validation_failed` (`text: unrecognized`).
+        `receiptRef`ni `createTransaction`ga bering: bitta chek xonadonda bir marta yoziladi.
+        Chek allaqachon yozilgan boʻlsa `duplicate: true`; `existingTransactionId` — soʻrovchi
+        oʻsha amalni koʻra olsa, aks holda `null`.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, minLength: 1, maxLength: 600}
+      responses:
+        '200':
+          description: Qoralama
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReceiptDraft'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
 components:
   parameters:
     HouseholdId:
@@ -2751,7 +2881,8 @@ components:
                 `forbidden`, `user_blocked`, `not_found`, `conflict`, `household_limit`,
                 `validation_failed`, `rate_limited`, `invalid_init_data`,
                 `telegram_not_configured`, `internal`; 1-bosqichdan: `last_owner` (409),
-                `limit_reached` (409), `currency_mismatch` (422), `archived` (422).
+                `limit_reached` (409), `currency_mismatch` (422), `archived` (422);
+                6-bosqichdan: `duplicate_receipt` (409).
             message:
               type: string
               description: Odam oʻqiydigan qisqa izoh (oʻzbekcha)
@@ -2940,7 +3071,7 @@ components:
       required: [id, role, memberId, expiresAt, maxUses, usedCount, createdAt]
       properties:
         id: {type: integer, format: int64}
-        role: {type: string, enum: [adult, viewer, proxy]}
+        role: {type: string, enum: [adult, viewer, proxy, child]}
         memberId:
           type: [integer, 'null']
           format: int64
@@ -3104,7 +3235,18 @@ components:
         - utilityServiceId
         - utilityPeriod
         - recurringRuleId
+        - receiptRef
+        - receiptUrl
       properties:
+        receiptRef:
+          type: [string, 'null']
+          description: Soliq cheki identifikatori (QR'dan); chek bilan yozilmagan amalda `null`
+        receiptUrl:
+          type: [string, 'null']
+          description: |
+            Chekni soliq saytida ochish uchun havola (`receiptRef`dan server tuzadi; har doim
+            `https://ofd.soliq.uz/` bilan boshlanadi); cheksiz amalda `null`. Mijoz havolani oʻzi
+            tuzmaydi.
         utilityServiceId:
           type: [integer, 'null']
           format: int64
@@ -3236,6 +3378,15 @@ components:
           format: int64
           description: Berilmasa — soʻrov yuborgan aʼzo
         note: {type: string, maxLength: 500}
+        receiptRef:
+          type: string
+          pattern: '^[A-Za-z0-9]{1,40}:[0-9]{1,20}:[0-9]{14}:[0-9]{1,20}(:epi)?$'
+          description: Faqat `expense` — `parseReceipt` bergan chek identifikatori
+        rememberPhrase:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: Faqat `expense` / `income` — shu ibora keyingi safar shu toifaga tushsin
         clientId:
           type: string
           format: uuid
@@ -4150,3 +4301,45 @@ components:
           type: string
           format: uuid
           description: Faqat yaratishda — takroriy yuborishdan himoya
+
+    # ── 6-bosqich ────────────────────────────────────────────────────────────
+    BankDraft:
+      type: object
+      required: [type, amountMinor, currency, occurredAt, cardLast4, accountId, merchant, categoryId,
+                 balanceAfterMinor, balanceDiffMinor, clientId, existingTransactionId]
+      properties:
+        type: {type: string, enum: [expense, income]}
+        amountMinor: {type: integer, format: int64, minimum: 1}
+        currency: {type: string}
+        occurredAt:
+          type: [string, 'null']
+          format: date-time
+          description: Xabardagi vaqt (xonadon vaqt mintaqasida oʻqiladi); boʻlmasa `null`
+        cardLast4: {type: [string, 'null'], pattern: '^[0-9]{4}$'}
+        accountId: {type: [integer, 'null'], format: int64}
+        merchant:
+          type: [string, 'null']
+          maxLength: 80
+          description: Savdo nuqtasi yoki joʻnatuvchi nomi (izohga va `rememberPhrase`ga taklif qilinadi)
+        categoryId: {type: [integer, 'null'], format: int64}
+        balanceAfterMinor: {type: [integer, 'null'], format: int64}
+        balanceDiffMinor: {type: [integer, 'null'], format: int64}
+        clientId: {type: string, format: uuid}
+        existingTransactionId: {type: [integer, 'null'], format: int64}
+
+    ReceiptDraft:
+      type: object
+      required: [receiptRef, amountMinor, currency, occurredAt, url, duplicate, existingTransactionId]
+      properties:
+        receiptRef:
+          type: string
+          description: '`<terminal>:<chek raqami>:<YYYYMMDDHHMMSS>:<fiskal belgi>`, `/epi` havolasida oxirida `:epi`'
+        amountMinor:
+          type: [integer, 'null']
+          format: int64
+          description: Bu bosqichda har doim `null` — QR kodda summa yoʻq
+        currency: {type: string, enum: [UZS]}
+        occurredAt: {type: string, format: date-time}
+        url: {type: string, description: Chekni soliq saytida ochish uchun havola (server tuzadi)}
+        duplicate: {type: boolean}
+        existingTransactionId: {type: [integer, 'null'], format: int64}

@@ -39,6 +39,14 @@ const (
 	WriteTransactions                   // create, edit, delete transactions
 	ManageLedger                        // accounts and categories
 	ManageHousehold                     // members, invites, household settings
+
+	// 6-bosqich (bolalar rejimi): the operations a child may also call, for
+	// its own wallet only. A child passes these checks, and every service that
+	// uses them restricts a child to the accounts it owns (Membership.IsChild);
+	// row-level security (the *_child_* policies) is the second line.
+	ReadWallet  // ReadLedger, or a child: its own accounts, their transactions, summary, goals
+	WriteWallet // WriteTransactions, or a child: plain transactions inside its own wallet
+	ManageGoals // goals: owner, adult, or a child for a goal on its own account
 )
 
 var allowed = map[Permission]map[string]bool{
@@ -46,7 +54,14 @@ var allowed = map[Permission]map[string]bool{
 	WriteTransactions: {RoleOwner: true, RoleAdult: true, RoleProxy: true},
 	ManageLedger:      {RoleOwner: true, RoleAdult: true},
 	ManageHousehold:   {RoleOwner: true},
+	ReadWallet:        {RoleOwner: true, RoleAdult: true, RoleProxy: true, RoleViewer: true, RoleChild: true},
+	WriteWallet:       {RoleOwner: true, RoleAdult: true, RoleProxy: true, RoleChild: true},
+	ManageGoals:       {RoleOwner: true, RoleAdult: true, RoleChild: true},
 }
+
+// IsChild reports whether the membership is a child's (bolalar rejimi): it
+// sees and changes only its own wallet.
+func (m Membership) IsChild() bool { return m.Role == RoleChild }
 
 // Membership is the caller's active membership in one household.
 type Membership struct {
@@ -119,7 +134,21 @@ var (
 	// ErrLedgerInvariant: the database rejected a ledger write at commit. It
 	// means a bug in internal/ledger and is never retried or hidden.
 	ErrLedgerInvariant = errors.New("ledger invariant violated")
+	// ErrDuplicateReceipt: the fiscal receipt is already recorded in the
+	// household (6-bosqich). The concrete error is a *DuplicateReceiptError.
+	ErrDuplicateReceipt = errors.New("duplicate receipt")
 )
+
+// DuplicateReceiptError is ErrDuplicateReceipt; TransactionID is the
+// transaction that recorded the receipt when the caller can see it (nil
+// otherwise: its existence is all that is revealed).
+type DuplicateReceiptError struct {
+	TransactionID *int64
+}
+
+func (e *DuplicateReceiptError) Error() string { return "duplicate receipt" }
+
+func (e *DuplicateReceiptError) Is(target error) bool { return target == ErrDuplicateReceipt }
 
 // ArchivedError is ErrArchived for one request field: debtId (a closed
 // debt), accountId / toAccountId (an archived account), categoryId,
@@ -196,6 +225,14 @@ func Classify(ctx context.Context, err error) error {
 	if err == nil || !errors.As(err, &pgErr) {
 		return err
 	}
+	if pgErr.Code == "42501" {
+		// insufficient_privilege: a row-level security policy (or the
+		// confirmation guard) refused a write the Go checks let through —
+		// typically a race (an account's owner or the caller's role changed
+		// during the request). The database stopped it; the caller gets 403.
+		slog.WarnContext(ctx, "write refused by the database's access rules", "message", pgErr.Message)
+		return errors.Join(ErrForbidden, err)
+	}
 	switch pgErr.ConstraintName {
 	case constraintKeepOwner:
 		return ErrLastOwner
@@ -212,6 +249,11 @@ const (
 	ReasonOutOfRange = "out_of_range"
 	ReasonNotAllowed = "not_allowed"
 	ReasonArchived   = "archived" // details.fields of a 422 archived
+	// ReasonNotFound: an id in the request body that the caller cannot see
+	// (a child naming an account outside its wallet: 422, not 404).
+	ReasonNotFound = "not_found"
+	// ReasonUnrecognized: smart entry could not read the text (6-bosqich).
+	ReasonUnrecognized = "unrecognized"
 )
 
 // HTTP maps a domain error onto the API error contract; other errors pass
@@ -253,6 +295,13 @@ func HTTP(err error) error {
 			// details.limit names the limit that was hit (a goal with a new
 			// account may hit "accounts", not "goals").
 			e.Details = map[string]any{"limit": le.Kind, "max": le.Max}
+		}
+		return e
+	case errors.Is(err, ErrDuplicateReceipt):
+		e := httpx.E(http.StatusConflict, httpx.CodeDuplicateReceipt)
+		var de *DuplicateReceiptError
+		if errors.As(err, &de) && de.TransactionID != nil {
+			e.Details = map[string]any{"transactionId": *de.TransactionID}
 		}
 		return e
 	case errors.Is(err, ErrLedgerInvariant):

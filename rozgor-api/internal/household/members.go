@@ -101,7 +101,8 @@ type MemberPatch struct {
 	Role        *string
 }
 
-var realRoles = map[string]bool{access.RoleOwner: true, access.RoleAdult: true, access.RoleViewer: true, access.RoleProxy: true}
+// realRoles: a real member may also be a child (6-bosqich, bolalar rejimi).
+var realRoles = map[string]bool{access.RoleOwner: true, access.RoleAdult: true, access.RoleViewer: true, access.RoleProxy: true, access.RoleChild: true}
 
 // UpdateMember changes a member (owner only). Another owner's row is
 // ErrForbidden; demoting the last owner is ErrLastOwner (at commit).
@@ -291,7 +292,8 @@ type InviteInput struct {
 	BotUsername    string // "": ErrBotNotConfigured
 }
 
-var inviteRoles = map[string]bool{access.RoleAdult: true, access.RoleViewer: true, access.RoleProxy: true}
+// inviteRoles: from 6-bosqich a child too (also to take over a virtual child).
+var inviteRoles = map[string]bool{access.RoleAdult: true, access.RoleViewer: true, access.RoleProxy: true, access.RoleChild: true}
 
 // ListInvites returns the usable invites: not revoked, not expired, not used up.
 func (s *Service) ListInvites(ctx context.Context, userID, householdID int64) ([]Invite, error) {

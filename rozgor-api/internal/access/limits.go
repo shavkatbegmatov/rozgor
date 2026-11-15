@@ -95,6 +95,13 @@ const (
 	// utility service, so two members answering the same reminder cannot both
 	// record it.
 	LockClassUtilityBill int32 = 0x525a0013
+	// LockClassReceipt serialises the recording of one fiscal receipt in a
+	// household (6-bosqich), so of two concurrent creates with the same
+	// receiptRef the second sees the first and answers duplicate_receipt.
+	LockClassReceipt int32 = 0x525a0017
+	// LockClassPhrases serialises the teaching of learned phrases of one
+	// household (their bound, ledger.MaxPhrases).
+	LockClassPhrases int32 = 0x525a0018
 )
 
 // LimitError is the concrete ErrLimitReached.
@@ -137,6 +144,25 @@ func Room(ctx context.Context, tx *store.Tx, householdID int64, l Limit) (bool, 
 // l's kind in the household until the end of the transaction.
 func Lock(ctx context.Context, tx *store.Tx, householdID int64, l Limit) error {
 	return XactLock(ctx, tx, l.class, householdID)
+}
+
+// ReserveWhole is Reserve for a caller whom row-level security shows only
+// part of the household's rows (a child sees only its own goals), so the
+// count under RLS would be too low. The count alone runs as the connection
+// owner (store.Tx.AsSystem), bounded by householdID, which the caller's
+// membership was validated for under RLS; it returns nothing but a number.
+func ReserveWhole(ctx context.Context, tx *store.Tx, householdID int64, l Limit) error {
+	if err := XactLock(ctx, tx, l.class, householdID); err != nil {
+		return err
+	}
+	var n int64
+	if err := tx.AsSystem(ctx, func() error { return tx.Raw.QueryRow(ctx, l.count, householdID).Scan(&n) }); err != nil {
+		return err
+	}
+	if n >= l.Max {
+		return &LimitError{Kind: l.Kind, Max: l.Max}
+	}
+	return nil
 }
 
 // Reserve is Room that answers a *LimitError when the limit is reached.

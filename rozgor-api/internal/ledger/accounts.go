@@ -61,15 +61,19 @@ func getAccount(ctx context.Context, tx *store.Tx, householdID, id int64) (Accou
 }
 
 // ListAccounts returns the accounts with their balances (from postings),
-// ordered by sortOrder, then id.
+// ordered by sortOrder, then id. A child gets its own accounts only.
 func (s *Service) ListAccounts(ctx context.Context, userID, householdID int64, includeArchived bool) ([]Account, error) {
 	out := []Account{}
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		if _, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadLedger); err != nil {
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadWallet)
+		if err != nil {
 			return err
 		}
 		rows, err := tx.ListAccounts(ctx, db.ListAccountsParams{HouseholdID: householdID, IncludeArchived: includeArchived})
 		for _, a := range rows {
+			if m.IsChild() && (a.OwnerMemberID == nil || *a.OwnerMemberID != m.ID) {
+				continue // RLS hides them too
+			}
 			out = append(out, accountFrom(a.ID, a.Name, a.Type, a.Currency, a.OwnerMemberID, a.CardLast4, a.SortOrder, a.ArchivedAt, a.CreatedAt, a.BalanceMinor))
 		}
 		return err
@@ -77,15 +81,19 @@ func (s *Service) ListAccounts(ctx context.Context, userID, householdID int64, i
 	return out, err
 }
 
-// GetAccount returns one account with its balance.
+// GetAccount returns one account with its balance (for a child: one of its
+// own, ErrNotFound otherwise).
 func (s *Service) GetAccount(ctx context.Context, userID, householdID, id int64) (Account, error) {
 	var out Account
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		if _, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadLedger); err != nil {
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadWallet)
+		if err != nil {
 			return err
 		}
-		var err error
 		out, err = getAccount(ctx, tx, householdID, id)
+		if err == nil && m.IsChild() && (out.OwnerMemberID == nil || *out.OwnerMemberID != m.ID) {
+			out, err = Account{}, access.ErrNotFound
+		}
 		return err
 	})
 	return out, err

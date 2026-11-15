@@ -101,6 +101,10 @@ type Money struct {
 	// Gifts (5-bosqich): the gift ledger. nil: no /toyona and no gift hint
 	// after a quick entry.
 	Gifts Gifts
+	// Smart (6-bosqich): drafts from bank messages and receipts, kept in
+	// Drafts until saved. nil: such texts are treated as quick entries.
+	Smart  Smart
+	Drafts *Drafts
 }
 
 func (c *Money) now() time.Time {
@@ -122,6 +126,9 @@ type Incoming struct {
 	// ReplyText is the text of the bot's message this one replies to ("" when
 	// it replies to nothing or to a user's message).
 	ReplyText string
+	// Forwarded: the message was forwarded from another chat (a bank bot's
+	// notification, typically).
+	Forwarded bool
 }
 
 // Limits of what the bot writes and shows.
@@ -187,17 +194,32 @@ func (c *Money) Message(ctx context.Context, in Incoming) (rep reply, ok bool, e
 			return reply{Text: T(locale, msgAskExpired), HTML: true, ReplyTo: in.MessageID}, true, nil
 		}
 	}
+	// 6-bosqich: a bank notification or a receipt link becomes a draft, never
+	// a quick entry.
+	if rep, handled, err := c.smart(ctx, in, text, locale); handled {
+		return rep, true, err
+	}
 	return c.entry(ctx, in, locale)
 }
 
 func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled bool, locale string) (reply, bool, error) {
+	// 6-bosqich: a child's own commands are /hamyon, /bugun, /oy (its wallet
+	// only, as the ledger restricts it), /xonadon, /bekor and /yordam; /balans
+	// and /maqsad show its wallet; every other command is one friendly line.
+	if childRefused(cmd) {
+		if rep, refused, err := c.childGate(ctx, in, locale); refused {
+			return rep, true, err
+		}
+	}
 	switch cmd {
+	case "hamyon", "wallet":
+		return c.reportAs(ctx, in, locale, c.wallet, c.wallet, access.ReadWallet)
 	case "balans", "balance":
-		return c.report(ctx, in, locale, c.balance)
+		return c.reportAs(ctx, in, locale, c.balance, c.wallet, access.ReadLedger)
 	case "bugun", "today":
-		return c.report(ctx, in, locale, c.today)
+		return c.reportAs(ctx, in, locale, c.today, c.today, access.ReadLedger)
 	case "oy", "month":
-		return c.report(ctx, in, locale, c.month)
+		return c.reportAs(ctx, in, locale, c.month, c.month, access.ReadLedger)
 	case "xonadon", "household":
 		return c.householdCommand(ctx, in, locale)
 	case "qarz", "qarzlar", "debts":
@@ -216,7 +238,7 @@ func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled 
 		}
 	case "maqsad", "maqsadlar", "goals":
 		if c.Planning != nil {
-			return c.report(ctx, in, locale, c.goals)
+			return c.reportAs(ctx, in, locale, c.goals, c.wallet, access.ReadLedger)
 		}
 	case "nusxa", "backup":
 		if c.Planning != nil {
@@ -236,7 +258,7 @@ func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled 
 		}
 		return reply{Text: T(locale, msgNothingToCancel)}, true, nil
 	}
-	return helpReply(locale), true, nil // /yordam, /help and anything unknown
+	return c.help(ctx, in, locale), true, nil // /yordam, /help and anything unknown
 }
 
 // parseCommand recognises "/name", "/name@bot" and "/name args"; name is lower-cased.
@@ -376,7 +398,8 @@ func (c *Money) entry(ctx context.Context, in Incoming, locale string) (reply, b
 	if !ok {
 		return rep, true, err
 	}
-	if !(access.Membership{Role: m.Role}).Can(access.WriteTransactions) {
+	// A child records into its own wallet (6-bosqich).
+	if !(access.Membership{Role: m.Role}).Can(access.WriteWallet) {
 		return roleRefusal(locale, m, msgForbiddenWrite), true, nil
 	}
 	rep, err = c.record(ctx, u, m, in, d, locale)
@@ -395,6 +418,10 @@ func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming
 		return ledgerErrorReply(locale, err)
 	}
 	note := cleanNote(d.Note)
+	// 6-bosqich: a child writes into its own wallet only (ListAccounts shows
+	// it nothing else), without taught phrases, utility links, budgets or the
+	// gift hint — none of which it may see.
+	child := m.Role == access.RoleChild
 	cat, fallback, found, err := c.pickCategory(ctx, u, m, string(d.Kind), d.Category, note, cats)
 	if err != nil {
 		return internalReply(locale), err
@@ -412,9 +439,13 @@ func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming
 		return internalReply(locale), lastErr
 	}
 	switch pick {
-	case pickNoCurrency:
-		return reply{Text: T(locale, msgNoCurrencyAccount, esc(m.HouseholdName), d.Currency, d.Currency), HTML: true}, nil
-	case pickNone:
+	case pickNone, pickNoCurrency:
+		if child {
+			return reply{Text: T(locale, msgChildNoAccount)}, nil
+		}
+		if pick == pickNoCurrency {
+			return reply{Text: T(locale, msgNoCurrencyAccount, esc(m.HouseholdName), d.Currency, d.Currency), HTML: true}, nil
+		}
 		return reply{Text: T(locale, msgNoAccount, esc(m.HouseholdName)), HTML: true}, nil
 	}
 	// 3-bosqich: an expense whose words unambiguously name a utility bill is
@@ -426,7 +457,7 @@ func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming
 	// lookup never blocks the entry.
 	var link *utility.UtilityService
 	var linkErr error
-	if d.Kind == quickentry.Expense {
+	if d.Kind == quickentry.Expense && !child {
 		link, linkErr = c.linkService(ctx, u.ID, m.HouseholdID, note, acc.Currency)
 	}
 	if link != nil && fallback {
@@ -480,12 +511,16 @@ func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming
 		}
 	}
 	// 4-bosqich: a budget warning and today's safe-to-spend, when they matter.
-	budgetLines, budgetErr := c.afterExpense(ctx, u, m, tx, cats, locale)
+	var budgetLines []string
+	var budgetErr error
+	if !child {
+		budgetLines, budgetErr = c.afterExpense(ctx, u, m, tx, cats, locale)
+	}
 	extra = append(extra, budgetLines...)
 	rep := recordedView(locale, m.HouseholdID, tx, cat.Name, accountName(acc), now, loc, total, fallback, small, extra...)
 	// 5-bosqich: a celebration or a gift is probably worth a line in the
 	// gift ledger — one button into its form, nothing more.
-	if c.Gifts != nil && tx.Type == ledger.TypeExpense && giftCategory(cat) && rep.Markup != nil {
+	if c.Gifts != nil && !child && tx.Type == ledger.TypeExpense && giftCategory(cat) && rep.Markup != nil {
 		if row := webRow(T(locale, msgBtnGiftHint), c.AppURL, "/gifts/new"); row != nil {
 			rep.Markup.InlineKeyboard = append(rep.Markup.InlineKeyboard, row)
 		}
@@ -527,7 +562,7 @@ func isCatchAll(c ledger.Category) bool {
 // system_key, then the catch-all of the kind (fallback = true). cats holds
 // only active categories.
 func (c *Money) pickCategory(ctx context.Context, u BotUser, m Membership, kind, guess, note string, cats []ledger.Category) (cat ledger.Category, fallback, found bool, err error) {
-	if phrase, ok := aliasPhrase(note); ok {
+	if phrase, ok := aliasPhrase(note); ok && m.Role != access.RoleChild {
 		id, ok, err := c.Data.UseAlias(ctx, u.ID, m.HouseholdID, phrase)
 		if err != nil {
 			return cat, false, false, err

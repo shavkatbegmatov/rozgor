@@ -184,6 +184,11 @@ type Transaction struct {
 	UtilityPeriod   *string    `json:"utilityPeriod"`
 	RecurringRuleID *int64     `json:"recurringRuleId"`
 	RecurringDueOn  *time.Time `json:"-"` // civil date; not part of the API contract
+	// ReceiptRef (6-bosqich): the fiscal receipt an expense was recorded from.
+	ReceiptRef *string `json:"receiptRef"`
+	// ReceiptURL is the receipt's link on the tax site, built by the server
+	// from ReceiptRef on the fixed host; nil without a receipt.
+	ReceiptURL *string `json:"receiptUrl"`
 }
 
 // Account returns the account id, 0 for a debt_charge or debt_opening (which have none).
@@ -229,6 +234,7 @@ func transactionFrom(t db.Transaction) Transaction {
 		ConfirmStatus: t.ConfirmStatus, ConfirmMemberID: t.ConfirmMemberID,
 		UtilityServiceID: t.UtilityServiceID, UtilityPeriod: periodString(t.UtilityPeriod),
 		RecurringRuleID: t.RecurringRuleID, RecurringDueOn: t.RecurringDueOn,
+		ReceiptRef: t.ReceiptRef, ReceiptURL: ReceiptURL(t.ReceiptRef),
 	}
 }
 

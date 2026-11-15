@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	tgbot "github.com/go-telegram/bot"
@@ -48,6 +49,7 @@ type Bot struct {
 
 	mu       sync.RWMutex
 	username string
+	ready    atomic.Bool // identity resolved: notifications may be delivered
 
 	// In-flight update handlers, drained on shutdown. closed is guarded by
 	// handlersMu so no Add can race with Drain's Wait.
@@ -111,6 +113,7 @@ func (b *Bot) Run(ctx context.Context) {
 			b.mu.Lock()
 			b.username = me.Username
 			b.mu.Unlock()
+			b.ready.Store(true)
 			b.log.Info("telegram bot ready", "username", me.Username, "mode", b.cfg.Mode)
 			break
 		}
@@ -154,6 +157,7 @@ func (b *Bot) setup(ctx context.Context) {
 			models.BotCommand{Command: "balans", Description: T(defaultLocale, msgCommandBalance)},
 			models.BotCommand{Command: "bugun", Description: T(defaultLocale, msgCommandToday)},
 			models.BotCommand{Command: "oy", Description: T(defaultLocale, msgCommandMonth)},
+			models.BotCommand{Command: "qarz", Description: T(defaultLocale, msgCommandDebts)},
 			models.BotCommand{Command: "xonadon", Description: T(defaultLocale, msgCommandHousehold)},
 			models.BotCommand{Command: "yordam", Description: T(defaultLocale, msgCommandHelp)},
 		)

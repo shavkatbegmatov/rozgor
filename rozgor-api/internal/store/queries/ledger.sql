@@ -32,7 +32,7 @@ WHERE id = @id AND household_id = @household_id
 FOR UPDATE;
 
 -- name: GetAccountRef :one
-SELECT id, currency, archived_at FROM accounts
+SELECT id, currency, archived_at, owner_member_id FROM accounts
 WHERE id = @id AND household_id = @household_id;
 
 -- name: CreateAccount :one
@@ -78,13 +78,14 @@ RETURNING *;
 SELECT EXISTS (SELECT 1 FROM categories WHERE parent_id = @id AND household_id = @household_id);
 
 -- name: NextCategorySortOrder :one
--- After the last category of the level, but before the catch-all ("Boshqa
--- xarajatlar" / "Boshqa daromad", sort_order 990) when the level has one.
+-- After the last category of the level, but before the trailing system
+-- categories ("Qarzdan kechish" / "Kechilgan qarz" at 980, the catch-all
+-- "Boshqa xarajatlar" / "Boshqa daromad" at 990) when the level has them.
 SELECT LEAST(
          COALESCE(MAX(sort_order::bigint) FILTER (
-           WHERE system_key IS NULL OR system_key NOT IN ('other_expense', 'other_income')), 0) + 10,
+           WHERE system_key IS NULL OR system_key NOT IN ('other_expense', 'other_income', 'debt_writeoff', 'debt_forgiven')), 0) + 10,
          COALESCE(MIN(sort_order::bigint) FILTER (
-           WHERE system_key IN ('other_expense', 'other_income')) - 1, 2147483647)
+           WHERE system_key IN ('other_expense', 'other_income', 'debt_writeoff', 'debt_forgiven')) - 1, 2147483647)
        )::int
 FROM categories
 WHERE household_id = @household_id AND kind = @kind
@@ -124,25 +125,34 @@ WHERE household_id = @household_id AND created_by = @created_by AND client_id = 
 -- then inserts nothing.
 INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id,
                           to_account_id, to_amount_minor, to_currency, category_id, member_id,
-                          note, source, client_id, created_by)
-VALUES (@household_id, @type, @occurred_at, @amount_minor, @currency, @account_id,
+                          note, source, client_id, created_by, debt_id, debt_delta_minor,
+                          related_id, purpose, confirm_status, confirm_member_id)
+VALUES (@household_id, @type, @occurred_at, @amount_minor, @currency, sqlc.narg(account_id),
         sqlc.narg(to_account_id), sqlc.narg(to_amount_minor), sqlc.narg(to_currency),
-        sqlc.narg(category_id), @member_id, @note, @source, sqlc.narg(client_id), @created_by)
+        sqlc.narg(category_id), @member_id, @note, @source, sqlc.narg(client_id), @created_by,
+        sqlc.narg(debt_id), sqlc.narg(debt_delta_minor), sqlc.narg(related_id), sqlc.narg(purpose),
+        @confirm_status, sqlc.narg(confirm_member_id))
 ON CONFLICT (household_id, created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING
 RETURNING *;
 
 -- name: UpdateTransactionHeader :one
 UPDATE transactions SET
-  occurred_at     = @occurred_at,
-  amount_minor    = @amount_minor,
-  currency        = @currency,
-  account_id      = @account_id,
-  to_account_id   = sqlc.narg(to_account_id),
-  to_amount_minor = sqlc.narg(to_amount_minor),
-  to_currency     = sqlc.narg(to_currency),
-  category_id     = sqlc.narg(category_id),
-  member_id       = @member_id,
-  note            = @note
+  occurred_at        = @occurred_at,
+  amount_minor       = @amount_minor,
+  currency           = @currency,
+  account_id         = sqlc.narg(account_id),
+  to_account_id      = sqlc.narg(to_account_id),
+  to_amount_minor    = sqlc.narg(to_amount_minor),
+  to_currency        = sqlc.narg(to_currency),
+  category_id        = sqlc.narg(category_id),
+  member_id          = @member_id,
+  note               = @note,
+  debt_id            = sqlc.narg(debt_id),
+  debt_delta_minor   = sqlc.narg(debt_delta_minor),
+  purpose            = sqlc.narg(purpose),
+  confirm_status     = @confirm_status,
+  confirm_member_id  = sqlc.narg(confirm_member_id),
+  confirm_decided_at = sqlc.narg(confirm_decided_at)
 WHERE id = @id AND household_id = @household_id
 RETURNING *;
 
@@ -151,6 +161,13 @@ DELETE FROM transactions WHERE id = @id AND household_id = @household_id;
 
 -- name: DeletePostings :exec
 DELETE FROM postings WHERE transaction_id = @transaction_id AND household_id = @household_id;
+
+-- name: ListRelatedTransactions :many
+-- The transactions linked to id (the fee of a transfer).
+SELECT * FROM transactions WHERE related_id = @id AND household_id = @household_id ORDER BY id;
+
+-- name: GetSystemCategory :one
+SELECT * FROM categories WHERE household_id = @household_id AND system_key = @system_key;
 
 -- name: ListPostings :many
 SELECT * FROM postings WHERE transaction_id = @transaction_id AND household_id = @household_id ORDER BY id;
@@ -169,33 +186,43 @@ WHERE t.household_id = @household_id
            AND (c.id = sqlc.narg(category_id)::bigint OR c.parent_id = sqlc.narg(category_id)::bigint)))
   AND (sqlc.narg(member_id)::bigint IS NULL OR t.member_id = sqlc.narg(member_id)::bigint)
   AND (sqlc.narg(q)::text IS NULL OR t.note ILIKE '%' || sqlc.narg(q)::text || '%')
+  AND (sqlc.narg(debt_id)::bigint IS NULL OR t.debt_id = sqlc.narg(debt_id)::bigint)
+  AND (sqlc.narg(awaiting_member_id)::bigint IS NULL
+       OR (t.confirm_status = 'pending' AND t.confirm_member_id = sqlc.narg(awaiting_member_id)::bigint))
+  AND (sqlc.narg(rejected_author_id)::bigint IS NULL
+       OR (t.confirm_status = 'rejected' AND t.created_by = sqlc.narg(rejected_author_id)::bigint))
+  AND (sqlc.narg(related_id)::bigint IS NULL OR t.related_id = sqlc.narg(related_id)::bigint)
   AND (sqlc.narg(cursor_at)::timestamptz IS NULL
        OR (t.occurred_at, t.id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::bigint))
 ORDER BY t.occurred_at DESC, t.id DESC
 LIMIT @lim;
 
--- ── Summary (from postings: the category legs of expense/income) ────────────
+-- ── Summary (from postings: the category legs) ──────────────────────────────
+-- Every category posting counts under its category's kind: expense and income
+-- and, from 2-bosqich, debt_charge (purchase on credit, write-off, surcharge).
+-- transfer, opening, adjustment, debt_out and debt_in have no category leg,
+-- so they are neither expense nor income.
 
 -- name: SummaryByCategory :many
-SELECT p.category_id::bigint AS category_id, t.type AS kind, p.currency,
-       SUM(CASE WHEN t.type = 'expense' THEN p.amount_minor ELSE -p.amount_minor END)::bigint AS total_minor,
+SELECT p.category_id::bigint AS category_id, c.kind, p.currency,
+       SUM(CASE WHEN c.kind = 'expense' THEN p.amount_minor ELSE -p.amount_minor END)::bigint AS total_minor,
        COUNT(DISTINCT t.id)::int AS tx_count
 FROM postings p
 JOIN transactions t ON t.id = p.transaction_id AND t.household_id = p.household_id
+JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id
 WHERE p.household_id = @household_id AND p.leg = 'category'
-  AND t.type IN ('expense', 'income')
   AND t.occurred_at >= @from_at AND t.occurred_at < @to_at
-GROUP BY p.category_id, t.type, p.currency
+GROUP BY p.category_id, c.kind, p.currency
 ORDER BY total_minor DESC, p.category_id, p.currency;
 
 -- name: SummaryByMember :many
 SELECT t.member_id, p.currency,
-       COALESCE(SUM(p.amount_minor) FILTER (WHERE t.type = 'expense'), 0)::bigint AS expense_minor,
-       COALESCE(-SUM(p.amount_minor) FILTER (WHERE t.type = 'income'), 0)::bigint AS income_minor
+       COALESCE(SUM(p.amount_minor) FILTER (WHERE c.kind = 'expense'), 0)::bigint AS expense_minor,
+       COALESCE(-SUM(p.amount_minor) FILTER (WHERE c.kind = 'income'), 0)::bigint AS income_minor
 FROM postings p
 JOIN transactions t ON t.id = p.transaction_id AND t.household_id = p.household_id
+JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id
 WHERE p.household_id = @household_id AND p.leg = 'category'
-  AND t.type IN ('expense', 'income')
   AND t.occurred_at >= @from_at AND t.occurred_at < @to_at
 GROUP BY t.member_id, p.currency
 ORDER BY t.member_id, p.currency;

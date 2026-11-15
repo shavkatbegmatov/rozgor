@@ -124,6 +124,21 @@ export function useTransactionPages(hid: number, filters: TransactionFilters, li
   });
 }
 
+/** Transactions linked to this one (`relatedId`), e.g. a transfer's fee; at most a few. */
+export function useRelatedTransactions(hid: number, id: number, enabled = true) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: [...ledgerKeys.all(hid), 'tx', 'related', id] as const,
+    queryFn: async () =>
+      unwrap(
+        await client.GET('/api/v1/households/{householdId}/transactions', {
+          params: { ...hidParams(hid), query: { relatedId: id, limit: 10 } },
+        }),
+      ).items,
+    enabled: enabled && Number.isSafeInteger(id) && id > 0,
+  });
+}
+
 export function useTransaction(hid: number, id: number) {
   const { client } = useApi();
   const queryClient = useQueryClient();

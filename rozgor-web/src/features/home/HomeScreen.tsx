@@ -1,23 +1,27 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChartBar, ChevronRight } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChartBar, ChevronRight, HandCoins } from 'lucide-react';
+import { useDebts } from '../../api/debts';
 import { useAccounts, useSummary, useTransactionPages } from '../../api/ledger';
-import type { Account, MeResponse } from '../../api/types';
+import type { Account, MeResponse, Transaction } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
 import { useT } from '../../i18n/context';
-import { formatMonth } from '../../lib/dateLabels';
-import { monthBounds, monthOf } from '../../lib/dates';
+import { formatDay, formatMonth } from '../../lib/dateLabels';
+import { dayKey, monthBounds, monthOf } from '../../lib/dates';
 import { formatDirected, formatMoney, sumByCurrency } from '../../lib/money';
 import { ErrorState, LoadingState } from '../../ui/ErrorState';
 import { Row, Section } from '../../ui/Section';
 import { AccountIcon } from '../accounts/AccountIcon';
 import { sortAccountsForMe } from '../accounts/grouping';
 import { useCurrentHousehold } from '../households/current';
-import { useLookups } from '../transactions/lookups';
-import { TransactionRow } from '../transactions/TransactionRow';
+import { dueStatus, householdDebtTotals } from '../debts/grouping';
+import { transactionTitle, useLookups, type Lookups } from '../transactions/lookups';
+import { ConfirmActions } from '../transactions/TransactionFormScreen';
+import { TransactionAmount, TransactionRow } from '../transactions/TransactionRow';
 
 const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
 const EMPTY: Account[] = [];
+const NO_TX: Transaction[] = [];
 
 export function HomeScreen({ me }: { me: MeResponse }) {
   const { t } = useT();
@@ -28,6 +32,8 @@ export function HomeScreen({ me }: { me: MeResponse }) {
   const bounds = monthBounds(nowMonth, timezone);
   const summary = useSummary(household.id, bounds.from, bounds.to);
   const latest = useTransactionPages(household.id, {}, 5);
+  const awaiting = useTransactionPages(household.id, { awaitingMe: true }, 20);
+  const rejected = useTransactionPages(household.id, { rejectedMine: true }, 20);
   const lookups = useLookups();
 
   if (!current.can('ledger.read')) {
@@ -61,6 +67,9 @@ export function HomeScreen({ me }: { me: MeResponse }) {
           ))}
         </ul>
       </section>
+
+      <PendingConfirmations items={awaiting.data?.pages[0]?.items ?? NO_TX} lookups={lookups} />
+      <RejectedMine items={rejected.data?.pages[0]?.items ?? NO_TX} lookups={lookups} />
 
       {canWrite ? (
         <div className="mb-6 grid grid-cols-3 gap-2">
@@ -100,6 +109,8 @@ export function HomeScreen({ me }: { me: MeResponse }) {
           </Row>
         </Link>
       </Section>
+
+      <DebtsCard />
 
       {active.length > 0 ? (
         <Section title={t('home.accounts')}>
@@ -142,6 +153,108 @@ export function HomeScreen({ me }: { me: MeResponse }) {
         ) : null}
       </Section>
     </>
+  );
+}
+
+/**
+ * Transfers and loans that wait for my acknowledgment, at the top of Home. The balance already
+ * includes them; the hint says so.
+ */
+function PendingConfirmations({ items, lookups }: { items: readonly Transaction[]; lookups: Lookups }) {
+  const { t } = useT();
+  const { timezone } = useCurrentHousehold();
+  // Tapped on an item that had already been decided elsewhere (409): the refetch removes it from the
+  // list, so the explanation lives here, not on the item.
+  const [decidedElsewhere, setDecidedElsewhere] = useState(false);
+  if (items.length === 0 && !decidedElsewhere) return null;
+  return (
+    <Section title={t('confirm.title')} footer={items.length > 0 ? t('confirm.hint') : undefined} className="[&>div]:ring-2 [&>div]:ring-accent/40">
+      {decidedElsewhere ? (
+        <p role="status" className="px-4 py-3 text-[14px] text-ink-muted">
+          {t('confirm.err.decided')}
+        </p>
+      ) : null}
+      <ul aria-label={t('confirm.title')}>
+        {items.map((tx) => (
+          <li key={tx.id} className="relative flex flex-col gap-2 px-4 py-3 [&+&]:border-t [&+&]:border-line">
+            <Link to={`/tx/${tx.id}`} className="flex items-start gap-3">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{transactionTitle(tx, lookups, t)}</span>
+                <span className="block truncate text-[13px] text-ink-muted">
+                  {[t('confirm.by', { name: lookups.member(tx.createdBy)?.displayName ?? '…' }), tx.purpose ? t(`purpose.${tx.purpose}`) : null, tx.debtId !== null ? t('tx.badge.loan') : null, formatDay(t, dayKey(tx.occurredAt, timezone), dayKey(new Date(), timezone))]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+                {tx.note ? <span className="block truncate text-[13px] text-ink-muted italic">{tx.note}</span> : null}
+              </span>
+              <TransactionAmount tx={tx} lookups={lookups} />
+            </Link>
+            <ConfirmActions tx={tx} compact onDecidedElsewhere={() => setDecidedElsewhere(true)} />
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+/** My own transactions the other side rejected: each opens its page, where it is fixed or deleted. */
+function RejectedMine({ items, lookups }: { items: readonly Transaction[]; lookups: Lookups }) {
+  const { t } = useT();
+  const { timezone } = useCurrentHousehold();
+  if (items.length === 0) return null;
+  return (
+    <Section title={t('rejected.title')} footer={t('rejected.hint')} className="[&>div]:ring-2 [&>div]:ring-danger/40">
+      {items.map((tx) => (
+        <TransactionRow key={tx.id} tx={tx} lookups={lookups} timezone={timezone} />
+      ))}
+    </Section>
+  );
+}
+
+/** Per currency: what is owed to the household and what it owes (external debts); link to Debts. */
+function DebtsCard() {
+  const { t } = useT();
+  const { household, timezone } = useCurrentHousehold();
+  const debts = useDebts(household.id, 'open');
+  const totals = householdDebtTotals(debts.data ?? []);
+  const today = dayKey(new Date(), timezone);
+  const overdue = (debts.data ?? []).filter((d) => dueStatus(d, today) === 'overdue').length;
+  const line = (label: string, map: Map<string, bigint>, direction: 'in' | 'out') =>
+    map.size > 0 ? (
+      <Row>
+        <span className="flex-1 text-[14px] text-ink-muted">{label}</span>
+        <span className="flex flex-col items-end">
+          {[...map].map(([currency, amount]) => (
+            <span key={currency} className={`font-semibold tabular whitespace-nowrap ${direction === 'in' ? 'text-accent' : ''}`}>
+              {formatMoney(amount, currency)}
+            </span>
+          ))}
+        </span>
+      </Row>
+    ) : null;
+  return (
+    <Section title={t('home.debts')}>
+      {debts.isError ? <ErrorState error={debts.error} onRetry={() => void debts.refetch()} /> : null}
+      {debts.isSuccess && totals.owedToUs.size === 0 && totals.weOwe.size === 0 ? (
+        <Row>
+          <span className="text-ink-muted">{t('home.debtsNone')}</span>
+        </Row>
+      ) : null}
+      {line(t('debts.owedToUs'), totals.owedToUs, 'in')}
+      {line(t('debts.weOwe'), totals.weOwe, 'out')}
+      {overdue > 0 ? (
+        <Row>
+          <span className="text-[14px] font-medium text-danger">{t('home.debtsOverdue', { count: overdue })}</span>
+        </Row>
+      ) : null}
+      <Link to="/debts" className={rowLink}>
+        <Row className="text-link">
+          <HandCoins size={20} aria-hidden="true" />
+          <span className="flex-1">{t('home.debtsOpen')}</span>
+          <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+        </Row>
+      </Link>
+    </Section>
   );
 }
 

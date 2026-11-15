@@ -1,18 +1,23 @@
 import { Link } from 'react-router';
-import { ArrowLeftRight, Scale } from 'lucide-react';
+import { ArrowLeftRight, CircleX, HandCoins, Hourglass, Scale } from 'lucide-react';
 import type { Transaction } from '../../api/types';
 import { useT } from '../../i18n/context';
 import { formatDirected } from '../../lib/money';
 import { timeOfDay } from '../../lib/dates';
 import { IconBadge } from '../../ui/CategoryIcon';
-import { transactionTitle, type Lookups } from './lookups';
+import { debtPartyName, transactionTitle, txDirection, type Lookups } from './lookups';
 
 const rowLink =
   'relative flex min-h-16 items-center gap-3 px-4 py-2.5 hover:bg-surface-muted active:bg-surface-muted ' +
   "[&+&]:before:absolute [&+&]:before:top-0 [&+&]:before:right-0 [&+&]:before:left-16 [&+&]:before:h-px [&+&]:before:bg-line [&+&]:before:content-['']";
 
-/** Amount with an explicit sign: "−" spent, "+" received; transfers unsigned. Colour is secondary. */
-export function TransactionAmount({ tx }: { tx: Transaction }) {
+const badge = 'inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium';
+
+/**
+ * Amount with an explicit sign: "−" spent or paid out, "+" received; transfers unsigned. Colour is
+ * secondary. A transfer's linked fee is shown under it.
+ */
+export function TransactionAmount({ tx, lookups, fee }: { tx: Transaction; lookups: Pick<Lookups, 'category'>; fee?: Transaction }) {
   const { t } = useT();
   if (tx.type === 'transfer') {
     return (
@@ -23,10 +28,15 @@ export function TransactionAmount({ tx }: { tx: Transaction }) {
             {t('tx.arrived', { amount: formatDirected(tx.toAmountMinor, tx.toCurrency, 'none') })}
           </span>
         ) : null}
+        {fee ? (
+          <span className="text-[13px] text-ink-muted tabular whitespace-nowrap">
+            {t('tx.feeOf', { amount: formatDirected(fee.amountMinor, fee.currency, 'out') })}
+          </span>
+        ) : null}
       </span>
     );
   }
-  const direction = tx.type === 'expense' ? 'out' : tx.type === 'income' ? 'in' : tx.amountMinor < 0 ? 'out' : 'in';
+  const direction = txDirection(tx, lookups);
   return (
     <span className={`font-medium tabular whitespace-nowrap ${direction === 'in' ? 'text-accent' : 'text-ink'}`}>
       {formatDirected(tx.amountMinor, tx.currency, direction)}
@@ -34,49 +44,100 @@ export function TransactionAmount({ tx }: { tx: Transaction }) {
   );
 }
 
-/** One history line. Opening/adjustment rows are visibly different (scale icon, muted badge). */
-export function TransactionRow({ tx, lookups, timezone }: { tx: Transaction; lookups: Lookups; timezone: string }) {
+/** "Tasdiq kutilmoqda" / "Rad etildi": text, not colour alone. */
+export function ConfirmBadge({ status }: { status: Transaction['confirmStatus'] }) {
+  const { t } = useT();
+  if (status === 'pending') {
+    return (
+      <span className={`${badge} bg-surface-muted text-ink-muted`}>
+        <Hourglass size={12} aria-hidden="true" />
+        {t('tx.badge.pending')}
+      </span>
+    );
+  }
+  if (status === 'rejected') {
+    return (
+      <span className={`${badge} border border-danger/40 text-danger`}>
+        <CircleX size={12} aria-hidden="true" />
+        {t('tx.badge.rejected')}
+      </span>
+    );
+  }
+  return null;
+}
+
+function TxIcon({ tx, lookups }: { tx: Transaction; lookups: Lookups }) {
+  const round = 'inline-flex size-10 shrink-0 items-center justify-center rounded-full';
+  if (tx.type === 'transfer') {
+    return (
+      <span className={`${round} bg-surface-muted text-ink-muted`}>
+        <ArrowLeftRight size={20} aria-hidden="true" />
+      </span>
+    );
+  }
+  if (tx.type === 'debt_opening') {
+    return (
+      <span className={`${round} border border-dashed border-line text-ink-muted`}>
+        <HandCoins size={20} aria-hidden="true" />
+      </span>
+    );
+  }
+  if (tx.type === 'opening' || tx.type === 'adjustment') {
+    return (
+      <span className={`${round} border border-dashed border-line text-ink-muted`}>
+        <Scale size={20} aria-hidden="true" />
+      </span>
+    );
+  }
+  if (tx.type === 'debt_out' || tx.type === 'debt_in') {
+    return (
+      <span className={`${round} ${tx.type === 'debt_in' ? 'bg-accent-soft text-accent' : 'bg-surface-muted text-ink-muted'}`}>
+        <HandCoins size={20} aria-hidden="true" />
+      </span>
+    );
+  }
+  return <IconBadge icon={lookups.category(tx.categoryId)?.icon} tone={txDirection(tx, lookups) === 'in' ? 'accent' : 'muted'} />;
+}
+
+/** One history line. Balance entries, debt movements and unconfirmed transactions are marked in words. */
+export function TransactionRow({ tx, lookups, timezone, fee }: { tx: Transaction; lookups: Lookups; timezone: string; fee?: Transaction }) {
   const { t } = useT();
   const account = lookups.account(tx.accountId);
   const toAccount = lookups.account(tx.toAccountId);
   const member = lookups.member(tx.memberId);
+  const debt = lookups.debt(tx.debtId);
   const balanceEntry = tx.type === 'opening' || tx.type === 'adjustment';
+  const debtMovement = tx.type === 'debt_out' || tx.type === 'debt_in' || tx.type === 'debt_charge' || tx.type === 'debt_opening';
+  const internalLoan = !debtMovement && tx.debtId !== null;
   const title = transactionTitle(tx, lookups, t);
 
   const where =
     tx.type === 'transfer'
       ? `${account?.name ?? '…'} → ${toAccount?.name ?? '…'}`
-      : (account?.name ?? '');
-  const meta = [where, lookups.members.length > 1 && member ? member.displayName : null, timeOfDay(tx.occurredAt, timezone)]
+      : debtMovement
+        ? [debtPartyName(debt, lookups), account?.name].filter(Boolean).join(' · ')
+        : (account?.name ?? '');
+  const purpose = tx.purpose ? t(`purpose.${tx.purpose}`) : null;
+  const meta = [where, purpose, lookups.members.length > 1 && member ? member.displayName : null, timeOfDay(tx.occurredAt, timezone)]
     .filter(Boolean)
     .join(' · ');
 
   return (
     <Link to={`/tx/${tx.id}`} className={rowLink}>
-      {tx.type === 'transfer' ? (
-        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-muted text-ink-muted">
-          <ArrowLeftRight size={20} aria-hidden="true" />
-        </span>
-      ) : balanceEntry ? (
-        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-dashed border-line text-ink-muted">
-          <Scale size={20} aria-hidden="true" />
-        </span>
-      ) : (
-        <IconBadge icon={lookups.category(tx.categoryId)?.icon} tone={tx.type === 'income' ? 'accent' : 'muted'} />
-      )}
+      <TxIcon tx={tx} lookups={lookups} />
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5">
-          <span className="truncate">{title}</span>
-          {balanceEntry ? (
-            <span className="shrink-0 rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
-              {t('tx.systemBadge')}
-            </span>
-          ) : null}
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span className="min-w-0 truncate">{title}</span>
+          {balanceEntry ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.systemBadge')}</span> : null}
+          {tx.type === 'debt_opening' ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.noAccount')}</span> : null}
+          {internalLoan ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.loan')}</span> : null}
+          {tx.relatedId !== null ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.fee')}</span> : null}
+          <ConfirmBadge status={tx.confirmStatus} />
         </span>
         <span className="block truncate text-[13px] text-ink-muted">{meta}</span>
         {tx.note ? <span className="block truncate text-[13px] text-ink-muted italic">{tx.note}</span> : null}
       </span>
-      <TransactionAmount tx={tx} />
+      <TransactionAmount tx={tx} lookups={lookups} fee={fee} />
     </Link>
   );
 }

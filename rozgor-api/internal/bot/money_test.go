@@ -109,7 +109,7 @@ func TestRecordExpense(t *testing.T) {
 	e := newEnv(t)
 	r := e.send("150 ming bozor naqd")
 	tx := e.last()
-	if tx.AmountMinor != 15_000_000 || tx.Currency != "UZS" || tx.AccountID != e.cash ||
+	if tx.AmountMinor != 15_000_000 || tx.Currency != "UZS" || tx.Account() != e.cash ||
 		*tx.CategoryID != e.w.cat(e.hh, "food") || tx.Source != ledger.SourceBot || tx.Note != "bozor" {
 		t.Fatalf("recorded %+v", tx)
 	}
@@ -365,7 +365,7 @@ func TestCurrencyWithoutAccount(t *testing.T) {
 	}
 	usd := e.w.account(e.hh, &e.member, "Dollar", "cash", "USD")
 	e.send("100$ sovgʻa")
-	if tx := e.last(); tx.AccountID != usd || tx.Currency != "USD" || tx.AmountMinor != 10000 {
+	if tx := e.last(); tx.Account() != usd || tx.Currency != "USD" || tx.AmountMinor != 10000 {
 		t.Fatalf("%+v", tx)
 	}
 }
@@ -376,8 +376,8 @@ func TestLastUsedAccount(t *testing.T) {
 	e.send("non 5 ming") // no hint: the account used last through the bot
 	n := 0
 	for _, tx := range e.w.txs[e.hh] {
-		if tx.AccountID != e.card {
-			t.Fatalf("entry on %d, want the card %d", tx.AccountID, e.card)
+		if tx.Account() != e.card {
+			t.Fatalf("entry on %d, want the card %d", tx.Account(), e.card)
 		}
 		n++
 	}
@@ -395,7 +395,7 @@ func TestPlainAmountAfterForeignCurrency(t *testing.T) {
 	e.send("taksi 25000")
 	var taxi *ledger.Transaction
 	for _, tx := range e.w.txs[e.hh] {
-		if tx.AccountID == usd {
+		if tx.Account() == usd {
 			if tx.AmountMinor != 10000 || tx.Currency != "USD" {
 				t.Fatalf("dollar entry: %+v", tx)
 			}
@@ -403,7 +403,7 @@ func TestPlainAmountAfterForeignCurrency(t *testing.T) {
 		}
 		taxi = tx
 	}
-	if taxi == nil || taxi.Currency != "UZS" || taxi.AccountID != e.cash || taxi.AmountMinor != 2_500_000 {
+	if taxi == nil || taxi.Currency != "UZS" || taxi.Account() != e.cash || taxi.AmountMinor != 2_500_000 {
 		t.Fatalf("plain amount after a dollar entry: %+v", taxi)
 	}
 }
@@ -598,12 +598,12 @@ func TestChangeAccount(t *testing.T) {
 		t.Fatalf("other currency or another member's account offered: %s", all)
 	}
 	res = e.press("tb:" + id + ":" + strconv.FormatInt(e.card, 10))
-	if tx.AccountID != e.card || res.Toast != "Hisob: Humo" {
-		t.Fatalf("%+v %d", res, tx.AccountID)
+	if tx.Account() != e.card || res.Toast != "Hisob: Humo" {
+		t.Fatalf("%+v %d", res, tx.Account())
 	}
 	mustContain(t, res.Edit.Text, "👛 Humo")
 	for _, acc := range []int64{usd, theirs, 123456} {
-		if res = e.press("tb:" + id + ":" + strconv.FormatInt(acc, 10)); tx.AccountID != e.card || res.Toast != T("uz", msgStaleButton) {
+		if res = e.press("tb:" + id + ":" + strconv.FormatInt(acc, 10)); tx.Account() != e.card || res.Toast != T("uz", msgStaleButton) {
 			t.Fatalf("account %d accepted: %+v", acc, res)
 		}
 	}

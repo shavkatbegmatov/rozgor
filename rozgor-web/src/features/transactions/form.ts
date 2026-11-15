@@ -2,7 +2,19 @@
  * The transaction form's state, validation and request bodies — pure functions, so every rule is
  * unit-tested without rendering. Rules mirror createTransaction / updateTransaction in the contract.
  */
-import type { Account, Category, Transaction, TransactionCreate, TransactionType, TransactionUpdate } from '../../api/types';
+import { toMinor } from '../../lib/money';
+import type {
+  Account,
+  Category,
+  CategoryKind,
+  Debt,
+  InternalDebtMode,
+  Transaction,
+  TransactionCreate,
+  TransactionType,
+  TransactionUpdate,
+  TransferPurpose,
+} from '../../api/types';
 import { minorToInput, minorToNumber, parseAmount, type AmountError } from '../../lib/amount';
 import { dayKey, occurredAtForDay, parseDayKey } from '../../lib/dates';
 
@@ -18,6 +30,25 @@ export function isBalanceEntry(type: TransactionType): type is 'opening' | 'adju
   return type === 'opening' || type === 'adjustment';
 }
 
+/** debt_out / debt_in / debt_charge / debt_opening: created from a debt's screen, edited here. */
+export function isDebtMovement(type: TransactionType): type is 'debt_out' | 'debt_in' | 'debt_charge' | 'debt_opening' {
+  return type === 'debt_out' || type === 'debt_in' || type === 'debt_charge' || type === 'debt_opening';
+}
+
+/** Types recorded without an account: debt_charge (with a category) and debt_opening (with neither). */
+export function hasNoAccount(type: TransactionType): boolean {
+  return type === 'debt_charge' || type === 'debt_opening';
+}
+
+/** What a transfer between two members' accounts is: a purpose, or an internal loan (lend / repay). */
+export type TransferChoice = TransferPurpose | InternalDebtMode;
+export const PURPOSE_CHOICES: readonly TransferPurpose[] = ['household', 'allowance', 'gift', 'other'];
+export const LOAN_CHOICES: readonly InternalDebtMode[] = ['lend', 'repay'];
+
+export function isLoanChoice(choice: TransferChoice | null | undefined): choice is InternalDebtMode {
+  return choice === 'lend' || choice === 'repay';
+}
+
 export interface TxFormState {
   type: TransactionType;
   amount: string;
@@ -30,6 +61,12 @@ export interface TxFormState {
   day: string;
   memberId: number | null;
   note: string;
+  /** New transfer between two members' accounts: what the money is (optional). */
+  purpose?: TransferChoice | null;
+  /** New transfer: optional commission, in the source account's currency. */
+  fee?: string;
+  /** New expense paid for another member than the account's owner: "they owe me". */
+  expenseLoan?: boolean;
 }
 
 export type TxErrorCode =
@@ -43,9 +80,10 @@ export type TxErrorCode =
   | 'kind_mismatch'
   | 'archived'
   | 'future'
-  | 'too_long';
+  | 'too_long'
+  | 'currency';
 
-export type TxField = 'amount' | 'toAmount' | 'category' | 'account' | 'toAccount' | 'day' | 'note';
+export type TxField = 'amount' | 'toAmount' | 'category' | 'account' | 'toAccount' | 'day' | 'note' | 'fee';
 export type TxErrors = Partial<Record<TxField, TxErrorCode>>;
 
 export interface TxContext {
@@ -76,6 +114,44 @@ export function needsToAmount(state: TxFormState, ctx: TxContext): boolean {
   return !!from && !!to && from.currency !== to.currency;
 }
 
+/**
+ * The purpose question is offered for a transfer between accounts of two different members
+ * (contract: internalDebt needs both owners, and they must differ).
+ */
+export function purposeOffered(state: TxFormState, ctx: TxContext): boolean {
+  if (state.type !== 'transfer') return false;
+  const from = accountById(ctx.accounts, state.accountId);
+  const to = accountById(ctx.accounts, state.toAccountId);
+  return !!from && !!to && from.ownerMemberId !== null && to.ownerMemberId !== null && from.ownerMemberId !== to.ownerMemberId;
+}
+
+/** Lend / repay need one currency on both sides (contract). */
+export function loanOffered(state: TxFormState, ctx: TxContext): boolean {
+  return purposeOffered(state, ctx) && !needsToAmount(state, ctx);
+}
+
+/** "bu qarz" on an expense: paid from an owned account for another member. */
+export function expenseLoanOffered(state: TxFormState, ctx: TxContext): boolean {
+  if (state.type !== 'expense') return false;
+  const owner = accountById(ctx.accounts, state.accountId)?.ownerMemberId ?? null;
+  return owner !== null && state.memberId !== null && state.memberId !== owner;
+}
+
+/** The choice that will actually be sent: a stale one (accounts changed since) is dropped. */
+export function effectiveChoice(state: TxFormState, ctx: TxContext): TransferChoice | null {
+  const choice = state.purpose ?? null;
+  if (!choice || !purposeOffered(state, ctx)) return null;
+  if (isLoanChoice(choice) && !loanOffered(state, ctx)) return null;
+  return choice;
+}
+
+/** Category kind the form asks for: the type's own, or for debt_charge the kind it was recorded with. */
+export function categoryKindFor(state: TxFormState, ctx: TxContext, original: Transaction | null): CategoryKind | null {
+  if (state.type === 'expense' || state.type === 'income') return state.type;
+  if (state.type !== 'debt_charge') return null;
+  return ctx.categories.find((c) => c.id === (original?.categoryId ?? state.categoryId))?.kind ?? null;
+}
+
 function amountError(error: AmountError): TxErrorCode {
   if (error === 'empty') return 'required';
   if (error === 'negative') return 'invalid';
@@ -85,6 +161,7 @@ function amountError(error: AmountError): TxErrorCode {
 interface Parsed {
   amount: bigint;
   toAmount: bigint | null;
+  fee: bigint | null;
 }
 
 /**
@@ -110,16 +187,27 @@ export function validateTxForm(
   const usable = (a: Account | undefined, originalId: number | null | undefined) =>
     !!a && (!a.archived || a.id === originalId);
 
-  if (!balanceEntry) {
+  if (!balanceEntry && !hasNoAccount(state.type)) {
     if (!account) errors.account = 'required';
     else if (!usable(account, original?.accountId)) errors.account = 'archived';
+    // A debt movement stays in the debt's currency.
+    else if (isDebtMovement(state.type) && original && account.currency !== original.currency) errors.account = 'currency';
   }
 
-  if (state.type === 'expense' || state.type === 'income') {
+  const kind = categoryKindFor(state, ctx, original);
+  if (state.type === 'expense' || state.type === 'income' || state.type === 'debt_charge') {
     const category = ctx.categories.find((c) => c.id === state.categoryId);
     if (!category) errors.category = 'required';
-    else if (category.kind !== state.type) errors.category = 'kind_mismatch';
+    else if (category.kind !== kind) errors.category = 'kind_mismatch';
     else if (category.archived && category.id !== original?.categoryId) errors.category = 'archived';
+  }
+
+  let fee: bigint | null = null;
+  if (state.type === 'transfer' && !original && state.fee?.trim()) {
+    const parsedFee = parseAmount(state.fee, amountCurrency(state, ctx));
+    if (!parsedFee.ok) errors.fee = amountError(parsedFee.error);
+    else if (parsedFee.minor <= 0n) errors.fee = 'positive';
+    else fee = parsedFee.minor;
   }
 
   let toAmount: bigint | null = null;
@@ -144,7 +232,7 @@ export function validateTxForm(
   if (state.note.trim().length > NOTE_MAX) errors.note = 'too_long';
 
   if (Object.keys(errors).length > 0 || amount === null) return { errors, parsed: null };
-  return { errors, parsed: { amount, toAmount } };
+  return { errors, parsed: { amount, toAmount, fee } };
 }
 
 export function buildCreateBody(state: TxFormState, ctx: TxContext, clientId: string): { errors: TxErrors; body: TransactionCreate | null } {
@@ -165,7 +253,101 @@ export function buildCreateBody(state: TxFormState, ctx: TxContext, clientId: st
   }
   if (state.memberId !== null) body.memberId = state.memberId;
   if (note) body.note = note;
+  if (state.type === 'transfer') {
+    const choice = effectiveChoice(state, ctx);
+    if (isLoanChoice(choice)) body.internalDebt = choice;
+    else if (choice) body.purpose = choice;
+    if (parsed.fee !== null) body.feeMinor = minorToNumber(parsed.fee);
+  }
+  if (state.type === 'expense' && state.expenseLoan && expenseLoanOffered(state, ctx)) body.internalDebt = 'lend';
   return { errors, body };
+}
+
+/**
+ * Whether an existing transfer or expense is linked to a loan between members: `'lend'` (= linked) or
+ * null. Lend and repay are not told apart: the server treats both the same (the direction of the money
+ * decides the sign), and guessing one from today's pair balance ignores everything recorded later.
+ * The edit form describes a linked transfer by its effect instead (loanOutcome, tx.loan.linkedHint).
+ */
+export function linkedLoan(tx: Transaction, debt: Pick<Debt, 'kind'> | undefined): InternalDebtMode | null {
+  if (tx.debtId === null || isDebtMovement(tx.type) || debt?.kind === 'external') return null;
+  return tx.type === 'expense' || tx.type === 'transfer' ? 'lend' : null;
+}
+
+export type PairBalance = Pick<Debt, 'memberAId' | 'memberBId' | 'balanceMinor' | 'currency'>;
+
+/**
+ * A transfer that will be saved as a loan between members: the pair's balance after saving it, from
+ * the pair's current balance (everything recorded so far, this transaction's own old effect taken
+ * out when it is being edited). Money from member A to B makes B owe A more (balance > 0 grows).
+ * null when the form does not describe a valid loan transfer.
+ */
+export function loanOutcome(
+  state: TxFormState,
+  ctx: TxContext,
+  debts: readonly Debt[],
+  original: Transaction | null = null,
+  originalLoan: InternalDebtMode | null = null,
+): PairBalance | null {
+  if (state.type !== 'transfer' || !isLoanChoice(effectiveChoice(state, ctx))) return null;
+  const from = accountById(ctx.accounts, state.accountId);
+  const to = accountById(ctx.accounts, state.toAccountId);
+  const sender = from?.ownerMemberId ?? null;
+  const receiver = to?.ownerMemberId ?? null;
+  if (!from || sender === null || receiver === null) return null;
+  const parsed = parseAmount(state.amount, from.currency);
+  if (!parsed.ok || parsed.minor <= 0n) return null;
+  const pair = debts.find(
+    (d) =>
+      d.kind === 'internal' &&
+      d.currency === from.currency &&
+      ((d.memberAId === sender && d.memberBId === receiver) || (d.memberAId === receiver && d.memberBId === sender)),
+  );
+  const [a, b] = pair ? [pair.memberAId!, pair.memberBId!] : [Math.min(sender, receiver), Math.max(sender, receiver)];
+  let balance = pair ? (toMinor(pair.balanceMinor) ?? 0n) : 0n;
+  if (pair && original && originalLoan !== null && original.debtId === pair.id) balance -= toMinor(original.debtDeltaMinor ?? 0) ?? 0n;
+  balance += sender === a ? parsed.minor : -parsed.minor;
+  return { memberAId: a, memberBId: b, currency: from.currency, balanceMinor: minorToNumber(balance) };
+}
+
+/**
+ * Edit form state from a transaction; `loan` is its current link (linkedLoan), shown as the
+ * transfer's choice or the expense's "bu qarz".
+ */
+export function stateFromTransactionWithMeaning(tx: Transaction, timezone: string, loan: InternalDebtMode | null): TxFormState {
+  const state = stateFromTransaction(tx, timezone);
+  if (tx.type === 'transfer') state.purpose = loan ?? tx.purpose;
+  if (tx.type === 'expense') state.expenseLoan = loan !== null;
+  return state;
+}
+
+/**
+ * What the form says about the transfer's purpose and loan link, against what it was: the fields of
+ * the update to send (only changes; `null` clears a purpose or unlinks the loan).
+ *   - A loan link that is no longer possible (same owner, two currencies) is unlinked.
+ *   - A purpose is changed only where the question is offered (as on creation); otherwise kept.
+ */
+export function meaningChanges(
+  original: Transaction,
+  state: TxFormState,
+  ctx: TxContext,
+  originalLoan: InternalDebtMode | null,
+): Pick<TransactionUpdate, 'purpose' | 'internalDebt'> {
+  const out: Pick<TransactionUpdate, 'purpose' | 'internalDebt'> = {};
+  // undefined: this form state does not carry the meaning at all — leave it as it is.
+  if (original.type === 'transfer' && state.purpose !== undefined) {
+    const choice = effectiveChoice(state, ctx);
+    const loan = isLoanChoice(choice) ? choice : null;
+    if (loan !== originalLoan) out.internalDebt = loan;
+    if (purposeOffered(state, ctx)) {
+      const purpose = isLoanChoice(choice) ? null : choice;
+      if (purpose !== original.purpose) out.purpose = purpose;
+    }
+  } else if (original.type === 'expense' && state.expenseLoan !== undefined) {
+    const loan = state.expenseLoan && expenseLoanOffered(state, ctx) ? 'lend' : null;
+    if (loan !== originalLoan) out.internalDebt = loan;
+  }
+  return out;
 }
 
 /** Only the fields that changed (the endpoint takes a partial update). Empty object = nothing to save. */
@@ -173,6 +355,7 @@ export function buildUpdateBody(
   original: Transaction,
   state: TxFormState,
   ctx: TxContext,
+  originalLoan: InternalDebtMode | null = null,
 ): { errors: TxErrors; body: TransactionUpdate | null } {
   const { errors, parsed } = validateTxForm(state, ctx, original);
   if (!parsed) return { errors, body: null };
@@ -201,6 +384,7 @@ export function buildUpdateBody(
         }
       }
     }
+    Object.assign(body, meaningChanges(original, state, ctx, originalLoan));
   }
   return { errors, body };
 }

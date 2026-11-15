@@ -33,6 +33,15 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	route("PATCH "+base+"/transactions/{transactionId}", h.updateTransaction)
 	route("DELETE "+base+"/transactions/{transactionId}", h.deleteTransaction)
 	route("GET "+base+"/summary", h.summary)
+	// 2-bosqich
+	route("POST "+base+"/transactions/{transactionId}/confirm", h.confirmTransaction)
+	route("GET "+base+"/counterparties", h.listCounterparties)
+	route("POST "+base+"/counterparties", h.createCounterparty)
+	route("PATCH "+base+"/counterparties/{counterpartyId}", h.updateCounterparty)
+	route("GET "+base+"/debts", h.listDebts)
+	route("POST "+base+"/debts", h.createDebt)
+	route("GET "+base+"/debts/{debtId}", h.getDebt)
+	route("PATCH "+base+"/debts/{debtId}", h.updateDebt)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, err error) {
@@ -326,7 +335,9 @@ func (h *Handlers) listTransactions(w http.ResponseWriter, r *http.Request) {
 	flt := Filter{
 		From: queryTime(q, "from", f), To: queryTime(q, "to", f), Type: q.Get("type"),
 		AccountID: queryInt(q, "accountId", f), CategoryID: queryInt(q, "categoryId", f),
-		MemberID: queryInt(q, "memberId", f), Q: q.Get("q"), Cursor: q.Get("cursor"),
+		MemberID: queryInt(q, "memberId", f), DebtID: queryInt(q, "debtId", f),
+		AwaitingMe: queryBool(q, "awaitingMe", f), RejectedMine: queryBool(q, "rejectedMine", f),
+		RelatedID: queryInt(q, "relatedId", f), Q: q.Get("q"), Cursor: q.Get("cursor"),
 	}
 	if s := q.Get("limit"); s != "" {
 		n, err := strconv.Atoi(s)
@@ -363,6 +374,10 @@ func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
 		CategoryID    int64      `json:"categoryId"`
 		ToAccountID   int64      `json:"toAccountId"`
 		ToAmountMinor *int64     `json:"toAmountMinor"`
+		DebtID        int64      `json:"debtId"`
+		InternalDebt  string     `json:"internalDebt"`
+		FeeMinor      int64      `json:"feeMinor"`
+		Purpose       string     `json:"purpose"`
 		OccurredAt    *time.Time `json:"occurredAt"`
 		MemberID      *int64     `json:"memberId"`
 		Note          string     `json:"note"`
@@ -381,16 +396,24 @@ func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
 	if in.AmountMinor == nil {
 		f.Set("amountMinor", httpx.ReasonRequired)
 	}
-	if in.AccountID == nil {
+	if in.AccountID == nil && (in.Type == nil || hasAccount(*in.Type)) {
 		f.Set("accountId", httpx.ReasonRequired)
+	}
+	if in.AccountID != nil && in.Type != nil && !hasAccount(*in.Type) {
+		f.Set("accountId", access.ReasonNotAllowed)
 	}
 	if err := f.Err(); err != nil {
 		fail(w, r, err)
 		return
 	}
+	var accountID int64
+	if in.AccountID != nil {
+		accountID = *in.AccountID
+	}
 	t, created, err := h.Service.CreateTransaction(r.Context(), uid, hid, NewTransaction{
-		Type: *in.Type, AmountMinor: *in.AmountMinor, AccountID: *in.AccountID, CategoryID: in.CategoryID,
-		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, OccurredAt: in.OccurredAt,
+		Type: *in.Type, AmountMinor: *in.AmountMinor, AccountID: accountID, CategoryID: in.CategoryID,
+		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, DebtID: in.DebtID,
+		InternalDebt: in.InternalDebt, FeeMinor: in.FeeMinor, Purpose: in.Purpose, OccurredAt: in.OccurredAt,
 		MemberID: in.MemberID, Note: in.Note, ClientID: in.ClientID, Source: SourceApp,
 	})
 	if err != nil {
@@ -425,14 +448,17 @@ func (h *Handlers) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		AmountMinor   *int64     `json:"amountMinor"`
-		AccountID     *int64     `json:"accountId"`
-		CategoryID    *int64     `json:"categoryId"`
-		ToAccountID   *int64     `json:"toAccountId"`
-		ToAmountMinor *int64     `json:"toAmountMinor"`
-		OccurredAt    *time.Time `json:"occurredAt"`
-		MemberID      *int64     `json:"memberId"`
-		Note          *string    `json:"note"`
+		AmountMinor   *int64                 `json:"amountMinor"`
+		AccountID     *int64                 `json:"accountId"`
+		CategoryID    *int64                 `json:"categoryId"`
+		ToAccountID   *int64                 `json:"toAccountId"`
+		ToAmountMinor *int64                 `json:"toAmountMinor"`
+		OccurredAt    *time.Time             `json:"occurredAt"`
+		MemberID      *int64                 `json:"memberId"`
+		Note          *string                `json:"note"`
+		DebtID        *int64                 `json:"debtId"`
+		InternalDebt  httpx.Optional[string] `json:"internalDebt"`
+		Purpose       httpx.Optional[string] `json:"purpose"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
@@ -441,7 +467,7 @@ func (h *Handlers) updateTransaction(w http.ResponseWriter, r *http.Request) {
 	p := TransactionPatch{
 		AmountMinor: in.AmountMinor, AccountID: in.AccountID, CategoryID: in.CategoryID,
 		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, OccurredAt: in.OccurredAt,
-		MemberID: in.MemberID, Note: in.Note,
+		MemberID: in.MemberID, Note: in.Note, DebtID: in.DebtID, InternalDebt: in.InternalDebt, Purpose: in.Purpose,
 	}
 	if p.Empty() {
 		fail(w, r, access.Invalid("body", httpx.ReasonRequired))

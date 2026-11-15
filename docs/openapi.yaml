@@ -37,8 +37,15 @@ info:
     - Bitta amal summasi 10^13 minor birlikdan (100 mlrd soʻm) oshmaydi; amal natijasida
       hisob balansi ±9·10^15 dan chiqib ketsa `422 validation_failed` (`out_of_range`).
       Shu tufayli har qanday balans JavaScript'da aniq butun son boʻlib qoladi.
-    - Xonadonda koʻpi bilan 100 hisob, 300 toifa, 50 faol aʼzo va 20 amaldagi taklif;
-      oshsa `409 limit_reached`.
+    - Xonadonda koʻpi bilan 100 hisob, 300 toifa, 50 faol aʼzo, 20 amaldagi taklif,
+      300 ochiq tashqi qarz va 300 kontragent; oshsa `409 limit_reached`.
+    - `422 archived` javobida `details.fields` aynan nima arxivlanganini aytadi: `debtId`
+      (yopilgan qarz), `accountId` / `toAccountId`, `categoryId`, `counterpartyId`.
+
+    Qarzlar (2-bosqichdan): kontragent va qarzlarni oʻqish — hisoblar kabi (owner, adult,
+    proxy, viewer); ochish, tahrirlash va harakat yozish — amallar kabi (owner, adult, proxy).
+    Qarz berish xarajat emas, qaytarib olish daromad emas: ular xulosaga kirmaydi. Nasiyaga
+    xarid va qarzdan kechish (`debt_charge`) toifasi boʻyicha xulosaga kiradi.
 
 servers:
   - url: /
@@ -53,6 +60,7 @@ tags:
   - name: accounts
   - name: categories
   - name: transactions
+  - name: debts
 
 security:
   - bearerAuth: []
@@ -780,6 +788,10 @@ paths:
         - {name: accountId, in: query, schema: {type: integer, format: int64}, description: Manba yoki qabul qiluvchi hisob}
         - {name: categoryId, in: query, schema: {type: integer, format: int64}, description: Toifa va uning ichki toifalari}
         - {name: memberId, in: query, schema: {type: integer, format: int64}}
+        - {name: debtId, in: query, schema: {type: integer, format: int64}, description: Shu qarzning harakatlari}
+        - {name: awaitingMe, in: query, schema: {type: boolean}, description: 'Faqat mening tasdigʻimni kutayotganlar'}
+        - {name: rejectedMine, in: query, schema: {type: boolean}, description: 'Faqat men kiritgan va rad etilgan amallar'}
+        - {name: relatedId, in: query, schema: {type: integer, format: int64}, description: 'Shu amalga bogʻlangan amallar (masalan oʻtkazmaning komissiyasi)'}
         - {name: q, in: query, schema: {type: string, maxLength: 100}, description: Izoh ichidan qidirish}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
         - {name: cursor, in: query, schema: {type: string, maxLength: 200}}
@@ -810,6 +822,34 @@ paths:
           qabul qiluvchi hisob yoki uning summasi) — `409 conflict`: mijoz tahrirlangan
           formani yangi `clientId` bilan yuborishi kerak.
         - `opening` va `adjustment` bu yerda yaratilmaydi (hisob endpointlari orqali).
+
+        2-bosqichdan:
+        - `debt_out` / `debt_in`: `accountId` va `debtId` (ochiq tashqi qarz, valyutasi hisob
+          bilan bir xil). Qoldiqqa taʼsirni server oʻzi aniqlaydi: `lent` qarzda `debt_out` —
+          yana berildi (+), `debt_in` — qaytarishdi (−); `borrowed` qarzda `debt_in` — yana
+          olindi (+), `debt_out` — qaytardik (−).
+        - `debt_charge`: `categoryId` va `debtId`, hisobsiz. Xarajat toifasi: `borrowed` qarzda
+          nasiyaga xarid (+), `lent` qarzda qarzdan kechish (−). Daromad toifasi: `borrowed`
+          qarzda bizdan kechildi (−), `lent` qarzda ustama (+).
+        - `debt_opening`: faqat `debtId`, hisobsiz va toifasiz — ilovani ishlatishdan oldingi
+          eski qarz yoki doʻkondagi mavjud nasiya. Qoldiqni oshiradi (+), hech bir hisob
+          balansiga va xulosaga taʼsir qilmaydi.
+        - Tashqi qarz qoldigʻi noldan pastga tusha olmaydi (ortiqcha qaytarish) —
+          `422 validation_failed` (`out_of_range`).
+        - `internalDebt` (aʼzolar orasidagi qarz): `transfer`da — ikkala hisobning egasi boʻlishi
+          va ular turli aʼzo boʻlishi shart; `lend` — qabul qiluvchi joʻnatuvchiga qarzdor
+          boʻladi, `repay` — joʻnatuvchining qabul qiluvchi oldidagi qarzi kamayadi. `expense`da
+          faqat `lend`: `memberId` (kim uchun toʻlangan) hisob egasidan farqli boʻlishi shart —
+          u hisob egasiga qarzdor boʻladi. Juftlik qarzi oʻzi ochiladi. Valyutalari har xil
+          oʻtkazmada ishlatib boʻlmaydi.
+        - `feeMinor` (faqat `transfer`): komissiya alohida xarajat amali boʻlib yoziladi (toifa
+          `fees`, oʻsha hisob), `relatedId` orqali oʻtkazmaga bogʻlanadi va u bilan birga oʻchadi.
+        - `purpose` (faqat `transfer`): `household` — roʻzgʻorga, `allowance` — choʻntak puli,
+          `gift` — sovgʻa, `other`.
+        - Tasdiqlash: oʻtkazmaning qabul qiluvchi hisobi boshqa haqiqiy (virtual boʻlmagan)
+          aʼzoniki boʻlsa yoki ichki qarzning ikkinchi tomoni shunday aʼzo boʻlsa, amal
+          `confirmStatus: pending` bilan yoziladi va oʻsha aʼzoga botda soʻrov boradi. Balansga
+          darhol taʼsir qiladi. Summa, hisob yoki qarz oʻzgartirilsa, holat yana `pending`.
       requestBody:
         required: true
         content:
@@ -862,7 +902,10 @@ paths:
         Qoidalar `createTransaction` bilan bir xil. Amal boshqa valyutadagi hisobga
         koʻchirilsa, summa oʻz-oʻzidan yangi valyutaga oʻtmaydi: shu soʻrovda `amountMinor`
         (oʻtkazmada kerak boʻlsa `toAmountMinor`) ham berilishi shart, aks holda
-        `422 currency_mismatch`. Eski va yangi holat audit jurnaliga yoziladi.
+        `422 currency_mismatch`. Oʻtkazmaning manba hisobi oʻzgarsa, komissiyasi ham shu hisobga
+        koʻchadi; yangi hisob boshqa valyutada boʻlsa — `422 validation_failed`
+        (`accountId: fee_currency`): avval komissiya oʻchiriladi. Eski va yangi holat audit
+        jurnaliga yoziladi.
       requestBody:
         required: true
         content:
@@ -909,6 +952,229 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Summary'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  # ── 2-bosqich: tasdiqlash, kontragentlar, qarzlar ──────────────────────────
+  /api/v1/households/{householdId}/transactions/{transactionId}/confirm:
+    post:
+      tags: [transactions]
+      operationId: confirmTransaction
+      summary: Oʻziga kelgan oʻtkazma yoki qarzni tasdiqlash / rad etish
+      description: |
+        Faqat `confirmMemberId` boʻlgan aʼzo (roli qanday boʻlishidan qatʼi nazar) va faqat
+        `pending` holatida. Boshqalar uchun `403`; allaqachon hal qilingan boʻlsa `409 conflict`.
+        Rad etish amalni oʻchirmaydi: muallifga bot orqali xabar boradi, u tuzatadi yoki oʻchiradi.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - name: transactionId
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accept]
+              properties:
+                accept: {type: boolean}
+      responses:
+        '200':
+          description: Yangilangan amal
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Transaction'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/counterparties:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [debts]
+      operationId: listCounterparties
+      summary: Kontragentlar (qarz oldi-berdisi qilinadigan odam, doʻkon, bank)
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: OK (nom boʻyicha)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Counterparty'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [debts]
+      operationId: createCounterparty
+      summary: Kontragent qoʻshish (owner, adult, proxy)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CounterpartyInput'}
+      responses:
+        '201':
+          description: Qoʻshildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Counterparty'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/counterparties/{counterpartyId}:
+    patch:
+      tags: [debts]
+      operationId: updateCounterparty
+      summary: Kontragentni tahrirlash yoki arxivlash
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - name: counterpartyId
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/CounterpartyInput'
+                - type: object
+                  properties:
+                    archived: {type: boolean}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Counterparty'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/debts:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [debts]
+      operationId: listDebts
+      summary: Qarzlar va ularning qoldiqlari
+      description: Tashqi qarzlar ham, aʼzolar orasidagi ichki qarzlar ham. Qoldigʻi nol boʻlgan ichki juftliklar ham qaytadi.
+      parameters:
+        - name: state
+          in: query
+          schema: {type: string, enum: [open, closed, all], default: open}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Debt'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [debts]
+      operationId: createDebt
+      summary: Tashqi qarz ochish (owner, adult, proxy)
+      description: |
+        `direction`: `lent` — biz berdik (ular qarzdor); `borrowed` — biz oldik (biz qarzdormiz;
+        doʻkon nasiyasi va bank krediti ham shu). Kontragent `counterpartyId` bilan tanlanadi yoki
+        `counterparty` bilan shu yerda yaratiladi (ikkalasidan aynan biri). `initial` berilsa,
+        birinchi harakat ham shu tranzaksiyada yoziladi (`lent` uchun `debt_out`, `borrowed`
+        uchun `debt_in`). `planAmountMinor` + `planDay` — oylik toʻlov rejasi: bot har oy
+        eslatadi. `dueOn` — qaytarish muddati: bot 3 kun oldin, oʻsha kuni va muddati oʻtgach
+        eslatadi. Ichki (aʼzolar orasidagi) qarz bu yerda ochilmaydi — u `createTransaction`dagi
+        `internalDebt` orqali oʻzi paydo boʻladi. `clientId` takror yuborilsa (javob yoʻqolib,
+        foydalanuvchi qayta bosgan boʻlsa) yangi qarz ochilmaydi: avvalgisi `200` bilan qaytadi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DebtCreate'}
+      responses:
+        '200':
+          description: Shu `clientId` bilan qarz allaqachon ochilgan — oʻsha qaytdi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Debt'}
+        '201':
+          description: Qarz ochildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Debt'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/debts/{debtId}:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - name: debtId
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    get:
+      tags: [debts]
+      operationId: getDebt
+      summary: Bitta qarz (harakatlari — `listTransactions?debtId=`)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Debt'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [debts]
+      operationId: updateDebt
+      summary: Qarzni tahrirlash, yopish yoki qayta ochish
+      description: |
+        Faqat tashqi qarz. `closed: true` — faqat qoldiq nol boʻlganda, aks holda
+        `422 validation_failed` (`not_settled`): avval qaytarish yoki kechish yoziladi.
+        Yopilgan qarzga yangi harakat yozib boʻlmaydi (`422 archived`). `planAmountMinor` va
+        `planDay` birga beriladi yoki birga `null` qilinadi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DebtUpdate'}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Debt'}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
@@ -1283,10 +1549,14 @@ components:
 
     TransactionType:
       type: string
-      enum: [expense, income, transfer, opening, adjustment]
+      enum: [expense, income, transfer, opening, adjustment, debt_out, debt_in, debt_charge, debt_opening]
       description: |
         expense — xarajat; income — daromad; transfer — hisoblar orasida oʻtkazma (valyuta
-        ayirboshlash ham); opening — boshlangʻich qoldiq; adjustment — balansni toʻgʻrilash.
+        ayirboshlash ham); opening — boshlangʻich qoldiq; adjustment — balansni toʻgʻrilash;
+        debt_out — qarz boʻyicha pul chiqdi (qarz berdik yoki qarzimizni qaytardik);
+        debt_in — qarz boʻyicha pul kirdi (qarz oldik yoki bizga qaytarishdi);
+        debt_charge — hisobsiz qarz harakati (nasiyaga xarid, qarzdan kechish);
+        debt_opening — qarzning boshlangʻich qoldigʻi (ilovadan oldingi eski qarz, pul harakatisiz).
 
     Transaction:
       type: object
@@ -1307,7 +1577,35 @@ components:
         - createdBy
         - createdAt
         - updatedAt
+        - debtId
+        - debtDeltaMinor
+        - relatedId
+        - purpose
+        - confirmStatus
+        - confirmMemberId
       properties:
+        debtId:
+          type: [integer, 'null']
+          format: int64
+          description: Bogʻlangan qarz
+        debtDeltaMinor:
+          type: [integer, 'null']
+          format: int64
+          description: Qarz qoldigʻiga taʼsir (ishorali); maʼnosi `Debt.balanceMinor`da
+        relatedId:
+          type: [integer, 'null']
+          format: int64
+          description: Bu amal bogʻlangan asosiy amal (komissiya → oʻtkazma)
+        purpose:
+          type: [string, 'null']
+          enum: [household, allowance, gift, other, null]
+        confirmStatus:
+          type: string
+          enum: [none, pending, confirmed, rejected]
+        confirmMemberId:
+          type: [integer, 'null']
+          format: int64
+          description: Tasdiqlashi kerak boʻlgan aʼzo
         id: {type: integer, format: int64}
         type: {$ref: '#/components/schemas/TransactionType'}
         occurredAt: {type: string, format: date-time}
@@ -1317,9 +1615,9 @@ components:
           description: Musbat; faqat `opening` va `adjustment`da ishorali (manfiy — kamayish)
         currency: {type: string}
         accountId:
-          type: integer
+          type: [integer, 'null']
           format: int64
-          description: Hisob; oʻtkazmada — qayerdan
+          description: Hisob; oʻtkazmada — qayerdan; `debt_charge`da `null`
         toAccountId:
           type: [integer, 'null']
           format: int64
@@ -1345,11 +1643,28 @@ components:
 
     TransactionCreate:
       type: object
-      required: [type, amountMinor, accountId]
+      required: [type, amountMinor]
       properties:
-        type: {type: string, enum: [expense, income, transfer]}
+        type: {type: string, enum: [expense, income, transfer, debt_out, debt_in, debt_charge, debt_opening]}
         amountMinor: {type: integer, format: int64, minimum: 1}
-        accountId: {type: integer, format: int64}
+        accountId:
+          type: integer
+          format: int64
+          description: '`debt_charge`dan boshqa hamma turda majburiy'
+        debtId: {type: integer, format: int64, description: '`debt_out`, `debt_in`, `debt_charge` uchun majburiy'}
+        internalDebt:
+          type: string
+          enum: [lend, repay]
+          description: Aʼzolar orasidagi qarz (`transfer` va `expense` uchun)
+        feeMinor:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Faqat `transfer` — komissiya
+        purpose:
+          type: string
+          enum: [household, allowance, gift, other]
+          description: Faqat `transfer`
         categoryId: {type: integer, format: int64}
         toAccountId: {type: integer, format: int64}
         toAmountMinor: {type: integer, format: int64, minimum: 1}
@@ -1379,6 +1694,20 @@ components:
         occurredAt: {type: string, format: date-time}
         memberId: {type: integer, format: int64}
         note: {type: string, maxLength: 500}
+        debtId:
+          type: integer
+          format: int64
+          description: Qarz harakatini boshqa tashqi qarzga koʻchirish (`debt_*` turlari)
+        internalDebt:
+          type: [string, 'null']
+          enum: [lend, repay, null]
+          description: |
+            Ichki qarzga bogʻlash (`lend` / `repay`) yoki bogʻlanishni uzish (`null`). Berilmasa —
+            mavjud bogʻlanish saqlanadi va yangi hisob, aʼzo va summaga qarab qayta hisoblanadi.
+        purpose:
+          type: [string, 'null']
+          enum: [household, allowance, gift, other, null]
+          description: Faqat `transfer`
 
     TransactionPage:
       type: object
@@ -1424,3 +1753,129 @@ components:
               currency: {type: string}
               expenseMinor: {type: integer, format: int64}
               incomeMinor: {type: integer, format: int64}
+
+    # ── 2-bosqich ────────────────────────────────────────────────────────────
+    Counterparty:
+      type: object
+      required: [id, name, kind, phone, note, archived]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        kind:
+          type: string
+          enum: [person, shop, bank, other]
+          description: person — odam; shop — doʻkon (nasiya); bank — bank yoki kredit tashkiloti; other — boshqa
+        phone: {type: [string, 'null']}
+        note: {type: string}
+        archived: {type: boolean}
+
+    CounterpartyInput:
+      type: object
+      properties:
+        name: {type: string, minLength: 1, maxLength: 80}
+        kind: {type: string, enum: [person, shop, bank, other], default: person}
+        phone:
+          type: [string, 'null']
+          pattern: '^\+?[0-9]{7,15}$'
+        note: {type: string, maxLength: 300}
+
+    Debt:
+      type: object
+      required:
+        - id
+        - kind
+        - direction
+        - counterpartyId
+        - memberId
+        - memberAId
+        - memberBId
+        - currency
+        - title
+        - openedOn
+        - dueOn
+        - planAmountMinor
+        - planDay
+        - balanceMinor
+        - closed
+        - createdAt
+      properties:
+        id: {type: integer, format: int64}
+        kind:
+          type: string
+          enum: [external, internal]
+          description: external — tashqi kontragent bilan; internal — xonadonning ikki aʼzosi orasida
+        direction:
+          type: [string, 'null']
+          enum: [lent, borrowed, null]
+          description: Faqat tashqi qarzda. lent — biz berganmiz; borrowed — biz olganmiz
+        counterpartyId: {type: [integer, 'null'], format: int64}
+        memberId:
+          type: [integer, 'null']
+          format: int64
+          description: Tashqi qarzda bizning tomondan masʼul aʼzo
+        memberAId: {type: [integer, 'null'], format: int64, description: Ichki qarz juftligi (A)}
+        memberBId: {type: [integer, 'null'], format: int64, description: Ichki qarz juftligi (B)}
+        currency: {type: string}
+        title: {type: string}
+        openedOn: {type: string, format: date}
+        dueOn: {type: [string, 'null'], format: date}
+        planAmountMinor: {type: [integer, 'null'], format: int64, description: Oylik toʻlov}
+        planDay: {type: [integer, 'null'], minimum: 1, maximum: 28, description: Oyning toʻlov kuni}
+        balanceMinor:
+          type: integer
+          format: int64
+          description: |
+            Qoldiq — ikki tomon uchun ham bitta raqam. Tashqi qarzda: hali qaytarilmagan summa
+            (`lent` — bizga qarzdor, `borrowed` — biz qarzdormiz), manfiy boʻlmaydi. Ichki
+            qarzda: musbat — B aʼzo A ga qarzdor, manfiy — A aʼzo B ga qarzdor.
+        closed: {type: boolean}
+        createdAt: {type: string, format: date-time}
+
+    DebtCreate:
+      type: object
+      required: [direction]
+      properties:
+        direction: {type: string, enum: [lent, borrowed]}
+        counterpartyId: {type: integer, format: int64}
+        counterparty: {$ref: '#/components/schemas/CounterpartyInput'}
+        memberId:
+          type: integer
+          format: int64
+          description: Masʼul aʼzo; berilmasa — soʻrov yuborgan aʼzo
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: Berilmasa — `initial.accountId` hisobining valyutasi, u ham boʻlmasa xonadonning asosiy valyutasi
+        title: {type: string, maxLength: 120}
+        openedOn: {type: string, format: date}
+        dueOn: {type: string, format: date}
+        planAmountMinor: {type: integer, format: int64, minimum: 1}
+        planDay: {type: integer, minimum: 1, maximum: 28}
+        clientId:
+          type: string
+          format: uuid
+          description: Mijoz yaratgan kalit; takroriy yuborishdan himoya (muallif doirasida noyob)
+        initial:
+          type: object
+          required: [amountMinor]
+          properties:
+            amountMinor: {type: integer, format: int64, minimum: 1}
+            accountId:
+              type: integer
+              format: int64
+              description: |
+                Berilsa — pul shu hisobdan chiqadi yoki unga tushadi (`debt_out` / `debt_in`).
+                Berilmasa — eski qarz: pul harakatisiz boshlangʻich qoldiq (`debt_opening`).
+            occurredAt: {type: string, format: date-time}
+            note: {type: string, maxLength: 500}
+
+    DebtUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        title: {type: string, maxLength: 120}
+        memberId: {type: integer, format: int64}
+        dueOn: {type: [string, 'null'], format: date}
+        planAmountMinor: {type: [integer, 'null'], format: int64, minimum: 1}
+        planDay: {type: [integer, 'null'], minimum: 1, maximum: 28}
+        closed: {type: boolean}

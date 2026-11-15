@@ -13,6 +13,61 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/quickentry"
 )
 
+// maxMessageUnits is Telegram's limit for one message: 4096 characters after
+// entity parsing, counted in UTF-16 code units. A longer text is refused and
+// nothing is sent. Measured on the HTML source, which is never shorter than
+// the parsed text, the bound is safe.
+const maxMessageUnits = 4096
+
+// utf16Len is the length of s in UTF-16 code units (what Telegram counts).
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+// fitLines renders a report that grows with data so that it fits in one
+// message: render(k) lists at most k entries per group (and says how many
+// more there are); k goes down from maxK until the text fits. If even k = 0
+// does not fit, the text is cut by whole lines (capText).
+func fitLines(maxK int, render func(k int) []string) string {
+	for k := maxK; ; k-- {
+		text := strings.Join(render(k), "\n")
+		if k <= 0 || utf16Len(text) <= maxMessageUnits {
+			return capText(text)
+		}
+	}
+}
+
+// capText drops whole lines from the end of text (each line is complete
+// HTML) until it fits in one message with a closing "…" line.
+func capText(text string) string {
+	if utf16Len(text) <= maxMessageUnits {
+		return text
+	}
+	const ellipsis = "\n…"
+	budget := maxMessageUnits - utf16Len(ellipsis)
+	lines := strings.Split(text, "\n")
+	n := 0
+	for i, l := range lines {
+		w := utf16Len(l)
+		if i > 0 {
+			w++ // the newline before it
+		}
+		if n+w > budget {
+			return strings.Join(lines[:i], "\n") + ellipsis
+		}
+		n += w
+	}
+	return text
+}
+
 // esc escapes user-provided text for Telegram's HTML parse mode.
 func esc(s string) string { return html.EscapeString(s) }
 

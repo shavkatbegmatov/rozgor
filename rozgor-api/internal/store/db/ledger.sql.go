@@ -218,7 +218,7 @@ func (q *Queries) GetAccount(ctx context.Context, arg GetAccountParams) (GetAcco
 }
 
 const getAccountRef = `-- name: GetAccountRef :one
-SELECT id, currency, archived_at FROM accounts
+SELECT id, currency, archived_at, owner_member_id FROM accounts
 WHERE id = $1 AND household_id = $2
 `
 
@@ -228,15 +228,21 @@ type GetAccountRefParams struct {
 }
 
 type GetAccountRefRow struct {
-	ID         int64
-	Currency   string
-	ArchivedAt *time.Time
+	ID            int64
+	Currency      string
+	ArchivedAt    *time.Time
+	OwnerMemberID *int64
 }
 
 func (q *Queries) GetAccountRef(ctx context.Context, arg GetAccountRefParams) (GetAccountRefRow, error) {
 	row := q.db.QueryRow(ctx, getAccountRef, arg.ID, arg.HouseholdID)
 	var i GetAccountRefRow
-	err := row.Scan(&i.ID, &i.Currency, &i.ArchivedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Currency,
+		&i.ArchivedAt,
+		&i.OwnerMemberID,
+	)
 	return i, err
 }
 
@@ -305,9 +311,37 @@ func (q *Queries) GetMyMembership(ctx context.Context, arg GetMyMembershipParams
 	return i, err
 }
 
+const getSystemCategory = `-- name: GetSystemCategory :one
+SELECT id, household_id, kind, parent_id, name, icon, system_key, sort_order, created_at, updated_at, archived_at FROM categories WHERE household_id = $1 AND system_key = $2
+`
+
+type GetSystemCategoryParams struct {
+	HouseholdID int64
+	SystemKey   *string
+}
+
+func (q *Queries) GetSystemCategory(ctx context.Context, arg GetSystemCategoryParams) (Category, error) {
+	row := q.db.QueryRow(ctx, getSystemCategory, arg.HouseholdID, arg.SystemKey)
+	var i Category
+	err := row.Scan(
+		&i.ID,
+		&i.HouseholdID,
+		&i.Kind,
+		&i.ParentID,
+		&i.Name,
+		&i.Icon,
+		&i.SystemKey,
+		&i.SortOrder,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+	)
+	return i, err
+}
+
 const getTransaction = `-- name: GetTransaction :one
 
-SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at FROM transactions WHERE id = $1 AND household_id = $2
+SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at FROM transactions WHERE id = $1 AND household_id = $2
 `
 
 type GetTransactionParams struct {
@@ -338,12 +372,19 @@ func (q *Queries) GetTransaction(ctx context.Context, arg GetTransactionParams) 
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DebtID,
+		&i.DebtDeltaMinor,
+		&i.RelatedID,
+		&i.Purpose,
+		&i.ConfirmStatus,
+		&i.ConfirmMemberID,
+		&i.ConfirmDecidedAt,
 	)
 	return i, err
 }
 
 const getTransactionByClientID = `-- name: GetTransactionByClientID :one
-SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at FROM transactions
+SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at FROM transactions
 WHERE household_id = $1 AND created_by = $2 AND client_id = $3
 `
 
@@ -376,6 +417,13 @@ func (q *Queries) GetTransactionByClientID(ctx context.Context, arg GetTransacti
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DebtID,
+		&i.DebtDeltaMinor,
+		&i.RelatedID,
+		&i.Purpose,
+		&i.ConfirmStatus,
+		&i.ConfirmMemberID,
+		&i.ConfirmDecidedAt,
 	)
 	return i, err
 }
@@ -411,30 +459,39 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 const insertTransaction = `-- name: InsertTransaction :one
 INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id,
                           to_account_id, to_amount_minor, to_currency, category_id, member_id,
-                          note, source, client_id, created_by)
+                          note, source, client_id, created_by, debt_id, debt_delta_minor,
+                          related_id, purpose, confirm_status, confirm_member_id)
 VALUES ($1, $2, $3, $4, $5, $6,
         $7, $8, $9,
-        $10, $11, $12, $13, $14, $15)
+        $10, $11, $12, $13, $14, $15,
+        $16, $17, $18, $19,
+        $20, $21)
 ON CONFLICT (household_id, created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING
-RETURNING id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at
+RETURNING id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at
 `
 
 type InsertTransactionParams struct {
-	HouseholdID   int64
-	Type          string
-	OccurredAt    time.Time
-	AmountMinor   int64
-	Currency      string
-	AccountID     int64
-	ToAccountID   *int64
-	ToAmountMinor *int64
-	ToCurrency    *string
-	CategoryID    *int64
-	MemberID      int64
-	Note          string
-	Source        string
-	ClientID      pgtype.UUID
-	CreatedBy     int64
+	HouseholdID     int64
+	Type            string
+	OccurredAt      time.Time
+	AmountMinor     int64
+	Currency        string
+	AccountID       *int64
+	ToAccountID     *int64
+	ToAmountMinor   *int64
+	ToCurrency      *string
+	CategoryID      *int64
+	MemberID        int64
+	Note            string
+	Source          string
+	ClientID        pgtype.UUID
+	CreatedBy       int64
+	DebtID          *int64
+	DebtDeltaMinor  *int64
+	RelatedID       *int64
+	Purpose         *string
+	ConfirmStatus   string
+	ConfirmMemberID *int64
 }
 
 // A repeated client_id of the same author inserts nothing (no row returned);
@@ -457,6 +514,12 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 		arg.Source,
 		arg.ClientID,
 		arg.CreatedBy,
+		arg.DebtID,
+		arg.DebtDeltaMinor,
+		arg.RelatedID,
+		arg.Purpose,
+		arg.ConfirmStatus,
+		arg.ConfirmMemberID,
 	)
 	var i Transaction
 	err := row.Scan(
@@ -478,6 +541,13 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DebtID,
+		&i.DebtDeltaMinor,
+		&i.RelatedID,
+		&i.Purpose,
+		&i.ConfirmStatus,
+		&i.ConfirmMemberID,
+		&i.ConfirmDecidedAt,
 	)
 	return i, err
 }
@@ -588,7 +658,7 @@ func (q *Queries) ListCategories(ctx context.Context, arg ListCategoriesParams) 
 }
 
 const listPostings = `-- name: ListPostings :many
-SELECT id, household_id, transaction_id, leg, account_id, category_id, amount_minor, currency FROM postings WHERE transaction_id = $1 AND household_id = $2 ORDER BY id
+SELECT id, household_id, transaction_id, leg, account_id, category_id, amount_minor, currency, debt_id FROM postings WHERE transaction_id = $1 AND household_id = $2 ORDER BY id
 `
 
 type ListPostingsParams struct {
@@ -614,6 +684,63 @@ func (q *Queries) ListPostings(ctx context.Context, arg ListPostingsParams) ([]P
 			&i.CategoryID,
 			&i.AmountMinor,
 			&i.Currency,
+			&i.DebtID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRelatedTransactions = `-- name: ListRelatedTransactions :many
+SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at FROM transactions WHERE related_id = $1 AND household_id = $2 ORDER BY id
+`
+
+type ListRelatedTransactionsParams struct {
+	ID          *int64
+	HouseholdID int64
+}
+
+// The transactions linked to id (the fee of a transfer).
+func (q *Queries) ListRelatedTransactions(ctx context.Context, arg ListRelatedTransactionsParams) ([]Transaction, error) {
+	rows, err := q.db.Query(ctx, listRelatedTransactions, arg.ID, arg.HouseholdID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Transaction{}
+	for rows.Next() {
+		var i Transaction
+		if err := rows.Scan(
+			&i.ID,
+			&i.HouseholdID,
+			&i.Type,
+			&i.OccurredAt,
+			&i.AmountMinor,
+			&i.Currency,
+			&i.AccountID,
+			&i.ToAccountID,
+			&i.ToAmountMinor,
+			&i.ToCurrency,
+			&i.CategoryID,
+			&i.MemberID,
+			&i.Note,
+			&i.Source,
+			&i.ClientID,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DebtID,
+			&i.DebtDeltaMinor,
+			&i.RelatedID,
+			&i.Purpose,
+			&i.ConfirmStatus,
+			&i.ConfirmMemberID,
+			&i.ConfirmDecidedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -626,7 +753,7 @@ func (q *Queries) ListPostings(ctx context.Context, arg ListPostingsParams) ([]P
 }
 
 const listTransactions = `-- name: ListTransactions :many
-SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at FROM transactions t
+SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at FROM transactions t
 WHERE t.household_id = $1
   AND ($2::timestamptz IS NULL OR t.occurred_at >= $2::timestamptz)
   AND ($3::timestamptz IS NULL OR t.occurred_at < $3::timestamptz)
@@ -639,24 +766,34 @@ WHERE t.household_id = $1
            AND (c.id = $6::bigint OR c.parent_id = $6::bigint)))
   AND ($7::bigint IS NULL OR t.member_id = $7::bigint)
   AND ($8::text IS NULL OR t.note ILIKE '%' || $8::text || '%')
-  AND ($9::timestamptz IS NULL
-       OR (t.occurred_at, t.id) < ($9::timestamptz, $10::bigint))
+  AND ($9::bigint IS NULL OR t.debt_id = $9::bigint)
+  AND ($10::bigint IS NULL
+       OR (t.confirm_status = 'pending' AND t.confirm_member_id = $10::bigint))
+  AND ($11::bigint IS NULL
+       OR (t.confirm_status = 'rejected' AND t.created_by = $11::bigint))
+  AND ($12::bigint IS NULL OR t.related_id = $12::bigint)
+  AND ($13::timestamptz IS NULL
+       OR (t.occurred_at, t.id) < ($13::timestamptz, $14::bigint))
 ORDER BY t.occurred_at DESC, t.id DESC
-LIMIT $11
+LIMIT $15
 `
 
 type ListTransactionsParams struct {
-	HouseholdID int64
-	FromAt      *time.Time
-	ToAt        *time.Time
-	Type        *string
-	AccountID   *int64
-	CategoryID  *int64
-	MemberID    *int64
-	Q           *string
-	CursorAt    *time.Time
-	CursorID    *int64
-	Lim         int32
+	HouseholdID      int64
+	FromAt           *time.Time
+	ToAt             *time.Time
+	Type             *string
+	AccountID        *int64
+	CategoryID       *int64
+	MemberID         *int64
+	Q                *string
+	DebtID           *int64
+	AwaitingMemberID *int64
+	RejectedAuthorID *int64
+	RelatedID        *int64
+	CursorAt         *time.Time
+	CursorID         *int64
+	Lim              int32
 }
 
 func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsParams) ([]Transaction, error) {
@@ -669,6 +806,10 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 		arg.CategoryID,
 		arg.MemberID,
 		arg.Q,
+		arg.DebtID,
+		arg.AwaitingMemberID,
+		arg.RejectedAuthorID,
+		arg.RelatedID,
 		arg.CursorAt,
 		arg.CursorID,
 		arg.Lim,
@@ -699,6 +840,13 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DebtID,
+			&i.DebtDeltaMinor,
+			&i.RelatedID,
+			&i.Purpose,
+			&i.ConfirmStatus,
+			&i.ConfirmMemberID,
+			&i.ConfirmDecidedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -783,7 +931,7 @@ func (q *Queries) LockCategories(ctx context.Context, arg LockCategoriesParams) 
 }
 
 const lockTransaction = `-- name: LockTransaction :one
-SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at FROM transactions WHERE id = $1 AND household_id = $2 FOR UPDATE
+SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at FROM transactions WHERE id = $1 AND household_id = $2 FOR UPDATE
 `
 
 type LockTransactionParams struct {
@@ -813,6 +961,13 @@ func (q *Queries) LockTransaction(ctx context.Context, arg LockTransactionParams
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DebtID,
+		&i.DebtDeltaMinor,
+		&i.RelatedID,
+		&i.Purpose,
+		&i.ConfirmStatus,
+		&i.ConfirmMemberID,
+		&i.ConfirmDecidedAt,
 	)
 	return i, err
 }
@@ -820,9 +975,9 @@ func (q *Queries) LockTransaction(ctx context.Context, arg LockTransactionParams
 const nextCategorySortOrder = `-- name: NextCategorySortOrder :one
 SELECT LEAST(
          COALESCE(MAX(sort_order::bigint) FILTER (
-           WHERE system_key IS NULL OR system_key NOT IN ('other_expense', 'other_income')), 0) + 10,
+           WHERE system_key IS NULL OR system_key NOT IN ('other_expense', 'other_income', 'debt_writeoff', 'debt_forgiven')), 0) + 10,
          COALESCE(MIN(sort_order::bigint) FILTER (
-           WHERE system_key IN ('other_expense', 'other_income')) - 1, 2147483647)
+           WHERE system_key IN ('other_expense', 'other_income', 'debt_writeoff', 'debt_forgiven')) - 1, 2147483647)
        )::int
 FROM categories
 WHERE household_id = $1 AND kind = $2
@@ -835,8 +990,9 @@ type NextCategorySortOrderParams struct {
 	ParentID    *int64
 }
 
-// After the last category of the level, but before the catch-all ("Boshqa
-// xarajatlar" / "Boshqa daromad", sort_order 990) when the level has one.
+// After the last category of the level, but before the trailing system
+// categories ("Qarzdan kechish" / "Kechilgan qarz" at 980, the catch-all
+// "Boshqa xarajatlar" / "Boshqa daromad" at 990) when the level has them.
 func (q *Queries) NextCategorySortOrder(ctx context.Context, arg NextCategorySortOrderParams) (int32, error) {
 	row := q.db.QueryRow(ctx, nextCategorySortOrder, arg.HouseholdID, arg.Kind, arg.ParentID)
 	var column_1 int32
@@ -846,15 +1002,15 @@ func (q *Queries) NextCategorySortOrder(ctx context.Context, arg NextCategorySor
 
 const summaryByCategory = `-- name: SummaryByCategory :many
 
-SELECT p.category_id::bigint AS category_id, t.type AS kind, p.currency,
-       SUM(CASE WHEN t.type = 'expense' THEN p.amount_minor ELSE -p.amount_minor END)::bigint AS total_minor,
+SELECT p.category_id::bigint AS category_id, c.kind, p.currency,
+       SUM(CASE WHEN c.kind = 'expense' THEN p.amount_minor ELSE -p.amount_minor END)::bigint AS total_minor,
        COUNT(DISTINCT t.id)::int AS tx_count
 FROM postings p
 JOIN transactions t ON t.id = p.transaction_id AND t.household_id = p.household_id
+JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id
 WHERE p.household_id = $1 AND p.leg = 'category'
-  AND t.type IN ('expense', 'income')
   AND t.occurred_at >= $2 AND t.occurred_at < $3
-GROUP BY p.category_id, t.type, p.currency
+GROUP BY p.category_id, c.kind, p.currency
 ORDER BY total_minor DESC, p.category_id, p.currency
 `
 
@@ -872,7 +1028,11 @@ type SummaryByCategoryRow struct {
 	TxCount    int32
 }
 
-// ── Summary (from postings: the category legs of expense/income) ────────────
+// ── Summary (from postings: the category legs) ──────────────────────────────
+// Every category posting counts under its category's kind: expense and income
+// and, from 2-bosqich, debt_charge (purchase on credit, write-off, surcharge).
+// transfer, opening, adjustment, debt_out and debt_in have no category leg,
+// so they are neither expense nor income.
 func (q *Queries) SummaryByCategory(ctx context.Context, arg SummaryByCategoryParams) ([]SummaryByCategoryRow, error) {
 	rows, err := q.db.Query(ctx, summaryByCategory, arg.HouseholdID, arg.FromAt, arg.ToAt)
 	if err != nil {
@@ -901,12 +1061,12 @@ func (q *Queries) SummaryByCategory(ctx context.Context, arg SummaryByCategoryPa
 
 const summaryByMember = `-- name: SummaryByMember :many
 SELECT t.member_id, p.currency,
-       COALESCE(SUM(p.amount_minor) FILTER (WHERE t.type = 'expense'), 0)::bigint AS expense_minor,
-       COALESCE(-SUM(p.amount_minor) FILTER (WHERE t.type = 'income'), 0)::bigint AS income_minor
+       COALESCE(SUM(p.amount_minor) FILTER (WHERE c.kind = 'expense'), 0)::bigint AS expense_minor,
+       COALESCE(-SUM(p.amount_minor) FILTER (WHERE c.kind = 'income'), 0)::bigint AS income_minor
 FROM postings p
 JOIN transactions t ON t.id = p.transaction_id AND t.household_id = p.household_id
+JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id
 WHERE p.household_id = $1 AND p.leg = 'category'
-  AND t.type IN ('expense', 'income')
   AND t.occurred_at >= $2 AND t.occurred_at < $3
 GROUP BY t.member_id, p.currency
 ORDER BY t.member_id, p.currency
@@ -1036,33 +1196,45 @@ func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) 
 
 const updateTransactionHeader = `-- name: UpdateTransactionHeader :one
 UPDATE transactions SET
-  occurred_at     = $1,
-  amount_minor    = $2,
-  currency        = $3,
-  account_id      = $4,
-  to_account_id   = $5,
-  to_amount_minor = $6,
-  to_currency     = $7,
-  category_id     = $8,
-  member_id       = $9,
-  note            = $10
-WHERE id = $11 AND household_id = $12
-RETURNING id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at
+  occurred_at        = $1,
+  amount_minor       = $2,
+  currency           = $3,
+  account_id         = $4,
+  to_account_id      = $5,
+  to_amount_minor    = $6,
+  to_currency        = $7,
+  category_id        = $8,
+  member_id          = $9,
+  note               = $10,
+  debt_id            = $11,
+  debt_delta_minor   = $12,
+  purpose            = $13,
+  confirm_status     = $14,
+  confirm_member_id  = $15,
+  confirm_decided_at = $16
+WHERE id = $17 AND household_id = $18
+RETURNING id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at
 `
 
 type UpdateTransactionHeaderParams struct {
-	OccurredAt    time.Time
-	AmountMinor   int64
-	Currency      string
-	AccountID     int64
-	ToAccountID   *int64
-	ToAmountMinor *int64
-	ToCurrency    *string
-	CategoryID    *int64
-	MemberID      int64
-	Note          string
-	ID            int64
-	HouseholdID   int64
+	OccurredAt       time.Time
+	AmountMinor      int64
+	Currency         string
+	AccountID        *int64
+	ToAccountID      *int64
+	ToAmountMinor    *int64
+	ToCurrency       *string
+	CategoryID       *int64
+	MemberID         int64
+	Note             string
+	DebtID           *int64
+	DebtDeltaMinor   *int64
+	Purpose          *string
+	ConfirmStatus    string
+	ConfirmMemberID  *int64
+	ConfirmDecidedAt *time.Time
+	ID               int64
+	HouseholdID      int64
 }
 
 func (q *Queries) UpdateTransactionHeader(ctx context.Context, arg UpdateTransactionHeaderParams) (Transaction, error) {
@@ -1077,6 +1249,12 @@ func (q *Queries) UpdateTransactionHeader(ctx context.Context, arg UpdateTransac
 		arg.CategoryID,
 		arg.MemberID,
 		arg.Note,
+		arg.DebtID,
+		arg.DebtDeltaMinor,
+		arg.Purpose,
+		arg.ConfirmStatus,
+		arg.ConfirmMemberID,
+		arg.ConfirmDecidedAt,
 		arg.ID,
 		arg.HouseholdID,
 	)
@@ -1100,6 +1278,13 @@ func (q *Queries) UpdateTransactionHeader(ctx context.Context, arg UpdateTransac
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DebtID,
+		&i.DebtDeltaMinor,
+		&i.RelatedID,
+		&i.Purpose,
+		&i.ConfirmStatus,
+		&i.ConfirmMemberID,
+		&i.ConfirmDecidedAt,
 	)
 	return i, err
 }

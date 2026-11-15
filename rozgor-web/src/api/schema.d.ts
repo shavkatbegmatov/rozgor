@@ -447,6 +447,34 @@ export interface paths {
          *       qabul qiluvchi hisob yoki uning summasi) — `409 conflict`: mijoz tahrirlangan
          *       formani yangi `clientId` bilan yuborishi kerak.
          *     - `opening` va `adjustment` bu yerda yaratilmaydi (hisob endpointlari orqali).
+         *
+         *     2-bosqichdan:
+         *     - `debt_out` / `debt_in`: `accountId` va `debtId` (ochiq tashqi qarz, valyutasi hisob
+         *       bilan bir xil). Qoldiqqa taʼsirni server oʻzi aniqlaydi: `lent` qarzda `debt_out` —
+         *       yana berildi (+), `debt_in` — qaytarishdi (−); `borrowed` qarzda `debt_in` — yana
+         *       olindi (+), `debt_out` — qaytardik (−).
+         *     - `debt_charge`: `categoryId` va `debtId`, hisobsiz. Xarajat toifasi: `borrowed` qarzda
+         *       nasiyaga xarid (+), `lent` qarzda qarzdan kechish (−). Daromad toifasi: `borrowed`
+         *       qarzda bizdan kechildi (−), `lent` qarzda ustama (+).
+         *     - `debt_opening`: faqat `debtId`, hisobsiz va toifasiz — ilovani ishlatishdan oldingi
+         *       eski qarz yoki doʻkondagi mavjud nasiya. Qoldiqni oshiradi (+), hech bir hisob
+         *       balansiga va xulosaga taʼsir qilmaydi.
+         *     - Tashqi qarz qoldigʻi noldan pastga tusha olmaydi (ortiqcha qaytarish) —
+         *       `422 validation_failed` (`out_of_range`).
+         *     - `internalDebt` (aʼzolar orasidagi qarz): `transfer`da — ikkala hisobning egasi boʻlishi
+         *       va ular turli aʼzo boʻlishi shart; `lend` — qabul qiluvchi joʻnatuvchiga qarzdor
+         *       boʻladi, `repay` — joʻnatuvchining qabul qiluvchi oldidagi qarzi kamayadi. `expense`da
+         *       faqat `lend`: `memberId` (kim uchun toʻlangan) hisob egasidan farqli boʻlishi shart —
+         *       u hisob egasiga qarzdor boʻladi. Juftlik qarzi oʻzi ochiladi. Valyutalari har xil
+         *       oʻtkazmada ishlatib boʻlmaydi.
+         *     - `feeMinor` (faqat `transfer`): komissiya alohida xarajat amali boʻlib yoziladi (toifa
+         *       `fees`, oʻsha hisob), `relatedId` orqali oʻtkazmaga bogʻlanadi va u bilan birga oʻchadi.
+         *     - `purpose` (faqat `transfer`): `household` — roʻzgʻorga, `allowance` — choʻntak puli,
+         *       `gift` — sovgʻa, `other`.
+         *     - Tasdiqlash: oʻtkazmaning qabul qiluvchi hisobi boshqa haqiqiy (virtual boʻlmagan)
+         *       aʼzoniki boʻlsa yoki ichki qarzning ikkinchi tomoni shunday aʼzo boʻlsa, amal
+         *       `confirmStatus: pending` bilan yoziladi va oʻsha aʼzoga botda soʻrov boradi. Balansga
+         *       darhol taʼsir qiladi. Summa, hisob yoki qarz oʻzgartirilsa, holat yana `pending`.
          */
         post: operations["createTransaction"];
         delete?: never;
@@ -484,7 +512,10 @@ export interface paths {
          *     Qoidalar `createTransaction` bilan bir xil. Amal boshqa valyutadagi hisobga
          *     koʻchirilsa, summa oʻz-oʻzidan yangi valyutaga oʻtmaydi: shu soʻrovda `amountMinor`
          *     (oʻtkazmada kerak boʻlsa `toAmountMinor`) ham berilishi shart, aks holda
-         *     `422 currency_mismatch`. Eski va yangi holat audit jurnaliga yoziladi.
+         *     `422 currency_mismatch`. Oʻtkazmaning manba hisobi oʻzgarsa, komissiyasi ham shu hisobga
+         *     koʻchadi; yangi hisob boshqa valyutada boʻlsa — `422 validation_failed`
+         *     (`accountId: fee_currency`): avval komissiya oʻchiriladi. Eski va yangi holat audit
+         *     jurnaliga yoziladi.
          */
         patch: operations["updateTransaction"];
         trace?: never;
@@ -508,6 +539,126 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/transactions/{transactionId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Oʻziga kelgan oʻtkazma yoki qarzni tasdiqlash / rad etish
+         * @description Faqat `confirmMemberId` boʻlgan aʼzo (roli qanday boʻlishidan qatʼi nazar) va faqat
+         *     `pending` holatida. Boshqalar uchun `403`; allaqachon hal qilingan boʻlsa `409 conflict`.
+         *     Rad etish amalni oʻchirmaydi: muallifga bot orqali xabar boradi, u tuzatadi yoki oʻchiradi.
+         */
+        post: operations["confirmTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/counterparties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /** Kontragentlar (qarz oldi-berdisi qilinadigan odam, doʻkon, bank) */
+        get: operations["listCounterparties"];
+        put?: never;
+        /** Kontragent qoʻshish (owner, adult, proxy) */
+        post: operations["createCounterparty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/counterparties/{counterpartyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Kontragentni tahrirlash yoki arxivlash */
+        patch: operations["updateCounterparty"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/debts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Qarzlar va ularning qoldiqlari
+         * @description Tashqi qarzlar ham, aʼzolar orasidagi ichki qarzlar ham. Qoldigʻi nol boʻlgan ichki juftliklar ham qaytadi.
+         */
+        get: operations["listDebts"];
+        put?: never;
+        /**
+         * Tashqi qarz ochish (owner, adult, proxy)
+         * @description `direction`: `lent` — biz berdik (ular qarzdor); `borrowed` — biz oldik (biz qarzdormiz;
+         *     doʻkon nasiyasi va bank krediti ham shu). Kontragent `counterpartyId` bilan tanlanadi yoki
+         *     `counterparty` bilan shu yerda yaratiladi (ikkalasidan aynan biri). `initial` berilsa,
+         *     birinchi harakat ham shu tranzaksiyada yoziladi (`lent` uchun `debt_out`, `borrowed`
+         *     uchun `debt_in`). `planAmountMinor` + `planDay` — oylik toʻlov rejasi: bot har oy
+         *     eslatadi. `dueOn` — qaytarish muddati: bot 3 kun oldin, oʻsha kuni va muddati oʻtgach
+         *     eslatadi. Ichki (aʼzolar orasidagi) qarz bu yerda ochilmaydi — u `createTransaction`dagi
+         *     `internalDebt` orqali oʻzi paydo boʻladi. `clientId` takror yuborilsa (javob yoʻqolib,
+         *     foydalanuvchi qayta bosgan boʻlsa) yangi qarz ochilmaydi: avvalgisi `200` bilan qaytadi.
+         */
+        post: operations["createDebt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/debts/{debtId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                debtId: number;
+            };
+            cookie?: never;
+        };
+        /** Bitta qarz (harakatlari — `listTransactions?debtId=`) */
+        get: operations["getDebt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Qarzni tahrirlash, yopish yoki qayta ochish
+         * @description Faqat tashqi qarz. `closed: true` — faqat qoldiq nol boʻlganda, aks holda
+         *     `422 validation_failed` (`not_settled`): avval qaytarish yoki kechish yoziladi.
+         *     Yopilgan qarzga yangi harakat yozib boʻlmaydi (`422 archived`). `planAmountMinor` va
+         *     `planDay` birga beriladi yoki birga `null` qilinadi.
+         */
+        patch: operations["updateDebt"];
         trace?: never;
     };
 }
@@ -742,11 +893,39 @@ export interface components {
         };
         /**
          * @description expense — xarajat; income — daromad; transfer — hisoblar orasida oʻtkazma (valyuta
-         *     ayirboshlash ham); opening — boshlangʻich qoldiq; adjustment — balansni toʻgʻrilash.
+         *     ayirboshlash ham); opening — boshlangʻich qoldiq; adjustment — balansni toʻgʻrilash;
+         *     debt_out — qarz boʻyicha pul chiqdi (qarz berdik yoki qarzimizni qaytardik);
+         *     debt_in — qarz boʻyicha pul kirdi (qarz oldik yoki bizga qaytarishdi);
+         *     debt_charge — hisobsiz qarz harakati (nasiyaga xarid, qarzdan kechish);
+         *     debt_opening — qarzning boshlangʻich qoldigʻi (ilovadan oldingi eski qarz, pul harakatisiz).
          * @enum {string}
          */
-        TransactionType: "expense" | "income" | "transfer" | "opening" | "adjustment";
+        TransactionType: "expense" | "income" | "transfer" | "opening" | "adjustment" | "debt_out" | "debt_in" | "debt_charge" | "debt_opening";
         Transaction: {
+            /**
+             * Format: int64
+             * @description Bogʻlangan qarz
+             */
+            debtId: number | null;
+            /**
+             * Format: int64
+             * @description Qarz qoldigʻiga taʼsir (ishorali); maʼnosi `Debt.balanceMinor`da
+             */
+            debtDeltaMinor: number | null;
+            /**
+             * Format: int64
+             * @description Bu amal bogʻlangan asosiy amal (komissiya → oʻtkazma)
+             */
+            relatedId: number | null;
+            /** @enum {string|null} */
+            purpose: "household" | "allowance" | "gift" | "other" | null;
+            /** @enum {string} */
+            confirmStatus: "none" | "pending" | "confirmed" | "rejected";
+            /**
+             * Format: int64
+             * @description Tasdiqlashi kerak boʻlgan aʼzo
+             */
+            confirmMemberId: number | null;
             /** Format: int64 */
             id: number;
             type: components["schemas"]["TransactionType"];
@@ -760,9 +939,9 @@ export interface components {
             currency: string;
             /**
              * Format: int64
-             * @description Hisob; oʻtkazmada — qayerdan
+             * @description Hisob; oʻtkazmada — qayerdan; `debt_charge`da `null`
              */
-            accountId: number;
+            accountId: number | null;
             /**
              * Format: int64
              * @description Faqat oʻtkazmada — qayerga
@@ -796,11 +975,34 @@ export interface components {
         };
         TransactionCreate: {
             /** @enum {string} */
-            type: "expense" | "income" | "transfer";
+            type: "expense" | "income" | "transfer" | "debt_out" | "debt_in" | "debt_charge" | "debt_opening";
             /** Format: int64 */
             amountMinor: number;
-            /** Format: int64 */
-            accountId: number;
+            /**
+             * Format: int64
+             * @description `debt_charge`dan boshqa hamma turda majburiy
+             */
+            accountId?: number;
+            /**
+             * Format: int64
+             * @description `debt_out`, `debt_in`, `debt_charge` uchun majburiy
+             */
+            debtId?: number;
+            /**
+             * @description Aʼzolar orasidagi qarz (`transfer` va `expense` uchun)
+             * @enum {string}
+             */
+            internalDebt?: "lend" | "repay";
+            /**
+             * Format: int64
+             * @description Faqat `transfer` — komissiya
+             */
+            feeMinor?: number;
+            /**
+             * @description Faqat `transfer`
+             * @enum {string}
+             */
+            purpose?: "household" | "allowance" | "gift" | "other";
             /** Format: int64 */
             categoryId?: number;
             /** Format: int64 */
@@ -840,6 +1042,22 @@ export interface components {
             /** Format: int64 */
             memberId?: number;
             note?: string;
+            /**
+             * Format: int64
+             * @description Qarz harakatini boshqa tashqi qarzga koʻchirish (`debt_*` turlari)
+             */
+            debtId?: number;
+            /**
+             * @description Ichki qarzga bogʻlash (`lend` / `repay`) yoki bogʻlanishni uzish (`null`). Berilmasa —
+             *     mavjud bogʻlanish saqlanadi va yangi hisob, aʼzo va summaga qarab qayta hisoblanadi.
+             * @enum {string|null}
+             */
+            internalDebt?: "lend" | "repay" | null;
+            /**
+             * @description Faqat `transfer`
+             * @enum {string|null}
+             */
+            purpose?: "household" | "allowance" | "gift" | "other" | null;
         };
         TransactionPage: {
             items: components["schemas"]["Transaction"][];
@@ -875,6 +1093,134 @@ export interface components {
                 /** Format: int64 */
                 incomeMinor: number;
             }[];
+        };
+        Counterparty: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * @description person — odam; shop — doʻkon (nasiya); bank — bank yoki kredit tashkiloti; other — boshqa
+             * @enum {string}
+             */
+            kind: "person" | "shop" | "bank" | "other";
+            phone: string | null;
+            note: string;
+            archived: boolean;
+        };
+        CounterpartyInput: {
+            name?: string;
+            /**
+             * @default person
+             * @enum {string}
+             */
+            kind: "person" | "shop" | "bank" | "other";
+            phone?: string | null;
+            note?: string;
+        };
+        Debt: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description external — tashqi kontragent bilan; internal — xonadonning ikki aʼzosi orasida
+             * @enum {string}
+             */
+            kind: "external" | "internal";
+            /**
+             * @description Faqat tashqi qarzda. lent — biz berganmiz; borrowed — biz olganmiz
+             * @enum {string|null}
+             */
+            direction: "lent" | "borrowed" | null;
+            /** Format: int64 */
+            counterpartyId: number | null;
+            /**
+             * Format: int64
+             * @description Tashqi qarzda bizning tomondan masʼul aʼzo
+             */
+            memberId: number | null;
+            /**
+             * Format: int64
+             * @description Ichki qarz juftligi (A)
+             */
+            memberAId: number | null;
+            /**
+             * Format: int64
+             * @description Ichki qarz juftligi (B)
+             */
+            memberBId: number | null;
+            currency: string;
+            title: string;
+            /** Format: date */
+            openedOn: string;
+            /** Format: date */
+            dueOn: string | null;
+            /**
+             * Format: int64
+             * @description Oylik toʻlov
+             */
+            planAmountMinor: number | null;
+            /** @description Oyning toʻlov kuni */
+            planDay: number | null;
+            /**
+             * Format: int64
+             * @description Qoldiq — ikki tomon uchun ham bitta raqam. Tashqi qarzda: hali qaytarilmagan summa
+             *     (`lent` — bizga qarzdor, `borrowed` — biz qarzdormiz), manfiy boʻlmaydi. Ichki
+             *     qarzda: musbat — B aʼzo A ga qarzdor, manfiy — A aʼzo B ga qarzdor.
+             */
+            balanceMinor: number;
+            closed: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        DebtCreate: {
+            /** @enum {string} */
+            direction: "lent" | "borrowed";
+            /** Format: int64 */
+            counterpartyId?: number;
+            counterparty?: components["schemas"]["CounterpartyInput"];
+            /**
+             * Format: int64
+             * @description Masʼul aʼzo; berilmasa — soʻrov yuborgan aʼzo
+             */
+            memberId?: number;
+            /** @description Berilmasa — `initial.accountId` hisobining valyutasi, u ham boʻlmasa xonadonning asosiy valyutasi */
+            currency?: string;
+            title?: string;
+            /** Format: date */
+            openedOn?: string;
+            /** Format: date */
+            dueOn?: string;
+            /** Format: int64 */
+            planAmountMinor?: number;
+            planDay?: number;
+            /**
+             * Format: uuid
+             * @description Mijoz yaratgan kalit; takroriy yuborishdan himoya (muallif doirasida noyob)
+             */
+            clientId?: string;
+            initial?: {
+                /** Format: int64 */
+                amountMinor: number;
+                /**
+                 * Format: int64
+                 * @description Berilsa — pul shu hisobdan chiqadi yoki unga tushadi (`debt_out` / `debt_in`).
+                 *     Berilmasa — eski qarz: pul harakatisiz boshlangʻich qoldiq (`debt_opening`).
+                 */
+                accountId?: number;
+                /** Format: date-time */
+                occurredAt?: string;
+                note?: string;
+            };
+        };
+        DebtUpdate: {
+            title?: string;
+            /** Format: int64 */
+            memberId?: number;
+            /** Format: date */
+            dueOn?: string | null;
+            /** Format: int64 */
+            planAmountMinor?: number | null;
+            planDay?: number | null;
+            closed?: boolean;
         };
     };
     responses: {
@@ -1671,6 +2017,14 @@ export interface operations {
                 /** @description Toifa va uning ichki toifalari */
                 categoryId?: number;
                 memberId?: number;
+                /** @description Shu qarzning harakatlari */
+                debtId?: number;
+                /** @description Faqat mening tasdigʻimni kutayotganlar */
+                awaitingMe?: boolean;
+                /** @description Faqat men kiritgan va rad etilgan amallar */
+                rejectedMine?: boolean;
+                /** @description Shu amalga bogʻlangan amallar (masalan oʻtkazmaning komissiyasi) */
+                relatedId?: number;
                 /** @description Izoh ichidan qidirish */
                 q?: string;
                 limit?: number;
@@ -1841,6 +2195,258 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Summary"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    confirmTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                transactionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    accept: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilangan amal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listCounterparties: {
+        parameters: {
+            query?: {
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK (nom boʻyicha) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Counterparty"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createCounterparty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CounterpartyInput"];
+            };
+        };
+        responses: {
+            /** @description Qoʻshildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Counterparty"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    updateCounterparty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                counterpartyId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CounterpartyInput"] & {
+                    archived?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Counterparty"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listDebts: {
+        parameters: {
+            query?: {
+                state?: "open" | "closed" | "all";
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Debt"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createDebt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DebtCreate"];
+            };
+        };
+        responses: {
+            /** @description Shu `clientId` bilan qarz allaqachon ochilgan — oʻsha qaytdi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Debt"];
+                };
+            };
+            /** @description Qarz ochildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Debt"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getDebt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                debtId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Debt"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateDebt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                debtId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DebtUpdate"];
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Debt"];
                 };
             };
             401: components["responses"]["Error"];

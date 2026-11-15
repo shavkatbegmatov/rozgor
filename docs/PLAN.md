@@ -103,8 +103,8 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 | # | Bosqich | Tayyor mezoni | Holat |
 |---|---|---|---|
 | 0 | Poydevor: repo, sxema, OpenAPI, CI/CD, Telegram orqali kirish | VPS'da boʻsh ilova ochiladi, RAM oʻlchangan | kod `master`da, CI yashil (lokalda 17 MB); VPS deployi kutilmoqda |
-| 1 | MVP: xonadon, aʼzolar, hisoblar, kirim/chiqim/oʻtkazma, bot orqali kiritish, tarix | Oila bir hafta real ishlatadi | kod tayyor va review'dan oʻtgan (`bosqich-1-mvp`); real sinov uchun deploy va bot tokeni kerak |
-| 2 | Oldi-berdi va qarzlar, tasdiqlash, eslatmalar | Qarz balansi ikki tomonda bir xil | — |
+| 1 | MVP: xonadon, aʼzolar, hisoblar, kirim/chiqim/oʻtkazma, bot orqali kiritish, tarix | Oila bir hafta real ishlatadi | `master`da, CI yashil; real sinov uchun deploy va bot tokeni kerak |
+| 2 | Oldi-berdi va qarzlar, tasdiqlash, eslatmalar | Qarz balansi ikki tomonda bir xil | kod tayyor va review'dan oʻtgan (`bosqich-2-qarzlar`, PR ochiq) |
 | 3 | Kommunal va takrorlanuvchi toʻlovlar | Bir oylik toʻlov sikli botda oʻtadi | — |
 | 4 | Byudjet, maqsadlar, tahlil, valyuta, eksport | Oylik hisobot guruhga keladi | — |
 | 5 | Oila doirasi: jamgʻarma, tadbirlar, toʻyona, gap, vakil | Uch xonadon birga hisob-kitob qiladi | — |

@@ -32,6 +32,23 @@ export type TransactionCreate = Schemas['TransactionCreate'];
 export type TransactionUpdate = Schemas['TransactionUpdate'];
 export type TransactionPage = Schemas['TransactionPage'];
 export type Summary = Schemas['Summary'];
+export type Counterparty = Schemas['Counterparty'];
+export type CounterpartyInput = Schemas['CounterpartyInput'];
+export type CounterpartyKind = Counterparty['kind'];
+/**
+ * updateCounterparty body. `kind` comes out required (CounterpartyInput gives it a default, meant
+ * for creation), so edits always send the current kind — which also keeps a server that applies the
+ * default from resetting it.
+ */
+export type CounterpartyPatch = NonNullable<operations['updateCounterparty']['requestBody']>['content']['application/json'];
+export type Debt = Schemas['Debt'];
+export type DebtCreate = Schemas['DebtCreate'];
+export type DebtUpdate = Schemas['DebtUpdate'];
+export type DebtDirection = DebtCreate['direction'];
+export type ConfirmStatus = Transaction['confirmStatus'];
+export type TransferPurpose = NonNullable<TransactionCreate['purpose']>;
+export type InternalDebtMode = NonNullable<TransactionCreate['internalDebt']>;
+export type DebtListState = NonNullable<NonNullable<operations['listDebts']['parameters']['query']>['state']>;
 
 export type TransactionListQuery = NonNullable<operations['listTransactions']['parameters']['query']>;
 export type CreateInviteBody = NonNullable<operations['createInvite']['requestBody']>['content']['application/json'];

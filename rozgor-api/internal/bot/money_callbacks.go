@@ -28,6 +28,13 @@ import (
 //	"td:<household>:<tx>"            ask to delete
 //	"ty:<household>:<tx>"            delete (confirmed)
 //	"tx:<household>:<tx>"            multiply the amount by 1000
+//	"ca:<household>:<tx>:<version>"  confirm a transaction (confirm_request)
+//	"cr:<household>:<tx>:<version>"  reject it
+//
+// <version> is the transaction's updated_at in Unix microseconds when the
+// buttons were drawn (16 digits until the year 2286), so a confirm button is
+// at most 3+19+1+19+1+16 = 59 bytes; a larger value is rejected as malformed
+// by the 64-byte bound.
 //
 // The data is untrusted: it is parsed strictly, and every id in it is
 // resolved by the ledger as the pressing user, so a crafted household or
@@ -42,6 +49,8 @@ const (
 	cbDelete     = "td"
 	cbConfirmDel = "ty"
 	cbMultiply   = "tx"
+	cbAccept     = "ca"
+	cbReject     = "cr"
 
 	categoriesPerPage = 10
 	maxPage           = 99
@@ -51,6 +60,7 @@ const (
 var fieldCount = map[string]int{
 	cbHousehold: 2, cbView: 2, cbCategories: 3, cbSetCat: 3, cbAccounts: 2,
 	cbSetAcc: 3, cbDelete: 2, cbConfirmDel: 2, cbMultiply: 2,
+	cbAccept: 3, cbReject: 3,
 }
 
 func cbData(op string, fields ...int64) string {
@@ -152,7 +162,11 @@ func (c *Money) Callback(ctx context.Context, cb Callback) (res callbackResult, 
 		res, err = c.chooseHousehold(ctx, u, a, cb, locale)
 		return res, true, err
 	}
-	res, err = c.txAction(ctx, u, a, locale)
+	if a.op == cbAccept || a.op == cbReject {
+		res, err = c.confirmAction(ctx, u, a, locale)
+	} else {
+		res, err = c.txAction(ctx, u, a, locale)
+	}
 	if err != nil {
 		text, known := ledgerErrorText(locale, err)
 		res = callbackResult{Toast: text}
@@ -251,7 +265,7 @@ func (c *Money) txAction(ctx context.Context, u BotUser, a action, locale string
 			return callbackResult{}, err
 		}
 		options := usableAccounts(accs, m.MemberID, tx.Currency)
-		if len(options) == 0 || (len(options) == 1 && options[0].ID == tx.AccountID) {
+		if len(options) == 0 || (len(options) == 1 && options[0].ID == tx.Account()) {
 			return callbackResult{Toast: T(locale, msgNoOtherAccount, currencyLabel(locale, tx.Currency))}, nil
 		}
 		v := accountPicker(locale, a.hh, tx, options)
@@ -357,7 +371,7 @@ func (c *Money) names(ctx context.Context, userID, hh int64, tx ledger.Transacti
 			out.cat = cc.Name
 		}
 	}
-	if a := accountByID(accs, tx.AccountID); a != nil {
+	if a := accountByID(accs, tx.Account()); a != nil {
 		out.acc = accountName(*a)
 	}
 	return out, nil
@@ -384,7 +398,7 @@ func (c *Money) view(ctx context.Context, u BotUser, hh int64, tx ledger.Transac
 			catName, fallback = cc.Name, isCatchAll(*cc)
 		}
 	}
-	if a := accountByID(accs, tx.AccountID); a != nil {
+	if a := accountByID(accs, tx.Account()); a != nil {
 		accName = accountName(*a)
 	}
 	loc := location(m.Timezone)
@@ -442,7 +456,7 @@ func accountPicker(locale string, hh int64, tx ledger.Transaction, accs []ledger
 	var rows [][]models.InlineKeyboardButton
 	for _, a := range accs {
 		label := accountName(a)
-		if a.ID == tx.AccountID {
+		if a.ID == tx.Account() {
 			label = "✅ " + label
 		}
 		rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: cbData(cbSetAcc, hh, tx.ID, a.ID)}})

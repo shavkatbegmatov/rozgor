@@ -63,7 +63,7 @@ func (c *Money) balance(ctx context.Context, u BotUser, m Membership, locale str
 	if err != nil {
 		return reply{}, err
 	}
-	var own, shared []string
+	var own, shared []string // every account; fitLines decides how many show
 	totals := map[string]int64{}
 	for _, a := range usableAccounts(accs, m.MemberID, "") {
 		line := T(locale, msgAccountLine, esc(accountName(a)), esc(money(locale, a.BalanceMinor, a.Currency)))
@@ -74,29 +74,32 @@ func (c *Money) balance(ctx context.Context, u BotUser, m Membership, locale str
 		}
 		totals[a.Currency] += a.BalanceMinor
 	}
-	lines := []string{T(locale, msgBalanceTitle, esc(m.HouseholdName))}
+	title := T(locale, msgBalanceTitle, esc(m.HouseholdName))
 	if len(own) == 0 && len(shared) == 0 {
-		lines = append(lines, "", T(locale, msgNoAccounts))
-		return reply{Text: strings.Join(lines, "\n"), HTML: true, Markup: appButton(locale, c.AppURL)}, nil
+		return reply{Text: title + "\n\n" + T(locale, msgNoAccounts), HTML: true, Markup: appButton(locale, c.AppURL)}, nil
 	}
-	if len(own) > 0 {
-		lines = append(lines, "", T(locale, msgOwnAccounts))
-		lines = append(lines, own...)
-	}
-	if len(shared) > 0 {
-		lines = append(lines, "", T(locale, msgSharedAccounts))
-		lines = append(lines, shared...)
-	}
-	lines = append(lines, "", T(locale, msgTotals))
 	curs := make([]string, 0, len(totals))
 	for cur := range totals {
 		curs = append(curs, cur)
 	}
 	slices.SortFunc(curs, currencyOrder(m.BaseCurrency))
-	for _, cur := range curs {
-		lines = append(lines, T(locale, msgTotalLine, esc(money(locale, totals[cur], cur))))
-	}
-	return reply{Text: strings.Join(lines, "\n"), HTML: true}, nil
+	text := fitLines(max(len(own), len(shared)), func(k int) []string {
+		lines := []string{title}
+		if len(own) > 0 {
+			lines = append(lines, "", T(locale, msgOwnAccounts))
+			lines = appendCapped(lines, locale, own, k)
+		}
+		if len(shared) > 0 {
+			lines = append(lines, "", T(locale, msgSharedAccounts))
+			lines = appendCapped(lines, locale, shared, k)
+		}
+		lines = append(lines, "", T(locale, msgTotals))
+		for _, cur := range curs {
+			lines = append(lines, T(locale, msgTotalLine, esc(money(locale, totals[cur], cur))))
+		}
+		return lines
+	})
+	return reply{Text: text, HTML: true}, nil
 }
 
 // amountsLine joins per-currency amounts: "175 000 soʻm · 20 USD".
@@ -132,7 +135,12 @@ func totalsLines(locale string, totals []ledger.CurrencyTotal, base string) []st
 }
 
 // today: the household's expenses and income of today (in its time zone),
-// in the order they happened, and the totals per currency.
+// in the order they happened, and the totals per currency. A debt_charge
+// (purchase on credit, write-off) is an expense or income under its category
+// and is listed with them, marked with its counterparty; debt_out, debt_in
+// and debt_opening move no expense or income and are listed apart. The
+// totals come from the summary, which counts exactly the listed entries.
+// Transfers, openings and adjustments are not listed.
 func (c *Money) today(ctx context.Context, u BotUser, m Membership, locale string) (reply, error) {
 	now := c.now().In(location(m.Timezone))
 	from, to := dayBounds(now)
@@ -148,47 +156,141 @@ func (c *Money) today(ctx context.Context, u BotUser, m Membership, locale strin
 	if err != nil {
 		return reply{}, err
 	}
-	var entries []ledger.Transaction
+	var entries, moves []ledger.Transaction
 	for _, t := range page.Items {
-		if t.Type == ledger.TypeExpense || t.Type == ledger.TypeIncome {
+		switch t.Type {
+		case ledger.TypeExpense, ledger.TypeIncome, ledger.TypeDebtCharge:
 			entries = append(entries, t)
+		case ledger.TypeDebtOut, ledger.TypeDebtIn, ledger.TypeDebtOpening:
+			moves = append(moves, t)
 		}
 	}
 	slices.Reverse(entries) // oldest first
+	slices.Reverse(moves)
 	lines := []string{T(locale, msgTodayTitle, dateLabel(locale, now, now), esc(m.HouseholdName))}
-	if len(entries) == 0 {
+	if len(entries) == 0 && len(moves) == 0 {
 		lines = append(lines, "", T(locale, msgTodayEmpty))
 		return reply{Text: strings.Join(lines, "\n"), HTML: true}, nil
 	}
-	lines = append(lines, "")
-	for i, t := range entries {
-		if i == todayMaxLines {
-			more := strconv.Itoa(len(entries) - todayMaxLines)
-			if page.NextCursor != nil {
-				more += "+"
-			}
-			lines = append(lines, T(locale, msgMoreEntries, more))
-			break
+	var debts map[int64]debtRef
+	if len(moves) > 0 || slices.ContainsFunc(entries, func(t ledger.Transaction) bool { return t.DebtID != nil }) {
+		if debts, err = c.debtRefs(ctx, u.ID, m.HouseholdID); err != nil {
+			return reply{}, err
+		}
+	}
+	more := func(n int) string {
+		s := strconv.Itoa(n)
+		if page.NextCursor != nil {
+			s += "+"
+		}
+		return T(locale, msgMoreEntries, s)
+	}
+	capped := func(lines, entries []string, k int) []string {
+		if len(entries) <= k {
+			return append(lines, entries...)
+		}
+		return append(append(lines, entries[:k]...), more(len(entries)-k))
+	}
+	// Each line is rendered once; fitLines only chooses how many show.
+	entryLines := make([]string, 0, len(entries))
+	for _, t := range entries {
+		var cat *ledger.Category
+		if t.CategoryID != nil {
+			cat = categoryByID(cats, *t.CategoryID)
 		}
 		key := msgEntryExpense
-		if t.Type == ledger.TypeIncome {
+		if t.Type == ledger.TypeIncome || (t.Type == ledger.TypeDebtCharge && cat != nil && cat.Kind == ledger.TypeIncome) {
 			key = msgEntryIncome
 		}
 		catName := ""
-		if t.CategoryID != nil {
-			if cc := categoryByID(cats, *t.CategoryID); cc != nil {
-				catName = cc.Name
-			}
+		if cat != nil {
+			catName = cat.Name
 		}
 		line := T(locale, key, esc(money(locale, t.AmountMinor, t.Currency)), esc(catName))
+		if t.Type == ledger.TypeDebtCharge && t.DebtID != nil {
+			line += " · " + T(locale, msgDebtChargeSuffix, esc(debts[*t.DebtID].name))
+		}
 		if t.Note != "" {
 			line += " · " + esc(clip(t.Note, reportNoteRune))
 		}
-		lines = append(lines, line)
+		entryLines = append(entryLines, line)
 	}
-	lines = append(lines, "")
-	lines = append(lines, totalsLines(locale, sum.Totals, m.BaseCurrency)...)
-	return reply{Text: strings.Join(lines, "\n"), HTML: true}, nil
+	moveLines := make([]string, 0, len(moves))
+	for _, t := range moves {
+		d := debtRef{}
+		if t.DebtID != nil {
+			d = debts[*t.DebtID]
+		}
+		line := T(locale, msgTodayDebtLine, esc(money(locale, t.AmountMinor, t.Currency)), debtMoveName(locale, t.Type, d.direction), esc(d.name))
+		if t.Note != "" {
+			line += " · " + esc(clip(t.Note, reportNoteRune))
+		}
+		moveLines = append(moveLines, line)
+	}
+	head := lines
+	text := fitLines(todayMaxLines, func(k int) []string {
+		lines := slices.Clone(head)
+		if len(entryLines) > 0 {
+			lines = append(lines, "")
+			lines = capped(lines, entryLines, k)
+			lines = append(lines, "")
+			lines = append(lines, totalsLines(locale, sum.Totals, m.BaseCurrency)...)
+		}
+		if len(moveLines) > 0 {
+			lines = append(lines, "", T(locale, msgTodayDebtsTitle))
+			lines = capped(lines, moveLines, k)
+		}
+		return lines
+	})
+	return reply{Text: text, HTML: true}, nil
+}
+
+// debtRef is what a history line needs of an external debt.
+type debtRef struct{ name, direction string }
+
+// debtRefs maps the household's external debts (open or closed) to their
+// counterparty (and title) and direction.
+func (c *Money) debtRefs(ctx context.Context, userID, householdID int64) (map[int64]debtRef, error) {
+	ds, err := c.Ledger.ListDebts(ctx, userID, householdID, ledger.DebtStateAll)
+	if err != nil {
+		return nil, err
+	}
+	cps, err := c.Ledger.ListCounterparties(ctx, userID, householdID, true)
+	if err != nil {
+		return nil, err
+	}
+	names := map[int64]string{}
+	for _, cp := range cps {
+		names[cp.ID] = cp.Name
+	}
+	out := map[int64]debtRef{}
+	for _, d := range ds {
+		if d.Kind != ledger.DebtExternal || d.CounterpartyID == nil || d.Direction == nil {
+			continue
+		}
+		name := names[*d.CounterpartyID]
+		if d.Title != "" {
+			name += " (" + d.Title + ")"
+		}
+		out[d.ID] = debtRef{name: name, direction: *d.Direction}
+	}
+	return out, nil
+}
+
+// debtMoveName says what a debt movement was, from the household's side.
+func debtMoveName(locale, typ, direction string) string {
+	borrowed := direction == ledger.DebtBorrowed
+	switch {
+	case typ == ledger.TypeDebtOpening:
+		return T(locale, msgDebtOpened)
+	case typ == ledger.TypeDebtOut && borrowed:
+		return T(locale, msgDebtRepaidByUs)
+	case typ == ledger.TypeDebtOut:
+		return T(locale, msgDebtLent)
+	case borrowed:
+		return T(locale, msgDebtBorrowed)
+	}
+	return T(locale, msgDebtRepaidToUs)
 }
 
 // percent is part/whole rounded to a whole percent. A ratio for display, not
@@ -254,5 +356,6 @@ func (c *Money) month(ctx context.Context, u BotUser, m Membership, locale strin
 				esc(money(locale, ct.AmountMinor, cur)), percent(ct.AmountMinor, expense[cur])))
 		}
 	}
-	return reply{Text: strings.Join(lines, "\n"), HTML: true}, nil
+	// Bounded per currency; many currencies are still kept within one message.
+	return reply{Text: capText(strings.Join(lines, "\n")), HTML: true}, nil
 }

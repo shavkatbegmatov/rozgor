@@ -1,4 +1,4 @@
-import type { Transaction } from '../../api/types';
+import type { CategoryKind, Transaction } from '../../api/types';
 import { dayKey } from '../../lib/dates';
 import { toMinor } from '../../lib/money';
 
@@ -21,8 +21,14 @@ function add(map: Map<string, bigint>, currency: string, amount: number) {
 /**
  * Groups transactions (already sorted newest first by the server) by local day in the household
  * zone, keeping order. Day totals are summed per currency; currencies are never added together.
+ * Debt movements are not spending, except `debt_charge`, which counts under its category's kind
+ * (`kindOf` resolves it; without one it is left out).
  */
-export function groupByDay(items: readonly Transaction[], timezone: string): DayGroup[] {
+export function groupByDay(
+  items: readonly Transaction[],
+  timezone: string,
+  kindOf: (categoryId: number | null) => CategoryKind | undefined = () => undefined,
+): DayGroup[] {
   const groups: DayGroup[] = [];
   let current: DayGroup | null = null;
   for (const tx of items) {
@@ -32,8 +38,9 @@ export function groupByDay(items: readonly Transaction[], timezone: string): Day
       groups.push(current);
     }
     current.items.push(tx);
-    if (tx.type === 'expense') add(current.totals.expense, tx.currency, tx.amountMinor);
-    else if (tx.type === 'income') add(current.totals.income, tx.currency, tx.amountMinor);
+    const kind = tx.type === 'expense' || tx.type === 'income' ? tx.type : tx.type === 'debt_charge' ? kindOf(tx.categoryId) : undefined;
+    if (kind === 'expense') add(current.totals.expense, tx.currency, tx.amountMinor);
+    else if (kind === 'income') add(current.totals.income, tx.currency, tx.amountMinor);
   }
   return groups;
 }

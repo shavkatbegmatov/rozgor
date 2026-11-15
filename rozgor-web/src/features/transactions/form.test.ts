@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { Account, Category, Transaction } from '../../api/types';
-import { buildCreateBody, buildUpdateBody, currencyMoved, stateFromTransaction, toCurrencyMoved, validateTxForm, type TxContext, type TxFormState } from './form';
+import { makeDebt } from '../../test/fixtures';
+import {
+  buildCreateBody,
+  buildUpdateBody,
+  currencyMoved,
+  expenseLoanOffered,
+  loanOffered,
+  purposeOffered,
+  linkedLoan,
+  loanOutcome,
+  stateFromTransaction,
+  stateFromTransactionWithMeaning,
+  toCurrencyMoved,
+  validateTxForm,
+  type TxContext,
+  type TxFormState,
+} from './form';
 
 const account = (id: number, currency: string, extra: Partial<Account> = {}): Account => ({
   id,
@@ -145,6 +161,12 @@ describe('transaction form — editing', () => {
     createdBy: 7,
     createdAt: '2026-11-14T18:30:00Z',
     updatedAt: '2026-11-14T18:30:00Z',
+    debtId: null,
+    debtDeltaMinor: null,
+    relatedId: null,
+    purpose: null,
+    confirmStatus: 'none',
+    confirmMemberId: null,
   };
 
   it('prefills from the transaction in the household zone', () => {
@@ -192,5 +214,221 @@ describe('transaction form — editing', () => {
     expect(toCurrencyMoved(t, { ...state, toAccountId: 3 }, ctx)).toBe(true);
     expect(buildUpdateBody(t, { ...state, toAccountId: 3, toAmount: '' }, ctx).errors).toEqual({ toAmount: 'required' });
     expect(buildUpdateBody(t, { ...state, toAccountId: 3, toAmount: '7,90' }, ctx).body).toEqual({ toAccountId: 3, toAmountMinor: 790 });
+  });
+});
+
+describe('transaction form — between family members (2-bosqich)', () => {
+  // Accounts: 1, 2 owned by member 1; 5 owned by member 2; 6 shared; 7 member 2 in USD.
+  const family: TxContext = {
+    ...ctx,
+    accounts: [account(1, 'UZS'), account(2, 'UZS'), account(5, 'UZS', { ownerMemberId: 2 }), account(6, 'UZS', { ownerMemberId: null }), account(7, 'USD', { ownerMemberId: 2 })],
+  };
+  const transfer: TxFormState = { ...base, type: 'transfer', categoryId: null, accountId: 1, toAccountId: 5, memberId: 1 };
+
+  it('offers the purpose question only between two different members', () => {
+    expect(purposeOffered(transfer, family)).toBe(true);
+    expect(purposeOffered({ ...transfer, toAccountId: 2 }, family)).toBe(false); // same owner
+    expect(purposeOffered({ ...transfer, toAccountId: 6 }, family)).toBe(false); // shared account
+    expect(purposeOffered({ ...transfer, type: 'expense' }, family)).toBe(false);
+  });
+
+  it('loans need one currency on both sides', () => {
+    expect(loanOffered(transfer, family)).toBe(true);
+    expect(purposeOffered({ ...transfer, toAccountId: 7 }, family)).toBe(true);
+    expect(loanOffered({ ...transfer, toAccountId: 7 }, family)).toBe(false);
+  });
+
+  it('sends a purpose, or internalDebt for lend / repay', () => {
+    expect(buildCreateBody({ ...transfer, purpose: 'allowance' }, family, 'u').body).toMatchObject({ purpose: 'allowance' });
+    const lend = buildCreateBody({ ...transfer, purpose: 'lend' }, family, 'u').body!;
+    expect(lend).toMatchObject({ internalDebt: 'lend' });
+    expect(lend).not.toHaveProperty('purpose');
+    expect(buildCreateBody({ ...transfer, purpose: 'repay' }, family, 'u').body).toMatchObject({ internalDebt: 'repay' });
+    expect(buildCreateBody(transfer, family, 'u').body).not.toHaveProperty('purpose');
+  });
+
+  it('drops a choice that no longer applies after the accounts changed', () => {
+    const stale = buildCreateBody({ ...transfer, toAccountId: 2, purpose: 'gift' }, family, 'u').body!;
+    expect(stale).not.toHaveProperty('purpose');
+    expect(stale).not.toHaveProperty('internalDebt');
+    const crossCurrency = buildCreateBody({ ...transfer, toAccountId: 7, toAmount: '10', purpose: 'lend' }, family, 'u').body!;
+    expect(crossCurrency).not.toHaveProperty('internalDebt');
+  });
+
+  it('an optional fee in the source currency', () => {
+    expect(buildCreateBody({ ...transfer, fee: '5 000' }, family, 'u').body).toMatchObject({ feeMinor: 500_000 });
+    expect(buildCreateBody({ ...transfer, fee: '' }, family, 'u').body).not.toHaveProperty('feeMinor');
+    expect(validateTxForm({ ...transfer, fee: '0' }, family).errors).toEqual({ fee: 'positive' });
+    expect(validateTxForm({ ...transfer, fee: 'abc' }, family).errors).toEqual({ fee: 'invalid' });
+    // Not on expenses.
+    expect(buildCreateBody({ ...base, fee: '5 000' }, family, 'u').body).not.toHaveProperty('feeMinor');
+  });
+
+  it('"bu qarz" on an expense paid for another member than the account owner', () => {
+    const forOther: TxFormState = { ...base, accountId: 1, memberId: 2, expenseLoan: true };
+    expect(expenseLoanOffered(forOther, family)).toBe(true);
+    expect(buildCreateBody(forOther, family, 'u').body).toMatchObject({ type: 'expense', memberId: 2, internalDebt: 'lend' });
+    expect(expenseLoanOffered({ ...forOther, memberId: 1 }, family)).toBe(false); // own expense
+    expect(expenseLoanOffered({ ...forOther, accountId: 6 }, family)).toBe(false); // shared account has no owner
+    expect(buildCreateBody({ ...forOther, memberId: 1 }, family, 'u').body).not.toHaveProperty('internalDebt');
+    expect(buildCreateBody({ ...forOther, expenseLoan: false }, family, 'u').body).not.toHaveProperty('internalDebt');
+  });
+});
+
+describe('transaction form — editing debt movements', () => {
+  const debtCtx: TxContext = { ...ctx, categories: [...ctx.categories, category(20, 'income', { systemKey: 'debt_forgiven' })] };
+  const movement = (patch: Partial<Transaction>): Transaction => ({
+    id: 90,
+    type: 'debt_in',
+    occurredAt: '2026-11-14T07:00:00Z',
+    amountMinor: 5_000_000,
+    currency: 'UZS',
+    accountId: 1,
+    toAccountId: null,
+    toAmountMinor: null,
+    toCurrency: null,
+    categoryId: null,
+    memberId: 7,
+    note: '',
+    source: 'app',
+    createdBy: 7,
+    createdAt: '2026-11-14T07:00:00Z',
+    updatedAt: '2026-11-14T07:00:00Z',
+    debtId: 3,
+    debtDeltaMinor: -5_000_000,
+    relatedId: null,
+    purpose: null,
+    confirmStatus: 'none',
+    confirmMemberId: null,
+    ...patch,
+  });
+
+  it('debt_in / debt_out: account in the debt currency, no category', () => {
+    const tx = movement({});
+    const state = stateFromTransaction(tx, 'Asia/Tashkent');
+    expect(buildUpdateBody(tx, { ...state, amount: '60 000', accountId: 2 }, debtCtx).body).toEqual({ amountMinor: 6_000_000, accountId: 2 });
+    expect(validateTxForm({ ...state, accountId: 3 }, debtCtx, tx).errors).toEqual({ account: 'currency' });
+  });
+
+  it('debt_charge: no account, category of the recorded kind', () => {
+    const tx = movement({ type: 'debt_charge', accountId: null, categoryId: 20 });
+    const state = stateFromTransaction(tx, 'Asia/Tashkent');
+    expect(validateTxForm(state, debtCtx, tx).errors).toEqual({});
+    expect(validateTxForm({ ...state, categoryId: 10 }, debtCtx, tx).errors).toEqual({ category: 'kind_mismatch' });
+    expect(buildUpdateBody(tx, { ...state, amount: '40 000' }, debtCtx).body).toEqual({ amountMinor: 4_000_000 });
+  });
+});
+
+describe('transaction form — editing what a transfer means', () => {
+  // Accounts: 1, 2 owned by member 1; 5 owned by member 2; 7 member 2 in USD.
+  const family: TxContext = {
+    ...ctx,
+    accounts: [account(1, 'UZS'), account(2, 'UZS'), account(5, 'UZS', { ownerMemberId: 2 }), account(7, 'USD', { ownerMemberId: 2 })],
+  };
+  const tx = (patch: Partial<Transaction>): Transaction => ({
+    id: 91,
+    type: 'transfer',
+    occurredAt: '2026-11-14T07:00:00Z',
+    amountMinor: 10_000_000,
+    currency: 'UZS',
+    accountId: 1,
+    toAccountId: 5,
+    toAmountMinor: 10_000_000,
+    toCurrency: 'UZS',
+    categoryId: null,
+    memberId: 1,
+    note: '',
+    source: 'app',
+    createdBy: 1,
+    createdAt: '2026-11-14T07:00:00Z',
+    updatedAt: '2026-11-14T07:00:00Z',
+    debtId: null,
+    debtDeltaMinor: null,
+    relatedId: null,
+    purpose: null,
+    confirmStatus: 'none',
+    confirmMemberId: null,
+    ...patch,
+  });
+  const edit = (original: Transaction, loan: 'lend' | 'repay' | null, patch: Partial<TxFormState>) =>
+    buildUpdateBody(original, { ...stateFromTransactionWithMeaning(original, 'Asia/Tashkent', loan), ...patch }, family, loan).body;
+
+  it('nothing changed: nothing is sent', () => {
+    expect(edit(tx({ purpose: 'household' }), null, {})).toEqual({});
+    expect(edit(tx({ debtId: 3, debtDeltaMinor: 10_000_000 }), 'lend', {})).toEqual({});
+  });
+
+  it('a new purpose is sent alone; clearing it sends null', () => {
+    expect(edit(tx({ purpose: 'household' }), null, { purpose: 'gift' })).toEqual({ purpose: 'gift' });
+    expect(edit(tx({ purpose: 'household' }), null, { purpose: null })).toEqual({ purpose: null });
+  });
+
+  it('linking to a loan sends internalDebt (and clears an old purpose); unlinking sends null', () => {
+    expect(edit(tx({}), null, { purpose: 'lend' })).toEqual({ internalDebt: 'lend' });
+    expect(edit(tx({ purpose: 'household' }), null, { purpose: 'repay' })).toEqual({ internalDebt: 'repay', purpose: null });
+    const linked = tx({ debtId: 3, debtDeltaMinor: 10_000_000 });
+    expect(edit(linked, 'lend', { purpose: null })).toEqual({ internalDebt: null });
+    expect(edit(linked, 'lend', { purpose: 'allowance' })).toEqual({ internalDebt: null, purpose: 'allowance' });
+    expect(edit(linked, 'lend', { purpose: 'repay' })).toEqual({ internalDebt: 'repay' });
+  });
+
+  it('a loan link that is no longer possible is unlinked; a purpose that is no longer asked is kept', () => {
+    const linked = tx({ debtId: 3, debtDeltaMinor: 10_000_000 });
+    // Now to the sender's own account: no loan between members possible.
+    expect(edit(linked, 'lend', { toAccountId: 2 })).toEqual({ toAccountId: 2, internalDebt: null });
+    // Cross-currency: no loan either.
+    expect(edit(linked, 'lend', { toAccountId: 7, toAmount: '10' })).toEqual({ toAccountId: 7, toAmountMinor: 1000, internalDebt: null });
+    expect(edit(tx({ purpose: 'household' }), null, { toAccountId: 2 })).toEqual({ toAccountId: 2 });
+  });
+
+  it('an expense: "bu qarz" can be switched on or off', () => {
+    const expense = tx({ type: 'expense', toAccountId: null, toAmountMinor: null, toCurrency: null, categoryId: 10, memberId: 2 });
+    expect(edit(expense, null, { expenseLoan: true })).toEqual({ internalDebt: 'lend' });
+    expect(edit({ ...expense, debtId: 4, debtDeltaMinor: 10_000_000 }, 'lend', { expenseLoan: false })).toEqual({ internalDebt: null });
+    // Now for the owner themself: the loan cannot stay.
+    expect(edit({ ...expense, debtId: 4, debtDeltaMinor: 10_000_000 }, 'lend', { memberId: 1 })).toEqual({ memberId: 1, internalDebt: null });
+  });
+
+  it('a linked transfer is "linked", never guessed as lend or repay', () => {
+    const pair = { kind: 'internal' as const };
+    // Whatever the pair balance is today, the link is just a link.
+    expect(linkedLoan(tx({ debtId: 3, debtDeltaMinor: 10_000_000 }), pair)).toBe('lend');
+    expect(linkedLoan(tx({}), undefined)).toBeNull();
+    expect(linkedLoan(tx({ type: 'debt_in', debtId: 3 }), { kind: 'external' })).toBeNull();
+  });
+
+  it('A lends B 100, B repays 100: reopening the first transfer does not call it a repayment', () => {
+    // Pair A = 1, B = 2 (> 0: B owes A). Transfer 1: member 1 → member 2, 100 000 (+). Transfer 2: back (−).
+    const first = tx({ debtId: 3, debtDeltaMinor: 10_000_000 });
+    const pairNow = { id: 3, kind: 'internal' as const, memberAId: 1, memberBId: 2, balanceMinor: 0, currency: 'UZS' };
+    const loan = linkedLoan(first, pairNow);
+    const state = stateFromTransactionWithMeaning(first, 'Asia/Tashkent', loan);
+    // The old heuristic (balance now minus this delta = −100 000) said "repay".
+    expect(state.purpose).not.toBe('repay');
+    // What saving it as it is leaves: the pair at today's 0 (everything recorded later included).
+    expect(loanOutcome(state, family, [makeDebt(pairNow)], first, loan)).toMatchObject({ memberAId: 1, memberBId: 2, balanceMinor: 0 });
+    // Doubling it: B owes A 100 000 more than today.
+    expect(loanOutcome({ ...state, amount: '200 000' }, family, [makeDebt(pairNow)], first, loan)).toMatchObject({ balanceMinor: 10_000_000 });
+    // Saved unchanged: nothing to send.
+    expect(edit(first, loan, {})).toEqual({});
+  });
+
+  it('a new loan transfer: the position after saving, from the pair balance (or zero for a new pair)', () => {
+    const state = { ...stateFromTransaction(tx({}), 'Asia/Tashkent'), purpose: 'repay' as const };
+    // Member 2 owes member 1 50 000 now; 1 sends 100 000 to 2 → 2 owes 150 000.
+    const pair = makeDebt({ id: 3, kind: 'internal', memberAId: 1, memberBId: 2, balanceMinor: 5_000_000, currency: 'UZS' });
+    expect(loanOutcome(state, family, [pair])).toMatchObject({ balanceMinor: 15_000_000 });
+    // The pair stored the other way round (A = 2): the sender is B, so the balance goes down.
+    const flipped = makeDebt({ id: 4, kind: 'internal', memberAId: 2, memberBId: 1, balanceMinor: 5_000_000, currency: 'UZS' });
+    expect(loanOutcome(state, family, [flipped])).toMatchObject({ memberAId: 2, memberBId: 1, balanceMinor: -5_000_000 });
+    expect(loanOutcome(state, family, [])).toMatchObject({ memberAId: 1, memberBId: 2, balanceMinor: 10_000_000 });
+    expect(loanOutcome({ ...state, purpose: 'gift' }, family, [pair])).toBeNull();
+  });
+
+  it('debt_opening: no account and no category; only amount, date and note', () => {
+    const opening = tx({ type: 'debt_opening', accountId: null, toAccountId: null, toAmountMinor: null, toCurrency: null, debtId: 3, debtDeltaMinor: 10_000_000 });
+    const state = stateFromTransaction(opening, 'Asia/Tashkent');
+    expect(validateTxForm(state, family, opening).errors).toEqual({});
+    expect(buildUpdateBody(opening, { ...state, amount: '120 000' }, family).body).toEqual({ amountMinor: 12_000_000 });
   });
 });

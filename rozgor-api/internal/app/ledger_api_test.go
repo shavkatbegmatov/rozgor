@@ -65,6 +65,9 @@ type world struct {
 	txB       int64
 	inviteB   int64
 	accountB2 int64
+	debtB     int64 // B's external debt (lent, with B's counterparty)
+	cpB       int64
+	debtTxB   int64 // its initial movement
 }
 
 func newWorld(t *testing.T) *world {
@@ -106,6 +109,11 @@ func newWorld(t *testing.T) *world {
 	r = ob.do("POST", w.pb+"/accounts", map[string]any{"name": "B karta", "type": "card"}, nil)
 	expect(t, "B account", r, 201, "")
 	w.accountB2 = num(r, "id")
+	r = ob.do("POST", w.pb+"/debts", map[string]any{"direction": "lent", "counterparty": map[string]any{"name": "B kontragent"},
+		"initial": map[string]any{"amountMinor": 50, "accountId": w.cashB}}, nil)
+	expect(t, "B debt", r, 201, "")
+	w.debtB, w.cpB = num(r, "id"), num(r, "counterpartyId")
+	w.debtTxB = sqlID(t, st, "SELECT id FROM transactions WHERE debt_id = $1", w.debtB)
 	return w
 }
 
@@ -151,6 +159,27 @@ func (w *world) freshVirtual() int64 {
 func (w *world) freshInvite() int64 {
 	r := w.owner.do("POST", w.pa+"/invites", map[string]any{"role": "viewer"}, nil)
 	expect(w.t, "fresh invite", r, 201, "")
+	return num(r, "id")
+}
+
+func (w *world) freshCounterparty() int64 {
+	r := w.owner.do("POST", w.pa+"/counterparties", map[string]any{"name": "Qoʻshni", "kind": "person"}, nil)
+	expect(w.t, "fresh counterparty", r, 201, "")
+	return num(r, "id")
+}
+
+// freshDebt is a lent debt of 1000 from the owner's cash.
+func (w *world) freshDebt() int64 {
+	r := w.owner.do("POST", w.pa+"/debts", map[string]any{"direction": "lent", "counterpartyId": w.freshCounterparty(),
+		"initial": map[string]any{"amountMinor": 1000, "accountId": w.cashA}}, nil)
+	expect(w.t, "fresh debt", r, 201, "")
+	return num(r, "id")
+}
+
+// freshDebtTx is a repayment of 100 on a fresh debt.
+func (w *world) freshDebtTx() int64 {
+	r := w.owner.do("POST", w.pa+"/transactions", map[string]any{"type": "debt_in", "amountMinor": 100, "accountId": w.cashA, "debtId": w.freshDebt()}, nil)
+	expect(w.t, "fresh debt tx", r, 201, "")
 	return num(r, "id")
 }
 
@@ -239,6 +268,54 @@ func TestRolesAndIsolationEveryEndpoint(t *testing.T) {
 		{"list invites", permHousehold, 200, func() request { return request{"GET", w.pa + "/invites", nil} }},
 		{"create invite", permHousehold, 201, func() request { return request{"POST", w.pa + "/invites", map[string]any{"role": "proxy"}} }},
 		{"revoke invite", permHousehold, 204, func() request { return request{"DELETE", w.pa + "/invites/" + id(w.freshInvite()), nil} }},
+
+		// 2-bosqich
+		{"list counterparties", permRead, 200, func() request { return request{"GET", w.pa + "/counterparties?includeArchived=true", nil} }},
+		{"list debts", permRead, 200, func() request { return request{"GET", w.pa + "/debts?state=all", nil} }},
+		{"get debt", permRead, 200, func() request { return request{"GET", w.pa + "/debts/" + id(w.freshDebt()), nil} }},
+		{"debt history", permRead, 200, func() request { return request{"GET", w.pa + "/transactions?debtId=" + id(w.freshDebt()), nil} }},
+		{"awaiting me", permRead, 200, func() request { return request{"GET", w.pa + "/transactions?awaitingMe=true", nil} }},
+		{"create counterparty", permWrite, 201, func() request {
+			return request{"POST", w.pa + "/counterparties", map[string]any{"name": "Doʻkon", "kind": "shop", "phone": "+998901112233"}}
+		}},
+		{"update counterparty", permWrite, 200, func() request {
+			return request{"PATCH", w.pa + "/counterparties/" + id(w.freshCounterparty()), map[string]any{"note": "eski", "archived": true}}
+		}},
+		{"create debt", permWrite, 201, func() request {
+			return request{"POST", w.pa + "/debts", map[string]any{"direction": "borrowed", "counterparty": map[string]any{"name": "Bank"},
+				"planAmountMinor": 100, "planDay": 5, "initial": map[string]any{"amountMinor": 500, "accountId": w.cashA}}}
+		}},
+		{"update debt", permWrite, 200, func() request {
+			return request{"PATCH", w.pa + "/debts/" + id(w.freshDebt()), map[string]any{"title": "Telefon", "dueOn": "2030-01-01"}}
+		}},
+		{"create debt_out", permWrite, 201, func() request {
+			return request{"POST", w.pa + "/transactions", map[string]any{"type": "debt_out", "amountMinor": 5, "accountId": w.cashA, "debtId": w.freshDebt()}}
+		}},
+		{"create debt_charge", permWrite, 201, func() request {
+			return request{"POST", w.pa + "/transactions", map[string]any{"type": "debt_charge", "amountMinor": 5, "categoryId": w.foodA, "debtId": w.freshDebt()}}
+		}},
+		{"update debt movement", permWrite, 200, func() request {
+			return request{"PATCH", w.pa + "/transactions/" + id(w.freshDebtTx()), map[string]any{"amountMinor": 200}}
+		}},
+		{"delete debt movement", permWrite, 204, func() request { return request{"DELETE", w.pa + "/transactions/" + id(w.freshDebtTx()), nil} }},
+		{"rejected mine", permRead, 200, func() request { return request{"GET", w.pa + "/transactions?rejectedMine=true", nil} }},
+		{"related", permRead, 200, func() request { return request{"GET", w.pa + "/transactions?relatedId=" + id(w.freshTx()), nil} }},
+		{"create debt_opening", permWrite, 201, func() request {
+			return request{"POST", w.pa + "/transactions", map[string]any{"type": "debt_opening", "amountMinor": 5, "debtId": w.freshDebt()}}
+		}},
+		{"create debt with old balance", permWrite, 201, func() request {
+			return request{"POST", w.pa + "/debts", map[string]any{"direction": "borrowed", "counterparty": map[string]any{"name": "Doʻkon"},
+				"initial": map[string]any{"amountMinor": 500}}}
+		}},
+		{"update transfer purpose", permWrite, 200, func() request {
+			r := w.owner.do("POST", w.pa+"/transactions", map[string]any{"type": "transfer", "amountMinor": 5, "accountId": w.cashA, "toAccountId": w.freshAccount()}, nil)
+			expect(w.t, "fresh transfer", r, 201, "")
+			return request{"PATCH", w.pa + "/transactions/" + id(num(r, "id")), map[string]any{"purpose": "gift"}}
+		}},
+		{"transfer with fee", permWrite, 201, func() request {
+			return request{"POST", w.pa + "/transactions", map[string]any{"type": "transfer", "amountMinor": 5, "accountId": w.cashA,
+				"toAccountId": w.freshAccount(), "feeMinor": 1, "purpose": "household"}}
+		}},
 	}
 	actors := map[string]actor{"owner": w.owner}
 	for role, a := range w.roles {
@@ -302,6 +379,23 @@ func TestForeignIDsInsideOwnHousehold(t *testing.T) {
 		{"revoke B's invite", request{"DELETE", w.pa + "/invites/" + s(w.inviteB), nil}},
 		{"patch B's member", request{"PATCH", w.pa + "/members/" + s(w.virtualB), map[string]any{"displayName": "x"}}},
 		{"remove B's member", request{"DELETE", w.pa + "/members/" + s(w.virtualB), nil}},
+		{"tx debtId", request{"POST", w.pa + "/transactions", map[string]any{"type": "debt_out", "amountMinor": 1, "accountId": w.cashA, "debtId": w.debtB}}},
+		{"debt_charge debtId", request{"POST", w.pa + "/transactions", map[string]any{"type": "debt_charge", "amountMinor": 1, "categoryId": w.foodA, "debtId": w.debtB}}},
+		{"debt_charge categoryId", request{"POST", w.pa + "/transactions", map[string]any{"type": "debt_charge", "amountMinor": 1, "categoryId": w.foodB, "debtId": w.freshDebt()}}},
+		{"internal debt to B's account", request{"POST", w.pa + "/transactions", map[string]any{"type": "transfer", "amountMinor": 1, "accountId": w.cashA, "toAccountId": w.cashB, "internalDebt": "lend"}}},
+		{"patch tx debtId", request{"PATCH", w.pa + "/transactions/" + s(w.freshDebtTx()), map[string]any{"debtId": w.debtB}}},
+		{"patch B's debt tx", request{"PATCH", w.pa + "/transactions/" + s(w.debtTxB), map[string]any{"amountMinor": 1}}},
+		{"delete B's debt tx", request{"DELETE", w.pa + "/transactions/" + s(w.debtTxB), nil}},
+		{"confirm B's tx", request{"POST", w.pa + "/transactions/" + s(w.txB) + "/confirm", map[string]any{"accept": true}}},
+		{"debt_opening debtId", request{"POST", w.pa + "/transactions", map[string]any{"type": "debt_opening", "amountMinor": 1, "debtId": w.debtB}}},
+		{"debt counterpartyId", request{"POST", w.pa + "/debts", map[string]any{"direction": "lent", "counterpartyId": w.cpB}}},
+		{"debt memberId", request{"POST", w.pa + "/debts", map[string]any{"direction": "lent", "counterparty": map[string]any{"name": "X"}, "memberId": w.virtualB}}},
+		{"debt initial.accountId", request{"POST", w.pa + "/debts", map[string]any{"direction": "lent", "counterparty": map[string]any{"name": "X"},
+			"initial": map[string]any{"amountMinor": 1, "accountId": w.cashB}}}},
+		{"get B's debt", request{"GET", w.pa + "/debts/" + s(w.debtB), nil}},
+		{"patch B's debt", request{"PATCH", w.pa + "/debts/" + s(w.debtB), map[string]any{"title": "x"}}},
+		{"patch debt memberId", request{"PATCH", w.pa + "/debts/" + s(w.freshDebt()), map[string]any{"memberId": w.outsider.memberID}}},
+		{"patch B's counterparty", request{"PATCH", w.pa + "/counterparties/" + s(w.cpB), map[string]any{"name": "x"}}},
 		{"non-numeric household", request{"GET", "/api/v1/households/abc/accounts", nil}},
 		{"unknown household", request{"GET", "/api/v1/households/999999999/transactions", nil}},
 	} {
@@ -313,7 +407,15 @@ func TestForeignIDsInsideOwnHousehold(t *testing.T) {
 		t.Fatalf("B's transaction changed: %s", r.raw)
 	}
 	// Filters with B's ids just find nothing.
-	for _, q := range []string{"accountId=" + s(w.cashB), "categoryId=" + s(w.foodB), "memberId=" + s(w.outsider.memberID)} {
+	r = w.outsider.do("GET", w.pb+"/debts/"+s(w.debtB), nil, nil)
+	if r.status != 200 || r.body["title"] != "" || num(r, "balanceMinor") != 50 {
+		t.Fatalf("B's debt changed: %s", r.raw)
+	}
+	if r = o.do("GET", w.pa+"/counterparties?includeArchived=true", nil, nil); strings.Contains(r.raw, "B kontragent") {
+		t.Fatalf("B's counterparty listed in A: %s", r.raw)
+	}
+	for _, q := range []string{"accountId=" + s(w.cashB), "categoryId=" + s(w.foodB), "memberId=" + s(w.outsider.memberID), "debtId=" + s(w.debtB),
+		"relatedId=" + s(w.txB)} {
 		r := o.do("GET", w.pa+"/transactions?"+q, nil, nil)
 		if r.status != 200 || len(r.body["items"].([]any)) != 0 {
 			t.Fatalf("filter %s: %s", q, r.raw)
@@ -429,7 +531,7 @@ func TestInviteNeedsBot(t *testing.T) {
 	p := fmt.Sprintf("/api/v1/households/%d", num(r, "id"))
 	expect(t, "invite without bot", o.do("POST", p+"/invites", map[string]any{"role": "adult"}, nil), 503, httpx.CodeTelegramNotConfigured)
 	// Seeded on creation.
-	if r := o.do("GET", p+"/categories", nil, nil); len(r.body["items"].([]any)) != 24 {
+	if r := o.do("GET", p+"/categories", nil, nil); len(r.body["items"].([]any)) != 26 {
 		t.Fatalf("seeded categories: %s", r.raw)
 	}
 	if r := o.do("GET", p+"/accounts", nil, nil); len(r.body["items"].([]any)) != 1 {
@@ -486,7 +588,7 @@ func TestLedgerAPIContract(t *testing.T) {
 	expect(t, "unknown field", o.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 1, "accountId": w.cashA, "categoryId": w.foodA, "x": 1}, nil), 400, httpx.CodeBadRequest)
 	acc := w.freshAccount()
 	expect(t, "archive", o.do("PATCH", w.pa+"/accounts/"+strconv.FormatInt(acc, 10), map[string]any{"archived": true}, nil), 200, "")
-	expect(t, "archived", o.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 1, "accountId": acc, "categoryId": w.foodA}, nil), 422, httpx.CodeArchived)
+	expectArchivedField(t, "archived", o.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 1, "accountId": acc, "categoryId": w.foodA}, nil), "accountId")
 
 	r = o.do("POST", w.pa+"/accounts/"+strconv.FormatInt(w.cashA, 10)+"/adjust", map[string]any{"actualBalanceMinor": -150_000}, nil)
 	if r.status != 200 || r.body["transaction"] != nil || int64(r.body["account"].(map[string]any)["balanceMinor"].(float64)) != -150_000 {

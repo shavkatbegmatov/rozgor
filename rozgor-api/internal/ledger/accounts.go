@@ -6,7 +6,6 @@ import (
 	"math"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
@@ -152,7 +151,7 @@ func (s *Service) CreateAccount(ctx context.Context, userID, householdID int64, 
 		}
 		if in.OpeningBalanceMinor != 0 {
 			h := header{Type: TypeOpening, AmountMinor: in.OpeningBalanceMinor, Currency: currency, AccountID: id}
-			if _, _, err := s.record(ctx, tx, m, h, s.now(), ownerOr(in.OwnerMemberID, m.ID), "", SourceApp, pgtype.UUID{}); err != nil {
+			if _, _, err := s.record(ctx, tx, m, h, rowMeta{OccurredAt: s.now(), MemberID: ownerOr(in.OwnerMemberID, m.ID), Source: SourceApp}); err != nil {
 				return err
 			}
 		}
@@ -279,7 +278,7 @@ func (s *Service) AdjustAccount(ctx context.Context, userID, householdID, id, ac
 			return err
 		}
 		if acc.Archived {
-			return access.ErrArchived
+			return access.Archived("accountId")
 		}
 		diff := actual - acc.BalanceMinor // both within ±MaxBalanceMinor: no overflow
 		if diff == 0 {
@@ -290,7 +289,7 @@ func (s *Service) AdjustAccount(ctx context.Context, userID, householdID, id, ac
 			return access.Invalid("actualBalanceMinor", access.ReasonOutOfRange)
 		}
 		h := header{Type: TypeAdjustment, AmountMinor: diff, Currency: acc.Currency, AccountID: id}
-		row, _, err := s.record(ctx, tx, m, h, s.now(), ownerOr(acc.OwnerMemberID, m.ID), clean, SourceApp, pgtype.UUID{})
+		row, _, err := s.record(ctx, tx, m, h, rowMeta{OccurredAt: s.now(), MemberID: ownerOr(acc.OwnerMemberID, m.ID), Note: clean, Source: SourceApp})
 		if err != nil {
 			return err
 		}

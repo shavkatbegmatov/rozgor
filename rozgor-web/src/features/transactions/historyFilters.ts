@@ -2,17 +2,19 @@ import type { TransactionFilters } from '../../api/ledger';
 import type { TransactionType } from '../../api/types';
 import { monthBounds, monthKey, parseMonthKey, type YearMonth } from '../../lib/dates';
 
-/** History filters as they live in the URL (?type=&account=&category=&member=&month=&q=). */
+/** History filters as they live in the URL (?type=&account=&category=&member=&debt=&month=&q=). */
 export interface HistoryFilters {
   type?: TransactionType;
   accountId?: number;
   categoryId?: number;
   memberId?: number;
+  /** One debt's movements (Debts screen → "Tarixda koʻrish"). */
+  debtId?: number;
   month?: YearMonth;
   q?: string;
 }
 
-const TYPES: readonly TransactionType[] = ['expense', 'income', 'transfer', 'opening', 'adjustment'];
+export const TYPES: readonly TransactionType[] = ['expense', 'income', 'transfer', 'opening', 'adjustment', 'debt_out', 'debt_in', 'debt_charge', 'debt_opening'];
 
 function positiveInt(value: string | null): number | undefined {
   if (!value || !/^\d{1,15}$/.test(value)) return undefined;
@@ -30,6 +32,8 @@ export function parseHistoryFilters(params: URLSearchParams): HistoryFilters {
   if (categoryId) filters.categoryId = categoryId;
   const memberId = positiveInt(params.get('member'));
   if (memberId) filters.memberId = memberId;
+  const debtId = positiveInt(params.get('debt'));
+  if (debtId) filters.debtId = debtId;
   const month = parseMonthKey(params.get('month'));
   if (month) filters.month = month;
   const q = params.get('q')?.trim().slice(0, 100);
@@ -43,6 +47,7 @@ export function historyFiltersToParams(filters: HistoryFilters): URLSearchParams
   if (filters.accountId) params.set('account', String(filters.accountId));
   if (filters.categoryId) params.set('category', String(filters.categoryId));
   if (filters.memberId) params.set('member', String(filters.memberId));
+  if (filters.debtId) params.set('debt', String(filters.debtId));
   if (filters.month) params.set('month', monthKey(filters.month));
   if (filters.q) params.set('q', filters.q);
   return params;
@@ -55,6 +60,7 @@ export function toApiFilters(filters: HistoryFilters, timezone: string): Transac
   if (filters.accountId) query.accountId = filters.accountId;
   if (filters.categoryId) query.categoryId = filters.categoryId;
   if (filters.memberId) query.memberId = filters.memberId;
+  if (filters.debtId) query.debtId = filters.debtId;
   if (filters.month) Object.assign(query, monthBounds(filters.month, timezone));
   if (filters.q) query.q = filters.q;
   return query;

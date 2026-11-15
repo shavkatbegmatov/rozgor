@@ -34,6 +34,12 @@ const AccountNewScreen = lazy(() =>
 const AccountDetailScreen = lazy(() =>
   import('../features/accounts/AccountManageScreens').then((m) => ({ default: m.AccountDetailScreen })),
 );
+const DebtsScreen = lazy(() => import('../features/debts/DebtsScreen').then((m) => ({ default: m.DebtsScreen })));
+const NewDebtScreen = lazy(() => import('../features/debts/DebtFormScreen').then((m) => ({ default: m.NewDebtScreen })));
+const CounterpartiesScreen = lazy(() =>
+  import('../features/debts/CounterpartiesScreen').then((m) => ({ default: m.CounterpartiesScreen })),
+);
+const DebtDetailScreen = lazy(() => import('../features/debts/DebtDetailScreen').then((m) => ({ default: m.DebtDetailScreen })));
 
 /**
  * Session gate:
@@ -79,6 +85,10 @@ function SignedIn({ me }: { me: MeResponse }) {
           <Route path="accounts/new" element={<Lazy><AccountNewScreen /></Lazy>} />
           <Route path="accounts/:accountId" element={<Lazy><AccountDetailScreen /></Lazy>} />
           <Route path="summary" element={<Lazy><SummaryScreen /></Lazy>} />
+          <Route path="debts" element={<Lazy><DebtsScreen /></Lazy>} />
+          <Route path="debts/new" element={<Lazy><NewDebtScreen /></Lazy>} />
+          <Route path="debts/counterparties" element={<Lazy><CounterpartiesScreen /></Lazy>} />
+          <Route path="debts/:debtId" element={<Lazy><DebtDetailScreen /></Lazy>} />
           <Route path="settings" element={<Lazy><SettingsScreen user={me.user} /></Lazy>} />
           <Route path="settings/categories" element={<Lazy><CategoriesScreen /></Lazy>} />
           <Route path="households/new" element={<Lazy><NewHouseholdScreen user={me.user} /></Lazy>} />

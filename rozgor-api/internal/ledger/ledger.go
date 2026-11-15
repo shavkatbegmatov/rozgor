@@ -32,7 +32,48 @@ const (
 	TypeTransfer   = "transfer"
 	TypeOpening    = "opening"
 	TypeAdjustment = "adjustment"
+	// 2-bosqich: movements of an external debt (see migrations/0003_debts.sql).
+	TypeDebtOut    = "debt_out"    // account −S, debt +S
+	TypeDebtIn     = "debt_in"     // account +S, debt −S
+	TypeDebtCharge = "debt_charge" // category ±S, debt ∓S (no account)
+	// TypeDebtOpening is the opening balance of an external debt (a debt from
+	// before the app was used): debt ±S, equity ∓S, no account, no category.
+	// It never moves money and is neither expense nor income.
+	TypeDebtOpening = "debt_opening"
 )
+
+// Confirmation states of a transaction.
+const (
+	ConfirmNone      = "none"
+	ConfirmPending   = "pending"
+	ConfirmConfirmed = "confirmed"
+	ConfirmRejected  = "rejected"
+)
+
+// Internal debt links (NewTransaction.InternalDebt).
+const (
+	InternalLend  = "lend"
+	InternalRepay = "repay"
+)
+
+// Debt kinds and directions.
+const (
+	DebtExternal = "external"
+	DebtInternal = "internal"
+	DebtLent     = "lent"
+	DebtBorrowed = "borrowed"
+)
+
+var purposes = map[string]bool{"household": true, "allowance": true, "gift": true, "other": true}
+
+// isDebtType reports whether typ is a movement of an external debt.
+func isDebtType(typ string) bool {
+	return typ == TypeDebtOut || typ == TypeDebtIn || typ == TypeDebtCharge || typ == TypeDebtOpening
+}
+
+// hasAccount reports whether a transaction of type typ posts to an account
+// (every type except debt_charge and debt_opening).
+func hasAccount(typ string) bool { return typ != TypeDebtCharge && typ != TypeDebtOpening }
 
 // Sources of a transaction.
 const (
@@ -47,6 +88,7 @@ const (
 	LegCategory = "category"
 	LegEquity   = "equity"
 	LegTrading  = "trading"
+	LegDebt     = "debt"
 )
 
 // MaxAmountMinor bounds every single amount (also the signed amount of an
@@ -112,22 +154,36 @@ type Category struct {
 
 // Transaction is the contract's Transaction schema.
 type Transaction struct {
-	ID            int64     `json:"id"`
-	Type          string    `json:"type"`
-	OccurredAt    time.Time `json:"occurredAt"`
-	AmountMinor   int64     `json:"amountMinor"`
-	Currency      string    `json:"currency"`
-	AccountID     int64     `json:"accountId"`
-	ToAccountID   *int64    `json:"toAccountId"`
-	ToAmountMinor *int64    `json:"toAmountMinor"`
-	ToCurrency    *string   `json:"toCurrency"`
-	CategoryID    *int64    `json:"categoryId"`
-	MemberID      int64     `json:"memberId"`
-	Note          string    `json:"note"`
-	Source        string    `json:"source"`
-	CreatedBy     int64     `json:"createdBy"`
-	CreatedAt     time.Time `json:"createdAt"`
-	UpdatedAt     time.Time `json:"updatedAt"`
+	ID              int64     `json:"id"`
+	Type            string    `json:"type"`
+	OccurredAt      time.Time `json:"occurredAt"`
+	AmountMinor     int64     `json:"amountMinor"`
+	Currency        string    `json:"currency"`
+	AccountID       *int64    `json:"accountId"` // nil only for debt_charge and debt_opening
+	ToAccountID     *int64    `json:"toAccountId"`
+	ToAmountMinor   *int64    `json:"toAmountMinor"`
+	ToCurrency      *string   `json:"toCurrency"`
+	CategoryID      *int64    `json:"categoryId"`
+	MemberID        int64     `json:"memberId"`
+	Note            string    `json:"note"`
+	Source          string    `json:"source"`
+	CreatedBy       int64     `json:"createdBy"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+	DebtID          *int64    `json:"debtId"`
+	DebtDeltaMinor  *int64    `json:"debtDeltaMinor"`
+	RelatedID       *int64    `json:"relatedId"`
+	Purpose         *string   `json:"purpose"`
+	ConfirmStatus   string    `json:"confirmStatus"`
+	ConfirmMemberID *int64    `json:"confirmMemberId"`
+}
+
+// Account returns the account id, 0 for a debt_charge or debt_opening (which have none).
+func (t Transaction) Account() int64 {
+	if t.AccountID == nil {
+		return 0
+	}
+	return *t.AccountID
 }
 
 // Posting is one double-entry line (also the shape written to audit_log).
@@ -137,6 +193,7 @@ type Posting struct {
 	CategoryID  *int64 `json:"categoryId,omitempty"`
 	AmountMinor int64  `json:"amountMinor"`
 	Currency    string `json:"currency"`
+	DebtID      *int64 `json:"debtId,omitempty"`
 }
 
 func accountFrom(id int64, name, typ, currency string, owner *int64, last4 *string, sort int32, archived *time.Time, created time.Time, balance int64) Account {
@@ -160,11 +217,13 @@ func transactionFrom(t db.Transaction) Transaction {
 		ToAmountMinor: t.ToAmountMinor, ToCurrency: t.ToCurrency, CategoryID: t.CategoryID,
 		MemberID: t.MemberID, Note: t.Note, Source: t.Source, CreatedBy: t.CreatedBy,
 		CreatedAt: t.CreatedAt.UTC(), UpdatedAt: t.UpdatedAt.UTC(),
+		DebtID: t.DebtID, DebtDeltaMinor: t.DebtDeltaMinor, RelatedID: t.RelatedID, Purpose: t.Purpose,
+		ConfirmStatus: t.ConfirmStatus, ConfirmMemberID: t.ConfirmMemberID,
 	}
 }
 
 func postingFrom(p db.Posting) Posting {
-	return Posting{Leg: p.Leg, AccountID: p.AccountID, CategoryID: p.CategoryID, AmountMinor: p.AmountMinor, Currency: p.Currency}
+	return Posting{Leg: p.Leg, AccountID: p.AccountID, CategoryID: p.CategoryID, AmountMinor: p.AmountMinor, Currency: p.Currency, DebtID: p.DebtID}
 }
 
 // ── Audit ───────────────────────────────────────────────────────────────────
@@ -215,7 +274,10 @@ func CleanText(s string, max int) (clean, reason string) {
 }
 
 // cleanNote trims a note; newlines and tabs are allowed, other controls are not.
-func cleanNote(s string) (string, string) {
+func cleanNote(s string) (string, string) { return cleanMultiline(s, MaxNoteRunes) }
+
+// cleanMultiline is cleanNote with another length limit.
+func cleanMultiline(s string, max int) (string, string) {
 	if !utf8.ValidString(s) {
 		return "", httpx.ReasonInvalid
 	}
@@ -225,7 +287,7 @@ func cleanNote(s string) (string, string) {
 		}
 	}
 	s = strings.TrimSpace(s)
-	if utf8.RuneCountInString(s) > MaxNoteRunes {
+	if utf8.RuneCountInString(s) > max {
 		return "", httpx.ReasonTooLong
 	}
 	return s, ""
@@ -290,10 +352,26 @@ func checkBalances(ctx context.Context, tx *store.Tx, householdID int64, field s
 	return nil
 }
 
-// headerAccounts are the accounts a header posts to.
+// headerAccounts are the accounts a header posts to (none for debt_charge and debt_opening).
 func headerAccounts(h header) []int64 {
-	if h.ToAccountID != nil {
-		return []int64{h.AccountID, *h.ToAccountID}
+	var out []int64
+	if h.AccountID != 0 {
+		out = append(out, h.AccountID)
 	}
-	return []int64{h.AccountID}
+	if h.ToAccountID != nil {
+		out = append(out, *h.ToAccountID)
+	}
+	return out
+}
+
+// rowAccounts are the accounts a stored transaction posts to.
+func rowAccounts(t db.Transaction) []int64 {
+	var out []int64
+	if t.AccountID != nil {
+		out = append(out, *t.AccountID)
+	}
+	if t.ToAccountID != nil {
+		out = append(out, *t.ToAccountID)
+	}
+	return out
 }

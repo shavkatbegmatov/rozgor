@@ -61,9 +61,9 @@ type LastBotAccountParams struct {
 }
 
 // The account of the member's most recent bot entry.
-func (q *Queries) LastBotAccount(ctx context.Context, arg LastBotAccountParams) (int64, error) {
+func (q *Queries) LastBotAccount(ctx context.Context, arg LastBotAccountParams) (*int64, error) {
 	row := q.db.QueryRow(ctx, lastBotAccount, arg.HouseholdID, arg.MemberID)
-	var account_id int64
+	var account_id *int64
 	err := row.Scan(&account_id)
 	return account_id, err
 }

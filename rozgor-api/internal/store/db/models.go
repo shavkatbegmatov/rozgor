@@ -50,6 +50,40 @@ type Category struct {
 	ArchivedAt  *time.Time
 }
 
+type Counterparty struct {
+	ID          int64
+	HouseholdID int64
+	Name        string
+	Kind        string
+	Phone       *string
+	Note        string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ArchivedAt  *time.Time
+}
+
+type Debt struct {
+	ID              int64
+	HouseholdID     int64
+	Kind            string
+	Direction       *string
+	CounterpartyID  *int64
+	MemberID        *int64
+	MemberAID       *int64
+	MemberBID       *int64
+	Currency        string
+	Title           string
+	OpenedOn        time.Time
+	DueOn           *time.Time
+	PlanAmountMinor *int64
+	PlanDay         *int32
+	ClosedAt        *time.Time
+	ClientID        pgtype.UUID
+	CreatedBy       int64
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
 type EntryAlias struct {
 	HouseholdID int64
 	Phrase      string
@@ -108,6 +142,20 @@ type Membership struct {
 	LeftAt      *time.Time
 }
 
+type Notification struct {
+	ID          int64
+	HouseholdID int64
+	UserID      int64
+	Kind        string
+	Payload     []byte
+	DedupeKey   string
+	SendAfter   time.Time
+	SentAt      *time.Time
+	Attempts    int32
+	LastError   *string
+	CreatedAt   time.Time
+}
+
 type Posting struct {
 	ID            int64
 	HouseholdID   int64
@@ -117,6 +165,7 @@ type Posting struct {
 	CategoryID    *int64
 	AmountMinor   int64
 	Currency      string
+	DebtID        *int64
 }
 
 type Session struct {
@@ -133,24 +182,31 @@ type Session struct {
 }
 
 type Transaction struct {
-	ID            int64
-	HouseholdID   int64
-	Type          string
-	OccurredAt    time.Time
-	AmountMinor   int64
-	Currency      string
-	AccountID     int64
-	ToAccountID   *int64
-	ToAmountMinor *int64
-	ToCurrency    *string
-	CategoryID    *int64
-	MemberID      int64
-	Note          string
-	Source        string
-	ClientID      pgtype.UUID
-	CreatedBy     int64
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID               int64
+	HouseholdID      int64
+	Type             string
+	OccurredAt       time.Time
+	AmountMinor      int64
+	Currency         string
+	AccountID        *int64
+	ToAccountID      *int64
+	ToAmountMinor    *int64
+	ToCurrency       *string
+	CategoryID       *int64
+	MemberID         int64
+	Note             string
+	Source           string
+	ClientID         pgtype.UUID
+	CreatedBy        int64
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	DebtID           *int64
+	DebtDeltaMinor   *int64
+	RelatedID        *int64
+	Purpose          *string
+	ConfirmStatus    string
+	ConfirmMemberID  *int64
+	ConfirmDecidedAt *time.Time
 }
 
 type User struct {

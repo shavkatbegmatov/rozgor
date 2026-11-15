@@ -30,6 +30,11 @@ type Ledger interface {
 	ListCategories(ctx context.Context, userID, householdID int64, includeArchived bool) ([]ledger.Category, error)
 	ListTransactions(ctx context.Context, userID, householdID int64, f ledger.Filter) (ledger.Page, error)
 	Summary(ctx context.Context, userID, householdID int64, from, to time.Time) (ledger.Summary, error)
+	// 2-bosqich: debts and confirmations.
+	ListDebts(ctx context.Context, userID, householdID int64, state string) ([]ledger.Debt, error)
+	GetDebt(ctx context.Context, userID, householdID, id int64) (ledger.Debt, error)
+	ListCounterparties(ctx context.Context, userID, householdID int64, includeArchived bool) ([]ledger.Counterparty, error)
+	ConfirmTransactionVersion(ctx context.Context, userID, householdID, id int64, accept bool, version int64) (ledger.Transaction, error)
 }
 
 // BotUser is the Telegram sender as a Roʻzgʻor user.
@@ -63,6 +68,8 @@ type Data interface {
 	UseAlias(ctx context.Context, userID, householdID int64, phrase string) (categoryID int64, ok bool, err error)
 	TeachAlias(ctx context.Context, userID, householdID int64, phrase string, categoryID int64) error
 	LastBotAccount(ctx context.Context, userID, householdID, memberID int64) (accountID int64, ok bool, err error)
+	// Members returns the display names of the household's active members by member id.
+	Members(ctx context.Context, userID, householdID int64) (map[int64]string, error)
 }
 
 // Money is the bot's ledger core: recording, corrections and reports. It is
@@ -126,6 +133,8 @@ func (c *Money) Message(ctx context.Context, in Incoming) (rep reply, ok bool, e
 			return c.report(ctx, in, locale, c.month)
 		case "xonadon", "household":
 			return c.householdCommand(ctx, in, locale)
+		case "qarz", "qarzlar", "debts":
+			return c.report(ctx, in, locale, c.debts)
 		}
 		return helpReply(locale), true, nil // /yordam, /help and anything unknown
 	}
@@ -328,8 +337,8 @@ func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming
 			cat, fallback = *cc, isCatchAll(*cc)
 		}
 	}
-	if tx.AccountID != acc.ID {
-		if aa := accountByID(accs, tx.AccountID); aa != nil {
+	if tx.Account() != acc.ID {
+		if aa := accountByID(accs, tx.Account()); aa != nil {
 			acc = *aa
 		}
 	}
@@ -607,6 +616,17 @@ func ledgerErrorText(locale string, err error) (string, bool) {
 	case errors.Is(err, access.ErrForbidden):
 		return T(locale, msgForbiddenShort), true
 	case errors.Is(err, access.ErrArchived):
+		var ae *access.ArchivedError
+		if errors.As(err, &ae) {
+			switch ae.Field {
+			case "accountId", "toAccountId":
+				return T(locale, msgArchivedAccount), true
+			case "categoryId":
+				return T(locale, msgArchivedCategory), true
+			case "debtId":
+				return T(locale, msgArchivedDebt), true
+			}
+		}
 		return T(locale, msgArchived), true
 	case errors.As(err, &ve):
 		for _, reason := range ve.Fields {

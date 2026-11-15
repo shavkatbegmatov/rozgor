@@ -22,19 +22,34 @@ func TestPostingsForSignTable(t *testing.T) {
 		want []Posting
 	}{
 		{"expense", header{Type: TypeExpense, AmountMinor: 500, Currency: "UZS", AccountID: 1, CategoryID: ptr[int64](9)},
-			[]Posting{{LegAccount, ptr[int64](1), nil, -500, "UZS"}, {LegCategory, nil, ptr[int64](9), 500, "UZS"}}},
+			[]Posting{{LegAccount, ptr[int64](1), nil, -500, "UZS", nil}, {LegCategory, nil, ptr[int64](9), 500, "UZS", nil}}},
 		{"income", header{Type: TypeIncome, AmountMinor: 500, Currency: "UZS", AccountID: 1, CategoryID: ptr[int64](9)},
-			[]Posting{{LegAccount, ptr[int64](1), nil, 500, "UZS"}, {LegCategory, nil, ptr[int64](9), -500, "UZS"}}},
+			[]Posting{{LegAccount, ptr[int64](1), nil, 500, "UZS", nil}, {LegCategory, nil, ptr[int64](9), -500, "UZS", nil}}},
 		{"transfer", header{Type: TypeTransfer, AmountMinor: 500, Currency: "UZS", AccountID: 1, ToAccountID: ptr[int64](2), ToAmountMinor: ptr[int64](500), ToCurrency: ptr("UZS")},
-			[]Posting{{LegAccount, ptr[int64](1), nil, -500, "UZS"}, {LegAccount, ptr[int64](2), nil, 500, "UZS"}}},
+			[]Posting{{LegAccount, ptr[int64](1), nil, -500, "UZS", nil}, {LegAccount, ptr[int64](2), nil, 500, "UZS", nil}}},
 		{"fx transfer", header{Type: TypeTransfer, AmountMinor: 1270000, Currency: "UZS", AccountID: 1, ToAccountID: ptr[int64](2), ToAmountMinor: ptr[int64](100), ToCurrency: ptr("USD")},
-			[]Posting{{LegAccount, ptr[int64](1), nil, -1270000, "UZS"}, {LegAccount, ptr[int64](2), nil, 100, "USD"},
-				{LegTrading, nil, nil, 1270000, "UZS"}, {LegTrading, nil, nil, -100, "USD"}}},
+			[]Posting{{LegAccount, ptr[int64](1), nil, -1270000, "UZS", nil}, {LegAccount, ptr[int64](2), nil, 100, "USD", nil},
+				{LegTrading, nil, nil, 1270000, "UZS", nil}, {LegTrading, nil, nil, -100, "USD", nil}}},
 		{"opening negative", header{Type: TypeOpening, AmountMinor: -300, Currency: "USD", AccountID: 3},
-			[]Posting{{LegAccount, ptr[int64](3), nil, -300, "USD"}, {LegEquity, nil, nil, 300, "USD"}}},
+			[]Posting{{LegAccount, ptr[int64](3), nil, -300, "USD", nil}, {LegEquity, nil, nil, 300, "USD", nil}}},
 		{"adjustment", header{Type: TypeAdjustment, AmountMinor: 42, Currency: "USD", AccountID: 3},
-			[]Posting{{LegAccount, ptr[int64](3), nil, 42, "USD"}, {LegEquity, nil, nil, -42, "USD"}}},
+			[]Posting{{LegAccount, ptr[int64](3), nil, 42, "USD", nil}, {LegEquity, nil, nil, -42, "USD", nil}}},
 	}
+	d := ptr[int64](7)
+	cases = append(cases, []struct {
+		name string
+		h    header
+		want []Posting
+	}{
+		{"debt_out", header{Type: TypeDebtOut, AmountMinor: 500, Currency: "UZS", AccountID: 1, DebtID: d},
+			[]Posting{{LegAccount, ptr[int64](1), nil, -500, "UZS", nil}, {LegDebt, nil, nil, 500, "UZS", d}}},
+		{"debt_in", header{Type: TypeDebtIn, AmountMinor: 500, Currency: "UZS", AccountID: 1, DebtID: d},
+			[]Posting{{LegAccount, ptr[int64](1), nil, 500, "UZS", nil}, {LegDebt, nil, nil, -500, "UZS", d}}},
+		{"debt_charge expense", header{Type: TypeDebtCharge, AmountMinor: 500, Currency: "UZS", CategoryID: ptr[int64](9), CategoryKind: TypeExpense, DebtID: d},
+			[]Posting{{LegCategory, nil, ptr[int64](9), 500, "UZS", nil}, {LegDebt, nil, nil, -500, "UZS", d}}},
+		{"debt_charge income", header{Type: TypeDebtCharge, AmountMinor: 500, Currency: "UZS", CategoryID: ptr[int64](9), CategoryKind: TypeIncome, DebtID: d},
+			[]Posting{{LegCategory, nil, ptr[int64](9), -500, "UZS", nil}, {LegDebt, nil, nil, 500, "UZS", d}}},
+	}...)
 	eq := func(a, b *int64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 	for _, c := range cases {
 		got, err := postingsFor(c.h)
@@ -46,7 +61,7 @@ func TestPostingsForSignTable(t *testing.T) {
 		}
 		for i := range got {
 			g, w := got[i], c.want[i]
-			if g.Leg != w.Leg || g.AmountMinor != w.AmountMinor || g.Currency != w.Currency || !eq(g.AccountID, w.AccountID) || !eq(g.CategoryID, w.CategoryID) {
+			if g.Leg != w.Leg || g.AmountMinor != w.AmountMinor || g.Currency != w.Currency || !eq(g.AccountID, w.AccountID) || !eq(g.CategoryID, w.CategoryID) || !eq(g.DebtID, w.DebtID) {
 				t.Fatalf("%s posting %d: got %+v want %+v", c.name, i, g, w)
 			}
 		}
@@ -66,6 +81,9 @@ func TestPostingsForRejectsMalformed(t *testing.T) {
 		"same currency mismatch":   {Type: TypeTransfer, AmountMinor: 1, Currency: "UZS", AccountID: 1, ToAccountID: ptr[int64](2), ToAmountMinor: ptr[int64](2), ToCurrency: ptr("UZS")},
 		"zero opening":             {Type: TypeOpening, AmountMinor: 0, Currency: "UZS", AccountID: 1},
 		"unknown type":             {Type: "gift", AmountMinor: 1, Currency: "UZS", AccountID: 1},
+		"debt_out without debt":    {Type: TypeDebtOut, AmountMinor: 1, Currency: "UZS", AccountID: 1},
+		"debt_charge with account": {Type: TypeDebtCharge, AmountMinor: 1, Currency: "UZS", AccountID: 1, CategoryID: ptr[int64](1), CategoryKind: TypeExpense, DebtID: ptr[int64](1)},
+		"debt_charge without kind": {Type: TypeDebtCharge, AmountMinor: 1, Currency: "UZS", CategoryID: ptr[int64](1), DebtID: ptr[int64](1)},
 	} {
 		if _, err := postingsFor(h); err == nil {
 			t.Errorf("%s: want error", name)

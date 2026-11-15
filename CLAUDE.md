@@ -69,6 +69,18 @@ npm run typecheck && npm run lint && npm test && npm run build
   1-bosqichda ledgerga kira olmaydi. Ruxsatlar jadvali `docs/openapi.yaml` boshida; RLS ikkinchi himoya.
 - Bot ham foydalanuvchi nomidan `store.WithUser` ichida ishlaydi.
 
+## Qarzlar (2-bosqichdan)
+
+- Model va ishoralar `rozgor-api/migrations/0003_debts.sql` boshida. Qarz qoldigʻi = shu qarzga
+  bogʻlangan amallarning `debt_delta_minor` yigʻindisi — ikki tomon ham bitta raqamni koʻradi.
+- Tashqi qarz (kontragent bilan) pulga taʼsir qiladi: `debt_out` / `debt_in` / `debt_charge`
+  amallari va `debt` yozuvi. Ichki qarz (ikki aʼzo orasida) xonadon pulini oʻzgartirmaydi: oddiy
+  `transfer` yoki `expense`ga bogʻlanadi. Qarz berish xarajat emas, qaytarib olish daromad emas.
+- Tasdiqlash — ruxsat emas, xabardorlik: amal balansga darhol taʼsir qiladi; qabul qiluvchi
+  tasdiqlaydi yoki rad etadi, rad etilgani muallifga koʻrinadi.
+- Xabarnomalar `notifications` navbati orqali: yozuv amal bilan bitta tranzaksiyada qoʻshiladi,
+  yuborishni rejalashtirgich bajaradi (`SKIP LOCKED`, `dedupe_key`). Bot oʻchiq boʻlsa — kutadi.
+
 ## Resurs byudjeti
 
 | Narsa | Chegara |
@@ -118,6 +130,9 @@ GitHub Actions (test + image) → `ghcr.io/shavkatbegmatov/rozgor` → Coolify w
 ## Ish tartibi
 
 - Loyiha bosqichma-bosqich yuradi (docs/PLAN.md); keyingi bosqichga egasi tasdiqlagandan keyin oʻtiladi.
+  Istisno (egasi 2026-11-15 da aytgan): 2-bosqichdan keyingi bosqichlar tasdiq kutmasdan ketma-ket
+  bajariladi — har biri oʻz tarmogʻida commit qilinadi, push qilinadi va PR ochiladi. `master`ga
+  birlashtirish va deploy esa faqat egasining oʻzi aytganda.
 - Orkestrator poydevor va shartnomani yozadi; ijro Opus 5.5 agentlariga boʻlinadi, har agent
   faqat oʻz papkasida ishlaydi (`rozgor-api`, `rozgor-web`, infra fayllari).
 - Har bosqich alohida tarmoqda (`bosqich-N-...`). Commit va push faqat egasi soʻraganda.

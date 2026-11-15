@@ -21,6 +21,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/household"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/migrations"
 )
@@ -106,10 +107,13 @@ func run(cfg config.Config, log *slog.Logger) error {
 	deps := app.Deps{
 		Config: cfg, Store: st, Log: log, Version: version,
 		Sessions: sessions, LoginLinks: links,
+		// Without the bot the outbox fills (reminders, confirmations) and waits.
+		Notifier: notify.Disabled{},
 	}
 	if tg != nil {
 		deps.Bot = tg
 		deps.Webhook = tg.WebhookHandler()
+		deps.Notifier = tg // enabled once the bot has resolved its identity
 	} else {
 		log.Info("telegram bot disabled")
 	}

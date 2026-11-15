@@ -39,23 +39,46 @@ var (
 	// archiving is how they are removed, and an archived one can be replaced.
 	LimitBudgets = Limit{"budgets", 100, lockClassBudgets, `SELECT count(*) FROM budgets WHERE household_id = $1 AND archived_at IS NULL`}
 	LimitGoals   = Limit{"goals", 50, lockClassGoals, `SELECT count(*) FROM goals WHERE household_id = $1 AND archived_at IS NULL`}
+	// 5-bosqich. LimitCircles is per household (the circles it is active in,
+	// archived circles included: they can be restored); the circle limits
+	// take the circle id as $1: active households, open pots, usable
+	// invites. LimitGifts is per household.
+	LimitCircles          = Limit{"circles", 10, lockClassCircles, `SELECT count(*) FROM circle_households WHERE household_id = $1 AND left_at IS NULL`}
+	LimitCircleHouseholds = Limit{"circle_households", 30, lockClassCircleHouseholds,
+		`SELECT count(*) FROM circle_households WHERE circle_id = $1 AND left_at IS NULL`}
+	LimitOpenPots      = Limit{"pots", 100, lockClassOpenPots, `SELECT count(*) FROM circle_pots WHERE circle_id = $1 AND closed_at IS NULL`}
+	LimitCircleInvites = Limit{"circle_invites", 20, lockClassCircleInvites, `SELECT count(*) FROM circle_invites
+		WHERE circle_id = $1 AND revoked_at IS NULL AND expires_at > now() AND used_count < max_uses`}
+	LimitGifts = Limit{"gifts", 5000, lockClassGifts, `SELECT count(*) FROM gift_records WHERE household_id = $1`}
 )
 
 // Advisory lock classes (the first key of pg_advisory_xact_lock(int, int)).
 // The second key is the household or account id folded into 31 bits; a
 // collision only makes two unrelated writers wait for each other.
 const (
-	lockClassAccounts        int32 = 0x525a0001
-	lockClassCategories      int32 = 0x525a0002
-	lockClassMembers         int32 = 0x525a0003
-	lockClassInvites         int32 = 0x525a0004
-	lockClassDebts           int32 = 0x525a0005
-	lockClassCounterparties  int32 = 0x525a0006
-	lockClassProperties      int32 = 0x525a0007
-	lockClassUtilityServices int32 = 0x525a0008
-	lockClassRecurringRules  int32 = 0x525a0009
-	lockClassBudgets         int32 = 0x525a000a
-	lockClassGoals           int32 = 0x525a000b
+	lockClassAccounts         int32 = 0x525a0001
+	lockClassCategories       int32 = 0x525a0002
+	lockClassMembers          int32 = 0x525a0003
+	lockClassInvites          int32 = 0x525a0004
+	lockClassDebts            int32 = 0x525a0005
+	lockClassCounterparties   int32 = 0x525a0006
+	lockClassProperties       int32 = 0x525a0007
+	lockClassUtilityServices  int32 = 0x525a0008
+	lockClassRecurringRules   int32 = 0x525a0009
+	lockClassBudgets          int32 = 0x525a000a
+	lockClassGoals            int32 = 0x525a000b
+	lockClassCircles          int32 = 0x525a000c
+	lockClassCircleHouseholds int32 = 0x525a000d
+	lockClassOpenPots         int32 = 0x525a000e
+	lockClassCircleInvites    int32 = 0x525a000f
+	lockClassGifts            int32 = 0x525a0014
+	// LockClassPot serialises the writes of one circle pot (entries, members)
+	// and the checks that depend on its positions (leaving the circle, the
+	// bounds of its sums).
+	LockClassPot int32 = 0x525a0015
+	// LockClassCircle serialises changes of one circle's admins and member
+	// households (the last-admin rule).
+	LockClassCircle int32 = 0x525a0016
 	// LockClassAccountBalance serialises writes that change or depend on an
 	// account's balance (ledger package).
 	LockClassAccountBalance int32 = 0x525a0010

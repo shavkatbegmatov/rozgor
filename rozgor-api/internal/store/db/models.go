@@ -63,6 +63,79 @@ type Category struct {
 	ArchivedAt  *time.Time
 }
 
+type Circle struct {
+	ID         int64
+	Name       string
+	CreatedBy  int64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	ArchivedAt *time.Time
+}
+
+type CircleHousehold struct {
+	CircleID    int64
+	HouseholdID int64
+	Label       string
+	IsAdmin     bool
+	JoinedAt    time.Time
+	LeftAt      *time.Time
+}
+
+type CircleInvite struct {
+	ID        int64
+	CircleID  int64
+	TokenHash []byte
+	CreatedBy int64
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	MaxUses   int32
+	UsedCount int32
+	RevokedAt *time.Time
+}
+
+type CirclePot struct {
+	ID                   int64
+	CircleID             int64
+	Kind                 string
+	Title                string
+	Currency             string
+	Note                 string
+	CustodianHouseholdID *int64
+	MonthlyMinor         *int64
+	StartsOn             time.Time
+	CreatedByHousehold   int64
+	CreatedBy            int64
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	ClosedAt             *time.Time
+}
+
+type CirclePotEntry struct {
+	ID               int64
+	PotID            int64
+	CircleID         int64
+	Kind             string
+	FromHouseholdID  int64
+	ToHouseholdID    *int64
+	AmountMinor      int64
+	Currency         string
+	OccurredOn       time.Time
+	Note             string
+	ConfirmStatus    string
+	ConfirmDecidedAt *time.Time
+	ClientID         pgtype.UUID
+	CreatedBy        int64
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+type CirclePotMember struct {
+	PotID       int64
+	CircleID    int64
+	HouseholdID int64
+	Weight      int32
+}
+
 type Counterparty struct {
 	ID          int64
 	HouseholdID int64
@@ -110,6 +183,23 @@ type ExchangeRate struct {
 	Currency   string
 	UzsPerUnit pgtype.Numeric
 	FetchedAt  time.Time
+}
+
+type GiftRecord struct {
+	ID             int64
+	HouseholdID    int64
+	Direction      string
+	CounterpartyID int64
+	Occasion       string
+	OccurredOn     time.Time
+	AmountMinor    int64
+	Currency       string
+	Note           string
+	TransactionID  *int64
+	ClientID       pgtype.UUID
+	CreatedBy      int64
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 type Goal struct {

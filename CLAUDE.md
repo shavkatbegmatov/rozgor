@@ -101,6 +101,26 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Guruh chatiga xabar (`notifications.chat_id`) faqat rejalashtirgich yaratadi.
 - Eksport: CSV oqim bilan yoziladi (xotiraga toʻliq yigʻilmaydi), formula inyeksiyasidan himoyalangan.
 
+## Oila doirasi (5-bosqichdan)
+
+- Model `rozgor-api/migrations/0006_circles.sql` boshida. **Maxfiylik qoidasi:** doira orqali
+  boshqa xonadonning ichki maʼlumoti (hisob, amal, qarz, aʼzolar roʻyxati) hech qachon
+  koʻrinmaydi — faqat xonadonning doiradagi nomi va umumiy ishlar. Xonadon jadvallarining RLS
+  siyosatlari doira uchun oʻzgartirilmaydi.
+- Umumiy ish (`circle_pots`) — xonadonlar orasidagi majburiyatlar daftari; har xonadonning holati
+  yozuvlardan hisoblanadi, yigʻindi doim nol. U xonadonlarning oʻz ledgeriga oʻzi yozmaydi:
+  foydalanuvchi xohlasa, oʻz xonadoniga ham yozishni alohida belgilaydi (`record`).
+- Har kim faqat oʻz xonadoni nomidan yozadi; oʻtkazmani qabul qiluvchi xonadon tasdiqlaydi.
+- Doiraga oid xabarnomalar boshqa xonadon aʼzolariga boradi, shuning uchun faqat tizim yoʻlida
+  navbatga qoʻyiladi: `store.Tx.AsSystem` — foydalanuvchi tranzaksiyasi ichidagi tor tizim qadami.
+  Uning ichida faqat RLS ostida allaqachon tekshirilgan identifikator bilan ishlaydigan, aniq
+  cheklangan soʻrov bajariladi; foydalanuvchi yoʻlidagi servis metodlari chaqirilmaydi.
+- Doira yaratish va doiraga qoʻshilish ham tizim yoʻlida (aniq tekshiruvlar bilan); xonadonning
+  doiradagi nomi standart holda xonadon nomi — boshligʻi uni oʻzgartira oladi.
+- Ulushlar butun xarajatga joriy ulush ogʻirliklari bilan hisoblanadi, shuning uchun ochiq ishda
+  yozuvi bor xonadon doiradan chiqa olmaydi (avval ish yopiladi).
+- Toʻyona daftari (`gift_records`) — xonadon ichidagi oddiy tenant jadvali.
+
 ## Resurs byudjeti
 
 | Narsa | Chegara |

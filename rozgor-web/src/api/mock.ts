@@ -36,8 +36,11 @@
  *    rules, `utilityServiceId` / `recurringRuleId` on transactions and their list filters.
  *  - phase 4 (mockPlanning.ts): rates, budgets, goals, analytics, exports, the Telegram group, and
  *    eleven months of older history for the charts (balances unchanged).
+ *  - phase 5 (mockCircles.ts): family circles, invites, shared pots with entries and positions, and
+ *    the gift ledger.
  */
 import { can, type Capability } from '../features/households/permissions';
+import { createCirclesMock } from './mockCircles';
 import { createPlanningMock } from './mockPlanning';
 import { createUtilitiesMock, periodOf } from './mockUtilities';
 import type { components } from './schema';
@@ -61,6 +64,11 @@ export interface MockOptions {
   now?: () => Date;
   /** Phase 4: `none` — the server has no Central Bank rates yet (also `?mock-rates=none`). */
   rates?: 'seeded' | 'none';
+  /**
+   * Phase 5: `seeded` (default) — one circle of three households; `two` (also `?mock-circle=two`) —
+   * the parents' household is the user's second household too; `none` — no circle.
+   */
+  circle?: 'seeded' | 'two' | 'none';
 }
 
 type DebtRow = Omit<S['Debt'], 'balanceMinor'>;
@@ -244,6 +252,37 @@ export function createMockFetch(options: MockOptions = {}) {
     balance: (hid, accountId) => balances(hid).get(accountId) ?? 0,
     addAccount: (hid, a) => addAccount(hid, a),
     rates: options.rates ?? (ratesParam === 'none' ? 'none' : 'seeded'),
+  });
+
+  const circleParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mock-circle') : null;
+  const circleMode = options.circle ?? (circleParam === 'two' ? 'two' : circleParam === 'none' ? 'none' : 'seeded');
+  const circles = createCirclesMock({
+    id,
+    clock,
+    households: () => state.households,
+    userName: () => state.user.firstName,
+    accounts: (hid) => ledgerOf(hid).accounts,
+    categories: (hid) => ledgerOf(hid).categories,
+    counterparties: (hid) => ledgerOf(hid).counterparties,
+    addCounterparty: (hid, c) => addCounterparty(hid, c),
+    record: (hid, tx) => {
+      const h = state.households.find((x) => x.id === hid)!;
+      return insertTx(hid, {
+        type: tx.type,
+        occurredAt: `${tx.occurredOn}T07:00:00.000Z`,
+        amountMinor: tx.amountMinor,
+        currency: tx.currency,
+        accountId: tx.accountId,
+        toAccountId: null,
+        toAmountMinor: null,
+        toCurrency: null,
+        categoryId: tx.categoryId,
+        memberId: h.myMemberId,
+        note: tx.note,
+        source: 'app',
+        createdBy: h.myMemberId,
+      }).id;
+    },
   });
 
   function addDefaultCategories(hid: number) {
@@ -616,6 +655,18 @@ export function createMockFetch(options: MockOptions = {}) {
         void insertTx(hid, { ...base, type: tx.type, occurredAt: tx.occurredAt, amountMinor: tx.amountMinor, currency: tx.account.currency, accountId: tx.account.id, categoryId: cat(tx.category), memberId: tx.member.id, note: tx.note ?? '' }),
       rnd: prng(7),
     });
+
+    // ── Phase 5: a family circle with shared pots, and the gift ledger ──
+    const daysAgo = (n: number) => dayStr(-n);
+    if (circleMode !== 'none') {
+      let parentsId = 9002;
+      if (circleMode === 'two') {
+        const second = createHousehold({ name: 'Ota-onam uyi', displayName: 'Dilnoza' }, 'owner');
+        if (!(second instanceof Response)) parentsId = second.id;
+      }
+      circles.seed({ household: detail, parentsId, daysAgo, two: circleMode === 'two' });
+    }
+    circles.seedGifts(detail, daysAgo);
   }
 
   if (options.seeded) seed(options.role ?? 'owner');
@@ -907,6 +958,8 @@ export function createMockFetch(options: MockOptions = {}) {
     const read = need('ledger.read');
     if (read) return read;
 
+    const giftRoutes = circles.giftRoutes(h, rest, method, body, url);
+    if (giftRoutes) return giftRoutes;
     const utilities = util.routes(h, rest, method, body, url);
     if (utilities) return utilities;
     const planning = plan.routes(h, rest, method, body, url);
@@ -1505,6 +1558,8 @@ export function createMockFetch(options: MockOptions = {}) {
       const created = createHousehold(body);
       return created instanceof Response ? created : json(201, created);
     }
+    const circleRoutes = circles.circleRoutes(path, method, body, url);
+    if (circleRoutes) return circleRoutes;
     const match = /^\/api\/v1\/households\/(\d+)(\/.*)?$/.exec(path);
     if (match) {
       const household = state.households.find((h) => h.id === Number(match[1]));

@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { CalendarClock, ChartColumn, Check, ChevronRight, Download, House, LogOut, PiggyBank, Plus, Repeat, Tags, Target } from 'lucide-react';
+import { BookHeart, CalendarClock, ChartColumn, Check, ChevronRight, Download, House, LogOut, PiggyBank, Plus, Repeat, Tags, Target, UsersRound } from 'lucide-react';
 import { useConfig, useLogout, useUpdateMe } from '../../api/queries';
 import type { Locale, User } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
@@ -151,7 +151,14 @@ export function SettingsScreen({ user }: { user: User }) {
 function HouseholdSection() {
   const { t } = useT();
   const { haptic } = useShell();
-  const { household, me } = useCurrentHousehold();
+  const current = useCurrentHousehold();
+  const { household, me } = current;
+  // Circles: owner or adult in any of my households (they are the user's, not the selected
+  // household's); the gift ledger: whoever reads this household's ledger.
+  const family = [
+    ...(me.households.some((h) => h.myRole === 'owner' || h.myRole === 'adult') ? [['/circles', UsersRound, 'settings.circles'] as const] : []),
+    ...(current.can('ledger.read') ? [['/gifts', BookHeart, 'settings.gifts'] as const] : []),
+  ];
   const others = me.households.filter((h) => h.id !== household.id);
   return (
     <>
@@ -211,6 +218,20 @@ function HouseholdSection() {
           </Link>
         ))}
       </Section>
+
+      {family.length > 0 ? (
+        <Section title={t('settings.family')}>
+          {family.map(([to, Icon, key]) => (
+            <Link key={to} to={to} className={rowLink}>
+              <Row>
+                <Icon size={20} className="text-ink-muted" aria-hidden="true" />
+                <span className="flex-1">{t(key)}</span>
+                <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+              </Row>
+            </Link>
+          ))}
+        </Section>
+      ) : null}
 
       <Section title={others.length > 0 ? t('home.switch') : undefined}>
         {others.map((h) => (

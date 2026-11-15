@@ -44,6 +44,33 @@ info:
     - `422 archived` javobida `details.fields` aynan nima arxivlanganini aytadi: `debtId`
       (yopilgan qarz), `accountId` / `toAccountId`, `categoryId`, `counterpartyId`.
 
+    Oila doirasi (5-bosqichdan): doira — bir nechta xonadonning ittifoqi. Doira xonadonlarning ichki
+    maʼlumotini (hisob, amal, qarz) hech qachon koʻrsatmaydi: unda faqat aʼzo xonadonlarning
+    doiradagi nomi va umumiy ishlar koʻrinadi. Doirani faqat aʼzo xonadonlarning owner va adult
+    aʼzolari koʻradi va ular oʻz xonadoni nomidan harakat qiladi; proxy, viewer va child uchun
+    doira yoʻq (`404`). Doira admini — admin xonadonning boshligʻi. Koʻrinmaydigan doira yoki
+    ish soʻralsa `404`. Toʻyona daftari xonadon ichida: oʻqish — owner, adult, proxy, viewer;
+    yozish — owner, adult, proxy.
+    - Soʻrovda koʻrsatilgan xonadon (`householdId`, `fromHouseholdId`) doirada bor, lekin
+      soʻrovchi uning nomidan harakat qila olmasa — `403`; doirada yoʻq boʻlsa — `404`.
+    - Yozuv `record` bilan oʻz xonadoniga ham yozilgan boʻlsa, keyin yozuvni tuzatish yoki
+      oʻchirish oʻsha ledger amaliga tegmaydi (uni foydalanuvchi oʻzi tuzatadi). Oʻtkazma
+      beruvchi xonadonda xarajat, qabul qiluvchida (tasdiqlashda) daromad boʻlib yoziladi.
+    - Chegaralar (`409 limit_reached`, `details.limit`): xonadon koʻpi bilan 10 doirada
+      (`circles`); doirada 30 xonadon (`circle_households`), 100 ochiq umumiy ish (`pots`),
+      20 amaldagi taklif (`circle_invites`); bitta umumiy ishda 2000 yozuv (`pot_entries`) va
+      bir xonadondan 20 ta tasdiq kutayotgan oʻtkazma (`pending_transfers`); xonadonda 5000
+      toʻyona yozuvi (`gifts`). Bitta ish yozuvlarining umumiy summasi 9·10^13 minor birlikdan,
+      bitta toʻyona summasi 10^12 dan oshmaydi (`422`, `out_of_range`) — shu tufayli barcha
+      yigʻindilar JavaScript'da aniq butun son boʻlib qoladi.
+    - Toʻyona `totals` valyuta kodi boʻyicha alifbo tartibida keladi.
+    - Yopilgan ishda ham tasdiq kutayotgan oʻtkazmani qabul qiluvchi hal qila oladi (holatlar
+      shunga qarab oʻzgaradi); boshqa hech narsa oʻzgarmaydi.
+    - Xonadonning doiradagi nomi (`label`) berilmasa xonadon nomi olinadi — uni boshliq
+      qoʻshilayotganda koʻradi va istalgan payt oʻzgartira oladi.
+    - Xabarlar: yangi xarajat haqida boshqa xonadonlarga bitta ish boʻyicha 10 daqiqada koʻpi
+      bilan bitta xabar boradi (qolganini ilovada koʻradi); oʻtkazma soʻrovi har biri alohida.
+
     Rejalashtirish va tahlil (4-bosqichdan): byudjet, maqsad, tahlil va CSV eksportni oʻqish —
     hisoblar kabi (owner, adult, proxy, viewer); byudjet va maqsadlarni boshqarish — owner, adult;
     xonadonning toʻliq nusxasi va guruh sozlamalari — faqat owner. Xonadonda koʻpi bilan 100 faol
@@ -79,6 +106,7 @@ tags:
   - name: debts
   - name: utilities
   - name: planning
+  - name: circles
 
 security:
   - bearerAuth: []
@@ -2021,6 +2049,630 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
 
+  # ── 5-bosqich: oila doirasi, umumiy ishlar, toʻyona daftari ────────────────
+  /api/v1/circles:
+    get:
+      tags: [circles]
+      operationId: listCircles
+      summary: Men qatnashadigan oila doiralari
+      description: Foydalanuvchi owner yoki adult boʻlgan xonadonlar aʼzo boʻlgan doiralar.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Circle'}
+        '401': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [circles]
+      operationId: createCircle
+      summary: Doira ochish (xonadon boshligʻi)
+      description: |
+        Doira — bir nechta xonadonning ittifoqi (masalan aka-uka oilalari va ota-ona). `householdId` —
+        doirani ochayotgan xonadon; soʻrovchi uning boshligʻi boʻlishi shart. Shu xonadon doira admini
+        boʻladi. Bir xonadon koʻpi bilan 10 ta doirada boʻla oladi (`409 limit_reached`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, householdId]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+                householdId: {type: integer, format: int64}
+                label:
+                  type: string
+                  minLength: 1
+                  maxLength: 80
+                  description: Xonadonning doiradagi nomi; berilmasa xonadon nomi
+      responses:
+        '201':
+          description: Doira ochildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Circle'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/overview:
+    get:
+      tags: [circles]
+      operationId: getCirclesOverview
+      summary: Bosh sahifa uchun — tasdiqimni kutayotgan oʻtkazmalar va ochiq holatlar
+      description: |
+        Bitta soʻrovda: soʻrovchi hal qila oladigan (`canConfirm`) `pending` oʻtkazmalar (yangilari
+        avval, koʻpi bilan 50 ta) va ochiq umumiy ishlardagi nol boʻlmagan holatlar — doira va
+        valyuta kesimida, soʻrovchi nomidan harakat qila oladigan xonadonlar boʻyicha yigʻindi.
+        Doirasi yoʻq yoki owner/adult boʻlmagan foydalanuvchi uchun ikkala roʻyxat ham boʻsh
+        (`404` emas).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CirclesOverview'}
+        '401': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/{circleId}:
+    parameters:
+      - $ref: '#/components/parameters/CircleId'
+    get:
+      tags: [circles]
+      operationId: getCircle
+      summary: Doira va undagi xonadonlar
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Circle'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [circles]
+      operationId: updateCircle
+      summary: Doira nomini oʻzgartirish yoki arxivlash (doira admini)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+                archived: {type: boolean}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Circle'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/{circleId}/households/{householdId}:
+    parameters:
+      - $ref: '#/components/parameters/CircleId'
+      - $ref: '#/components/parameters/HouseholdId'
+    patch:
+      tags: [circles]
+      operationId: updateCircleHousehold
+      summary: Xonadonning doiradagi nomini yoki adminligini oʻzgartirish
+      description: |
+        Nom — oʻsha xonadon boshligʻi yoki doira admini; `isAdmin` — faqat doira admini. Oxirgi
+        adminni adminlikdan olib boʻlmaydi (`409 last_owner`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                label: {type: string, minLength: 1, maxLength: 80}
+                isAdmin: {type: boolean}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Circle'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [circles]
+      operationId: leaveCircle
+      summary: Xonadonni doiradan chiqarish yoki oʻzi chiqib ketish
+      description: |
+        Oʻz xonadonini — uning boshligʻi; boshqa xonadonni — doira admini. Xonadon chiqa olmaydi
+        (`409 conflict`, `details.reason`), agar ochiq umumiy ishda: holati nol boʻlmasa
+        (`open_position`), yozuvi boʻlsa (`has_entries` — ulush butun xarajatga qarab hisoblanadi,
+        shuning uchun avval ish yopiladi) yoki u jamgʻarmani saqlovchi boʻlsa (`custodian`).
+        Yozuvi yoʻq ochiq ishlardan xonadon oʻzi chiqariladi. Oxirgi admin chiqa olmaydi
+        (`409 last_owner`).
+      responses:
+        '204': {description: Chiqarildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/{circleId}/invites:
+    parameters:
+      - $ref: '#/components/parameters/CircleId'
+    get:
+      tags: [circles]
+      operationId: listCircleInvites
+      summary: Doiraga amaldagi takliflar (doira admini)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/CircleInvite'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [circles]
+      operationId: createCircleInvite
+      summary: Doiraga taklif havolasi (doira admini)
+      description: |
+        `link` = `https://t.me/<bot>?start=circle_<token>`; faqat shu javobda koʻrinadi. Taklif botda
+        qabul qilinadi: havolani ochgan odam oʻzi boshliq boʻlgan xonadonni tanlaydi va tasdiqlaydi.
+        Bot sozlanmagan boʻlsa `503 telegram_not_configured`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expiresInHours: {type: integer, minimum: 1, maximum: 168, default: 72}
+                maxUses: {type: integer, minimum: 1, maximum: 20, default: 1}
+      responses:
+        '201':
+          description: Taklif yaratildi
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/CircleInvite'
+                  - type: object
+                    required: [link]
+                    properties:
+                      link: {type: string}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/{circleId}/invites/{inviteId}:
+    delete:
+      tags: [circles]
+      operationId: revokeCircleInvite
+      summary: Taklifni bekor qilish (doira admini)
+      parameters:
+        - $ref: '#/components/parameters/CircleId'
+        - name: inviteId
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      responses:
+        '204': {description: Bekor qilindi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/{circleId}/pots:
+    parameters:
+      - $ref: '#/components/parameters/CircleId'
+    get:
+      tags: [circles]
+      operationId: listPots
+      summary: Umumiy ishlar (tadbirlar va jamgʻarmalar)
+      parameters:
+        - name: state
+          in: query
+          schema: {type: string, enum: [open, closed, all], default: open}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Pot'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [circles]
+      operationId: createPot
+      summary: Umumiy ish ochish
+      description: |
+        `event` — tadbir (toʻy, maʼraka, safar): xonadonlar xarajat qiladi, oxirida ulush boʻyicha
+        hisob-kitob. `fund` — jamgʻarma (masalan ota-onaga yordam): `custodianHouseholdId` pulni
+        saqlaydi, boshqalar unga badal oʻtkazadi, xarajatni saqlovchi qiladi; `monthlyMinor` — bir
+        ulush uchun oylik badal (eslatma uchun). `householdId` — kim nomidan ochilayotgani (soʻrovchi
+        owner yoki adult boʻlgan, doiradagi xonadon). `members` — ishtirokchi xonadonlar va ulushlari
+        (kamida ikkita xonadon; ulushlar yigʻindisi noldan katta). Doirada koʻpi bilan 100 ochiq ish.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PotCreate'}
+      responses:
+        '201':
+          description: Ochildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PotDetail'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/{circleId}/pots/{potId}:
+    parameters:
+      - $ref: '#/components/parameters/CircleId'
+      - $ref: '#/components/parameters/PotId'
+    get:
+      tags: [circles]
+      operationId: getPot
+      summary: Umumiy ish, har xonadonning holati va hisob-kitob taklifi
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PotDetail'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [circles]
+      operationId: updatePot
+      summary: Umumiy ishni tahrirlash yoki yopish (ochgan xonadon yoki doira admini)
+      description: |
+        `members` berilsa roʻyxat toʻliq almashtiriladi; yozuvi bor xonadonni chiqarib boʻlmaydi
+        (`422`). Yopishdan oldin holatlar nol boʻlishi shart emas. Yopilgan ish faqat oʻqiladi:
+        yozuv qoʻshish, tuzatish, oʻchirish va ishning oʻzini tahrirlash — `422 archived`
+        (`details.fields: potId`); yagona ruxsat etilgan oʻzgarish — `closed: false` (qayta ochish).
+        Ishtirokchilaridan biri doiradan chiqib ketgan ishni qayta ochib boʻlmaydi (`409 conflict`,
+        `details.reason: member_left`).
+        Arxivlangan doirada yangi ish, yozuv va taklif yaratilmaydi (`422 archived`, `circleId`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PotUpdate'}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PotDetail'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/{circleId}/pots/{potId}/entries:
+    parameters:
+      - $ref: '#/components/parameters/CircleId'
+      - $ref: '#/components/parameters/PotId'
+    get:
+      tags: [circles]
+      operationId: listPotEntries
+      summary: Umumiy ish yozuvlari (yangilari avval)
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {name: cursor, in: query, schema: {type: string, maxLength: 200}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/PotEntry'}
+                  nextCursor: {type: [string, 'null']}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [circles]
+      operationId: createPotEntry
+      summary: Yozuv qoʻshish (faqat oʻz xonadoni nomidan)
+      description: |
+        `expense` — `fromHouseholdId` umumiy ish uchun pul sarfladi. `transfer` — `fromHouseholdId`
+        `toHouseholdId` ga pul berdi (hisob-kitob yoki jamgʻarmaga badal); qabul qiluvchi xonadonga
+        botda tasdiqlash soʻrovi boradi. `fromHouseholdId` — soʻrovchi owner yoki adult boʻlgan
+        xonadon; ikkala xonadon ham shu ish ishtirokchisi boʻlishi shart. `record` berilsa, xuddi shu
+        summa soʻrovchining oʻz xonadoni ledgeriga ham xarajat boʻlib yoziladi (shu xonadon hisobi va
+        toifasi bilan) — bitta tranzaksiyada. `clientId` takror yuborilsa avvalgi yozuv `200` bilan
+        qaytadi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PotEntryCreate'}
+      responses:
+        '200':
+          description: Shu `clientId` bilan yozuv allaqachon bor
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PotEntry'}
+        '201':
+          description: Yozildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PotEntry'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/{circleId}/pots/{potId}/entries/{entryId}:
+    parameters:
+      - $ref: '#/components/parameters/CircleId'
+      - $ref: '#/components/parameters/PotId'
+      - $ref: '#/components/parameters/EntryId'
+    get:
+      tags: [circles]
+      operationId: getPotEntry
+      summary: Bitta yozuv
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PotEntry'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [circles]
+      operationId: updatePotEntry
+      summary: Yozuvni tuzatish (yozgan xonadon)
+      description: |
+        Oʻtkazmaning summasi yoki qabul qiluvchisi oʻzgarsa, holat yana `pending` boʻladi va
+        (yangi) qabul qiluvchidan tasdiq soʻraladi; qabul qiluvchi almashsa, avvalgisiga
+        "oʻtkazma olib tashlandi" xabari boradi. Rad etilgan oʻtkazmaning istalgan tuzatilishi
+        uni qayta `pending` qiladi (qayta soʻraladi). `pending` oʻtkazmaning faqat izohi yoki
+        sanasi oʻzgarsa — yangi xabar yuborilmaydi. Xarajat tuzatilganda boshqa xonadonlarga
+        xabar faqat summa oʻzgarganda boradi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                amountMinor: {type: integer, format: int64, minimum: 1}
+                toHouseholdId: {type: integer, format: int64}
+                occurredOn: {type: string, format: date}
+                note: {type: string, maxLength: 300}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PotEntry'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [circles]
+      operationId: deletePotEntry
+      summary: Yozuvni oʻchirish (yozgan xonadon)
+      description: |
+        Rad etilmagan oʻtkazma oʻchirilsa, qabul qiluvchi xonadonga "oʻtkazma olib tashlandi"
+        xabari boradi (tasdiqlagan tomon bexabar qolmasligi uchun).
+      responses:
+        '204': {description: Oʻchirildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/{circleId}/pots/{potId}/entries/{entryId}/confirm:
+    post:
+      tags: [circles]
+      operationId: confirmPotEntry
+      summary: Oʻz xonadoniga kelgan oʻtkazmani tasdiqlash / rad etish
+      description: |
+        Faqat qabul qiluvchi xonadonning owner yoki adult aʼzosi va faqat `pending` holatida;
+        allaqachon hal qilingan boʻlsa `409 conflict`. Rad etilgan oʻtkazma holatlarga kirmaydi
+        (`pending` — kiradi); yozgan tomon tuzatadi yoki oʻchiradi. `record` berilsa va
+        tasdiqlansa, shu summa qabul qiluvchi xonadon ledgeriga daromad boʻlib ham yoziladi;
+        rad etishda `record` berilmaydi (`422`). `updatedAt` — soʻrovchi ekranda koʻrgan holat:
+        yozuv oʻshandan beri oʻzgargan boʻlsa (masalan summasi) — `409 conflict`, mijoz yozuvni
+        qayta oʻqib koʻrsatadi. Mijozlar har doim berishi kerak.
+      parameters:
+        - $ref: '#/components/parameters/CircleId'
+        - $ref: '#/components/parameters/PotId'
+        - $ref: '#/components/parameters/EntryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accept]
+              properties:
+                accept: {type: boolean}
+                updatedAt: {type: string, format: date-time}
+                record: {$ref: '#/components/schemas/PotRecord'}
+      responses:
+        '200':
+          description: Yangilangan yozuv
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PotEntry'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/gifts:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [circles]
+      operationId: listGifts
+      summary: Toʻyona daftari
+      description: |
+        Kimga qancha berdik (`given`) va bizga kim qancha bergan (`received`). `counterpartyId` bilan
+        bitta odam yoki oila boʻyicha; `q` — kontragent nomi, munosabat yoki izoh ichidan qidirish
+        (harf katta-kichikligi farqsiz); javobdagi `totals` shu filtr boʻyicha valyuta kesimida jami.
+      parameters:
+        - {name: counterpartyId, in: query, schema: {type: integer, format: int64}}
+        - {name: q, in: query, schema: {type: string, maxLength: 100}}
+        - {name: direction, in: query, schema: {type: string, enum: [given, received]}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {name: cursor, in: query, schema: {type: string, maxLength: 200}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor, totals]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Gift'}
+                  nextCursor: {type: [string, 'null']}
+                  totals:
+                    type: array
+                    items:
+                      type: object
+                      required: [currency, givenMinor, receivedMinor]
+                      properties:
+                        currency: {type: string}
+                        givenMinor: {type: integer, format: int64}
+                        receivedMinor: {type: integer, format: int64}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [circles]
+      operationId: createGift
+      summary: Toʻyona yozish (owner, adult, proxy)
+      description: |
+        Kontragent `counterpartyId` bilan tanlanadi yoki `counterparty` bilan shu yerda yaratiladi.
+        `record` berilsa, shu summa ledgerga ham yoziladi: `given` — xarajat, `received` — daromad
+        (hisob va toifa bilan), va toʻyona shu amalga bogʻlanadi. Xonadonda koʻpi bilan 5000 yozuv.
+        `clientId` takror yuborilsa yangi yozuv (va ledger amali) yaratilmaydi: avvalgisi `200`
+        bilan qaytadi; kalit muallif doirasida noyob. Saqlangan yozuv yangi soʻrovdan farq qilsa
+        (yoʻnalish, summa, valyuta yoki kontragent) — `409 conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GiftInput'}
+      responses:
+        '200':
+          description: Shu `clientId` bilan yozuv allaqachon bor
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Gift'}
+        '201':
+          description: Yozildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Gift'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/gifts/{giftId}:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - name: giftId
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    get:
+      tags: [circles]
+      operationId: getGift
+      summary: Bitta toʻyona yozuvi
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Gift'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [circles]
+      operationId: updateGift
+      summary: Toʻyona yozuvini tuzatish
+      description: Bogʻlangan ledger amali oʻzgarmaydi — uni tarixdan alohida tuzatish kerak.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GiftInput'}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Gift'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [circles]
+      operationId: deleteGift
+      summary: Toʻyona yozuvini oʻchirish (bogʻlangan amal oʻchmaydi)
+      responses:
+        '204': {description: Oʻchirildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
 components:
   parameters:
     HouseholdId:
@@ -2045,6 +2697,21 @@ components:
       schema: {type: integer, format: int64}
     RuleId:
       name: ruleId
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
+    CircleId:
+      name: circleId
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
+    PotId:
+      name: potId
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
+    EntryId:
+      name: entryId
       in: path
       required: true
       schema: {type: integer, format: int64}
@@ -3176,3 +3843,310 @@ components:
         weeklyDigest: {type: boolean}
         monthlyReport: {type: boolean}
         linkedAt: {type: string, format: date-time}
+
+    # ── 5-bosqich ────────────────────────────────────────────────────────────
+    CircleHousehold:
+      type: object
+      required: [householdId, label, isAdmin, isMine, active]
+      properties:
+        householdId: {type: integer, format: int64}
+        label: {type: string, description: Xonadonning doiradagi nomi}
+        isAdmin: {type: boolean}
+        active:
+          type: boolean
+          description: |
+            `false` — xonadon doiradan chiqib ketgan. U faqat eski (yopilgan) ishlardagi yozuv va
+            holatlarda nomi koʻrinishi uchun qaytariladi; tanlov roʻyxatlarida koʻrsatilmaydi.
+        isMine:
+          type: boolean
+          description: Soʻrovchi shu xonadon nomidan doirada harakat qila oladi (owner yoki adult)
+
+    Circle:
+      type: object
+      required: [id, name, archived, iAmAdmin, households, createdAt]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        archived: {type: boolean}
+        iAmAdmin: {type: boolean, description: Soʻrovchi admin xonadonning boshligʻi}
+        households:
+          type: array
+          description: |
+            Doirada turgan xonadonlar va (`active: false`) chiqib ketgan, lekin biror umumiy ishda
+            qatnashgan xonadonlar. Boshqa xonadonning nomidan boshqa hech narsasi koʻrinmaydi.
+          items: {$ref: '#/components/schemas/CircleHousehold'}
+        createdAt: {type: string, format: date-time}
+
+    CircleInvite:
+      type: object
+      required: [id, expiresAt, maxUses, usedCount, createdAt]
+      properties:
+        id: {type: integer, format: int64}
+        expiresAt: {type: string, format: date-time}
+        maxUses: {type: integer}
+        usedCount: {type: integer}
+        createdAt: {type: string, format: date-time}
+
+    PotMember:
+      type: object
+      required: [householdId, weight]
+      properties:
+        householdId: {type: integer, format: int64}
+        weight:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: Ulush; 0 — xarajatga sherik emas (masalan faqat pul saqlovchi)
+
+    PotBalance:
+      type: object
+      required: [householdId, paidMinor, shareMinor, sentMinor, receivedMinor, netMinor]
+      properties:
+        householdId: {type: integer, format: int64}
+        paidMinor: {type: integer, format: int64, description: Umumiy ish uchun sarflagani}
+        shareMinor:
+          type: integer
+          format: int64
+          description: |
+            Jami xarajatdagi ulushi. Jami xarajat ulushlarga boʻlinadi; boʻlinmay qolgan tiyinlar
+            ulushi katta xonadonlardan boshlab (teng boʻlsa `householdId` oʻsishi tartibida) bittadan
+            taqsimlanadi, shunda ulushlar yigʻindisi jami xarajatga aniq teng boʻladi.
+        sentMinor: {type: integer, format: int64, description: Boshqa xonadonlarga bergani (rad etilganlar kirmaydi)}
+        receivedMinor: {type: integer, format: int64, description: Boshqa xonadonlardan olgani (rad etilganlar kirmaydi)}
+        netMinor:
+          type: integer
+          format: int64
+          description: |
+            `paidMinor + sentMinor − receivedMinor − shareMinor`. Musbat — boshqalar shu xonadonga
+            qarzdor; manfiy — shu xonadon qarzdor. Barcha xonadonlar boʻyicha yigʻindi nol.
+
+    PotSettlement:
+      type: object
+      required: [fromHouseholdId, toHouseholdId, amountMinor]
+      properties:
+        fromHouseholdId: {type: integer, format: int64}
+        toHouseholdId: {type: integer, format: int64}
+        amountMinor: {type: integer, format: int64}
+
+    Pot:
+      type: object
+      required:
+        - id
+        - kind
+        - title
+        - currency
+        - note
+        - custodianHouseholdId
+        - monthlyMinor
+        - startsOn
+        - closed
+        - totalExpenseMinor
+        - myNetMinor
+        - createdByHouseholdId
+        - createdAt
+      properties:
+        id: {type: integer, format: int64}
+        kind:
+          type: string
+          enum: [event, fund]
+          description: event — tadbir; fund — jamgʻarma
+        title: {type: string}
+        currency: {type: string}
+        note: {type: string}
+        custodianHouseholdId: {type: [integer, 'null'], format: int64}
+        monthlyMinor: {type: [integer, 'null'], format: int64}
+        startsOn: {type: string, format: date}
+        closed: {type: boolean}
+        totalExpenseMinor: {type: integer, format: int64}
+        myNetMinor:
+          type: [integer, 'null']
+          format: int64
+          description: Soʻrovchining xonadonlari boʻyicha holat yigʻindisi; ular ishtirokchi boʻlmasa `null`
+        createdByHouseholdId: {type: integer, format: int64}
+        createdAt: {type: string, format: date-time}
+
+    PotDetail:
+      allOf:
+        - $ref: '#/components/schemas/Pot'
+        - type: object
+          required: [members, balances, settlements]
+          properties:
+            members:
+              type: array
+              items: {$ref: '#/components/schemas/PotMember'}
+            balances:
+              type: array
+              items: {$ref: '#/components/schemas/PotBalance'}
+            settlements:
+              type: array
+              description: |
+                Holatlarni nolga keltirish uchun eng kam oʻtkazmalar taklifi (qarzdorlardan
+                haqdorlarga). Faqat taklif — hech narsa oʻzi yozilmaydi.
+              items: {$ref: '#/components/schemas/PotSettlement'}
+
+    CirclesOverview:
+      type: object
+      required: [awaiting, positions]
+      properties:
+        awaiting:
+          type: array
+          items:
+            type: object
+            required: [circleId, circleName, potId, potTitle, fromLabel, entry]
+            properties:
+              circleId: {type: integer, format: int64}
+              circleName: {type: string}
+              potId: {type: integer, format: int64}
+              potTitle: {type: string}
+              fromLabel: {type: string, description: Pul bergan xonadonning doiradagi nomi}
+              entry: {$ref: '#/components/schemas/PotEntry'}
+        positions:
+          type: array
+          items:
+            type: object
+            required: [circleId, circleName, currency, netMinor]
+            properties:
+              circleId: {type: integer, format: int64}
+              circleName: {type: string}
+              currency: {type: string}
+              netMinor:
+                type: integer
+                format: int64
+                description: Musbat — bizga qaytishi kerak; manfiy — biz berishimiz kerak. Nol qatorlar kelmaydi.
+
+    PotCreate:
+      type: object
+      required: [kind, title, householdId, members]
+      properties:
+        kind: {type: string, enum: [event, fund]}
+        title: {type: string, minLength: 1, maxLength: 80}
+        householdId: {type: integer, format: int64}
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: Berilmasa `householdId` xonadonining asosiy valyutasi
+        note: {type: string, maxLength: 300}
+        custodianHouseholdId: {type: integer, format: int64, description: Faqat `fund`}
+        monthlyMinor: {type: integer, format: int64, minimum: 1, description: Faqat `fund`}
+        startsOn: {type: string, format: date}
+        members:
+          type: array
+          minItems: 2
+          maxItems: 30
+          items: {$ref: '#/components/schemas/PotMember'}
+
+    PotUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        title: {type: string, minLength: 1, maxLength: 80}
+        note: {type: string, maxLength: 300}
+        custodianHouseholdId: {type: [integer, 'null'], format: int64}
+        monthlyMinor: {type: [integer, 'null'], format: int64, minimum: 1}
+        closed: {type: boolean}
+        members:
+          type: array
+          minItems: 2
+          maxItems: 30
+          items: {$ref: '#/components/schemas/PotMember'}
+
+    PotRecord:
+      type: object
+      required: [accountId, categoryId]
+      description: Yozuvni oʻz xonadoni ledgeriga ham yozish uchun — shu xonadonning hisobi va toifasi
+      properties:
+        accountId: {type: integer, format: int64}
+        categoryId: {type: integer, format: int64}
+
+    PotEntry:
+      type: object
+      required:
+        - id
+        - kind
+        - fromHouseholdId
+        - toHouseholdId
+        - amountMinor
+        - currency
+        - occurredOn
+        - note
+        - confirmStatus
+        - createdByName
+        - canEdit
+        - canConfirm
+        - createdAt
+        - updatedAt
+      properties:
+        id: {type: integer, format: int64}
+        kind: {type: string, enum: [expense, transfer]}
+        fromHouseholdId: {type: integer, format: int64}
+        toHouseholdId: {type: [integer, 'null'], format: int64}
+        amountMinor: {type: integer, format: int64}
+        currency: {type: string}
+        occurredOn: {type: string, format: date}
+        note: {type: string}
+        confirmStatus: {type: string, enum: [none, pending, confirmed, rejected]}
+        createdByName:
+          type: string
+          description: Yozgan odamning ismi (boshqa xonadon aʼzosi boʻlsa ham faqat ismi koʻrinadi)
+        canEdit: {type: boolean, description: Soʻrovchi yozgan xonadon nomidan tahrirlay oladi}
+        canConfirm: {type: boolean, description: Soʻrovchi qabul qiluvchi xonadon nomidan hal qila oladi va holat `pending`}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+
+    PotEntryCreate:
+      type: object
+      required: [kind, fromHouseholdId, amountMinor]
+      properties:
+        kind: {type: string, enum: [expense, transfer]}
+        fromHouseholdId: {type: integer, format: int64}
+        toHouseholdId: {type: integer, format: int64, description: Faqat `transfer`}
+        amountMinor: {type: integer, format: int64, minimum: 1}
+        occurredOn: {type: string, format: date}
+        note: {type: string, maxLength: 300}
+        clientId: {type: string, format: uuid}
+        record: {$ref: '#/components/schemas/PotRecord'}
+
+    Gift:
+      type: object
+      required:
+        - id
+        - direction
+        - counterpartyId
+        - occasion
+        - occurredOn
+        - amountMinor
+        - currency
+        - note
+        - transactionId
+        - createdAt
+      properties:
+        id: {type: integer, format: int64}
+        direction:
+          type: string
+          enum: [given, received]
+          description: given — biz berdik; received — bizga berishdi
+        counterpartyId: {type: integer, format: int64}
+        occasion: {type: string, description: 'Munosabat: toʻy, sunnat toʻyi, tugʻilgan kun, ...'}
+        occurredOn: {type: string, format: date}
+        amountMinor: {type: integer, format: int64}
+        currency: {type: string}
+        note: {type: string}
+        transactionId: {type: [integer, 'null'], format: int64, description: Bogʻlangan ledger amali}
+        createdAt: {type: string, format: date-time}
+
+    GiftInput:
+      type: object
+      properties:
+        direction: {type: string, enum: [given, received]}
+        counterpartyId: {type: integer, format: int64}
+        counterparty: {$ref: '#/components/schemas/CounterpartyInput'}
+        occasion: {type: string, maxLength: 120}
+        occurredOn: {type: string, format: date}
+        amountMinor: {type: integer, format: int64, minimum: 1, maximum: 1000000000000}
+        currency: {type: string, pattern: '^[A-Z]{3}$'}
+        note: {type: string, maxLength: 300}
+        record: {$ref: '#/components/schemas/PotRecord'}
+        clientId:
+          type: string
+          format: uuid
+          description: Faqat yaratishda — takroriy yuborishdan himoya

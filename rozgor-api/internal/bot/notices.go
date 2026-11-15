@@ -55,6 +55,9 @@ func (c *Money) notice(ctx context.Context, n notify.Notification, userID int64,
 	if isUtilityKind(n.Kind) {
 		return c.utilityNotice(ctx, n, m, locale)
 	}
+	if isCircleKind(n.Kind) {
+		return c.circleNotice(n, m, locale)
+	}
 	bad := func(err error) error {
 		return fmt.Errorf("bot: %s payload: %v: %w", n.Kind, err, notify.ErrPermanent)
 	}

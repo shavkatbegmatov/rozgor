@@ -1,6 +1,7 @@
 package household
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
@@ -40,7 +41,11 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 
 var currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
 
-// ValidTimezone accepts IANA zone names only.
+// DefaultTimezone is the zone of a household whose creator has no usable one.
+const DefaultTimezone = "Asia/Tashkent"
+
+// ValidTimezone accepts IANA zone names only (Go's side; timezoneOK also asks
+// PostgreSQL inside the writing transaction).
 func ValidTimezone(tz string) bool {
 	if tz == "" || tz == "Local" || len(tz) > 64 || httpx.HasControl(tz) {
 		return false
@@ -162,6 +167,11 @@ func (h *Handlers) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := h.Service.Create(r.Context(), p.User, ci)
+	var ve *access.ValidationError
+	if errors.As(err, &ve) {
+		httpx.WriteError(w, r, access.HTTP(err))
+		return
+	}
 	if errors.Is(err, ErrLimit) {
 		httpx.WriteError(w, r, httpx.E(http.StatusConflict, httpx.CodeHouseholdLimit))
 		return
@@ -216,7 +226,7 @@ func validateCreate(user db.User, name, displayName, currency, tz *string) (Crea
 		if !ValidTimezone(*tz) {
 			fields["timezone"] = httpx.ReasonInvalid
 		}
-		ci.Timezone = *tz
+		ci.Timezone, ci.TimezoneGiven = *tz, true
 	}
 	return ci, fields
 }
@@ -234,4 +244,14 @@ func defaultDisplayName(u db.User) string {
 		name = string([]rune(name)[:60])
 	}
 	return name
+}
+
+// timezoneOK: tz is a valid IANA name for Go and PostgreSQL knows it too. A
+// zone stored in households.timezone is used by SQL ("AT TIME ZONE"), so one
+// that only Go accepts would make those queries fail.
+func timezoneOK(ctx context.Context, tx *store.Tx, tz string) (bool, error) {
+	if !ValidTimezone(tz) {
+		return false, nil
+	}
+	return store.TimezoneKnown(ctx, tx, tz)
 }

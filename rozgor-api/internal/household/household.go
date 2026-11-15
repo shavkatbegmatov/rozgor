@@ -8,6 +8,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
 )
@@ -59,6 +62,9 @@ type CreateInput struct {
 	DisplayName  string
 	BaseCurrency string
 	Timezone     string
+	// TimezoneGiven: Timezone was in the request (an unusable one is a 422);
+	// otherwise it is the creator's default and falls back to DefaultTimezone.
+	TimezoneGiven bool
 }
 
 // Service reads households under RLS and creates them on the system path.
@@ -144,6 +150,16 @@ func (s *Service) Create(ctx context.Context, user db.User, in CreateInput) (Det
 		}
 		if n >= MaxCreatedPerUser {
 			return ErrLimit
+		}
+		ok, err := timezoneOK(ctx, tx, in.Timezone)
+		if err != nil {
+			return err
+		}
+		switch {
+		case !ok && in.TimezoneGiven:
+			return access.Invalid("timezone", httpx.ReasonInvalid)
+		case !ok:
+			in.Timezone = DefaultTimezone
 		}
 		id, err = tx.CreateHousehold(ctx, db.CreateHouseholdParams{
 			Name: in.Name, BaseCurrency: in.BaseCurrency, Timezone: in.Timezone, CreatedBy: user.ID,

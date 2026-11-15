@@ -53,6 +53,12 @@ const EditServiceScreen = lazy(() => withStrings(import('../features/utilities/S
 const RecurringScreen = lazy(() => withStrings(import('../features/utilities/RecurringScreen')).then((m) => ({ default: m.RecurringScreen })));
 const NewRuleScreen = lazy(() => withStrings(import('../features/utilities/RecurringFormScreen')).then((m) => ({ default: m.NewRuleScreen })));
 const EditRuleScreen = lazy(() => withStrings(import('../features/utilities/RecurringFormScreen')).then((m) => ({ default: m.EditRuleScreen })));
+const BudgetsScreen = lazy(() => withStrings(import('../features/planning/BudgetsScreen')).then((m) => ({ default: m.BudgetsScreen })));
+const GoalsScreen = lazy(() => withStrings(import('../features/planning/GoalsScreen')).then((m) => ({ default: m.GoalsScreen })));
+const NewGoalScreen = lazy(() => withStrings(import('../features/planning/GoalFormScreen')).then((m) => ({ default: m.NewGoalScreen })));
+const EditGoalScreen = lazy(() => withStrings(import('../features/planning/GoalFormScreen')).then((m) => ({ default: m.EditGoalScreen })));
+const AnalyticsScreen = lazy(() => withStrings(import('../features/planning/AnalyticsScreen')).then((m) => ({ default: m.AnalyticsScreen })));
+const ExportScreen = lazy(() => withStrings(import('../features/planning/ExportScreen')).then((m) => ({ default: m.ExportScreen })));
 const DebtDetailScreen = lazy(() => withStrings(import('../features/debts/DebtDetailScreen')).then((m) => ({ default: m.DebtDetailScreen })));
 
 /**
@@ -125,6 +131,12 @@ function SignedIn({ me }: { me: MeResponse }) {
           <Route path="recurring" element={<Lazy><RecurringScreen /></Lazy>} />
           <Route path="recurring/new" element={<Lazy><NewRuleScreen /></Lazy>} />
           <Route path="recurring/:ruleId" element={<Lazy><EditRuleScreen /></Lazy>} />
+          <Route path="budgets" element={<Lazy><BudgetsScreen /></Lazy>} />
+          <Route path="goals" element={<Lazy><GoalsScreen /></Lazy>} />
+          <Route path="goals/new" element={<Lazy><NewGoalScreen /></Lazy>} />
+          <Route path="goals/:goalId/edit" element={<Lazy><EditGoalScreen /></Lazy>} />
+          <Route path="analytics" element={<Lazy><AnalyticsScreen /></Lazy>} />
+          <Route path="export" element={<Lazy><ExportScreen /></Lazy>} />
           <Route path="settings" element={<Lazy><SettingsScreen user={me.user} /></Lazy>} />
           <Route path="settings/categories" element={<Lazy><CategoriesScreen /></Lazy>} />
           <Route path="households/new" element={<Lazy><NewHouseholdScreen user={me.user} /></Lazy>} />

@@ -16,6 +16,8 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/planning"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/rates"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
 )
@@ -43,6 +45,8 @@ type App struct {
 	LoginLinks *auth.LoginLinks
 	Limiters   Limiters
 	Notifier   notify.Notifier
+	// Rates fetches the exchange rates daily; nil when RATES_URL is empty.
+	Rates *rates.Job
 }
 
 // Limiters are the per-client rate limiters of /api/v1/auth/*.
@@ -115,6 +119,10 @@ func New(d Deps) *App {
 	(&utility.Handlers{Service: &utility.Service{
 		Store: d.Store, BotEnabled: func() bool { return botInfo.Username() != "" },
 	}}).Register(api, require)
+	(&planning.Handlers{
+		Service: &planning.Service{Store: d.Store}, BotEnabled: func() bool { return botInfo.Username() != "" },
+	}).Register(api, require)
+	(&rates.Handlers{Service: &rates.Service{Store: d.Store}}).Register(api, require)
 
 	cop := http.NewCrossOriginProtection()
 	if origin := cfg.PublicOrigin(); origin != "" {
@@ -162,11 +170,14 @@ func New(d Deps) *App {
 		httpx.SecurityHeaders(cfg.Production()),
 		httpx.BodyLimit,
 	)
-	return &App{Handler: h, Sessions: d.Sessions, LoginLinks: d.LoginLinks, Limiters: lim, Notifier: d.Notifier}
+	return &App{
+		Handler: h, Sessions: d.Sessions, LoginLinks: d.LoginLinks, Limiters: lim, Notifier: d.Notifier,
+		Rates: rates.NewJob(cfg.RatesURL, d.Store, d.Log),
+	}
 }
 
 // RunBackground runs the periodic jobs (housekeeping, rate-limiter cleanup,
-// reminders and notification delivery) and returns only after all of them
+// reminders and notification delivery, the daily exchange-rate fetch) and returns only after all of them
 // have stopped, so the caller may close the pool afterwards.
 func (a *App) RunBackground(ctx context.Context, s *store.Store, log *slog.Logger) {
 	var wg sync.WaitGroup
@@ -175,6 +186,9 @@ func (a *App) RunBackground(ctx context.Context, s *store.Store, log *slog.Logge
 	}
 	sched := &notify.Scheduler{Store: s, Notifier: a.Notifier, Log: log}
 	wg.Go(func() { sched.Run(ctx, time.Minute) })
+	if a.Rates != nil {
+		wg.Go(func() { a.Rates.Run(ctx, rates.DefaultInterval) })
+	}
 	RunHousekeeping(ctx, s, log, time.Hour)
 	wg.Wait()
 }

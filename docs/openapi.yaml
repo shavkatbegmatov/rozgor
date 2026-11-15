@@ -39,8 +39,16 @@ info:
       Shu tufayli har qanday balans JavaScript'da aniq butun son boʻlib qoladi.
     - Xonadonda koʻpi bilan 100 hisob, 300 toifa, 50 faol aʼzo, 20 amaldagi taklif,
       300 ochiq tashqi qarz va 300 kontragent; oshsa `409 limit_reached`.
+    - `409 limit_reached` javobida `details.limit` qaysi chegara toʻlganini (`accounts`, `goals`,
+      `budgets`, ...) va `details.max` uning qiymatini aytadi.
     - `422 archived` javobida `details.fields` aynan nima arxivlanganini aytadi: `debtId`
       (yopilgan qarz), `accountId` / `toAccountId`, `categoryId`, `counterpartyId`.
+
+    Rejalashtirish va tahlil (4-bosqichdan): byudjet, maqsad, tahlil va CSV eksportni oʻqish —
+    hisoblar kabi (owner, adult, proxy, viewer); byudjet va maqsadlarni boshqarish — owner, adult;
+    xonadonning toʻliq nusxasi va guruh sozlamalari — faqat owner. Xonadonda koʻpi bilan 100 faol
+    byudjet va 50 maqsad (`409 limit_reached`). Byudjet pulni cheklamaydi — faqat koʻrsatadi va
+    ogohlantiradi. Kurslar faqat koʻrsatish uchun: valyutalar ledgerda hech qachon aralashmaydi.
 
     Kommunal va takrorlanuvchi toʻlovlar (3-bosqichdan): obyekt, xizmat va qoidalarni oʻqish —
     hisoblar kabi (owner, adult, proxy, viewer); ularni yaratish va tahrirlash — owner, adult;
@@ -70,6 +78,7 @@ tags:
   - name: transactions
   - name: debts
   - name: utilities
+  - name: planning
 
 security:
   - bearerAuth: []
@@ -1599,6 +1608,419 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
 
+  # ── 4-bosqich: byudjet, maqsadlar, kurslar, tahlil, eksport ────────────────
+  /api/v1/rates:
+    get:
+      tags: [planning]
+      operationId: getRates
+      summary: Markaziy bank kurslari (1 birlik uchun soʻm)
+      description: |
+        Faqat koʻrsatish uchun ("≈ soʻmda"): ledgerdagi summalar hech qachon qayta hisoblanmaydi.
+        `date` berilmasa — eng soʻnggi mavjud kun. Soʻralgan kunga kurs boʻlmasa, undan oldingi
+        eng yaqin kun qaytadi (`date` maydoni haqiqiy kunni aytadi). Kurslar hali yuklanmagan
+        boʻlsa `rates` boʻsh. Faqat USD, EUR, RUB va soʻrovchining oʻz xonadonlari hisoblarida
+        ishlatilgan valyutalar qaytadi (boshqa xonadonlar qaysi valyutada pul saqlashi koʻrinmaydi).
+      parameters:
+        - {name: date, in: query, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Rates'}
+        '401': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/budgets:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [planning]
+      operationId: listBudgets
+      summary: Oylik byudjetlar va ularning bajarilishi
+      description: |
+        `month` (YYYY-MM, xonadon vaqt mintaqasida; berilmasa joriy oy) uchun har byudjetning
+        sarfi yozuvlardan hisoblanadi: toifa byudjeti — shu toifa va ichki toifalari; umumiy
+        limit (`categoryId: null`) — shu valyutadagi barcha xarajatlar. Oʻtkazma va qarz berish
+        xarajat emas. `safeToSpendTodayMinor` faqat joriy oy va umumiy limit boʻlganda: qolgan
+        summa ÷ oy oxirigacha qolgan kunlar (bugun ham kiradi), manfiy boʻlsa 0.
+      parameters:
+        - {name: month, in: query, schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$'}}
+        - name: includeArchived
+          in: query
+          description: Arxivlangan byudjetlar ham qaytsin (ularni qayta tiklash uchun)
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [month, items]
+                properties:
+                  month: {type: string}
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Budget'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [planning]
+      operationId: createBudget
+      summary: Byudjet qoʻyish (owner, adult)
+      description: |
+        Bitta toifa (yoki umumiy limit) va valyuta uchun bitta faol byudjet (`409 conflict`).
+        Faqat xarajat toifasi. Sarf `alertPercent` foizga va 100% ga yetganda bot xonadonga
+        (guruh ulangan boʻlsa — guruhga, aks holda boshliqlarga) bir martadan xabar beradi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BudgetInput'}
+      responses:
+        '201':
+          description: Qoʻyildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Budget'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/budgets/{budgetId}:
+    patch:
+      tags: [planning]
+      operationId: updateBudget
+      summary: Byudjetni oʻzgartirish yoki arxivlash (owner, adult)
+      description: Toifa va valyuta oʻzgarmaydi.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - name: budgetId
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                amountMinor: {type: integer, format: int64, minimum: 1}
+                alertPercent: {type: integer, minimum: 50, maximum: 99}
+                archived: {type: boolean}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Budget'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/goals:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [planning]
+      operationId: listGoals
+      summary: Jamgʻarma maqsadlari va taraqqiyoti
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Goal'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [planning]
+      operationId: createGoal
+      summary: Maqsad qoʻyish (owner, adult)
+      description: |
+        Pul aniq bir hisobda yigʻiladi: `accountId` (mavjud hisob) yoki `newAccount` (shu yerda
+        yangi jamgʻarma hisobi ochiladi) — ikkalasidan aynan biri. Taraqqiyot — shu hisob balansi,
+        yaʼni maqsadga pul oddiy oʻtkazma bilan qoʻshiladi. Bitta hisobga bitta faol maqsad
+        (`409 conflict`). Valyuta hisobdan olinadi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GoalCreate'}
+      responses:
+        '201':
+          description: Qoʻyildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Goal'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/goals/{goalId}:
+    patch:
+      tags: [planning]
+      operationId: updateGoal
+      summary: Maqsadni tahrirlash yoki arxivlash (owner, adult)
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - name: goalId
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GoalUpdate'}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Goal'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/analytics/monthly:
+    get:
+      tags: [planning]
+      operationId: getMonthlyAnalytics
+      summary: Oylar kesimida xarajat va daromad
+      description: |
+        `from` va `to` — oylar (YYYY-MM, ikkalasi ham kiradi, xonadon vaqt mintaqasida), koʻpi
+        bilan 24 oy. Har oy va valyuta uchun bitta qator; amal boʻlmagan oylar qaytmaydi.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - {name: from, in: query, required: true, schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$'}}
+        - {name: to, in: query, required: true, schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$'}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [month, currency, expenseMinor, incomeMinor]
+                      properties:
+                        month: {type: string}
+                        currency: {type: string}
+                        expenseMinor: {type: integer, format: int64}
+                        incomeMinor: {type: integer, format: int64}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/analytics/breakdown:
+    get:
+      tags: [planning]
+      operationId: getBreakdown
+      summary: Davr xarajat va daromadini kesimlar boʻyicha taqsimlash
+      description: |
+        `by`: `category` (toifa), `member` (kim), `accountType` (naqd, karta, ...), `day` (kunlar,
+        xonadon vaqt mintaqasida). `from` / `to` — vaqt oraligʻi (`to` kirmaydi), koʻpi bilan
+        400 kun. `key` — kesim qiymati: toifa yoki aʼzo id'si, hisob turi yoki sana (YYYY-MM-DD).
+        Hisobsiz `debt_charge` amali `accountType` kesimida `none` kaliti ostida keladi.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - {name: by, in: query, required: true, schema: {type: string, enum: [category, member, accountType, day]}}
+        - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, currency, expenseMinor, incomeMinor, count]
+                      properties:
+                        key: {type: string}
+                        currency: {type: string}
+                        expenseMinor: {type: integer, format: int64}
+                        incomeMinor: {type: integer, format: int64}
+                        count: {type: integer}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/export/transactions.csv:
+    get:
+      tags: [planning]
+      operationId: exportTransactionsCsv
+      summary: Amallarni CSV qilib yuklab olish (Excel ochadi)
+      description: |
+        UTF-8 (BOM bilan), ajratuvchi — nuqta-vergul, birinchi qator — ustun nomlari (oʻzbekcha).
+        Summalar asosiy birlikda, kasr vergul bilan (`150000,00`). `from` / `to` — vaqt oraligʻi
+        (`to` kirmaydi), koʻpi bilan 400 kun. Oʻqish huquqi bor har bir aʼzo yuklay oladi.
+        Formula inyeksiyasidan himoya: `=`, `+`, `-`, `@` bilan boshlanadigan matn oldiga `'` qoʻyiladi.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: CSV fayl
+          content:
+            text/csv:
+              schema: {type: string}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/export/transactions/send:
+    post:
+      tags: [planning]
+      operationId: sendTransactionsCsv
+      summary: Amallar CSV faylini botda oʻzimga yuborish
+      description: |
+        Telefondagi Telegram ichida fayl yuklab boʻlmaydi, shuning uchun xuddi shu CSV soʻrovchining
+        oʻziga bot orqali hujjat boʻlib yuboriladi. Oraliq qoidalari `exportTransactionsCsv` bilan
+        bir xil. Bot sozlanmagan boʻlsa `503 telegram_not_configured`. Bir foydalanuvchi daqiqasiga
+        koʻpi bilan 3 marta soʻray oladi (`429`). Oldingi soʻrov hali yuborilmagan boʻlsa, yangisi
+        navbatga qoʻshilmaydi va baribir `202` qaytadi.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              properties:
+                from: {type: string, format: date-time}
+                to: {type: string, format: date-time}
+      responses:
+        '202': {description: Navbatga qoʻyildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/export/household.json:
+    get:
+      tags: [planning]
+      operationId: exportHousehold
+      summary: Xonadonning toʻliq nusxasi (faqat boshliq)
+      description: |
+        Xonadonning barcha maʼlumoti bitta JSON faylda: aʼzolar, hisoblar, toifalar, amallar va
+        yozuvlari, qarzlar, kontragentlar, kommunal xizmatlar va koʻrsatkichlar, qoidalar,
+        byudjetlar, maqsadlar. Sirlar (sessiya, taklif tokenlari) va Telegram ID'lari kirmaydi.
+        Xuddi shu fayl har oyning birinchi kuni boshliqlarga botda hujjat boʻlib yuboriladi.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+      responses:
+        '200':
+          description: JSON fayl
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/chat:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [planning]
+      operationId: getHouseholdChat
+      summary: Xonadonga ulangan Telegram guruhi
+      description: |
+        Guruh botda ulanadi: bot guruhga qoʻshiladi va boshliq oʻsha guruhda `/ulash` yozadi.
+        Ulangan guruhga haftalik xulosa (yakshanba kechqurun), oylik hisobot (oyning birinchi
+        kuni) va byudjet ogohlantirishlari keladi. Ulanmagan boʻlsa `chat: null`.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [chat]
+                properties:
+                  chat:
+                    oneOf:
+                      - $ref: '#/components/schemas/HouseholdChat'
+                      - type: 'null'
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [planning]
+      operationId: updateHouseholdChat
+      summary: Guruhga nimalar yuborilishini sozlash (faqat boshliq)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                weeklyDigest: {type: boolean}
+                monthlyReport: {type: boolean}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HouseholdChat'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [planning]
+      operationId: unlinkHouseholdChat
+      summary: Guruhni uzish (faqat boshliq)
+      responses:
+        '204': {description: Uzildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
 components:
   parameters:
     HouseholdId:
@@ -2608,3 +3030,149 @@ components:
         nextDueOn: {type: string, format: date}
         remindDaysBefore: {type: integer, minimum: 0, maximum: 7}
         utilityServiceId: {type: [integer, 'null'], format: int64}
+
+    # ── 4-bosqich ────────────────────────────────────────────────────────────
+    Rates:
+      type: object
+      required: [date, base, rates]
+      properties:
+        date:
+          type: [string, 'null']
+          format: date
+          description: Kurslar qaysi kunga tegishli; kurs umuman yoʻq boʻlsa `null`
+        base: {type: string, enum: [UZS]}
+        rates:
+          type: object
+          description: 'Valyuta kodi → 1 birlik uchun soʻm, oʻnlik kasr satr koʻrinishida (masalan `"12734.5600"`)'
+          additionalProperties: {type: string}
+
+    Budget:
+      type: object
+      required:
+        - id
+        - categoryId
+        - currency
+        - amountMinor
+        - alertPercent
+        - archived
+        - spentMinor
+        - remainingMinor
+        - percent
+        - safeToSpendTodayMinor
+      properties:
+        id: {type: integer, format: int64}
+        categoryId:
+          type: [integer, 'null']
+          format: int64
+          description: '`null` — umumiy oylik limit (barcha xarajatlar)'
+        currency: {type: string}
+        amountMinor: {type: integer, format: int64}
+        alertPercent: {type: integer}
+        archived: {type: boolean}
+        spentMinor: {type: integer, format: int64, description: Soʻralgan oydagi sarf}
+        remainingMinor:
+          type: integer
+          format: int64
+          description: Limit − sarf; oshib ketgan boʻlsa manfiy
+        percent: {type: integer, description: 'Sarf limitning necha foizi (pastga yaxlitlangan; 100 dan oshishi mumkin)'}
+        safeToSpendTodayMinor:
+          type: [integer, 'null']
+          format: int64
+          description: Faqat umumiy limitda va joriy oyda — bugun yana qancha sarflash mumkin
+
+    BudgetInput:
+      type: object
+      required: [amountMinor]
+      properties:
+        categoryId:
+          type: [integer, 'null']
+          format: int64
+          description: Berilmasa yoki `null` — umumiy oylik limit
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: Berilmasa xonadonning asosiy valyutasi
+        amountMinor: {type: integer, format: int64, minimum: 1}
+        alertPercent: {type: integer, minimum: 50, maximum: 99, default: 80}
+
+    Goal:
+      type: object
+      required:
+        - id
+        - title
+        - icon
+        - targetMinor
+        - currency
+        - accountId
+        - memberId
+        - targetOn
+        - savedMinor
+        - percent
+        - monthlyNeededMinor
+        - achieved
+        - archived
+        - createdAt
+      properties:
+        id: {type: integer, format: int64}
+        title: {type: string}
+        icon: {$ref: '#/components/schemas/IconKey'}
+        targetMinor: {type: integer, format: int64}
+        currency: {type: string}
+        accountId: {type: integer, format: int64}
+        memberId: {type: [integer, 'null'], format: int64, description: 'Kimning maqsadi; `null` — umumiy'}
+        targetOn: {type: [string, 'null'], format: date}
+        savedMinor:
+          type: integer
+          format: int64
+          description: Yigʻilgan summa — bogʻlangan hisobning joriy balansi (manfiy boʻlsa 0)
+        percent: {type: integer, description: 'Maqsadning necha foizi (pastga yaxlitlangan, 100 dan oshmaydi)'}
+        monthlyNeededMinor:
+          type: [integer, 'null']
+          format: int64
+          description: |
+            `targetOn` boʻlsa — muddatga yetish uchun oyiga qancha qoʻshish kerak (qolgan summa ÷
+            qolgan toʻliq oylar, kamida 1 oy; yuqoriga yaxlitlangan). Maqsadga erishilgan yoki
+            muddat berilmagan boʻlsa `null`.
+        achieved: {type: boolean, description: Yigʻilgan summa maqsadga yetgan}
+        archived: {type: boolean}
+        createdAt: {type: string, format: date-time}
+
+    GoalCreate:
+      type: object
+      required: [title, targetMinor]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 80}
+        icon: {$ref: '#/components/schemas/IconKey'}
+        targetMinor: {type: integer, format: int64, minimum: 1}
+        accountId: {type: integer, format: int64}
+        newAccount:
+          type: object
+          required: [name]
+          properties:
+            name: {type: string, minLength: 1, maxLength: 60}
+            type: {$ref: '#/components/schemas/AccountType'}
+            currency: {type: string, pattern: '^[A-Z]{3}$'}
+            ownerMemberId: {type: [integer, 'null'], format: int64}
+        memberId: {type: [integer, 'null'], format: int64}
+        targetOn: {type: string, format: date}
+
+    GoalUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        title: {type: string, minLength: 1, maxLength: 80}
+        icon: {$ref: '#/components/schemas/IconKey'}
+        targetMinor: {type: integer, format: int64, minimum: 1}
+        accountId: {type: integer, format: int64, description: Faqat shu valyutadagi boshqa hisobga}
+        memberId: {type: [integer, 'null'], format: int64}
+        targetOn: {type: [string, 'null'], format: date}
+        archived: {type: boolean}
+
+    HouseholdChat:
+      type: object
+      required: [title, weeklyDigest, monthlyReport, linkedAt]
+      properties:
+        title: {type: string}
+        weeklyDigest: {type: boolean}
+        monthlyReport: {type: boolean}
+        linkedAt: {type: string, format: date-time}

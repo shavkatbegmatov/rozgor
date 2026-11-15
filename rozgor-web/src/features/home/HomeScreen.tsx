@@ -21,6 +21,8 @@ import { ConfirmActions } from '../transactions/ConfirmActions';
 import { upcomingDue, type DueItem } from '../utilities/due';
 import { dueLabel } from '../utilities/dueLabel';
 import { TransactionAmount, TransactionRow } from '../transactions/TransactionRow';
+import { ApproxLine } from './ApproxLine';
+import { BudgetCard } from './BudgetCard';
 
 const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
 const EMPTY: Account[] = [];
@@ -69,7 +71,10 @@ export function HomeScreen({ me }: { me: MeResponse }) {
             </li>
           ))}
         </ul>
+        <ApproxLine amounts={balances} className="mt-1" />
       </section>
+
+      <BudgetCard />
 
       <PendingConfirmations items={awaiting.data?.pages[0]?.items ?? NO_TX} lookups={lookups} />
       <RejectedMine items={rejected.data?.pages[0]?.items ?? NO_TX} lookups={lookups} />
@@ -234,6 +239,7 @@ function DebtsCard() {
               {formatMoney(amount, currency)}
             </span>
           ))}
+          <ApproxLine amounts={map} className="text-right" />
         </span>
       </Row>
     ) : null;

@@ -8,6 +8,7 @@ import (
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 )
 
@@ -25,7 +26,15 @@ func (b *Bot) Enabled() bool {
 // that is no longer relevant counts as delivered. Errors that retrying cannot
 // fix (blocked bot, unknown chat, malformed payload) wrap notify.ErrPermanent;
 // others (network, rate limits) are retried by the scheduler.
+//
+// A row for a household's group (n.ChatID) is rendered as an acting owner of
+// the household (reads stay under RLS) and sent to the group; Telegram's
+// answers that can never succeed update the link (chatOutcome). Documents
+// (the backup, a CSV export) are streamed with sendDocument.
 func (b *Bot) Notify(ctx context.Context, n notify.Notification) error {
+	if n.ChatID != 0 {
+		return b.notifyChat(ctx, n)
+	}
 	if n.TelegramID == 0 {
 		return fmt.Errorf("bot: user %d has no telegram id: %w", n.UserID, notify.ErrPermanent)
 	}
@@ -36,6 +45,9 @@ func (b *Bot) Notify(ctx context.Context, n notify.Notification) error {
 	}
 	if err != nil {
 		return err
+	}
+	if rep.Doc != nil {
+		return b.documentError(n, deliveryError(b.sendDocument(ctx, n.TelegramID, rep.Doc)))
 	}
 	if rep.Photo != "" {
 		// reading_photo: the stored file_id is sent back; a file_id Telegram
@@ -70,4 +82,57 @@ func deliveryError(err error) error {
 		return fmt.Errorf("%w: %w", notify.ErrPermanent, err)
 	}
 	return err
+}
+
+// documentError maps a document's rendering failure: the recipient may no
+// longer read it (left, role changed) — nothing to send; an invalid request
+// (a range the export refuses) never succeeds. Others pass through.
+func (b *Bot) documentError(n notify.Notification, err error) error {
+	var re *errRender
+	if !errors.As(err, &re) {
+		return err
+	}
+	var ve *access.ValidationError
+	switch {
+	case errors.Is(re, access.ErrForbidden), errors.Is(re, access.ErrNotFound):
+		b.log.Debug("document skipped", "id", n.ID, "kind", n.Kind)
+		return nil
+	case errors.As(re, &ve):
+		return fmt.Errorf("%w: %w", notify.ErrPermanent, re)
+	}
+	return re
+}
+
+// notifyChat delivers a group row: rendered as the household's acting owner,
+// sent to the group (no buttons, never a document).
+func (b *Bot) notifyChat(ctx context.Context, n notify.Notification) error {
+	if !b.groupsEnabled() {
+		return fmt.Errorf("bot: group notifications need planning: %w", notify.ErrPermanent)
+	}
+	owner, ok, err := b.svc.Chats.ActingOwner(ctx, n.HouseholdID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		b.log.Debug("group notification skipped: no owner", "id", n.ID)
+		return nil
+	}
+	rep, err := b.money.GroupNotice(ctx, n, owner)
+	if errors.Is(err, errNoticeSkip) {
+		b.log.Debug("notification skipped", "id", n.ID, "kind", n.Kind)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	rep.Markup = groupMarkup(rep.Markup)
+	// The link may have changed while the message was rendered: a
+	// household's data goes only to a chat linked to it at this moment.
+	if hh, linked, err := b.svc.Chats.LinkedHousehold(ctx, n.ChatID); err != nil {
+		return err
+	} else if !linked || hh != n.HouseholdID {
+		return fmt.Errorf("bot: group %d is no longer the household's: %w", n.ChatID, notify.ErrRecipientGone)
+	}
+	err = b.sendText(ctx, n.ChatID, rep)
+	return b.chatOutcome(ctx, n.HouseholdID, n.ChatID, err, func(newID int64) error { return b.sendText(ctx, newID, rep) })
 }

@@ -68,6 +68,19 @@ export type RecurringRuleInput = Schemas['RecurringRuleInput'];
 export type RecurringRulePatch = NonNullable<operations['updateRecurringRule']['requestBody']>['content']['application/json'];
 export type RecurringFrequency = RecurringRule['frequency'];
 
+export type Rates = Schemas['Rates'];
+export type Budget = Schemas['Budget'];
+export type BudgetInput = Schemas['BudgetInput'];
+export type BudgetPatch = NonNullable<operations['updateBudget']['requestBody']>['content']['application/json'];
+export type Goal = Schemas['Goal'];
+export type GoalCreate = Schemas['GoalCreate'];
+export type GoalUpdate = Schemas['GoalUpdate'];
+export type HouseholdChat = Schemas['HouseholdChat'];
+export type HouseholdChatPatch = NonNullable<operations['updateHouseholdChat']['requestBody']>['content']['application/json'];
+export type MonthlyAnalyticsRow = operations['getMonthlyAnalytics']['responses'][200]['content']['application/json']['items'][number];
+export type BreakdownRow = operations['getBreakdown']['responses'][200]['content']['application/json']['items'][number];
+export type BreakdownBy = operations['getBreakdown']['parameters']['query']['by'];
+
 export type TransactionListQuery = NonNullable<operations['listTransactions']['parameters']['query']>;
 export type CreateInviteBody = NonNullable<operations['createInvite']['requestBody']>['content']['application/json'];
 export type AddMemberBody = NonNullable<operations['addVirtualMember']['requestBody']>['content']['application/json'];

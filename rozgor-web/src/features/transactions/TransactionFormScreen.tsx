@@ -153,10 +153,13 @@ export function NewTransactionScreen() {
     const account = raw && /^\d+$/.test(raw) ? lookups.account(Number(raw)) : undefined;
     return account && !account.archived ? account.id : null;
   };
-  const linkedFrom = type === 'transfer' ? linked('from') : null;
   const linkedTo = type === 'transfer' ? linked('to') : null;
-  const accountId = linkedFrom ?? defaultAccountId(hid, type, lookups.accounts, myMemberId);
-  const toAccountId = linkedTo !== null && linkedTo !== accountId ? linkedTo : type === 'transfer' ? defaultAccountId(hid, 'transferTo', lookups.accounts, myMemberId, accountId) : null;
+  // A named destination always wins ("Pul qoʻshish" on a goal must be a transfer *into* its account):
+  // the source is the linked one when it differs, otherwise a default chosen among the other accounts.
+  const rawFrom = type === 'transfer' ? linked('from') : null;
+  const linkedFrom = rawFrom !== null && rawFrom !== linkedTo ? rawFrom : null;
+  const accountId = linkedFrom ?? defaultAccountId(hid, type, lookups.accounts, myMemberId, linkedTo);
+  const toAccountId = linkedTo ?? (type === 'transfer' ? defaultAccountId(hid, 'transferTo', lookups.accounts, myMemberId, accountId) : null);
   // A loan is preselected only between the two linked accounts, never between defaults that merely
   // filled a gap (they could be the viewer's own, i.e. a loan nobody meant).
   const rawLoan = params.get('loan');

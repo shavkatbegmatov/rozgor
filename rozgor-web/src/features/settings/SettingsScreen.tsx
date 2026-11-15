@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { CalendarClock, Check, ChevronRight, House, LogOut, Plus, Repeat, Tags } from 'lucide-react';
+import { CalendarClock, ChartColumn, Check, ChevronRight, Download, House, LogOut, PiggyBank, Plus, Repeat, Tags, Target } from 'lucide-react';
 import { useConfig, useLogout, useUpdateMe } from '../../api/queries';
 import type { Locale, User } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
@@ -191,6 +191,25 @@ function HouseholdSection() {
             <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
           </Row>
         </Link>
+      </Section>
+
+      <Section title={t('settings.planning')}>
+        {(
+          [
+            ['/budgets', PiggyBank, 'settings.budgets'],
+            ['/goals', Target, 'settings.goals'],
+            ['/analytics', ChartColumn, 'settings.analytics'],
+            ['/export', Download, 'settings.export'],
+          ] as const
+        ).map(([to, Icon, key]) => (
+          <Link key={to} to={to} className={rowLink}>
+            <Row>
+              <Icon size={20} className="text-ink-muted" aria-hidden="true" />
+              <span className="flex-1">{t(key)}</span>
+              <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+            </Row>
+          </Link>
+        ))}
       </Section>
 
       <Section title={others.length > 0 ? t('home.switch') : undefined}>

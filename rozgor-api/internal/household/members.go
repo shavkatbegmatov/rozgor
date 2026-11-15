@@ -222,8 +222,14 @@ func (s *Service) Update(ctx context.Context, userID, householdID int64, in Upda
 			}
 			name = &clean
 		}
-		if in.Timezone != nil && !ValidTimezone(*in.Timezone) {
-			f.Set("timezone", httpx.ReasonInvalid)
+		if in.Timezone != nil {
+			ok, err := timezoneOK(ctx, tx, *in.Timezone)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				f.Set("timezone", httpx.ReasonInvalid)
+			}
 		}
 		if err := f.Err(); err != nil {
 			return err
@@ -402,6 +408,16 @@ func (s *Service) RevokeInvite(ctx context.Context, userID, householdID, inviteI
 func (s *Service) SetPreferences(ctx context.Context, userID int64, locale, timezone *string, setDefault bool, defaultHousehold *int64) (db.User, error) {
 	var user db.User
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
+		if timezone != nil {
+			// The user's zone becomes the default of their next household.
+			ok, err := timezoneOK(ctx, tx, *timezone)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return access.Invalid("timezone", httpx.ReasonInvalid)
+			}
+		}
 		if setDefault && defaultHousehold != nil {
 			uid := userID
 			ok, err := tx.IsActiveMember(ctx, db.IsActiveMemberParams{HouseholdID: *defaultHousehold, UserID: &uid})

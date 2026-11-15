@@ -39,6 +39,12 @@ type Services struct {
 	Data    Data
 	// Utilities (3-bosqich, optional): utility services and recurring rules.
 	Utilities Utilities
+	// Planning (4-bosqich, optional): budgets, goals, reports, exports and
+	// linked groups; Chats are its system-path group operations (both are
+	// needed for groups) and Rates the optional exchange rates.
+	Planning Planning
+	Chats    Chats
+	Rates    Rates
 }
 
 // Bot is the Telegram I/O layer.
@@ -60,6 +66,10 @@ type Bot struct {
 	handlers   sync.WaitGroup
 }
 
+// allowedUpdates: my_chat_member tells when the bot is added to or removed
+// from a group (delivered whatever the privacy mode).
+var allowedUpdates = []string{"message", "callback_query", "my_chat_member"}
+
 // handlerTimeout bounds one update's processing.
 const handlerTimeout = 15 * time.Second
 
@@ -79,12 +89,17 @@ func New(cfg Config, svc Services, log *slog.Logger) (*Bot, error) {
 			b.money.Utilities = svc.Utilities
 			b.money.Dialogs = NewDialogs(nil)
 		}
+		if svc.Planning != nil && svc.Chats != nil {
+			b.money.Planning = svc.Planning
+			b.money.Rates = svc.Rates
+			b.money.ExportLimit = NewExportLimiter()
+		}
 	}
 	opts := []tgbot.Option{
 		tgbot.WithSkipGetMe(),
 		tgbot.WithDefaultHandler(b.handle),
 		tgbot.WithErrorsHandler(func(err error) { log.Warn("telegram", "error", err) }),
-		tgbot.WithAllowedUpdates(tgbot.AllowedUpdates{"message", "callback_query"}),
+		tgbot.WithAllowedUpdates(tgbot.AllowedUpdates(allowedUpdates)),
 	}
 	if cfg.APIServerURL != "" {
 		opts = append(opts, tgbot.WithServerURL(cfg.APIServerURL))
@@ -151,7 +166,7 @@ func (b *Bot) setup(ctx context.Context) {
 		_, err := b.api.SetWebhook(ctx, &tgbot.SetWebhookParams{
 			URL:            b.cfg.PublicBaseURL + "/tg/webhook",
 			SecretToken:    b.cfg.WebhookSecret,
-			AllowedUpdates: []string{"message", "callback_query"},
+			AllowedUpdates: allowedUpdates,
 		})
 		if err != nil {
 			b.log.Error("telegram setWebhook failed", "error", err)
@@ -171,6 +186,13 @@ func (b *Bot) setup(ctx context.Context) {
 				models.BotCommand{Command: "tolovlar", Description: T(defaultLocale, msgCommandPayments)},
 			)
 		}
+		if b.money.Planning != nil {
+			commands = append(commands,
+				models.BotCommand{Command: "byudjet", Description: T(defaultLocale, msgCommandBudget)},
+				models.BotCommand{Command: "maqsad", Description: T(defaultLocale, msgCommandGoals)},
+				models.BotCommand{Command: "nusxa", Description: T(defaultLocale, msgCommandBackup)},
+			)
+		}
 		commands = append(commands,
 			models.BotCommand{Command: "xonadon", Description: T(defaultLocale, msgCommandHousehold)},
 			models.BotCommand{Command: "yordam", Description: T(defaultLocale, msgCommandHelp)},
@@ -178,6 +200,20 @@ func (b *Bot) setup(ctx context.Context) {
 	}
 	if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{Commands: commands}); err != nil {
 		b.log.Warn("telegram setMyCommands failed", "error", err)
+	}
+	if b.money != nil && b.money.Planning != nil {
+		group := []models.BotCommand{
+			{Command: "hisobot", Description: T(defaultLocale, msgCommandReport)},
+			{Command: "byudjet", Description: T(defaultLocale, msgCommandBudget)},
+			{Command: "ulash", Description: T(defaultLocale, msgCommandLink)},
+			{Command: "uzish", Description: T(defaultLocale, msgCommandUnlink)},
+			{Command: "yordam", Description: T(defaultLocale, msgCommandHelp)},
+		}
+		if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{
+			Commands: group, Scope: &models.BotCommandScopeAllGroupChats{},
+		}); err != nil {
+			b.log.Warn("telegram setMyCommands (groups) failed", "error", err)
+		}
 	}
 	var menu models.InputMenuButton = &models.MenuButtonCommands{Type: models.MenuButtonTypeCommands}
 	if strings.HasPrefix(b.cfg.PublicBaseURL, "https://") {
@@ -276,8 +312,12 @@ func (b *Bot) dispatch(ctx context.Context, upd *models.Update) {
 		b.onCallback(ctx, upd.CallbackQuery)
 	case upd.Message != nil && upd.Message.From != nil && upd.Message.Chat.Type == models.ChatTypePrivate:
 		b.onMessage(ctx, upd.Message)
+	case upd.Message != nil && isGroup(upd.Message.Chat.Type):
+		b.onGroupMessage(ctx, upd.Message)
+	case upd.MyChatMember != nil && isGroup(upd.MyChatMember.Chat.Type):
+		b.onMyChatMember(ctx, upd.MyChatMember)
 	}
-	// Group and channel messages are ignored for now: no replies there.
+	// Channel messages are ignored: no replies there.
 }
 
 func incoming(m *models.Message) Incoming {
@@ -327,6 +367,8 @@ func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
 			return
 		}
 	}
+	// Documents are never sent inline (an update's time is short): /nusxa
+	// queues its file in the outbox.
 	b.send(ctx, m.Chat.ID, rep)
 }
 
@@ -347,6 +389,10 @@ func (b *Bot) send(ctx context.Context, chatID int64, rep reply) {
 }
 
 func (b *Bot) onCallback(ctx context.Context, cq *models.CallbackQuery) {
+	if msg := cq.Message.Message; msg != nil && msg.Chat.Type != models.ChatTypePrivate {
+		b.onGroupCallback(ctx, cq, msg)
+		return
+	}
 	locale := localeFor(cq.From.LanguageCode)
 	text, ok, err := decideLogin(ctx, b.svc.Logins, locale, cq.Data, telegramUser(&cq.From))
 	if err != nil {

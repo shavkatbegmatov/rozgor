@@ -1,0 +1,51 @@
+import { useQuery } from '@tanstack/react-query';
+import { useApi } from './ApiContext';
+import { unwrap } from './errors';
+import { ledgerKeys } from './ledger';
+
+/**
+ * Reads of the planning area that Home needs (budgets for "bugun yana … sarflash mumkin", the rates
+ * for "≈ … soʻm"), so they ship in the initial bundle; the rest lives in features/planning/api.ts.
+ *
+ * Budgets, goals and analytics are computed from postings and balances, so their keys live under
+ * ['ledger', hid, …]: the ledger refresh after any transaction write covers them too.
+ */
+export const planKeys = {
+  all: (hid: number) => [...ledgerKeys.all(hid), 'plan'] as const,
+  budgets: (hid: number, month: string, archived = false) => [...ledgerKeys.all(hid), 'plan', 'budgets', month, archived] as const,
+  goals: (hid: number, archived: boolean) => [...ledgerKeys.all(hid), 'plan', 'goals', archived] as const,
+  monthly: (hid: number, from: string, to: string) => [...ledgerKeys.all(hid), 'plan', 'monthly', from, to] as const,
+  breakdown: (hid: number, by: string, from: string, to: string) => [...ledgerKeys.all(hid), 'plan', 'breakdown', by, from, to] as const,
+  chat: (hid: number) => ['chat', hid] as const,
+  rates: ['rates'] as const,
+};
+
+/**
+ * Budgets with their spending in `month` (YYYY-MM, household zone). The server returns active
+ * budgets only unless `includeArchived` is asked for (the Budgets screen does, to offer restoring).
+ */
+export function useBudgets(hid: number, month: string, enabled = true, includeArchived = false) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: planKeys.budgets(hid, month, includeArchived),
+    queryFn: async () =>
+      unwrap(
+        await client.GET('/api/v1/households/{householdId}/budgets', {
+          params: { path: { householdId: hid }, query: includeArchived ? { month, includeArchived } : { month } },
+        }),
+      ).items,
+    staleTime: 15_000,
+    enabled,
+  });
+}
+
+/** Latest Central Bank rates (soʻm per unit, decimal strings). Display only; fetched when a screen needs them. */
+export function useRates(enabled = true) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: planKeys.rates,
+    queryFn: async () => unwrap(await client.GET('/api/v1/rates')),
+    staleTime: 60 * 60_000,
+    enabled,
+  });
+}

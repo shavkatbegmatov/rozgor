@@ -893,6 +893,265 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Markaziy bank kurslari (1 birlik uchun soʻm)
+         * @description Faqat koʻrsatish uchun ("≈ soʻmda"): ledgerdagi summalar hech qachon qayta hisoblanmaydi.
+         *     `date` berilmasa — eng soʻnggi mavjud kun. Soʻralgan kunga kurs boʻlmasa, undan oldingi
+         *     eng yaqin kun qaytadi (`date` maydoni haqiqiy kunni aytadi). Kurslar hali yuklanmagan
+         *     boʻlsa `rates` boʻsh. Faqat USD, EUR, RUB va soʻrovchining oʻz xonadonlari hisoblarida
+         *     ishlatilgan valyutalar qaytadi (boshqa xonadonlar qaysi valyutada pul saqlashi koʻrinmaydi).
+         */
+        get: operations["getRates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Oylik byudjetlar va ularning bajarilishi
+         * @description `month` (YYYY-MM, xonadon vaqt mintaqasida; berilmasa joriy oy) uchun har byudjetning
+         *     sarfi yozuvlardan hisoblanadi: toifa byudjeti — shu toifa va ichki toifalari; umumiy
+         *     limit (`categoryId: null`) — shu valyutadagi barcha xarajatlar. Oʻtkazma va qarz berish
+         *     xarajat emas. `safeToSpendTodayMinor` faqat joriy oy va umumiy limit boʻlganda: qolgan
+         *     summa ÷ oy oxirigacha qolgan kunlar (bugun ham kiradi), manfiy boʻlsa 0.
+         */
+        get: operations["listBudgets"];
+        put?: never;
+        /**
+         * Byudjet qoʻyish (owner, adult)
+         * @description Bitta toifa (yoki umumiy limit) va valyuta uchun bitta faol byudjet (`409 conflict`).
+         *     Faqat xarajat toifasi. Sarf `alertPercent` foizga va 100% ga yetganda bot xonadonga
+         *     (guruh ulangan boʻlsa — guruhga, aks holda boshliqlarga) bir martadan xabar beradi.
+         */
+        post: operations["createBudget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/budgets/{budgetId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Byudjetni oʻzgartirish yoki arxivlash (owner, adult)
+         * @description Toifa va valyuta oʻzgarmaydi.
+         */
+        patch: operations["updateBudget"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /** Jamgʻarma maqsadlari va taraqqiyoti */
+        get: operations["listGoals"];
+        put?: never;
+        /**
+         * Maqsad qoʻyish (owner, adult)
+         * @description Pul aniq bir hisobda yigʻiladi: `accountId` (mavjud hisob) yoki `newAccount` (shu yerda
+         *     yangi jamgʻarma hisobi ochiladi) — ikkalasidan aynan biri. Taraqqiyot — shu hisob balansi,
+         *     yaʼni maqsadga pul oddiy oʻtkazma bilan qoʻshiladi. Bitta hisobga bitta faol maqsad
+         *     (`409 conflict`). Valyuta hisobdan olinadi.
+         */
+        post: operations["createGoal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/goals/{goalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Maqsadni tahrirlash yoki arxivlash (owner, adult) */
+        patch: operations["updateGoal"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/analytics/monthly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Oylar kesimida xarajat va daromad
+         * @description `from` va `to` — oylar (YYYY-MM, ikkalasi ham kiradi, xonadon vaqt mintaqasida), koʻpi
+         *     bilan 24 oy. Har oy va valyuta uchun bitta qator; amal boʻlmagan oylar qaytmaydi.
+         */
+        get: operations["getMonthlyAnalytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/analytics/breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Davr xarajat va daromadini kesimlar boʻyicha taqsimlash
+         * @description `by`: `category` (toifa), `member` (kim), `accountType` (naqd, karta, ...), `day` (kunlar,
+         *     xonadon vaqt mintaqasida). `from` / `to` — vaqt oraligʻi (`to` kirmaydi), koʻpi bilan
+         *     400 kun. `key` — kesim qiymati: toifa yoki aʼzo id'si, hisob turi yoki sana (YYYY-MM-DD).
+         *     Hisobsiz `debt_charge` amali `accountType` kesimida `none` kaliti ostida keladi.
+         */
+        get: operations["getBreakdown"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/export/transactions.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Amallarni CSV qilib yuklab olish (Excel ochadi)
+         * @description UTF-8 (BOM bilan), ajratuvchi — nuqta-vergul, birinchi qator — ustun nomlari (oʻzbekcha).
+         *     Summalar asosiy birlikda, kasr vergul bilan (`150000,00`). `from` / `to` — vaqt oraligʻi
+         *     (`to` kirmaydi), koʻpi bilan 400 kun. Oʻqish huquqi bor har bir aʼzo yuklay oladi.
+         *     Formula inyeksiyasidan himoya: `=`, `+`, `-`, `@` bilan boshlanadigan matn oldiga `'` qoʻyiladi.
+         */
+        get: operations["exportTransactionsCsv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/export/transactions/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Amallar CSV faylini botda oʻzimga yuborish
+         * @description Telefondagi Telegram ichida fayl yuklab boʻlmaydi, shuning uchun xuddi shu CSV soʻrovchining
+         *     oʻziga bot orqali hujjat boʻlib yuboriladi. Oraliq qoidalari `exportTransactionsCsv` bilan
+         *     bir xil. Bot sozlanmagan boʻlsa `503 telegram_not_configured`. Bir foydalanuvchi daqiqasiga
+         *     koʻpi bilan 3 marta soʻray oladi (`429`). Oldingi soʻrov hali yuborilmagan boʻlsa, yangisi
+         *     navbatga qoʻshilmaydi va baribir `202` qaytadi.
+         */
+        post: operations["sendTransactionsCsv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/export/household.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Xonadonning toʻliq nusxasi (faqat boshliq)
+         * @description Xonadonning barcha maʼlumoti bitta JSON faylda: aʼzolar, hisoblar, toifalar, amallar va
+         *     yozuvlari, qarzlar, kontragentlar, kommunal xizmatlar va koʻrsatkichlar, qoidalar,
+         *     byudjetlar, maqsadlar. Sirlar (sessiya, taklif tokenlari) va Telegram ID'lari kirmaydi.
+         *     Xuddi shu fayl har oyning birinchi kuni boshliqlarga botda hujjat boʻlib yuboriladi.
+         */
+        get: operations["exportHousehold"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Xonadonga ulangan Telegram guruhi
+         * @description Guruh botda ulanadi: bot guruhga qoʻshiladi va boshliq oʻsha guruhda `/ulash` yozadi.
+         *     Ulangan guruhga haftalik xulosa (yakshanba kechqurun), oylik hisobot (oyning birinchi
+         *     kuni) va byudjet ogohlantirishlari keladi. Ulanmagan boʻlsa `chat: null`.
+         */
+        get: operations["getHouseholdChat"];
+        put?: never;
+        post?: never;
+        /** Guruhni uzish (faqat boshliq) */
+        delete: operations["unlinkHouseholdChat"];
+        options?: never;
+        head?: never;
+        /** Guruhga nimalar yuborilishini sozlash (faqat boshliq) */
+        patch: operations["updateHouseholdChat"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1704,6 +1963,142 @@ export interface components {
             remindDaysBefore?: number;
             /** Format: int64 */
             utilityServiceId?: number | null;
+        };
+        Rates: {
+            /**
+             * Format: date
+             * @description Kurslar qaysi kunga tegishli; kurs umuman yoʻq boʻlsa `null`
+             */
+            date: string | null;
+            /** @enum {string} */
+            base: "UZS";
+            /** @description Valyuta kodi → 1 birlik uchun soʻm, oʻnlik kasr satr koʻrinishida (masalan `"12734.5600"`) */
+            rates: {
+                [key: string]: string;
+            };
+        };
+        Budget: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description `null` — umumiy oylik limit (barcha xarajatlar)
+             */
+            categoryId: number | null;
+            currency: string;
+            /** Format: int64 */
+            amountMinor: number;
+            alertPercent: number;
+            archived: boolean;
+            /**
+             * Format: int64
+             * @description Soʻralgan oydagi sarf
+             */
+            spentMinor: number;
+            /**
+             * Format: int64
+             * @description Limit − sarf; oshib ketgan boʻlsa manfiy
+             */
+            remainingMinor: number;
+            /** @description Sarf limitning necha foizi (pastga yaxlitlangan; 100 dan oshishi mumkin) */
+            percent: number;
+            /**
+             * Format: int64
+             * @description Faqat umumiy limitda va joriy oyda — bugun yana qancha sarflash mumkin
+             */
+            safeToSpendTodayMinor: number | null;
+        };
+        BudgetInput: {
+            /**
+             * Format: int64
+             * @description Berilmasa yoki `null` — umumiy oylik limit
+             */
+            categoryId?: number | null;
+            /** @description Berilmasa xonadonning asosiy valyutasi */
+            currency?: string;
+            /** Format: int64 */
+            amountMinor: number;
+            /** @default 80 */
+            alertPercent: number;
+        };
+        Goal: {
+            /** Format: int64 */
+            id: number;
+            title: string;
+            icon: components["schemas"]["IconKey"];
+            /** Format: int64 */
+            targetMinor: number;
+            currency: string;
+            /** Format: int64 */
+            accountId: number;
+            /**
+             * Format: int64
+             * @description Kimning maqsadi; `null` — umumiy
+             */
+            memberId: number | null;
+            /** Format: date */
+            targetOn: string | null;
+            /**
+             * Format: int64
+             * @description Yigʻilgan summa — bogʻlangan hisobning joriy balansi (manfiy boʻlsa 0)
+             */
+            savedMinor: number;
+            /** @description Maqsadning necha foizi (pastga yaxlitlangan, 100 dan oshmaydi) */
+            percent: number;
+            /**
+             * Format: int64
+             * @description `targetOn` boʻlsa — muddatga yetish uchun oyiga qancha qoʻshish kerak (qolgan summa ÷
+             *     qolgan toʻliq oylar, kamida 1 oy; yuqoriga yaxlitlangan). Maqsadga erishilgan yoki
+             *     muddat berilmagan boʻlsa `null`.
+             */
+            monthlyNeededMinor: number | null;
+            /** @description Yigʻilgan summa maqsadga yetgan */
+            achieved: boolean;
+            archived: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        GoalCreate: {
+            title: string;
+            icon?: components["schemas"]["IconKey"];
+            /** Format: int64 */
+            targetMinor: number;
+            /** Format: int64 */
+            accountId?: number;
+            newAccount?: {
+                name: string;
+                type?: components["schemas"]["AccountType"];
+                currency?: string;
+                /** Format: int64 */
+                ownerMemberId?: number | null;
+            };
+            /** Format: int64 */
+            memberId?: number | null;
+            /** Format: date */
+            targetOn?: string;
+        };
+        GoalUpdate: {
+            title?: string;
+            icon?: components["schemas"]["IconKey"];
+            /** Format: int64 */
+            targetMinor?: number;
+            /**
+             * Format: int64
+             * @description Faqat shu valyutadagi boshqa hisobga
+             */
+            accountId?: number;
+            /** Format: int64 */
+            memberId?: number | null;
+            /** Format: date */
+            targetOn?: string | null;
+            archived?: boolean;
+        };
+        HouseholdChat: {
+            title: string;
+            weeklyDigest: boolean;
+            monthlyReport: boolean;
+            /** Format: date-time */
+            linkedAt: string;
         };
     };
     responses: {
@@ -3422,6 +3817,473 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecurringRule"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getRates: {
+        parameters: {
+            query?: {
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rates"];
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    listBudgets: {
+        parameters: {
+            query?: {
+                month?: string;
+                /** @description Arxivlangan byudjetlar ham qaytsin (ularni qayta tiklash uchun) */
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        month: string;
+                        items: components["schemas"]["Budget"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    createBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BudgetInput"];
+            };
+        };
+        responses: {
+            /** @description Qoʻyildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Budget"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    updateBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                budgetId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: int64 */
+                    amountMinor?: number;
+                    alertPercent?: number;
+                    archived?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Budget"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listGoals: {
+        parameters: {
+            query?: {
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Goal"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalCreate"];
+            };
+        };
+        responses: {
+            /** @description Qoʻyildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goal"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    updateGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                goalId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalUpdate"];
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goal"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getMonthlyAnalytics: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            month: string;
+                            currency: string;
+                            /** Format: int64 */
+                            expenseMinor: number;
+                            /** Format: int64 */
+                            incomeMinor: number;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getBreakdown: {
+        parameters: {
+            query: {
+                by: "category" | "member" | "accountType" | "day";
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            key: string;
+                            currency: string;
+                            /** Format: int64 */
+                            expenseMinor: number;
+                            /** Format: int64 */
+                            incomeMinor: number;
+                            count: number;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    exportTransactionsCsv: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV fayl */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    sendTransactionsCsv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    from: string;
+                    /** Format: date-time */
+                    to: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Navbatga qoʻyildi */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    exportHousehold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description JSON fayl */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getHouseholdChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        chat: components["schemas"]["HouseholdChat"] | null;
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    unlinkHouseholdChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Uzildi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateHouseholdChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    weeklyDigest?: boolean;
+                    monthlyReport?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdChat"];
                 };
             };
             401: components["responses"]["Error"];

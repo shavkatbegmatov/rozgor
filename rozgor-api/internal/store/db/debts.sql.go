@@ -118,7 +118,7 @@ ON CONFLICT DO NOTHING
 
 type EnqueueNotificationParams struct {
 	HouseholdID int64
-	UserID      int64
+	UserID      *int64
 	Kind        string
 	Payload     []byte
 	DedupeKey   string

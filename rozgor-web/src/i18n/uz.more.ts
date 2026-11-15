@@ -407,6 +407,12 @@ export const uzMore = {
   'account.archiveConfirmBody': 'Hisob roʻyxat va tanlovlardan yashiriladi, tarixi saqlanadi. Keyin qaytarish mumkin.',
 
   'summary.title': 'Oy xulosasi',
+  'summary.openAnalytics': 'Tahlil: oylar va kesimlar',
+  'settings.planning': 'Rejalashtirish',
+  'settings.budgets': 'Byudjet va limitlar',
+  'settings.goals': 'Maqsadlar',
+  'settings.analytics': 'Tahlil',
+  'settings.export': 'Eksport',
   'summary.prevMonth': 'Oldingi oy',
   'summary.nextMonth': 'Keyingi oy',
   'summary.totals': 'Jami',

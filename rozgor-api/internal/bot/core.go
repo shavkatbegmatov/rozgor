@@ -61,6 +61,10 @@ type reply struct {
 	// Photo is a Telegram file_id to send as a photo, Text being its caption
 	// (notifications only).
 	Photo string
+	// Doc is a file to send (sendDocument) with its own caption; Text is
+	// then what is sent instead if the file cannot be (a command's reply),
+	// or nothing (a notification).
+	Doc *document
 }
 
 // startReply greets the user, explains how to record and offers the Mini

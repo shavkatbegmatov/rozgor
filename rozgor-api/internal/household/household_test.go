@@ -453,3 +453,64 @@ func TestMemberAndInviteLimits(t *testing.T) {
 		t.Fatalf("seeded past the limit: %d", n)
 	}
 }
+
+// goOnlyZone finds a zone name Go's tzdata accepts but the test server's
+// PostgreSQL does not ("" when the two databases agree on every candidate).
+func goOnlyZone(t *testing.T, st *store.Store) string {
+	t.Helper()
+	for _, z := range []string{"America/Coyhaique", "America/Ciudad_Juarez", "Europe/Kyiv", "Pacific/Kanton", "America/Nuuk"} {
+		if !household.ValidTimezone(z) {
+			continue
+		}
+		var known bool
+		if err := st.WithSystem(context.Background(), func(tx *store.Tx) error {
+			var err error
+			known, err = store.TimezoneKnown(context.Background(), tx, z)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !known {
+			return z
+		}
+	}
+	return ""
+}
+
+func TestTimezoneMustBeKnownToPostgres(t *testing.T) {
+	h := newHome(t)
+	ctx := context.Background()
+	// The probe itself: known, unknown, and the transaction stays usable.
+	err := h.st.WithSystem(ctx, func(tx *store.Tx) error {
+		for z, want := range map[string]bool{"Asia/Tashkent": true, "UTC": true, "Mars/Olympus_Mons": false, "": false} {
+			got, err := store.TimezoneKnown(ctx, tx, z)
+			if err != nil || got != want {
+				t.Errorf("%q: %v %v", z, got, err)
+			}
+		}
+		_, err := tx.Raw.Exec(ctx, "SELECT 1")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zoneName := goOnlyZone(t, h.st)
+	if zoneName == "" {
+		t.Skip("Go and PostgreSQL know the same zones here; the Go-side check covers the rest")
+	}
+	var ve *access.ValidationError
+	if _, err := h.svc.Update(ctx, h.owner.ID, h.id, household.UpdateInput{Timezone: &zoneName}); !errors.As(err, &ve) || ve.Fields["timezone"] != "invalid" {
+		t.Fatalf("update %s: %v", zoneName, err)
+	}
+	if _, err := h.svc.SetPreferences(ctx, h.owner.ID, nil, &zoneName, false, nil); !errors.As(err, &ve) {
+		t.Fatalf("preferences %s: %v", zoneName, err)
+	}
+	if _, err := h.svc.Create(ctx, h.owner, household.CreateInput{Name: "X", DisplayName: "X", BaseCurrency: "UZS", Timezone: zoneName, TimezoneGiven: true}); !errors.As(err, &ve) {
+		t.Fatalf("create %s: %v", zoneName, err)
+	}
+	// Inherited from the user's profile (an older row): the default instead.
+	d, err := h.svc.Create(ctx, h.owner, household.CreateInput{Name: "Y", DisplayName: "Y", BaseCurrency: "UZS", Timezone: zoneName})
+	if err != nil || d.Timezone != household.DefaultTimezone {
+		t.Fatalf("inherited: %+v %v", d.Household, err)
+	}
+}

@@ -232,6 +232,9 @@ func HTTP(err error) error {
 		var le *LimitError
 		if errors.As(err, &le) {
 			e.Message = httpx.Message(httpx.CodeLimitReached + "." + le.Kind)
+			// details.limit names the limit that was hit (a goal with a new
+			// account may hit "accounts", not "goals").
+			e.Details = map[string]any{"limit": le.Kind, "max": le.Max}
 		}
 		return e
 	case errors.Is(err, ErrLedgerInvariant):

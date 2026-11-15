@@ -1,8 +1,8 @@
 import type { TransactionFilters } from '../../api/ledger';
 import type { TransactionType } from '../../api/types';
-import { monthBounds, monthKey, parseMonthKey, type YearMonth } from '../../lib/dates';
+import { monthBounds, monthKey, parseDayKey, parseMonthKey, shiftDay, zonedToUtc, type YearMonth } from '../../lib/dates';
 
-/** History filters as they live in the URL (?type=&account=&category=&member=&debt=&month=&q=). */
+/** History filters as they live in the URL (?type=&account=&category=&member=&debt=&month=&day=&q=). */
 export interface HistoryFilters {
   type?: TransactionType;
   accountId?: number;
@@ -11,6 +11,8 @@ export interface HistoryFilters {
   /** One debt's movements (Debts screen → "Tarixda koʻrish"). */
   debtId?: number;
   month?: YearMonth;
+  /** One local day (YYYY-MM-DD; Analytics → a day of the calendar). Takes precedence over month. */
+  day?: string;
   q?: string;
 }
 
@@ -36,6 +38,8 @@ export function parseHistoryFilters(params: URLSearchParams): HistoryFilters {
   if (debtId) filters.debtId = debtId;
   const month = parseMonthKey(params.get('month'));
   if (month) filters.month = month;
+  const day = params.get('day');
+  if (day && parseDayKey(day)) filters.day = day;
   const q = params.get('q')?.trim().slice(0, 100);
   if (q) filters.q = q;
   return filters;
@@ -49,6 +53,7 @@ export function historyFiltersToParams(filters: HistoryFilters): URLSearchParams
   if (filters.memberId) params.set('member', String(filters.memberId));
   if (filters.debtId) params.set('debt', String(filters.debtId));
   if (filters.month) params.set('month', monthKey(filters.month));
+  if (filters.day) params.set('day', filters.day);
   if (filters.q) params.set('q', filters.q);
   return params;
 }
@@ -62,10 +67,20 @@ export function toApiFilters(filters: HistoryFilters, timezone: string): Transac
   if (filters.memberId) query.memberId = filters.memberId;
   if (filters.debtId) query.debtId = filters.debtId;
   if (filters.month) Object.assign(query, monthBounds(filters.month, timezone));
+  if (filters.day) Object.assign(query, dayBounds(filters.day, timezone));
   if (filters.q) query.q = filters.q;
   return query;
 }
 
 export function hasFilters(filters: HistoryFilters): boolean {
   return Object.keys(filters).length > 0;
+}
+
+/** `[from, to)` of one local day in the zone, as RFC 3339 UTC strings. */
+export function dayBounds(day: string, timeZone: string): { from: string; to: string } {
+  const at = (key: string) => {
+    const p = parseDayKey(key)!;
+    return zonedToUtc(p.year, p.month, p.day, 0, 0, timeZone).toISOString();
+  };
+  return { from: at(day), to: at(shiftDay(day, 1)) };
 }

@@ -86,6 +86,14 @@ type Money struct {
 	Utilities Utilities
 	// Dialogs remembers open follow-up questions (nil: none are asked).
 	Dialogs *Dialogs
+	// Planning (4-bosqich): budgets, goals, digests, exports and the linked
+	// group. nil: no /byudjet, /maqsad, /nusxa, group commands or planning
+	// notifications.
+	Planning Planning
+	// Rates (optional) gives the monthly report its "≈ soʻmda" line.
+	Rates Rates
+	// ExportLimit bounds /nusxa per Telegram user (nil: unlimited).
+	ExportLimit *Limiter
 }
 
 func (c *Money) now() time.Time {
@@ -194,6 +202,18 @@ func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled 
 	case "tolovlar", "payments":
 		if c.Utilities != nil {
 			return c.report(ctx, in, locale, c.paymentsReport)
+		}
+	case "byudjet", "budget":
+		if c.Planning != nil {
+			return c.report(ctx, in, locale, c.budgets)
+		}
+	case "maqsad", "maqsadlar", "goals":
+		if c.Planning != nil {
+			return c.report(ctx, in, locale, c.goals)
+		}
+	case "nusxa", "backup":
+		if c.Planning != nil {
+			return c.backupCommand(ctx, in, locale)
 		}
 	case "bekor", "cancel":
 		if cancelled {
@@ -444,7 +464,10 @@ func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming
 			extra = append(extra, l)
 		}
 	}
-	return recordedView(locale, m.HouseholdID, tx, cat.Name, accountName(acc), now, loc, total, fallback, small, extra...), linkErr
+	// 4-bosqich: a budget warning and today's safe-to-spend, when they matter.
+	budgetLines, budgetErr := c.afterExpense(ctx, u, m, tx, cats, locale)
+	extra = append(extra, budgetLines...)
+	return recordedView(locale, m.HouseholdID, tx, cat.Name, accountName(acc), now, loc, total, fallback, small, extra...), errors.Join(linkErr, budgetErr)
 }
 
 // cleanNote drops control characters and bounds the note to the ledger's limit.

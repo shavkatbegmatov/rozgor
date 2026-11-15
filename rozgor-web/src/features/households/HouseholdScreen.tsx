@@ -29,6 +29,7 @@ import { ConfirmDialog, Sheet } from '../../ui/Sheet';
 import { INVITE_EXPIRY_HOURS, copyText, telegramShareUrl } from './invite';
 import { INVITE_ROLES, assignableRoles, can } from './permissions';
 import { ROLE_KEY } from './roles';
+import { GroupSection } from '../planning/GroupSection';
 
 const badge = 'rounded-md px-1.5 py-0.5 text-[12px] font-medium';
 const COMMON_ZONES = ['Asia/Tashkent', 'Asia/Samarkand', 'Asia/Almaty', 'Asia/Bishkek', 'Asia/Dushanbe', 'Europe/Moscow'];
@@ -145,6 +146,8 @@ function HouseholdManage({ household }: { household: HouseholdDetail }) {
       </Section>
 
       {isOwner ? <InvitesSection householdId={household.id} timezone={household.timezone} members={household.members} onCreate={() => setInviteOpen(true)} /> : null}
+
+      {isOwner ? <GroupSection householdId={household.id} timezone={safeTimezone(household.timezone)} /> : null}
 
       <Section title={t('household.settings')}>
         <Row>

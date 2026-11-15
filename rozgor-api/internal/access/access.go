@@ -133,6 +133,19 @@ func (e *ArchivedError) Error() string { return "archived: " + e.Field }
 
 func (e *ArchivedError) Is(target error) bool { return target == ErrArchived }
 
+// ConflictError is ErrConflict with a reason (details.reason of the 409),
+// e.g. why a household cannot leave a circle.
+type ConflictError struct {
+	Reason string
+}
+
+func (e *ConflictError) Error() string { return "conflict: " + e.Reason }
+
+func (e *ConflictError) Is(target error) bool { return target == ErrConflict }
+
+// Conflict returns ErrConflict with reason.
+func Conflict(reason string) error { return &ConflictError{Reason: reason} }
+
 // Archived returns ErrArchived for field.
 func Archived(field string) error { return &ArchivedError{Field: field} }
 
@@ -226,7 +239,12 @@ func HTTP(err error) error {
 	case errors.Is(err, ErrLastOwner):
 		return httpx.E(http.StatusConflict, httpx.CodeLastOwner)
 	case errors.Is(err, ErrConflict):
-		return httpx.E(http.StatusConflict, httpx.CodeConflict)
+		e := httpx.E(http.StatusConflict, httpx.CodeConflict)
+		var ce *ConflictError
+		if errors.As(err, &ce) && ce.Reason != "" {
+			e.Details = map[string]any{"reason": ce.Reason}
+		}
+		return e
 	case errors.Is(err, ErrLimitReached):
 		e := httpx.E(http.StatusConflict, httpx.CodeLimitReached)
 		var le *LimitError

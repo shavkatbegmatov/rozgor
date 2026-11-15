@@ -1152,6 +1152,358 @@ export interface paths {
         patch: operations["updateHouseholdChat"];
         trace?: never;
     };
+    "/api/v1/circles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Men qatnashadigan oila doiralari
+         * @description Foydalanuvchi owner yoki adult boʻlgan xonadonlar aʼzo boʻlgan doiralar.
+         */
+        get: operations["listCircles"];
+        put?: never;
+        /**
+         * Doira ochish (xonadon boshligʻi)
+         * @description Doira — bir nechta xonadonning ittifoqi (masalan aka-uka oilalari va ota-ona). `householdId` —
+         *     doirani ochayotgan xonadon; soʻrovchi uning boshligʻi boʻlishi shart. Shu xonadon doira admini
+         *     boʻladi. Bir xonadon koʻpi bilan 10 ta doirada boʻla oladi (`409 limit_reached`).
+         */
+        post: operations["createCircle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bosh sahifa uchun — tasdiqimni kutayotgan oʻtkazmalar va ochiq holatlar
+         * @description Bitta soʻrovda: soʻrovchi hal qila oladigan (`canConfirm`) `pending` oʻtkazmalar (yangilari
+         *     avval, koʻpi bilan 50 ta) va ochiq umumiy ishlardagi nol boʻlmagan holatlar — doira va
+         *     valyuta kesimida, soʻrovchi nomidan harakat qila oladigan xonadonlar boʻyicha yigʻindi.
+         *     Doirasi yoʻq yoki owner/adult boʻlmagan foydalanuvchi uchun ikkala roʻyxat ham boʻsh
+         *     (`404` emas).
+         */
+        get: operations["getCirclesOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        /** Doira va undagi xonadonlar */
+        get: operations["getCircle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Doira nomini oʻzgartirish yoki arxivlash (doira admini) */
+        patch: operations["updateCircle"];
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/households/{householdId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Xonadonni doiradan chiqarish yoki oʻzi chiqib ketish
+         * @description Oʻz xonadonini — uning boshligʻi; boshqa xonadonni — doira admini. Xonadon chiqa olmaydi
+         *     (`409 conflict`, `details.reason`), agar ochiq umumiy ishda: holati nol boʻlmasa
+         *     (`open_position`), yozuvi boʻlsa (`has_entries` — ulush butun xarajatga qarab hisoblanadi,
+         *     shuning uchun avval ish yopiladi) yoki u jamgʻarmani saqlovchi boʻlsa (`custodian`).
+         *     Yozuvi yoʻq ochiq ishlardan xonadon oʻzi chiqariladi. Oxirgi admin chiqa olmaydi
+         *     (`409 last_owner`).
+         */
+        delete: operations["leaveCircle"];
+        options?: never;
+        head?: never;
+        /**
+         * Xonadonning doiradagi nomini yoki adminligini oʻzgartirish
+         * @description Nom — oʻsha xonadon boshligʻi yoki doira admini; `isAdmin` — faqat doira admini. Oxirgi
+         *     adminni adminlikdan olib boʻlmaydi (`409 last_owner`).
+         */
+        patch: operations["updateCircleHousehold"];
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        /** Doiraga amaldagi takliflar (doira admini) */
+        get: operations["listCircleInvites"];
+        put?: never;
+        /**
+         * Doiraga taklif havolasi (doira admini)
+         * @description `link` = `https://t.me/<bot>?start=circle_<token>`; faqat shu javobda koʻrinadi. Taklif botda
+         *     qabul qilinadi: havolani ochgan odam oʻzi boshliq boʻlgan xonadonni tanlaydi va tasdiqlaydi.
+         *     Bot sozlanmagan boʻlsa `503 telegram_not_configured`.
+         */
+        post: operations["createCircleInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/invites/{inviteId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Taklifni bekor qilish (doira admini) */
+        delete: operations["revokeCircleInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/pots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        /** Umumiy ishlar (tadbirlar va jamgʻarmalar) */
+        get: operations["listPots"];
+        put?: never;
+        /**
+         * Umumiy ish ochish
+         * @description `event` — tadbir (toʻy, maʼraka, safar): xonadonlar xarajat qiladi, oxirida ulush boʻyicha
+         *     hisob-kitob. `fund` — jamgʻarma (masalan ota-onaga yordam): `custodianHouseholdId` pulni
+         *     saqlaydi, boshqalar unga badal oʻtkazadi, xarajatni saqlovchi qiladi; `monthlyMinor` — bir
+         *     ulush uchun oylik badal (eslatma uchun). `householdId` — kim nomidan ochilayotgani (soʻrovchi
+         *     owner yoki adult boʻlgan, doiradagi xonadon). `members` — ishtirokchi xonadonlar va ulushlari
+         *     (kamida ikkita xonadon; ulushlar yigʻindisi noldan katta). Doirada koʻpi bilan 100 ochiq ish.
+         */
+        post: operations["createPot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/pots/{potId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                potId: components["parameters"]["PotId"];
+            };
+            cookie?: never;
+        };
+        /** Umumiy ish, har xonadonning holati va hisob-kitob taklifi */
+        get: operations["getPot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Umumiy ishni tahrirlash yoki yopish (ochgan xonadon yoki doira admini)
+         * @description `members` berilsa roʻyxat toʻliq almashtiriladi; yozuvi bor xonadonni chiqarib boʻlmaydi
+         *     (`422`). Yopishdan oldin holatlar nol boʻlishi shart emas. Yopilgan ish faqat oʻqiladi:
+         *     yozuv qoʻshish, tuzatish, oʻchirish va ishning oʻzini tahrirlash — `422 archived`
+         *     (`details.fields: potId`); yagona ruxsat etilgan oʻzgarish — `closed: false` (qayta ochish).
+         *     Ishtirokchilaridan biri doiradan chiqib ketgan ishni qayta ochib boʻlmaydi (`409 conflict`,
+         *     `details.reason: member_left`).
+         *     Arxivlangan doirada yangi ish, yozuv va taklif yaratilmaydi (`422 archived`, `circleId`).
+         */
+        patch: operations["updatePot"];
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/pots/{potId}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                potId: components["parameters"]["PotId"];
+            };
+            cookie?: never;
+        };
+        /** Umumiy ish yozuvlari (yangilari avval) */
+        get: operations["listPotEntries"];
+        put?: never;
+        /**
+         * Yozuv qoʻshish (faqat oʻz xonadoni nomidan)
+         * @description `expense` — `fromHouseholdId` umumiy ish uchun pul sarfladi. `transfer` — `fromHouseholdId`
+         *     `toHouseholdId` ga pul berdi (hisob-kitob yoki jamgʻarmaga badal); qabul qiluvchi xonadonga
+         *     botda tasdiqlash soʻrovi boradi. `fromHouseholdId` — soʻrovchi owner yoki adult boʻlgan
+         *     xonadon; ikkala xonadon ham shu ish ishtirokchisi boʻlishi shart. `record` berilsa, xuddi shu
+         *     summa soʻrovchining oʻz xonadoni ledgeriga ham xarajat boʻlib yoziladi (shu xonadon hisobi va
+         *     toifasi bilan) — bitta tranzaksiyada. `clientId` takror yuborilsa avvalgi yozuv `200` bilan
+         *     qaytadi.
+         */
+        post: operations["createPotEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/pots/{potId}/entries/{entryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                potId: components["parameters"]["PotId"];
+                entryId: components["parameters"]["EntryId"];
+            };
+            cookie?: never;
+        };
+        /** Bitta yozuv */
+        get: operations["getPotEntry"];
+        put?: never;
+        post?: never;
+        /**
+         * Yozuvni oʻchirish (yozgan xonadon)
+         * @description Rad etilmagan oʻtkazma oʻchirilsa, qabul qiluvchi xonadonga "oʻtkazma olib tashlandi"
+         *     xabari boradi (tasdiqlagan tomon bexabar qolmasligi uchun).
+         */
+        delete: operations["deletePotEntry"];
+        options?: never;
+        head?: never;
+        /**
+         * Yozuvni tuzatish (yozgan xonadon)
+         * @description Oʻtkazmaning summasi yoki qabul qiluvchisi oʻzgarsa, holat yana `pending` boʻladi va
+         *     (yangi) qabul qiluvchidan tasdiq soʻraladi; qabul qiluvchi almashsa, avvalgisiga
+         *     "oʻtkazma olib tashlandi" xabari boradi. Rad etilgan oʻtkazmaning istalgan tuzatilishi
+         *     uni qayta `pending` qiladi (qayta soʻraladi). `pending` oʻtkazmaning faqat izohi yoki
+         *     sanasi oʻzgarsa — yangi xabar yuborilmaydi. Xarajat tuzatilganda boshqa xonadonlarga
+         *     xabar faqat summa oʻzgarganda boradi.
+         */
+        patch: operations["updatePotEntry"];
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/pots/{potId}/entries/{entryId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Oʻz xonadoniga kelgan oʻtkazmani tasdiqlash / rad etish
+         * @description Faqat qabul qiluvchi xonadonning owner yoki adult aʼzosi va faqat `pending` holatida;
+         *     allaqachon hal qilingan boʻlsa `409 conflict`. Rad etilgan oʻtkazma holatlarga kirmaydi
+         *     (`pending` — kiradi); yozgan tomon tuzatadi yoki oʻchiradi. `record` berilsa va
+         *     tasdiqlansa, shu summa qabul qiluvchi xonadon ledgeriga daromad boʻlib ham yoziladi;
+         *     rad etishda `record` berilmaydi (`422`). `updatedAt` — soʻrovchi ekranda koʻrgan holat:
+         *     yozuv oʻshandan beri oʻzgargan boʻlsa (masalan summasi) — `409 conflict`, mijoz yozuvni
+         *     qayta oʻqib koʻrsatadi. Mijozlar har doim berishi kerak.
+         */
+        post: operations["confirmPotEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/gifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Toʻyona daftari
+         * @description Kimga qancha berdik (`given`) va bizga kim qancha bergan (`received`). `counterpartyId` bilan
+         *     bitta odam yoki oila boʻyicha; `q` — kontragent nomi, munosabat yoki izoh ichidan qidirish
+         *     (harf katta-kichikligi farqsiz); javobdagi `totals` shu filtr boʻyicha valyuta kesimida jami.
+         */
+        get: operations["listGifts"];
+        put?: never;
+        /**
+         * Toʻyona yozish (owner, adult, proxy)
+         * @description Kontragent `counterpartyId` bilan tanlanadi yoki `counterparty` bilan shu yerda yaratiladi.
+         *     `record` berilsa, shu summa ledgerga ham yoziladi: `given` — xarajat, `received` — daromad
+         *     (hisob va toifa bilan), va toʻyona shu amalga bogʻlanadi. Xonadonda koʻpi bilan 5000 yozuv.
+         *     `clientId` takror yuborilsa yangi yozuv (va ledger amali) yaratilmaydi: avvalgisi `200`
+         *     bilan qaytadi; kalit muallif doirasida noyob. Saqlangan yozuv yangi soʻrovdan farq qilsa
+         *     (yoʻnalish, summa, valyuta yoki kontragent) — `409 conflict`.
+         */
+        post: operations["createGift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/gifts/{giftId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                giftId: number;
+            };
+            cookie?: never;
+        };
+        /** Bitta toʻyona yozuvi */
+        get: operations["getGift"];
+        put?: never;
+        post?: never;
+        /** Toʻyona yozuvini oʻchirish (bogʻlangan amal oʻchmaydi) */
+        delete: operations["deleteGift"];
+        options?: never;
+        head?: never;
+        /**
+         * Toʻyona yozuvini tuzatish
+         * @description Bogʻlangan ledger amali oʻzgarmaydi — uni tarixdan alohida tuzatish kerak.
+         */
+        patch: operations["updateGift"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2100,6 +2452,287 @@ export interface components {
             /** Format: date-time */
             linkedAt: string;
         };
+        CircleHousehold: {
+            /** Format: int64 */
+            householdId: number;
+            /** @description Xonadonning doiradagi nomi */
+            label: string;
+            isAdmin: boolean;
+            /**
+             * @description `false` — xonadon doiradan chiqib ketgan. U faqat eski (yopilgan) ishlardagi yozuv va
+             *     holatlarda nomi koʻrinishi uchun qaytariladi; tanlov roʻyxatlarida koʻrsatilmaydi.
+             */
+            active: boolean;
+            /** @description Soʻrovchi shu xonadon nomidan doirada harakat qila oladi (owner yoki adult) */
+            isMine: boolean;
+        };
+        Circle: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            archived: boolean;
+            /** @description Soʻrovchi admin xonadonning boshligʻi */
+            iAmAdmin: boolean;
+            /**
+             * @description Doirada turgan xonadonlar va (`active: false`) chiqib ketgan, lekin biror umumiy ishda
+             *     qatnashgan xonadonlar. Boshqa xonadonning nomidan boshqa hech narsasi koʻrinmaydi.
+             */
+            households: components["schemas"]["CircleHousehold"][];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        CircleInvite: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            expiresAt: string;
+            maxUses: number;
+            usedCount: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PotMember: {
+            /** Format: int64 */
+            householdId: number;
+            /** @description Ulush; 0 — xarajatga sherik emas (masalan faqat pul saqlovchi) */
+            weight: number;
+        };
+        PotBalance: {
+            /** Format: int64 */
+            householdId: number;
+            /**
+             * Format: int64
+             * @description Umumiy ish uchun sarflagani
+             */
+            paidMinor: number;
+            /**
+             * Format: int64
+             * @description Jami xarajatdagi ulushi. Jami xarajat ulushlarga boʻlinadi; boʻlinmay qolgan tiyinlar
+             *     ulushi katta xonadonlardan boshlab (teng boʻlsa `householdId` oʻsishi tartibida) bittadan
+             *     taqsimlanadi, shunda ulushlar yigʻindisi jami xarajatga aniq teng boʻladi.
+             */
+            shareMinor: number;
+            /**
+             * Format: int64
+             * @description Boshqa xonadonlarga bergani (rad etilganlar kirmaydi)
+             */
+            sentMinor: number;
+            /**
+             * Format: int64
+             * @description Boshqa xonadonlardan olgani (rad etilganlar kirmaydi)
+             */
+            receivedMinor: number;
+            /**
+             * Format: int64
+             * @description `paidMinor + sentMinor − receivedMinor − shareMinor`. Musbat — boshqalar shu xonadonga
+             *     qarzdor; manfiy — shu xonadon qarzdor. Barcha xonadonlar boʻyicha yigʻindi nol.
+             */
+            netMinor: number;
+        };
+        PotSettlement: {
+            /** Format: int64 */
+            fromHouseholdId: number;
+            /** Format: int64 */
+            toHouseholdId: number;
+            /** Format: int64 */
+            amountMinor: number;
+        };
+        Pot: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description event — tadbir; fund — jamgʻarma
+             * @enum {string}
+             */
+            kind: "event" | "fund";
+            title: string;
+            currency: string;
+            note: string;
+            /** Format: int64 */
+            custodianHouseholdId: number | null;
+            /** Format: int64 */
+            monthlyMinor: number | null;
+            /** Format: date */
+            startsOn: string;
+            closed: boolean;
+            /** Format: int64 */
+            totalExpenseMinor: number;
+            /**
+             * Format: int64
+             * @description Soʻrovchining xonadonlari boʻyicha holat yigʻindisi; ular ishtirokchi boʻlmasa `null`
+             */
+            myNetMinor: number | null;
+            /** Format: int64 */
+            createdByHouseholdId: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PotDetail: components["schemas"]["Pot"] & {
+            members: components["schemas"]["PotMember"][];
+            balances: components["schemas"]["PotBalance"][];
+            /**
+             * @description Holatlarni nolga keltirish uchun eng kam oʻtkazmalar taklifi (qarzdorlardan
+             *     haqdorlarga). Faqat taklif — hech narsa oʻzi yozilmaydi.
+             */
+            settlements: components["schemas"]["PotSettlement"][];
+        };
+        CirclesOverview: {
+            awaiting: {
+                /** Format: int64 */
+                circleId: number;
+                circleName: string;
+                /** Format: int64 */
+                potId: number;
+                potTitle: string;
+                /** @description Pul bergan xonadonning doiradagi nomi */
+                fromLabel: string;
+                entry: components["schemas"]["PotEntry"];
+            }[];
+            positions: {
+                /** Format: int64 */
+                circleId: number;
+                circleName: string;
+                currency: string;
+                /**
+                 * Format: int64
+                 * @description Musbat — bizga qaytishi kerak; manfiy — biz berishimiz kerak. Nol qatorlar kelmaydi.
+                 */
+                netMinor: number;
+            }[];
+        };
+        PotCreate: {
+            /** @enum {string} */
+            kind: "event" | "fund";
+            title: string;
+            /** Format: int64 */
+            householdId: number;
+            /** @description Berilmasa `householdId` xonadonining asosiy valyutasi */
+            currency?: string;
+            note?: string;
+            /**
+             * Format: int64
+             * @description Faqat `fund`
+             */
+            custodianHouseholdId?: number;
+            /**
+             * Format: int64
+             * @description Faqat `fund`
+             */
+            monthlyMinor?: number;
+            /** Format: date */
+            startsOn?: string;
+            members: components["schemas"]["PotMember"][];
+        };
+        PotUpdate: {
+            title?: string;
+            note?: string;
+            /** Format: int64 */
+            custodianHouseholdId?: number | null;
+            /** Format: int64 */
+            monthlyMinor?: number | null;
+            closed?: boolean;
+            members?: components["schemas"]["PotMember"][];
+        };
+        /** @description Yozuvni oʻz xonadoni ledgeriga ham yozish uchun — shu xonadonning hisobi va toifasi */
+        PotRecord: {
+            /** Format: int64 */
+            accountId: number;
+            /** Format: int64 */
+            categoryId: number;
+        };
+        PotEntry: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "expense" | "transfer";
+            /** Format: int64 */
+            fromHouseholdId: number;
+            /** Format: int64 */
+            toHouseholdId: number | null;
+            /** Format: int64 */
+            amountMinor: number;
+            currency: string;
+            /** Format: date */
+            occurredOn: string;
+            note: string;
+            /** @enum {string} */
+            confirmStatus: "none" | "pending" | "confirmed" | "rejected";
+            /** @description Yozgan odamning ismi (boshqa xonadon aʼzosi boʻlsa ham faqat ismi koʻrinadi) */
+            createdByName: string;
+            /** @description Soʻrovchi yozgan xonadon nomidan tahrirlay oladi */
+            canEdit: boolean;
+            /** @description Soʻrovchi qabul qiluvchi xonadon nomidan hal qila oladi va holat `pending` */
+            canConfirm: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PotEntryCreate: {
+            /** @enum {string} */
+            kind: "expense" | "transfer";
+            /** Format: int64 */
+            fromHouseholdId: number;
+            /**
+             * Format: int64
+             * @description Faqat `transfer`
+             */
+            toHouseholdId?: number;
+            /** Format: int64 */
+            amountMinor: number;
+            /** Format: date */
+            occurredOn?: string;
+            note?: string;
+            /** Format: uuid */
+            clientId?: string;
+            record?: components["schemas"]["PotRecord"];
+        };
+        Gift: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description given — biz berdik; received — bizga berishdi
+             * @enum {string}
+             */
+            direction: "given" | "received";
+            /** Format: int64 */
+            counterpartyId: number;
+            /** @description Munosabat: toʻy, sunnat toʻyi, tugʻilgan kun, ... */
+            occasion: string;
+            /** Format: date */
+            occurredOn: string;
+            /** Format: int64 */
+            amountMinor: number;
+            currency: string;
+            note: string;
+            /**
+             * Format: int64
+             * @description Bogʻlangan ledger amali
+             */
+            transactionId: number | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        GiftInput: {
+            /** @enum {string} */
+            direction?: "given" | "received";
+            /** Format: int64 */
+            counterpartyId?: number;
+            counterparty?: components["schemas"]["CounterpartyInput"];
+            occasion?: string;
+            /** Format: date */
+            occurredOn?: string;
+            /** Format: int64 */
+            amountMinor?: number;
+            currency?: string;
+            note?: string;
+            record?: components["schemas"]["PotRecord"];
+            /**
+             * Format: uuid
+             * @description Faqat yaratishda — takroriy yuborishdan himoya
+             */
+            clientId?: string;
+        };
     };
     responses: {
         /** @description Xato */
@@ -2118,6 +2751,9 @@ export interface components {
         AccountId: number;
         ServiceId: number;
         RuleId: number;
+        CircleId: number;
+        PotId: number;
+        EntryId: number;
     };
     requestBodies: never;
     headers: never;
@@ -4289,6 +4925,770 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    listCircles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Circle"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    createCircle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    /** Format: int64 */
+                    householdId: number;
+                    /** @description Xonadonning doiradagi nomi; berilmasa xonadon nomi */
+                    label?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Doira ochildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Circle"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getCirclesOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CirclesOverview"];
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    getCircle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Circle"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateCircle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    archived?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Circle"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    leaveCircle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Chiqarildi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    updateCircleHousehold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    label?: string;
+                    isAdmin?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Circle"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listCircleInvites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["CircleInvite"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createCircleInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @default 72 */
+                    expiresInHours?: number;
+                    /** @default 1 */
+                    maxUses?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Taklif yaratildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CircleInvite"] & {
+                        link: string;
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    revokeCircleInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                inviteId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bekor qilindi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listPots: {
+        parameters: {
+            query?: {
+                state?: "open" | "closed" | "all";
+            };
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Pot"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createPot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PotCreate"];
+            };
+        };
+        responses: {
+            /** @description Ochildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getPot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                potId: components["parameters"]["PotId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updatePot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                potId: components["parameters"]["PotId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PotUpdate"];
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listPotEntries: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                potId: components["parameters"]["PotId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["PotEntry"][];
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createPotEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                potId: components["parameters"]["PotId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PotEntryCreate"];
+            };
+        };
+        responses: {
+            /** @description Shu `clientId` bilan yozuv allaqachon bor */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotEntry"];
+                };
+            };
+            /** @description Yozildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotEntry"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getPotEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                potId: components["parameters"]["PotId"];
+                entryId: components["parameters"]["EntryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotEntry"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    deletePotEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                potId: components["parameters"]["PotId"];
+                entryId: components["parameters"]["EntryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Oʻchirildi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    updatePotEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                potId: components["parameters"]["PotId"];
+                entryId: components["parameters"]["EntryId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: int64 */
+                    amountMinor?: number;
+                    /** Format: int64 */
+                    toHouseholdId?: number;
+                    /** Format: date */
+                    occurredOn?: string;
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotEntry"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    confirmPotEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                potId: components["parameters"]["PotId"];
+                entryId: components["parameters"]["EntryId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    accept: boolean;
+                    /** Format: date-time */
+                    updatedAt?: string;
+                    record?: components["schemas"]["PotRecord"];
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilangan yozuv */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotEntry"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listGifts: {
+        parameters: {
+            query?: {
+                counterpartyId?: number;
+                q?: string;
+                direction?: "given" | "received";
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Gift"][];
+                        nextCursor: string | null;
+                        totals: {
+                            currency: string;
+                            /** Format: int64 */
+                            givenMinor: number;
+                            /** Format: int64 */
+                            receivedMinor: number;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createGift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GiftInput"];
+            };
+        };
+        responses: {
+            /** @description Shu `clientId` bilan yozuv allaqachon bor */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gift"];
+                };
+            };
+            /** @description Yozildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gift"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getGift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                giftId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gift"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    deleteGift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                giftId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Oʻchirildi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateGift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                giftId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GiftInput"];
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gift"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
 }

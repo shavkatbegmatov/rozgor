@@ -463,6 +463,8 @@ var catalog = map[string]map[string]string{
 			"/byudjet — shu oy byudjeti\n" +
 			"/maqsad — jamgʻarma maqsadlari\n" +
 			"/nusxa — xonadon nusxasi (boshliq uchun)\n" +
+			"/doira — oila doiralari: kim kimga qancha berishi kerak\n" +
+			"/toyona — kim bilan qancha toʻyona oldi-berdi boʻlgan\n" +
 			"/yordam — misollar\n\n" +
 			"Oila guruhiga meni qoʻshib, u yerda /ulash yozsangiz, haftalik xulosa va oylik hisobot guruhga keladi.",
 		msgHelp: "✍️ <b>Qanday yoziladi</b>\n\n" + // HTML
@@ -486,6 +488,8 @@ var catalog = map[string]map[string]string{
 			"/byudjet — shu oy byudjeti: qancha qoldi, bugun yana qancha sarflash mumkin\n" +
 			"/maqsad — jamgʻarma maqsadlari va oyiga qancha kerakligi\n" +
 			"/nusxa — xonadonning toʻliq nusxasi fayl boʻlib (boshliq uchun)\n" +
+			"/doira — oila doiralari: umumiy ishlarda kim kimga qancha berishi kerak\n" +
+			"/toyona Akmal — toʻyga borishdan oldin: Akmal bilan qancha toʻyona oldi-berdi boʻlgan\n" +
 			"/xonadon — xonadonni almashtirish\n" +
 			"/bekor — ochiq savolni bekor qilish\n" +
 			"/yordam — shu yordam\n\n" +
@@ -501,7 +505,12 @@ var catalog = map[string]map[string]string{
 			"Byudjet qoʻyilgan boʻlsa, xarajatdan keyin bugun yana qancha sarflash mumkinligini aytaman, " +
 			"limitga yaqinlashganda ogohlantiraman. Meni oila guruhiga qoʻshib, u yerda /ulash yozsangiz, " +
 			"haftalik xulosa, oylik hisobot va byudjet ogohlantirishlari guruhga keladi. Har oyning 1-kuni " +
-			"boshliqlarga xonadon nusxasini fayl qilib yuboraman.",
+			"boshliqlarga xonadon nusxasini fayl qilib yuboraman.\n\n" +
+			"<b>Oila doirasi va toʻyona</b>\n" +
+			"Bir nechta xonadon (aka-uka oilalari, ota-ona) toʻy yoki jamgʻarma kabi umumiy ishlarni doirada yuritadi. " +
+			"Doirada faqat umumiy ishlar koʻrinadi — hisob va xarajatlaringiz koʻrinmaydi. Boshqa xonadon sizga pul " +
+			"berganini yozsa, tasdiqlashni soʻrayman; jamgʻarma badali kunini eslataman. Toʻy yoki sovgʻa xarajatidan " +
+			"keyin uni toʻyona daftariga yozish tugmasi chiqadi.",
 		msgCommandBalance:   "Hisoblar qoldigʻi",
 		msgCommandToday:     "Bugungi yozuvlar",
 		msgCommandMonth:     "Shu oy hisoboti",

@@ -107,7 +107,7 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 | 2 | Oldi-berdi va qarzlar, tasdiqlash, eslatmalar | Qarz balansi ikki tomonda bir xil | kod tayyor va review'dan oʻtgan (`bosqich-2-qarzlar`, PR ochiq) |
 | 3 | Kommunal va takrorlanuvchi toʻlovlar | Bir oylik toʻlov sikli botda oʻtadi | kod tayyor va review'dan oʻtgan (`bosqich-3-kommunal`, PR ochiq); haqiqiy Telegram'da sinalmagan |
 | 4 | Byudjet, maqsadlar, tahlil, valyuta, eksport | Oylik hisobot guruhga keladi | kod tayyor va review'dan oʻtgan (`bosqich-4-byudjet`, PR ochiq); haqiqiy Telegram'da sinalmagan |
-| 5 | Oila doirasi: jamgʻarma, tadbirlar, toʻyona, gap, vakil | Uch xonadon birga hisob-kitob qiladi | — |
+| 5 | Oila doirasi: jamgʻarma, tadbirlar, toʻyona, gap, vakil | Uch xonadon birga hisob-kitob qiladi | kod tayyor va review'dan oʻtgan (`bosqich-5-doira`, PR ochiq); haqiqiy Telegram'da sinalmagan; "gap" (navbatli jamgʻarma) keyinga qoldirilgan |
 | 6 | Aqlli kiritish (bank xabari, QR chek), bolalar rejimi, PWA oflayn | Namunalarda tekshirilgan | — |
 
 ## 6. Ish tartibi

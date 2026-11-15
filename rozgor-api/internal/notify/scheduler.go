@@ -471,6 +471,9 @@ func stillCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsR
 	if current, handled, err := utilityCurrent(ctx, tx, r); handled || err != nil {
 		return current, err
 	}
+	if current, handled, err := circleCurrent(ctx, tx, r); handled || err != nil {
+		return current, err
+	}
 	var p struct {
 		TransactionID int64 `json:"transactionId"`
 		DebtID        int64 `json:"debtId"`
@@ -599,6 +602,11 @@ func (s *Scheduler) EnqueueReminders(ctx context.Context) (int, error) {
 			}
 		}
 		n, err := enqueueUtilityReminders(ctx, tx, now, lookback)
+		inserted += n
+		if err != nil {
+			return err
+		}
+		n, err = enqueueCircleReminders(ctx, tx, now, lookback)
 		inserted += n
 		return err
 	})

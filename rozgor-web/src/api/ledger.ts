@@ -211,6 +211,8 @@ export function useDeleteTransaction(hid: number) {
       void queryClient.cancelQueries({ queryKey: ledgerKeys.tx(hid, id) });
       queryClient.removeQueries({ queryKey: ledgerKeys.tx(hid, id) });
       refreshLedger(queryClient, hid, ledgerKeys.tx(hid, id));
+      // A gift linked to the deleted transaction loses its link (gifts have their own key scope).
+      void queryClient.invalidateQueries({ queryKey: ['gifts', hid] });
     },
   });
 }

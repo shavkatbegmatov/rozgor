@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/circle"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/gift"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/household"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
@@ -123,6 +125,8 @@ func New(d Deps) *App {
 		Service: &planning.Service{Store: d.Store}, BotEnabled: func() bool { return botInfo.Username() != "" },
 	}).Register(api, require)
 	(&rates.Handlers{Service: &rates.Service{Store: d.Store}}).Register(api, require)
+	(&circle.Handlers{Service: &circle.Service{Store: d.Store}, Bot: botInfo}).Register(api, require)
+	(&gift.Handlers{Service: &gift.Service{Store: d.Store}}).Register(api, require)
 
 	cop := http.NewCrossOriginProtection()
 	if origin := cfg.PublicOrigin(); origin != "" {

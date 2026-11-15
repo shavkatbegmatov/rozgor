@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, ChartBar, ChevronRight, HandCoins, Receipt, Repeat } from 'lucide-react';
 import { useDebts } from '../../api/debts';
@@ -25,6 +25,14 @@ import { ApproxLine } from './ApproxLine';
 import { BudgetCard } from './BudgetCard';
 
 const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
+// Circles (phase 5) are for owners and adults only and live in their own chunk with their strings;
+// if that chunk cannot load, Home simply goes without them.
+const HomeCircles = lazy(() =>
+  Promise.all([import('../circles/HomeCircles'), import('../../i18n/more')]).then(
+    ([m]): { default: () => ReactNode } => m,
+    () => ({ default: () => null }),
+  ),
+);
 const EMPTY: Account[] = [];
 const NO_TX: Transaction[] = [];
 
@@ -78,6 +86,12 @@ export function HomeScreen({ me }: { me: MeResponse }) {
 
       <PendingConfirmations items={awaiting.data?.pages[0]?.items ?? NO_TX} lookups={lookups} />
       <RejectedMine items={rejected.data?.pages[0]?.items ?? NO_TX} lookups={lookups} />
+      {/* Circles belong to the user across households: owner or adult in any of them. */}
+      {me.households.some((h) => h.myRole === 'owner' || h.myRole === 'adult') ? (
+        <Suspense fallback={null}>
+          <HomeCircles />
+        </Suspense>
+      ) : null}
 
       {canWrite ? (
         <div className="mb-6 grid grid-cols-3 gap-2">

@@ -94,6 +94,13 @@ type Money struct {
 	Rates Rates
 	// ExportLimit bounds /nusxa per Telegram user (nil: unlimited).
 	ExportLimit *Limiter
+	// Circles (5-bosqich): family circles. nil: no circle invites, /doira or
+	// circle buttons (circle notifications are still rendered, from their
+	// payload alone).
+	Circles Circles
+	// Gifts (5-bosqich): the gift ledger. nil: no /toyona and no gift hint
+	// after a quick entry.
+	Gifts Gifts
 }
 
 func (c *Money) now() time.Time {
@@ -214,6 +221,14 @@ func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled 
 	case "nusxa", "backup":
 		if c.Planning != nil {
 			return c.backupCommand(ctx, in, locale)
+		}
+	case "doira", "doiralar", "circles":
+		if c.Circles != nil {
+			return c.circlesCommand(ctx, in, locale)
+		}
+	case "toyona", "gifts":
+		if c.Gifts != nil {
+			return c.giftsCommand(ctx, in, locale)
 		}
 	case "bekor", "cancel":
 		if cancelled {
@@ -467,7 +482,15 @@ func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming
 	// 4-bosqich: a budget warning and today's safe-to-spend, when they matter.
 	budgetLines, budgetErr := c.afterExpense(ctx, u, m, tx, cats, locale)
 	extra = append(extra, budgetLines...)
-	return recordedView(locale, m.HouseholdID, tx, cat.Name, accountName(acc), now, loc, total, fallback, small, extra...), errors.Join(linkErr, budgetErr)
+	rep := recordedView(locale, m.HouseholdID, tx, cat.Name, accountName(acc), now, loc, total, fallback, small, extra...)
+	// 5-bosqich: a celebration or a gift is probably worth a line in the
+	// gift ledger — one button into its form, nothing more.
+	if c.Gifts != nil && tx.Type == ledger.TypeExpense && giftCategory(cat) && rep.Markup != nil {
+		if row := webRow(T(locale, msgBtnGiftHint), c.AppURL, "/gifts/new"); row != nil {
+			rep.Markup.InlineKeyboard = append(rep.Markup.InlineKeyboard, row)
+		}
+	}
+	return rep, errors.Join(linkErr, budgetErr)
 }
 
 // cleanNote drops control characters and bounds the note to the ledger's limit.

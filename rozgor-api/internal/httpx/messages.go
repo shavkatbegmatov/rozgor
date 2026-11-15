@@ -36,6 +36,14 @@ var messages = map[string]map[string]string{
 		CodeLimitReached + ".recurring_rules":  "Xonadonda koʻpi bilan 100 ta takrorlanuvchi toʻlov boʻlishi mumkin",
 		CodeLimitReached + ".budgets":          "Xonadonda koʻpi bilan 100 ta faol byudjet boʻlishi mumkin",
 		CodeLimitReached + ".goals":            "Xonadonda koʻpi bilan 50 ta faol maqsad boʻlishi mumkin",
+		// 5-bosqich.
+		CodeLimitReached + ".circles":           "Xonadon koʻpi bilan 10 ta oila doirasida boʻlishi mumkin",
+		CodeLimitReached + ".circle_households": "Doirada koʻpi bilan 30 ta xonadon boʻlishi mumkin",
+		CodeLimitReached + ".pots":              "Doirada koʻpi bilan 100 ta ochiq umumiy ish boʻlishi mumkin",
+		CodeLimitReached + ".circle_invites":    "Doiraga bir vaqtda koʻpi bilan 20 ta amaldagi taklif boʻlishi mumkin",
+		CodeLimitReached + ".gifts":             "Toʻyona daftarida koʻpi bilan 5000 ta yozuv boʻlishi mumkin",
+		CodeLimitReached + ".pot_entries":       "Bitta umumiy ishda koʻpi bilan 2000 ta yozuv boʻlishi mumkin",
+		CodeLimitReached + ".pending_transfers": "Bitta ishda bir xonadondan koʻpi bilan 20 ta tasdiq kutayotgan oʻtkazma boʻlishi mumkin",
 	},
 }
 

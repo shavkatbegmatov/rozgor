@@ -60,6 +60,22 @@ const EditGoalScreen = lazy(() => withStrings(import('../features/planning/GoalF
 const AnalyticsScreen = lazy(() => withStrings(import('../features/planning/AnalyticsScreen')).then((m) => ({ default: m.AnalyticsScreen })));
 const ExportScreen = lazy(() => withStrings(import('../features/planning/ExportScreen')).then((m) => ({ default: m.ExportScreen })));
 const DebtDetailScreen = lazy(() => withStrings(import('../features/debts/DebtDetailScreen')).then((m) => ({ default: m.DebtDetailScreen })));
+const circles = () => withStrings(import('../features/circles/CirclesScreen'));
+const CirclesScreen = lazy(() => circles().then((m) => ({ default: m.CirclesScreen })));
+const NewCircleScreen = lazy(() => circles().then((m) => ({ default: m.NewCircleScreen })));
+const CircleScreen = lazy(() => withStrings(import('../features/circles/CircleScreen')).then((m) => ({ default: m.CircleScreen })));
+const potForm = () => withStrings(import('../features/circles/PotFormScreen'));
+const NewPotScreen = lazy(() => potForm().then((m) => ({ default: m.NewPotScreen })));
+const EditPotScreen = lazy(() => potForm().then((m) => ({ default: m.EditPotScreen })));
+const PotScreen = lazy(() => withStrings(import('../features/circles/PotScreen')).then((m) => ({ default: m.PotScreen })));
+const entryForm = () => withStrings(import('../features/circles/EntryFormScreen'));
+const NewEntryScreen = lazy(() => entryForm().then((m) => ({ default: m.NewEntryScreen })));
+const EditEntryScreen = lazy(() => entryForm().then((m) => ({ default: m.EditEntryScreen })));
+const GiftsScreen = lazy(() => withStrings(import('../features/gifts/GiftsScreen')).then((m) => ({ default: m.GiftsScreen })));
+const giftForm = () => withStrings(import('../features/gifts/GiftFormScreen'));
+const NewGiftScreen = lazy(() => giftForm().then((m) => ({ default: m.NewGiftScreen })));
+const EditGiftScreen = lazy(() => giftForm().then((m) => ({ default: m.EditGiftScreen })));
+const GiftPersonScreen = lazy(() => withStrings(import('../features/gifts/GiftPersonScreen')).then((m) => ({ default: m.GiftPersonScreen })));
 
 /**
  * Session gate:
@@ -137,6 +153,18 @@ function SignedIn({ me }: { me: MeResponse }) {
           <Route path="goals/:goalId/edit" element={<Lazy><EditGoalScreen /></Lazy>} />
           <Route path="analytics" element={<Lazy><AnalyticsScreen /></Lazy>} />
           <Route path="export" element={<Lazy><ExportScreen /></Lazy>} />
+          <Route path="circles" element={<Lazy><CirclesScreen /></Lazy>} />
+          <Route path="circles/new" element={<Lazy><NewCircleScreen /></Lazy>} />
+          <Route path="circles/:circleId" element={<Lazy><CircleScreen /></Lazy>} />
+          <Route path="circles/:circleId/pots/new" element={<Lazy><NewPotScreen /></Lazy>} />
+          <Route path="circles/:circleId/pots/:potId" element={<Lazy><PotScreen /></Lazy>} />
+          <Route path="circles/:circleId/pots/:potId/edit" element={<Lazy><EditPotScreen /></Lazy>} />
+          <Route path="circles/:circleId/pots/:potId/entries/new" element={<Lazy><NewEntryScreen /></Lazy>} />
+          <Route path="circles/:circleId/pots/:potId/entries/:entryId" element={<Lazy><EditEntryScreen /></Lazy>} />
+          <Route path="gifts" element={<Lazy><GiftsScreen /></Lazy>} />
+          <Route path="gifts/new" element={<Lazy><NewGiftScreen /></Lazy>} />
+          <Route path="gifts/people/:counterpartyId" element={<Lazy><GiftPersonScreen /></Lazy>} />
+          <Route path="gifts/:giftId" element={<Lazy><EditGiftScreen /></Lazy>} />
           <Route path="settings" element={<Lazy><SettingsScreen user={me.user} /></Lazy>} />
           <Route path="settings/categories" element={<Lazy><CategoriesScreen /></Lazy>} />
           <Route path="households/new" element={<Lazy><NewHouseholdScreen user={me.user} /></Lazy>} />

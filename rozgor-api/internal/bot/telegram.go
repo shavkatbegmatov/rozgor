@@ -15,6 +15,7 @@ import (
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/circle"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/household"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
@@ -45,6 +46,9 @@ type Services struct {
 	Planning Planning
 	Chats    Chats
 	Rates    Rates
+	// Circles and Gifts (5-bosqich, optional): family circles and the gift ledger.
+	Circles Circles
+	Gifts   Gifts
 }
 
 // Bot is the Telegram I/O layer.
@@ -94,6 +98,8 @@ func New(cfg Config, svc Services, log *slog.Logger) (*Bot, error) {
 			b.money.Rates = svc.Rates
 			b.money.ExportLimit = NewExportLimiter()
 		}
+		b.money.Circles = svc.Circles
+		b.money.Gifts = svc.Gifts
 	}
 	opts := []tgbot.Option{
 		tgbot.WithSkipGetMe(),
@@ -192,6 +198,12 @@ func (b *Bot) setup(ctx context.Context) {
 				models.BotCommand{Command: "maqsad", Description: T(defaultLocale, msgCommandGoals)},
 				models.BotCommand{Command: "nusxa", Description: T(defaultLocale, msgCommandBackup)},
 			)
+		}
+		if b.money.Circles != nil {
+			commands = append(commands, models.BotCommand{Command: "doira", Description: T(defaultLocale, msgCommandCircles)})
+		}
+		if b.money.Gifts != nil {
+			commands = append(commands, models.BotCommand{Command: "toyona", Description: T(defaultLocale, msgCommandGifts)})
 		}
 		commands = append(commands,
 			models.BotCommand{Command: "xonadon", Description: T(defaultLocale, msgCommandHousehold)},
@@ -354,6 +366,12 @@ func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
 		if err != nil {
 			b.log.Error("bot invite lookup failed", "error", err)
 		}
+	case isStart && strings.HasPrefix(payload, circle.InvitePayloadPrefix) && b.money != nil && b.money.Circles != nil:
+		var err error
+		rep, err = b.money.StartCircle(ctx, telegramUser(m.From), strings.TrimPrefix(payload, circle.InvitePayloadPrefix))
+		if err != nil {
+			b.log.Error("bot circle invite lookup failed", "error", err)
+		}
 	case isStart || b.money == nil:
 		rep = startReply(locale, m.From.FirstName, b.cfg.PublicBaseURL)
 	default:
@@ -404,6 +422,9 @@ func (b *Bot) onCallback(ctx context.Context, cq *models.CallbackQuery) {
 		}
 	}
 	if !ok && b.money != nil {
+		if b.onCircleCallback(ctx, cq) {
+			return
+		}
 		if b.onLedgerCallback(ctx, cq) {
 			return
 		}
@@ -424,6 +445,61 @@ func (b *Bot) onCallback(ctx context.Context, cq *models.CallbackQuery) {
 	}); eerr != nil {
 		b.log.Warn("telegram editMessageText failed", "error", eerr)
 	}
+}
+
+// onCircleCallback handles a circle button; false when the data is not one.
+// The press counts only in the private chat of the user who presses (the
+// chat a notification was sent to); an outcome is appended to the pressed
+// message, which keeps its text and formatting, and replaces its buttons.
+func (b *Bot) onCircleCallback(ctx context.Context, cq *models.CallbackQuery) bool {
+	msg := cq.Message.Message // nil when the message is too old to be accessible
+	var chatID int64
+	switch {
+	case msg != nil:
+		chatID = msg.Chat.ID
+	case cq.Message.InaccessibleMessage != nil:
+		chatID = cq.Message.InaccessibleMessage.Chat.ID
+	}
+	res, ok, err := b.money.CircleCallback(ctx, telegramUser(&cq.From), chatID, cq.Data)
+	if err != nil {
+		b.log.Error("bot circle callback failed", "error", err)
+	}
+	if !ok {
+		return false
+	}
+	if _, aerr := b.api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{
+		CallbackQueryID: cq.ID, Text: clip(res.Toast, 200),
+	}); aerr != nil {
+		b.log.Warn("telegram answerCallbackQuery failed", "error", aerr)
+	}
+	if msg == nil || chatID != cq.From.ID {
+		return true
+	}
+	var params *tgbot.EditMessageTextParams
+	switch {
+	case res.Edit != nil:
+		params = &tgbot.EditMessageTextParams{ChatID: msg.Chat.ID, MessageID: msg.ID, Text: res.Edit.Text}
+		if res.Edit.HTML {
+			params.ParseMode = models.ParseModeHTML
+		}
+		if res.Edit.Markup != nil {
+			params.ReplyMarkup = res.Edit.Markup
+		}
+	case res.Outcome != "" && msg.Text != "":
+		params = &tgbot.EditMessageTextParams{
+			ChatID: msg.Chat.ID, MessageID: msg.ID,
+			Text: msg.Text + "\n\n" + res.Outcome, Entities: msg.Entities,
+		}
+		if res.Markup != nil {
+			params.ReplyMarkup = res.Markup
+		}
+	default:
+		return true
+	}
+	if _, eerr := b.api.EditMessageText(ctx, params); eerr != nil {
+		b.log.Warn("telegram editMessageText failed", "error", eerr)
+	}
+	return true
 }
 
 // onLedgerCallback handles a ledger button; false when the data is not one.

@@ -1,7 +1,10 @@
 // Package bot is the Telegram bot: /start, the Mini App button, the
 // browser-login confirmation, invite acceptance, and recording expenses and
-// income with reports (money.go). Decisions live in plain functions over small
-// service interfaces; telegram.go is a thin I/O layer around them.
+// income with reports (money.go), and from 3-bosqich utility and recurring
+// payment reminders, readings and the /kommunal and /tolovlar overviews
+// (utility_*.go, with the follow-up questions in dialog.go). Decisions live in
+// plain functions over small service interfaces; telegram.go is a thin I/O
+// layer around them.
 package bot
 
 import (
@@ -55,6 +58,9 @@ type reply struct {
 	HTML bool
 	// ReplyTo is the user's message this one answers (0: none).
 	ReplyTo int
+	// Photo is a Telegram file_id to send as a photo, Text being its caption
+	// (notifications only).
+	Photo string
 }
 
 // startReply greets the user, explains how to record and offers the Mini

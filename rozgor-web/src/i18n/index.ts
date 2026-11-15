@@ -1,20 +1,34 @@
-import { uz } from './uz';
+import type { uz } from './uz';
+import { uzCore } from './uz.core';
 import type { Locale } from '../api/types';
 import { inflectUz, type GrammaticalCase } from './grammar';
 
 export type MessageKey = keyof typeof uz;
 export type Dictionary = Record<MessageKey, string>;
 export type Params = Record<string, string | number>;
+/**
+ * Dictionaries per locale. Feature areas that load lazily keep their own strings in their chunk and
+ * pass `uz` merged with them (see features/utilities/i18n.ts); the main dictionary stays small.
+ */
+export type Dictionaries<K extends string = MessageKey> = Record<Locale, Partial<Record<K, string>>> & {
+  uz: Partial<Record<K, string>>;
+};
 
 /**
  * uz-Cyrl and ru are intentionally empty in Phase 0: every missing key falls back to `uz`.
- * Filling them later is a data change only.
+ * Filling them later is a data change only. `uz` starts with the initial-bundle strings; the rest
+ * (uz.more.ts) is merged into this same object when a lazy screen loads (see more.ts).
  */
-const dictionaries: Record<Locale, Partial<Dictionary>> = {
-  uz,
+export const dictionaries: Record<Locale, Partial<Dictionary>> = {
+  uz: { ...uzCore },
   'uz-Cyrl': {},
   ru: {},
 };
+
+/** Merges a lazily loaded part of a dictionary (idempotent). */
+export function addStrings(locale: Locale, strings: Partial<Dictionary>): void {
+  Object.assign(dictionaries[locale], strings);
+}
 
 export const DEFAULT_LOCALE: Locale = 'uz';
 export const LOCALES: readonly Locale[] = ['uz', 'uz-Cyrl', 'ru'];
@@ -36,11 +50,16 @@ const SLOT = /\{(\w+)(?:\|(dat|abl))?\}/g;
  * whose name the template's language cannot inflect (Cyrillic, an emoji at the end, …) is replaced
  * by the same dictionary's `<key>.plain` variant: a sentence that needs no ending.
  */
-export function translate(locale: Locale, key: MessageKey, params?: Params, dicts = dictionaries): string {
+export function translate<K extends string = MessageKey>(
+  locale: Locale,
+  key: K,
+  params?: Params,
+  dicts: Dictionaries<K> = dictionaries as Dictionaries<K>,
+): string {
   const own = dicts[locale]?.[key];
   const lang: Locale = own !== undefined ? locale : 'uz';
-  const dict: Partial<Dictionary> = (own !== undefined ? dicts[locale] : dicts.uz) ?? uz;
-  let template = own ?? dict[key] ?? uz[key];
+  const dict: Partial<Record<K, string>> = (own !== undefined ? dicts[locale] : dicts.uz) ?? {};
+  let template = own ?? dict[key] ?? dicts.uz[key] ?? (dictionaries.uz as Partial<Record<string, string>>)[key] ?? key;
   if (!params) return template;
   const inflect = INFLECTORS[lang];
   const inflected = (name: string, c: GrammaticalCase) => (inflect ? inflect(name, c) : null);
@@ -49,7 +68,7 @@ export function translate(locale: Locale, key: MessageKey, params?: Params, dict
     ([, name, c]) => c !== undefined && Object.prototype.hasOwnProperty.call(params, name!) && inflected(String(params[name!]), c as GrammaticalCase) === null,
   );
   if (needsPlain) {
-    const plain = dict[`${key}.plain` as MessageKey];
+    const plain = dict[`${key}.plain` as K];
     if (plain !== undefined) template = plain;
   }
   return template.replace(SLOT, (match, name: string, c: GrammaticalCase | undefined) => {

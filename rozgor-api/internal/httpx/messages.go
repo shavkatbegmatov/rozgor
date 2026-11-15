@@ -25,12 +25,15 @@ var messages = map[string]map[string]string{
 		"database_unavailable":    "Maʼlumotlar bazasi bilan aloqa yoʻq",
 
 		// Per-limit texts of limit_reached (key: code + "." + kind).
-		CodeLimitReached + ".accounts":       "Xonadonda koʻpi bilan 100 ta hisob boʻlishi mumkin",
-		CodeLimitReached + ".categories":     "Xonadonda koʻpi bilan 300 ta toifa boʻlishi mumkin",
-		CodeLimitReached + ".members":        "Xonadonda koʻpi bilan 50 ta aʼzo boʻlishi mumkin",
-		CodeLimitReached + ".invites":        "Bir vaqtda koʻpi bilan 20 ta amaldagi taklif boʻlishi mumkin",
-		CodeLimitReached + ".debts":          "Xonadonda koʻpi bilan 300 ta qarz boʻlishi mumkin",
-		CodeLimitReached + ".counterparties": "Xonadonda koʻpi bilan 300 ta kontragent boʻlishi mumkin",
+		CodeLimitReached + ".accounts":         "Xonadonda koʻpi bilan 100 ta hisob boʻlishi mumkin",
+		CodeLimitReached + ".categories":       "Xonadonda koʻpi bilan 300 ta toifa boʻlishi mumkin",
+		CodeLimitReached + ".members":          "Xonadonda koʻpi bilan 50 ta aʼzo boʻlishi mumkin",
+		CodeLimitReached + ".invites":          "Bir vaqtda koʻpi bilan 20 ta amaldagi taklif boʻlishi mumkin",
+		CodeLimitReached + ".debts":            "Xonadonda koʻpi bilan 300 ta qarz boʻlishi mumkin",
+		CodeLimitReached + ".counterparties":   "Xonadonda koʻpi bilan 300 ta kontragent boʻlishi mumkin",
+		CodeLimitReached + ".properties":       "Xonadonda koʻpi bilan 20 ta obyekt boʻlishi mumkin",
+		CodeLimitReached + ".utility_services": "Xonadonda koʻpi bilan 100 ta kommunal xizmat boʻlishi mumkin",
+		CodeLimitReached + ".recurring_rules":  "Xonadonda koʻpi bilan 100 ta takrorlanuvchi toʻlov boʻlishi mumkin",
 	},
 }
 

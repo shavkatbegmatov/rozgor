@@ -99,8 +99,11 @@ function TxIcon({ tx, lookups }: { tx: Transaction; lookups: Lookups }) {
   return <IconBadge icon={lookups.category(tx.categoryId)?.icon} tone={txDirection(tx, lookups) === 'in' ? 'accent' : 'muted'} />;
 }
 
-/** One history line. Balance entries, debt movements and unconfirmed transactions are marked in words. */
-export function TransactionRow({ tx, lookups, timezone, fee }: { tx: Transaction; lookups: Lookups; timezone: string; fee?: Transaction }) {
+/**
+ * One history line. Balance entries, debt movements and unconfirmed transactions are marked in words.
+ * `detail`: an extra line from the caller (e.g. the month a utility payment is for).
+ */
+export function TransactionRow({ tx, lookups, timezone, fee, detail }: { tx: Transaction; lookups: Lookups; timezone: string; fee?: Transaction; detail?: string }) {
   const { t } = useT();
   const account = lookups.account(tx.accountId);
   const toAccount = lookups.account(tx.toAccountId);
@@ -134,6 +137,7 @@ export function TransactionRow({ tx, lookups, timezone, fee }: { tx: Transaction
           {tx.relatedId !== null ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.fee')}</span> : null}
           <ConfirmBadge status={tx.confirmStatus} />
         </span>
+        {detail ? <span className="block truncate text-[13px] text-ink">{detail}</span> : null}
         <span className="block truncate text-[13px] text-ink-muted">{meta}</span>
         {tx.note ? <span className="block truncate text-[13px] text-ink-muted italic">{tx.note}</span> : null}
       </span>

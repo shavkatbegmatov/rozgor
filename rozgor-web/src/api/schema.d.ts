@@ -500,7 +500,9 @@ export interface paths {
         /**
          * Amalni oʻchirish
          * @description Amal va yozuvlari oʻchiriladi; toʻliq nusxasi audit jurnalida qoladi.
-         *     `opening` va `adjustment`ni faqat owner/adult oʻchira oladi (`403`).
+         *     `opening` va `adjustment`ni faqat owner/adult oʻchira oladi (`403`). Takrorlanuvchi
+         *     qoidaning oxirgi toʻlovi oʻchirilsa va qoida oʻshandan beri surilmagan boʻlsa, qoida
+         *     oʻsha muddatga qaytadi (toʻlovni qayta yozish mumkin boʻlishi uchun).
          */
         delete: operations["deleteTransaction"];
         options?: never;
@@ -659,6 +661,236 @@ export interface paths {
          *     `planDay` birga beriladi yoki birga `null` qilinadi.
          */
         patch: operations["updateDebt"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/properties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /** Obyektlar (uy, kvartira, dala hovli) */
+        get: operations["listProperties"];
+        put?: never;
+        /** Obyekt qoʻshish (owner, adult) */
+        post: operations["createProperty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/properties/{propertyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Obyektni tahrirlash yoki arxivlash (owner, adult)
+         * @description Arxivlangan obyektning xizmatlari ham roʻyxatlarda koʻrinmaydi va eslatma yubormaydi.
+         */
+        patch: operations["updateProperty"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/utility-services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /** Kommunal xizmatlar va ularning joriy holati */
+        get: operations["listUtilityServices"];
+        put?: never;
+        /**
+         * Xizmat qoʻshish (owner, adult)
+         * @description `unit` `none` boʻlmasa xizmat hisoblagichli hisoblanadi. `tariff` — pogʻonalar: har biri
+         *     `upTo` (shu birlikgacha; oxirgisida `null`) va `priceMinor` (bir birlik narxi). Pogʻonalar
+         *     oʻsish tartibida boʻlishi va faqat oxirgisi `upTo: null` boʻlishi shart. `billingDay` —
+         *     har oy toʻlov eslatmasi; `readingDay` — koʻrsatkich yozish eslatmasi (faqat hisoblagichli).
+         */
+        post: operations["createUtilityService"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/utility-services/{serviceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        /** Bitta xizmat va holati */
+        get: operations["getUtilityService"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Xizmatni tahrirlash yoki arxivlash (owner, adult)
+         * @description Koʻrsatkichlari bor xizmatning `unit`ini oʻzgartirib boʻlmaydi (`422`). Valyuta oʻzgarmaydi.
+         */
+        patch: operations["updateUtilityService"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/utility-services/{serviceId}/readings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        /** Hisoblagich koʻrsatkichlari (yangilari avval) */
+        get: operations["listMeterReadings"];
+        put?: never;
+        /**
+         * Koʻrsatkich yozish (owner, adult, proxy)
+         * @description Bir kunga bitta koʻrsatkich (`409 conflict`). Qiymat oldingi koʻrsatkichdan kichik va
+         *     keyingisidan katta boʻla olmaydi (`422`, `out_of_range`) — hisoblagich almashtirilgan
+         *     boʻlsa `reset: true` beriladi, shunda sarf shu qiymatning oʻzidan hisoblanadi.
+         *     `balanceMinor` — yetkazib beruvchidagi qoldiq (oldindan toʻlovli xizmatda), ixtiyoriy.
+         *     Sarf oldingi davrga nisbatan keskin oshgan boʻlsa, xonadon boshligʻiga bot orqali xabar boradi.
+         */
+        post: operations["createMeterReading"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/utility-services/{serviceId}/readings/{readingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+                readingId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Koʻrsatkichni oʻchirish (owner, adult, proxy) */
+        delete: operations["deleteMeterReading"];
+        options?: never;
+        head?: never;
+        /** Koʻrsatkichni tuzatish (owner, adult, proxy) */
+        patch: operations["updateMeterReading"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/utility-services/{serviceId}/readings/{readingId}/send-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Koʻrsatkich rasmini botda oʻzimga yuborish
+         * @description Rasmlar Telegram'da saqlanadi (bizda faqat `file_id`), shuning uchun rasm soʻrovchining
+         *     oʻziga bot orqali yuboriladi. Rasm yoʻq boʻlsa `404`; bot sozlanmagan boʻlsa `503`.
+         *     Rasm koʻrsatkichga botda qoʻshiladi: eslatmaga javoban yoki «elektr 12345» izohi bilan rasm yuborib.
+         */
+        post: operations["sendMeterReadingPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/recurring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /** Takrorlanuvchi toʻlov va daromadlar (yaqin muddatlisi avval) */
+        get: operations["listRecurringRules"];
+        put?: never;
+        /**
+         * Takrorlanuvchi toʻlov qoʻshish (owner, adult)
+         * @description Ijara, bogʻcha, kontrakt, obuna, maosh kabi muntazam toʻlov yoki daromad. Pul oʻzi
+         *     yozilmaydi: bot `remindDaysBefore` kun oldin va muddat kuni eslatadi, foydalanuvchi
+         *     «Toʻladim» desa amal yoziladi (`createTransaction.recurringRuleId`) va muddat keyingi
+         *     davrga suriladi. `amountMinor` berilmasa summa har safar soʻraladi. `frequency`:
+         *     `weekly` — `weekday` (1 = dushanba), `monthly` — `dayOfMonth` (1–28), `yearly` —
+         *     `month` va `dayOfMonth`. `nextDueOn` berilmasa bugundan keyingi birinchi mos sana olinadi.
+         */
+        post: operations["createRecurringRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/recurring/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Qoidani tahrirlash, toʻxtatib turish yoki arxivlash (owner, adult) */
+        patch: operations["updateRecurringRule"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/recurring/{ruleId}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Joriy muddatni toʻlovsiz oʻtkazib yuborish (owner, adult, proxy)
+         * @description Muddat keyingi davrga suriladi, amal yozilmaydi. `dueOn` — mijoz ekranda koʻrgan muddat:
+         *     berilsa, faqat qoida hali shu muddatda turgan boʻlsa suriladi; allaqachon surilgan boʻlsa
+         *     hech narsa oʻzgarmaydi va joriy holat qaytadi (ikki marta bosish ikki davrni oʻtkazib
+         *     yubormaydi). Mijozlar har doim berishi kerak.
+         */
+        post: operations["skipRecurringRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }
@@ -904,6 +1136,18 @@ export interface components {
         Transaction: {
             /**
              * Format: int64
+             * @description Toʻlov bogʻlangan kommunal xizmat
+             */
+            utilityServiceId: number | null;
+            /** @description Toʻlov qaysi oy uchun (YYYY-MM); xizmatga bogʻlanmagan amalda `null` */
+            utilityPeriod: string | null;
+            /**
+             * Format: int64
+             * @description Amal shu takrorlanuvchi qoidaning navbatdagi muddati uchun yozilgan
+             */
+            recurringRuleId: number | null;
+            /**
+             * Format: int64
              * @description Bogʻlangan qarz
              */
             debtId: number | null;
@@ -1003,6 +1247,33 @@ export interface components {
              * @enum {string}
              */
             purpose?: "household" | "allowance" | "gift" | "other";
+            /**
+             * Format: int64
+             * @description Faqat `expense` — toʻlov shu kommunal xizmatga bogʻlanadi
+             */
+            utilityServiceId?: number;
+            /**
+             * @description Toʻlov qaysi oyning hisobi uchun (YYYY-MM). Faqat `utilityServiceId` bilan; berilmasa —
+             *     amal sanasining oyi (xonadon vaqt mintaqasida). "Bu oy toʻlangan" va eslatmalar
+             *     toʻlov qilingan kunga emas, shu oyga qarab hisoblanadi.
+             */
+            utilityPeriod?: string;
+            /**
+             * Format: int64
+             * @description Faqat `expense` / `income`, qoidaning turiga mos. Amal qoidaning joriy muddati
+             *     (`nextDueOn`) uchun yoziladi va muddat keyingi davrga suriladi. Shu muddat uchun
+             *     amal allaqachon yozilgan boʻlsa — oʻsha `200` bilan qaytadi (ikkinchisi yaratilmaydi).
+             */
+            recurringRuleId?: number;
+            /**
+             * Format: date
+             * @description Mijoz qaysi muddat uchun toʻlayotganini aytadi (ekranda koʻrgan `nextDueOn`). Berilsa:
+             *     shu muddat allaqachon toʻlangan boʻlsa — oʻsha amal `200` bilan qaytadi (qoida oldinga
+             *     surilib ketgan boʻlsa ham ikkinchi toʻlov yozilmaydi); muddat oʻtkazib yuborilgan
+             *     yoki qoida oʻzgargan boʻlsa — `409 conflict`. Berilmasa — joriy muddat olinadi.
+             *     Mijozlar har doim berishi kerak.
+             */
+            recurringDueOn?: string;
             /** Format: int64 */
             categoryId?: number;
             /** Format: int64 */
@@ -1058,6 +1329,13 @@ export interface components {
              * @enum {string|null}
              */
             purpose?: "household" | "allowance" | "gift" | "other" | null;
+            /**
+             * Format: int64
+             * @description Faqat `expense`; `null` — bogʻlanishni uzadi
+             */
+            utilityServiceId?: number | null;
+            /** @description Toʻlov qaysi oy uchun; faqat xizmatga bogʻlangan amalda */
+            utilityPeriod?: string;
         };
         TransactionPage: {
             items: components["schemas"]["Transaction"][];
@@ -1222,6 +1500,211 @@ export interface components {
             planDay?: number | null;
             closed?: boolean;
         };
+        Property: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * @description house — hovli; apartment — kvartira; dacha — dala hovli; other — boshqa
+             * @enum {string}
+             */
+            kind: "house" | "apartment" | "dacha" | "other";
+            note: string;
+            archived: boolean;
+        };
+        PropertyInput: {
+            name?: string;
+            /** @enum {string} */
+            kind?: "house" | "apartment" | "dacha" | "other";
+            note?: string;
+        };
+        /**
+         * @description electricity — elektr; gas — gaz; cold_water — sovuq suv; hot_water — issiq suv;
+         *     heating — isitish; waste — chiqindi; internet; phone — telefon; tv — televideniye;
+         *     maintenance — uy-joy xizmati (shirkat); tax — mulk yoki yer soligʻi; other — boshqa.
+         * @enum {string}
+         */
+        UtilityKind: "electricity" | "gas" | "cold_water" | "hot_water" | "heating" | "waste" | "internet" | "phone" | "tv" | "maintenance" | "tax" | "other";
+        TariffTier: {
+            /** @description Shu miqdorgacha (birlikda); oxirgi pogʻonada `null` */
+            upTo: number | null;
+            /**
+             * Format: int64
+             * @description Bir birlik narxi, minor birlikda
+             */
+            priceMinor: number;
+        };
+        MeterReading: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date */
+            readingOn: string;
+            /** @description Hisoblagich koʻrsatkichi (pul emas), 3 kasr xonagacha */
+            value: number;
+            /** @description Hisoblagich almashtirilgan — sarf shu qiymatdan hisoblanadi */
+            reset: boolean;
+            /** Format: int64 */
+            balanceMinor: number | null;
+            hasPhoto: boolean;
+            note: string;
+            /** Format: int64 */
+            createdBy: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        MeterReadingInput: {
+            /**
+             * Format: date
+             * @description Berilmasa — bugun (xonadon vaqt mintaqasida); kelajak sana boʻlmaydi
+             */
+            readingOn?: string;
+            value?: number;
+            /** @default false */
+            reset: boolean;
+            /** Format: int64 */
+            balanceMinor?: number | null;
+            note?: string;
+        };
+        UtilityStatus: {
+            lastReading: components["schemas"]["MeterReading"] | null;
+            previousReading: components["schemas"]["MeterReading"] | null;
+            /** @description Oxirgi ikki koʻrsatkich orasidagi sarf (birlikda) */
+            consumption: number | null;
+            /** @description Shu ikki koʻrsatkich orasidagi kunlar */
+            days: number | null;
+            /** @description Kunlik oʻrtacha sarf */
+            dailyAverage: number | null;
+            /**
+             * Format: int64
+             * @description Shu sarfning tarif boʻyicha taxminiy narxi. Pogʻona chegaralari oylik meʼyor, shuning
+             *     uchun davr uzunligiga moslanadi: 28–31 kunlik davrda oʻzgarmaydi, qisqaroq davrda
+             *     kunlar/28 ga, uzunroq davrda kunlar/31 ga koʻpaytiriladi.
+             */
+            expectedCostMinor: number | null;
+            /**
+             * Format: int64
+             * @description Joriy oy hisobi uchun (`utilityPeriod` = shu oy, xonadon vaqt mintaqasida) shu xizmatga bogʻlangan toʻlovlar
+             */
+            paidThisMonthMinor: number;
+            /** Format: date-time */
+            lastPaidAt: string | null;
+            /**
+             * Format: int64
+             * @description Oldindan toʻlovli xizmatda taxminiy joriy qoldiq: oxirgi yozilgan `balanceMinor` +
+             *     undan keyingi toʻlovlar − oʻrtacha sarf boʻyicha taxminiy xarajat. Maʼlumot yetarli boʻlmasa `null`.
+             */
+            prepaidBalanceMinor: number | null;
+            /** @description Shu qoldiq taxminan necha kunga yetadi */
+            prepaidDaysLeft: number | null;
+            /**
+             * @description Kunlik sarf oldingi davrga nisbatan kamida 40% oshgan boʻlsa — necha foiz; aks holda
+             *     `null`. Ikkala davr ham kamida 14 kun boʻlishi kerak (qisqa davrlar taqqoslanmaydi).
+             */
+            anomalyPercent: number | null;
+        };
+        UtilityService: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            propertyId: number;
+            kind: components["schemas"]["UtilityKind"];
+            name: string;
+            provider: string;
+            /** @description Shaxsiy hisob raqami */
+            accountNumber: string;
+            /** @enum {string} */
+            unit: "kwh" | "m3" | "gcal" | "none";
+            hasMeter: boolean;
+            prepaid: boolean;
+            tariff: components["schemas"]["TariffTier"][];
+            currency: string;
+            /** Format: int64 */
+            categoryId: number | null;
+            billingDay: number | null;
+            readingDay: number | null;
+            archived: boolean;
+            status: components["schemas"]["UtilityStatus"];
+        };
+        UtilityServiceInput: {
+            /** Format: int64 */
+            propertyId?: number;
+            kind?: components["schemas"]["UtilityKind"];
+            /** @description Berilmasa turiga qarab standart nom (masalan «Elektr») */
+            name?: string;
+            provider?: string;
+            accountNumber?: string;
+            /** @enum {string} */
+            unit?: "kwh" | "m3" | "gcal" | "none";
+            prepaid?: boolean;
+            tariff?: components["schemas"]["TariffTier"][];
+            /**
+             * Format: int64
+             * @description Xarajat toifasi; berilmasa turiga qarab «Kommunal toʻlovlar» yoki «Aloqa va internet»
+             */
+            categoryId?: number | null;
+            billingDay?: number | null;
+            readingDay?: number | null;
+        };
+        RecurringRule: {
+            /** Format: int64 */
+            id: number;
+            title: string;
+            kind: components["schemas"]["CategoryKind"];
+            /**
+             * Format: int64
+             * @description `null` — summa har safar har xil
+             */
+            amountMinor: number | null;
+            currency: string;
+            /** Format: int64 */
+            accountId: number | null;
+            /** Format: int64 */
+            categoryId: number;
+            /**
+             * Format: int64
+             * @description Kimga eslatiladi va amal kim nomiga yoziladi
+             */
+            memberId: number;
+            /** @enum {string} */
+            frequency: "weekly" | "monthly" | "yearly";
+            weekday: number | null;
+            dayOfMonth: number | null;
+            month: number | null;
+            /** Format: date */
+            nextDueOn: string;
+            remindDaysBefore: number;
+            /** Format: int64 */
+            utilityServiceId: number | null;
+            paused: boolean;
+            archived: boolean;
+            /** Format: date-time */
+            lastPaidAt: string | null;
+        };
+        RecurringRuleInput: {
+            title?: string;
+            kind?: components["schemas"]["CategoryKind"];
+            /** Format: int64 */
+            amountMinor?: number | null;
+            /**
+             * Format: int64
+             * @description Valyuta shu hisobdan olinadi; berilmasa xonadonning asosiy valyutasi
+             */
+            accountId?: number | null;
+            /** Format: int64 */
+            categoryId?: number;
+            /** Format: int64 */
+            memberId?: number;
+            /** @enum {string} */
+            frequency?: "weekly" | "monthly" | "yearly";
+            weekday?: number | null;
+            dayOfMonth?: number | null;
+            month?: number | null;
+            /** Format: date */
+            nextDueOn?: string;
+            remindDaysBefore?: number;
+            /** Format: int64 */
+            utilityServiceId?: number | null;
+        };
     };
     responses: {
         /** @description Xato */
@@ -1238,6 +1721,8 @@ export interface components {
         HouseholdId: number;
         MemberId: number;
         AccountId: number;
+        ServiceId: number;
+        RuleId: number;
     };
     requestBodies: never;
     headers: never;
@@ -2025,6 +2510,10 @@ export interface operations {
                 rejectedMine?: boolean;
                 /** @description Shu amalga bogʻlangan amallar (masalan oʻtkazmaning komissiyasi) */
                 relatedId?: number;
+                /** @description Shu kommunal xizmat toʻlovlari */
+                utilityServiceId?: number;
+                /** @description Shu takrorlanuvchi qoida boʻyicha yozilgan amallar */
+                recurringRuleId?: number;
                 /** @description Izoh ichidan qidirish */
                 q?: string;
                 limit?: number;
@@ -2453,6 +2942,491 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    listProperties: {
+        parameters: {
+            query?: {
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Property"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createProperty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PropertyInput"];
+            };
+        };
+        responses: {
+            /** @description Qoʻshildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Property"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    updateProperty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                propertyId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PropertyInput"] & {
+                    archived?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Property"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listUtilityServices: {
+        parameters: {
+            query?: {
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["UtilityService"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createUtilityService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UtilityServiceInput"];
+            };
+        };
+        responses: {
+            /** @description Qoʻshildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UtilityService"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getUtilityService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UtilityService"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateUtilityService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UtilityServiceInput"] & {
+                    archived?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UtilityService"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listMeterReadings: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["MeterReading"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createMeterReading: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeterReadingInput"];
+            };
+        };
+        responses: {
+            /** @description Yozildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeterReading"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    deleteMeterReading: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+                readingId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Oʻchirildi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateMeterReading: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+                readingId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeterReadingInput"];
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeterReading"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    sendMeterReadingPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+                readingId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Navbatga qoʻyildi */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    listRecurringRules: {
+        parameters: {
+            query?: {
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["RecurringRule"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createRecurringRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecurringRuleInput"];
+            };
+        };
+        responses: {
+            /** @description Qoʻshildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringRule"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    updateRecurringRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecurringRuleInput"] & {
+                    paused?: boolean;
+                    archived?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringRule"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    skipRecurringRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: date */
+                    dueOn?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilangan qoida */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringRule"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
 }

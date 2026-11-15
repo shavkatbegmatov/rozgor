@@ -167,6 +167,9 @@ describe('transaction form — editing', () => {
     purpose: null,
     confirmStatus: 'none',
     confirmMemberId: null,
+    utilityServiceId: null,
+    utilityPeriod: null,
+    recurringRuleId: null,
   };
 
   it('prefills from the transaction in the household zone', () => {
@@ -300,6 +303,9 @@ describe('transaction form — editing debt movements', () => {
     purpose: null,
     confirmStatus: 'none',
     confirmMemberId: null,
+    utilityServiceId: null,
+    utilityPeriod: null,
+    recurringRuleId: null,
     ...patch,
   });
 
@@ -348,6 +354,9 @@ describe('transaction form — editing what a transfer means', () => {
     purpose: null,
     confirmStatus: 'none',
     confirmMemberId: null,
+    utilityServiceId: null,
+    utilityPeriod: null,
+    recurringRuleId: null,
     ...patch,
   });
   const edit = (original: Transaction, loan: 'lend' | 'repay' | null, patch: Partial<TxFormState>) =>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import { Link, Route, Routes } from 'react-router';
 import { RotateCw, ShieldAlert, X } from 'lucide-react';
 import { useMe } from '../api/queries';
@@ -6,11 +6,8 @@ import type { MeResponse } from '../api/types';
 import { AccountsScreen } from '../features/accounts/AccountsScreen';
 import { HomeScreen } from '../features/home/HomeScreen';
 import { CurrentHouseholdContext, makeCurrentHousehold } from '../features/households/current';
-import { OnboardingScreen } from '../features/households/OnboardingScreen';
 import { useSelectedHousehold } from '../features/households/selection';
-import { LoginScreen } from '../features/login/LoginScreen';
 import { HistoryScreen } from '../features/transactions/HistoryScreen';
-import { EditTransactionScreen, NewTransactionScreen } from '../features/transactions/TransactionFormScreen';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { useT } from '../i18n/context';
 import { useShell } from '../shell/ShellContext';
@@ -20,26 +17,43 @@ import { ErrorState, LoadingState } from '../ui/ErrorState';
 import { Splash } from '../ui/Splash';
 import { AppLayout, ScreenHeader } from './layout';
 
-// Less-used screens are split into their own chunks to keep the initial JS small.
-const SettingsScreen = lazy(() => import('../features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
-const CategoriesScreen = lazy(() => import('../features/categories/CategoriesScreen').then((m) => ({ default: m.CategoriesScreen })));
-const HouseholdScreen = lazy(() => import('../features/households/HouseholdScreen').then((m) => ({ default: m.HouseholdScreen })));
+// Less-used screens are split into their own chunks to keep the initial JS small. Each brings the
+// dictionary strings only such screens use (i18n/more.ts), loaded alongside it.
+const withStrings = <T,>(screen: Promise<T>): Promise<T> => Promise.all([screen, import('../i18n/more')]).then(([m]) => m);
+// The transaction form is the most used of them: it is fetched in the background once the app is up
+// (preloadTransactionForm), so opening it does not wait for the network.
+const loadTransactionForm = () => withStrings(import('../features/transactions/TransactionFormScreen'));
+const NewTransactionScreen = lazy(() => loadTransactionForm().then((m) => ({ default: m.NewTransactionScreen })));
+const EditTransactionScreen = lazy(() => loadTransactionForm().then((m) => ({ default: m.EditTransactionScreen })));
+// Only before signing in / before the first household: never needed again in a session.
+const LoginScreen = lazy(() => withStrings(import('../features/login/LoginScreen')).then((m) => ({ default: m.LoginScreen })));
+const OnboardingScreen = lazy(() => withStrings(import('../features/households/OnboardingScreen')).then((m) => ({ default: m.OnboardingScreen })));
+const SettingsScreen = lazy(() => withStrings(import('../features/settings/SettingsScreen')).then((m) => ({ default: m.SettingsScreen })));
+const CategoriesScreen = lazy(() => withStrings(import('../features/categories/CategoriesScreen')).then((m) => ({ default: m.CategoriesScreen })));
+const HouseholdScreen = lazy(() => withStrings(import('../features/households/HouseholdScreen')).then((m) => ({ default: m.HouseholdScreen })));
 const NewHouseholdScreen = lazy(() =>
-  import('../features/households/NewHouseholdScreen').then((m) => ({ default: m.NewHouseholdScreen })),
+  withStrings(import('../features/households/NewHouseholdScreen')).then((m) => ({ default: m.NewHouseholdScreen })),
 );
-const SummaryScreen = lazy(() => import('../features/summary/SummaryScreen').then((m) => ({ default: m.SummaryScreen })));
+const SummaryScreen = lazy(() => withStrings(import('../features/summary/SummaryScreen')).then((m) => ({ default: m.SummaryScreen })));
 const AccountNewScreen = lazy(() =>
-  import('../features/accounts/AccountManageScreens').then((m) => ({ default: m.AccountNewScreen })),
+  withStrings(import('../features/accounts/AccountManageScreens')).then((m) => ({ default: m.AccountNewScreen })),
 );
 const AccountDetailScreen = lazy(() =>
-  import('../features/accounts/AccountManageScreens').then((m) => ({ default: m.AccountDetailScreen })),
+  withStrings(import('../features/accounts/AccountManageScreens')).then((m) => ({ default: m.AccountDetailScreen })),
 );
-const DebtsScreen = lazy(() => import('../features/debts/DebtsScreen').then((m) => ({ default: m.DebtsScreen })));
-const NewDebtScreen = lazy(() => import('../features/debts/DebtFormScreen').then((m) => ({ default: m.NewDebtScreen })));
+const DebtsScreen = lazy(() => withStrings(import('../features/debts/DebtsScreen')).then((m) => ({ default: m.DebtsScreen })));
+const NewDebtScreen = lazy(() => withStrings(import('../features/debts/DebtFormScreen')).then((m) => ({ default: m.NewDebtScreen })));
 const CounterpartiesScreen = lazy(() =>
-  import('../features/debts/CounterpartiesScreen').then((m) => ({ default: m.CounterpartiesScreen })),
+  withStrings(import('../features/debts/CounterpartiesScreen')).then((m) => ({ default: m.CounterpartiesScreen })),
 );
-const DebtDetailScreen = lazy(() => import('../features/debts/DebtDetailScreen').then((m) => ({ default: m.DebtDetailScreen })));
+const UtilitiesScreen = lazy(() => withStrings(import('../features/utilities/UtilitiesScreen')).then((m) => ({ default: m.UtilitiesScreen })));
+const ServiceScreen = lazy(() => withStrings(import('../features/utilities/ServiceScreen')).then((m) => ({ default: m.ServiceScreen })));
+const NewServiceScreen = lazy(() => withStrings(import('../features/utilities/ServiceFormScreen')).then((m) => ({ default: m.NewServiceScreen })));
+const EditServiceScreen = lazy(() => withStrings(import('../features/utilities/ServiceFormScreen')).then((m) => ({ default: m.EditServiceScreen })));
+const RecurringScreen = lazy(() => withStrings(import('../features/utilities/RecurringScreen')).then((m) => ({ default: m.RecurringScreen })));
+const NewRuleScreen = lazy(() => withStrings(import('../features/utilities/RecurringFormScreen')).then((m) => ({ default: m.NewRuleScreen })));
+const EditRuleScreen = lazy(() => withStrings(import('../features/utilities/RecurringFormScreen')).then((m) => ({ default: m.EditRuleScreen })));
+const DebtDetailScreen = lazy(() => withStrings(import('../features/debts/DebtDetailScreen')).then((m) => ({ default: m.DebtDetailScreen })));
 
 /**
  * Session gate:
@@ -60,11 +74,25 @@ export function App() {
       </div>
     );
   }
-  if (!me.data) return kind === 'telegram' ? <TelegramAuthFailed onRetry={() => void me.refetch()} /> : <LoginScreen />;
+  if (!me.data) {
+    return kind === 'telegram' ? (
+      <TelegramAuthFailed onRetry={() => void me.refetch()} />
+    ) : (
+      <Suspense fallback={<Splash />}>
+        <LoginScreen />
+      </Suspense>
+    );
+  }
 
   return (
     <I18nProvider locale={me.data.user.locale}>
-      {me.data.households.length === 0 ? <OnboardingScreen user={me.data.user} /> : <SignedIn me={me.data} />}
+      {me.data.households.length === 0 ? (
+        <Suspense fallback={<Splash />}>
+          <OnboardingScreen user={me.data.user} />
+        </Suspense>
+      ) : (
+        <SignedIn me={me.data} />
+      )}
     </I18nProvider>
   );
 }
@@ -72,6 +100,7 @@ export function App() {
 function SignedIn({ me }: { me: MeResponse }) {
   const { selected } = useSelectedHousehold(me.households);
   const current = useMemo(() => (selected ? makeCurrentHousehold(selected, me) : null), [selected, me]);
+  useEffect(preloadTransactionForm, []);
   if (!current) return null;
   return (
     <CurrentHouseholdContext.Provider value={current}>
@@ -79,8 +108,8 @@ function SignedIn({ me }: { me: MeResponse }) {
         <Route element={<AppLayout />}>
           <Route index element={<HomeScreen me={me} />} />
           <Route path="history" element={<HistoryScreen />} />
-          <Route path="tx/new" element={<NewTransactionScreen />} />
-          <Route path="tx/:transactionId" element={<EditTransactionScreen />} />
+          <Route path="tx/new" element={<Lazy><NewTransactionScreen /></Lazy>} />
+          <Route path="tx/:transactionId" element={<Lazy><EditTransactionScreen /></Lazy>} />
           <Route path="accounts" element={<AccountsScreen />} />
           <Route path="accounts/new" element={<Lazy><AccountNewScreen /></Lazy>} />
           <Route path="accounts/:accountId" element={<Lazy><AccountDetailScreen /></Lazy>} />
@@ -89,6 +118,13 @@ function SignedIn({ me }: { me: MeResponse }) {
           <Route path="debts/new" element={<Lazy><NewDebtScreen /></Lazy>} />
           <Route path="debts/counterparties" element={<Lazy><CounterpartiesScreen /></Lazy>} />
           <Route path="debts/:debtId" element={<Lazy><DebtDetailScreen /></Lazy>} />
+          <Route path="utilities" element={<Lazy><UtilitiesScreen /></Lazy>} />
+          <Route path="utilities/services/new" element={<Lazy><NewServiceScreen /></Lazy>} />
+          <Route path="utilities/services/:serviceId" element={<Lazy><ServiceScreen /></Lazy>} />
+          <Route path="utilities/services/:serviceId/edit" element={<Lazy><EditServiceScreen /></Lazy>} />
+          <Route path="recurring" element={<Lazy><RecurringScreen /></Lazy>} />
+          <Route path="recurring/new" element={<Lazy><NewRuleScreen /></Lazy>} />
+          <Route path="recurring/:ruleId" element={<Lazy><EditRuleScreen /></Lazy>} />
           <Route path="settings" element={<Lazy><SettingsScreen user={me.user} /></Lazy>} />
           <Route path="settings/categories" element={<Lazy><CategoriesScreen /></Lazy>} />
           <Route path="households/new" element={<Lazy><NewHouseholdScreen user={me.user} /></Lazy>} />
@@ -98,6 +134,12 @@ function SignedIn({ me }: { me: MeResponse }) {
       </Routes>
     </CurrentHouseholdContext.Provider>
   );
+}
+
+/** Fetches the transaction form's chunk shortly after the first screen (a failure is retried on open). */
+function preloadTransactionForm() {
+  const handle = setTimeout(() => void loadTransactionForm().catch(() => undefined), 800);
+  return () => clearTimeout(handle);
 }
 
 function Lazy({ children }: { children: ReactNode }) {

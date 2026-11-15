@@ -142,6 +142,20 @@ type Membership struct {
 	LeftAt      *time.Time
 }
 
+type MeterReading struct {
+	ID           int64
+	HouseholdID  int64
+	ServiceID    int64
+	ReadingOn    time.Time
+	Value        pgtype.Numeric
+	IsReset      bool
+	BalanceMinor *int64
+	PhotoFileID  *string
+	Note         string
+	CreatedBy    int64
+	CreatedAt    time.Time
+}
+
 type Notification struct {
 	ID          int64
 	HouseholdID int64
@@ -166,6 +180,41 @@ type Posting struct {
 	AmountMinor   int64
 	Currency      string
 	DebtID        *int64
+}
+
+type Property struct {
+	ID          int64
+	HouseholdID int64
+	Name        string
+	Kind        string
+	Note        string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ArchivedAt  *time.Time
+}
+
+type RecurringRule struct {
+	ID               int64
+	HouseholdID      int64
+	Title            string
+	Kind             string
+	AmountMinor      *int64
+	Currency         string
+	AccountID        *int64
+	CategoryID       int64
+	MemberID         int64
+	Frequency        string
+	Weekday          *int32
+	DayOfMonth       *int32
+	Month            *int32
+	NextDueOn        time.Time
+	RemindDaysBefore int32
+	UtilityServiceID *int64
+	PausedAt         *time.Time
+	CreatedBy        int64
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	ArchivedAt       *time.Time
 }
 
 type Session struct {
@@ -207,6 +256,10 @@ type Transaction struct {
 	ConfirmStatus    string
 	ConfirmMemberID  *int64
 	ConfirmDecidedAt *time.Time
+	UtilityServiceID *int64
+	UtilityPeriod    *time.Time
+	RecurringRuleID  *int64
+	RecurringDueOn   *time.Time
 }
 
 type User struct {
@@ -223,4 +276,25 @@ type User struct {
 	UpdatedAt          time.Time
 	LastSeenAt         *time.Time
 	DefaultHouseholdID *int64
+}
+
+type UtilityService struct {
+	ID            int64
+	HouseholdID   int64
+	PropertyID    int64
+	Kind          string
+	Name          string
+	Provider      string
+	AccountNumber string
+	Unit          string
+	HasMeter      bool
+	Prepaid       bool
+	Tariff        []byte
+	Currency      string
+	CategoryID    *int64
+	BillingDay    *int32
+	ReadingDay    *int32
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	ArchivedAt    *time.Time
 }

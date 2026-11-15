@@ -17,6 +17,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/quickentry"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
 )
 
 // Ledger is the part of ledger.Service the bot uses. Every call runs as the
@@ -80,6 +81,11 @@ type Money struct {
 	Limit  *Limiter         // nil: unlimited
 	Now    func() time.Time // nil: time.Now
 	AppURL string           // public base URL, for "open the app" buttons
+	// Utilities (3-bosqich): utility services, readings and recurring rules.
+	// nil: no /kommunal, /tolovlar, reminders of those kinds or auto-links.
+	Utilities Utilities
+	// Dialogs remembers open follow-up questions (nil: none are asked).
+	Dialogs *Dialogs
 }
 
 func (c *Money) now() time.Time {
@@ -96,6 +102,11 @@ type Incoming struct {
 	MessageID int
 	From      auth.TelegramUser
 	Text      string
+	// PhotoID is the file_id of the largest size of a photo message ("" for text).
+	PhotoID string
+	// ReplyText is the text of the bot's message this one replies to ("" when
+	// it replies to nothing or to a user's message).
+	ReplyText string
 }
 
 // Limits of what the bot writes and shows.
@@ -118,27 +129,79 @@ func (c *Money) Message(ctx context.Context, in Incoming) (rep reply, ok bool, e
 	if in.ChatType != string(models.ChatTypePrivate) {
 		return reply{}, false, nil
 	}
+	locale := localeFor(in.From.LanguageCode)
+	if in.PhotoID != "" {
+		return c.photo(ctx, in, locale)
+	}
 	text := strings.TrimSpace(in.Text)
 	if text == "" {
 		return reply{}, false, nil
 	}
-	locale := localeFor(in.From.LanguageCode)
 	if cmd, isCmd := parseCommand(text); isCmd {
-		switch cmd {
-		case "balans", "balance":
-			return c.report(ctx, in, locale, c.balance)
-		case "bugun", "today":
-			return c.report(ctx, in, locale, c.today)
-		case "oy", "month":
-			return c.report(ctx, in, locale, c.month)
-		case "xonadon", "household":
-			return c.householdCommand(ctx, in, locale)
-		case "qarz", "qarzlar", "debts":
-			return c.report(ctx, in, locale, c.debts)
+		// Any command closes an open question first.
+		cancelled := c.Dialogs.Clear(in.From.ID)
+		rep, ok, err := c.command(ctx, in, cmd, cancelled, locale)
+		if cancelled && cmd != "bekor" && cmd != "cancel" {
+			rep.Text = T(locale, msgAskCancelledByCmd) + "\n\n" + rep.Text
 		}
-		return helpReply(locale), true, nil // /yordam, /help and anything unknown
+		return rep, ok, err
+	}
+	if c.Dialogs != nil {
+		d, st := c.Dialogs.Get(in.From.ID)
+		switch {
+		case st == dialogOpen && d.answer != 0 && in.MessageID == d.answer:
+			// Telegram delivered the message that gave a reading again: it
+			// was handled the first time (recorded, or asked about).
+			return reply{}, false, nil
+		case st == dialogOpen && d.question():
+			return c.answer(ctx, in, d, locale)
+		case st == dialogOpen && c.Dialogs.photoOpen(d) && bareNumber(text):
+			// A repeated or mistyped reading while its photo is awaited:
+			// never an expense of that amount.
+			return c.readingSaved(ctx, in, d, locale)
+		case st == dialogOpen:
+			c.Dialogs.Clear(in.From.ID) // a photo wait ends with any other text
+		case st == dialogExpired && bareNumber(text):
+			// A late answer must not become an expense of that amount.
+			c.Dialogs.Clear(in.From.ID)
+			return reply{Text: T(locale, msgAskExpired), HTML: true, ReplyTo: in.MessageID}, true, nil
+		case strings.HasPrefix(in.ReplyText, T(locale, msgPromptMark)),
+			c.Dialogs.RecentStart() && bareNumber(text):
+			// A reply to a question the bot no longer remembers (restart,
+			// expiry), or a bare number just after a restart: perhaps an answer.
+			return reply{Text: T(locale, msgAskExpired), HTML: true, ReplyTo: in.MessageID}, true, nil
+		}
 	}
 	return c.entry(ctx, in, locale)
+}
+
+func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled bool, locale string) (reply, bool, error) {
+	switch cmd {
+	case "balans", "balance":
+		return c.report(ctx, in, locale, c.balance)
+	case "bugun", "today":
+		return c.report(ctx, in, locale, c.today)
+	case "oy", "month":
+		return c.report(ctx, in, locale, c.month)
+	case "xonadon", "household":
+		return c.householdCommand(ctx, in, locale)
+	case "qarz", "qarzlar", "debts":
+		return c.report(ctx, in, locale, c.debts)
+	case "kommunal", "utilities":
+		if c.Utilities != nil {
+			return c.report(ctx, in, locale, c.utilitiesReport)
+		}
+	case "tolovlar", "payments":
+		if c.Utilities != nil {
+			return c.report(ctx, in, locale, c.paymentsReport)
+		}
+	case "bekor", "cancel":
+		if cancelled {
+			return reply{Text: T(locale, msgAskCancelled)}, true, nil
+		}
+		return reply{Text: T(locale, msgNothingToCancel)}, true, nil
+	}
+	return helpReply(locale), true, nil // /yordam, /help and anything unknown
 }
 
 // parseCommand recognises "/name", "/name@bot" and "/name args"; name is lower-cased.
@@ -319,10 +382,35 @@ func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming
 	case pickNone:
 		return reply{Text: T(locale, msgNoAccount, esc(m.HouseholdName)), HTML: true}, nil
 	}
+	// 3-bosqich: an expense whose words unambiguously name a utility bill is
+	// linked to the household's only active service of that kind (none or
+	// several: no link, no question) — but only when it is recorded in the
+	// service's own category or the general utilities/telecom one. With no
+	// category found (the catch-all) it moves to the service's category; a
+	// category chosen for something else (the car) means no link. A failed
+	// lookup never blocks the entry.
+	var link *utility.UtilityService
+	var linkErr error
+	if d.Kind == quickentry.Expense {
+		link, linkErr = c.linkService(ctx, u.ID, m.HouseholdID, note, acc.Currency)
+	}
+	if link != nil && fallback {
+		if cc := serviceCategory(cats, *link); cc != nil && !isCatchAll(*cc) {
+			cat, fallback = *cc, false
+		}
+	}
+	if link != nil && !linkAllowed(cat, *link) {
+		link = nil
+	}
+	var linkID int64
+	if link != nil {
+		linkID = link.ID
+	}
 	occurred := now.AddDate(0, 0, -d.DaysAgo)
 	tx, _, err := c.Ledger.CreateTransaction(ctx, u.ID, m.HouseholdID, ledger.NewTransaction{
 		Type: string(d.Kind), AmountMinor: d.Amount, AccountID: acc.ID, CategoryID: cat.ID,
 		OccurredAt: &occurred, Note: note, ClientID: clientID(in.ChatID, in.MessageID), Source: ledger.SourceBot,
+		UtilityServiceID: linkID,
 	})
 	// A redelivered message returns the transaction recorded the first time.
 	// If the user corrected it since (or this message's guess differs), the
@@ -347,7 +435,16 @@ func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming
 		return internalReply(locale), err
 	}
 	small := isSmallSom(tx) && typedPlain(in.Text, tx.AmountMinor)
-	return recordedView(locale, m.HouseholdID, tx, cat.Name, accountName(acc), now, loc, total, fallback, small), nil
+	var extra []string
+	switch {
+	case tx.UtilityServiceID != nil && link != nil && *tx.UtilityServiceID == link.ID:
+		extra = append(extra, T(locale, msgLinkedTo, esc(link.Name)))
+	case tx.UtilityServiceID != nil:
+		if l := c.linkLine(ctx, u.ID, m.HouseholdID, tx.UtilityServiceID, locale); l != "" {
+			extra = append(extra, l)
+		}
+	}
+	return recordedView(locale, m.HouseholdID, tx, cat.Name, accountName(acc), now, loc, total, fallback, small, extra...), linkErr
 }
 
 // cleanNote drops control characters and bounds the note to the ledger's limit.

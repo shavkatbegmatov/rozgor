@@ -42,6 +42,14 @@ info:
     - `422 archived` javobida `details.fields` aynan nima arxivlanganini aytadi: `debtId`
       (yopilgan qarz), `accountId` / `toAccountId`, `categoryId`, `counterpartyId`.
 
+    Kommunal va takrorlanuvchi toʻlovlar (3-bosqichdan): obyekt, xizmat va qoidalarni oʻqish —
+    hisoblar kabi (owner, adult, proxy, viewer); ularni yaratish va tahrirlash — owner, adult;
+    hisoblagich koʻrsatkichini yozish, toʻlovni xizmat yoki qoidaga bogʻlash va muddatni
+    oʻtkazib yuborish — amal yozuvchilar (owner, adult, proxy). Xonadonda koʻpi bilan 20 obyekt,
+    100 xizmat va 100 qoida (`409 limit_reached`). Eslatmalar bot orqali: xizmatning `billingDay`
+    kuni (shu oyda toʻlov yozilmagan boʻlsa) va bir kun oldin; `readingDay` kuni; qoidaning
+    muddatidan `remindDaysBefore` kun oldin va muddat kuni.
+
     Qarzlar (2-bosqichdan): kontragent va qarzlarni oʻqish — hisoblar kabi (owner, adult,
     proxy, viewer); ochish, tahrirlash va harakat yozish — amallar kabi (owner, adult, proxy).
     Qarz berish xarajat emas, qaytarib olish daromad emas: ular xulosaga kirmaydi. Nasiyaga
@@ -61,6 +69,7 @@ tags:
   - name: categories
   - name: transactions
   - name: debts
+  - name: utilities
 
 security:
   - bearerAuth: []
@@ -792,6 +801,8 @@ paths:
         - {name: awaitingMe, in: query, schema: {type: boolean}, description: 'Faqat mening tasdigʻimni kutayotganlar'}
         - {name: rejectedMine, in: query, schema: {type: boolean}, description: 'Faqat men kiritgan va rad etilgan amallar'}
         - {name: relatedId, in: query, schema: {type: integer, format: int64}, description: 'Shu amalga bogʻlangan amallar (masalan oʻtkazmaning komissiyasi)'}
+        - {name: utilityServiceId, in: query, schema: {type: integer, format: int64}, description: 'Shu kommunal xizmat toʻlovlari'}
+        - {name: recurringRuleId, in: query, schema: {type: integer, format: int64}, description: 'Shu takrorlanuvchi qoida boʻyicha yozilgan amallar'}
         - {name: q, in: query, schema: {type: string, maxLength: 100}, description: Izoh ichidan qidirish}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
         - {name: cursor, in: query, schema: {type: string, maxLength: 200}}
@@ -927,7 +938,9 @@ paths:
       summary: Amalni oʻchirish
       description: |
         Amal va yozuvlari oʻchiriladi; toʻliq nusxasi audit jurnalida qoladi.
-        `opening` va `adjustment`ni faqat owner/adult oʻchira oladi (`403`).
+        `opening` va `adjustment`ni faqat owner/adult oʻchira oladi (`403`). Takrorlanuvchi
+        qoidaning oxirgi toʻlovi oʻchirilsa va qoida oʻshandan beri surilmagan boʻlsa, qoida
+        oʻsha muddatga qaytadi (toʻlovni qayta yozish mumkin boʻlishi uchun).
       responses:
         '204': {description: Oʻchirildi}
         '401': {$ref: '#/components/responses/Error'}
@@ -1180,6 +1193,412 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
 
+  # ── 3-bosqich: kommunal xizmatlar va takrorlanuvchi toʻlovlar ───────────────
+  /api/v1/households/{householdId}/properties:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [utilities]
+      operationId: listProperties
+      summary: Obyektlar (uy, kvartira, dala hovli)
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Property'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [utilities]
+      operationId: createProperty
+      summary: Obyekt qoʻshish (owner, adult)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PropertyInput'}
+      responses:
+        '201':
+          description: Qoʻshildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Property'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/properties/{propertyId}:
+    patch:
+      tags: [utilities]
+      operationId: updateProperty
+      summary: Obyektni tahrirlash yoki arxivlash (owner, adult)
+      description: Arxivlangan obyektning xizmatlari ham roʻyxatlarda koʻrinmaydi va eslatma yubormaydi.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - name: propertyId
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PropertyInput'
+                - type: object
+                  properties:
+                    archived: {type: boolean}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Property'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/utility-services:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [utilities]
+      operationId: listUtilityServices
+      summary: Kommunal xizmatlar va ularning joriy holati
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/UtilityService'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [utilities]
+      operationId: createUtilityService
+      summary: Xizmat qoʻshish (owner, adult)
+      description: |
+        `unit` `none` boʻlmasa xizmat hisoblagichli hisoblanadi. `tariff` — pogʻonalar: har biri
+        `upTo` (shu birlikgacha; oxirgisida `null`) va `priceMinor` (bir birlik narxi). Pogʻonalar
+        oʻsish tartibida boʻlishi va faqat oxirgisi `upTo: null` boʻlishi shart. `billingDay` —
+        har oy toʻlov eslatmasi; `readingDay` — koʻrsatkich yozish eslatmasi (faqat hisoblagichli).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UtilityServiceInput'}
+      responses:
+        '201':
+          description: Qoʻshildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UtilityService'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/utility-services/{serviceId}:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - $ref: '#/components/parameters/ServiceId'
+    get:
+      tags: [utilities]
+      operationId: getUtilityService
+      summary: Bitta xizmat va holati
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UtilityService'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [utilities]
+      operationId: updateUtilityService
+      summary: Xizmatni tahrirlash yoki arxivlash (owner, adult)
+      description: Koʻrsatkichlari bor xizmatning `unit`ini oʻzgartirib boʻlmaydi (`422`). Valyuta oʻzgarmaydi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/UtilityServiceInput'
+                - type: object
+                  properties:
+                    archived: {type: boolean}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UtilityService'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/utility-services/{serviceId}/readings:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - $ref: '#/components/parameters/ServiceId'
+    get:
+      tags: [utilities]
+      operationId: listMeterReadings
+      summary: Hisoblagich koʻrsatkichlari (yangilari avval)
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 120, default: 24}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/MeterReading'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [utilities]
+      operationId: createMeterReading
+      summary: Koʻrsatkich yozish (owner, adult, proxy)
+      description: |
+        Bir kunga bitta koʻrsatkich (`409 conflict`). Qiymat oldingi koʻrsatkichdan kichik va
+        keyingisidan katta boʻla olmaydi (`422`, `out_of_range`) — hisoblagich almashtirilgan
+        boʻlsa `reset: true` beriladi, shunda sarf shu qiymatning oʻzidan hisoblanadi.
+        `balanceMinor` — yetkazib beruvchidagi qoldiq (oldindan toʻlovli xizmatda), ixtiyoriy.
+        Sarf oldingi davrga nisbatan keskin oshgan boʻlsa, xonadon boshligʻiga bot orqali xabar boradi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MeterReadingInput'}
+      responses:
+        '201':
+          description: Yozildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MeterReading'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/utility-services/{serviceId}/readings/{readingId}:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - $ref: '#/components/parameters/ServiceId'
+      - name: readingId
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    patch:
+      tags: [utilities]
+      operationId: updateMeterReading
+      summary: Koʻrsatkichni tuzatish (owner, adult, proxy)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MeterReadingInput'}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MeterReading'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [utilities]
+      operationId: deleteMeterReading
+      summary: Koʻrsatkichni oʻchirish (owner, adult, proxy)
+      responses:
+        '204': {description: Oʻchirildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/utility-services/{serviceId}/readings/{readingId}/send-photo:
+    post:
+      tags: [utilities]
+      operationId: sendMeterReadingPhoto
+      summary: Koʻrsatkich rasmini botda oʻzimga yuborish
+      description: |
+        Rasmlar Telegram'da saqlanadi (bizda faqat `file_id`), shuning uchun rasm soʻrovchining
+        oʻziga bot orqali yuboriladi. Rasm yoʻq boʻlsa `404`; bot sozlanmagan boʻlsa `503`.
+        Rasm koʻrsatkichga botda qoʻshiladi: eslatmaga javoban yoki «elektr 12345» izohi bilan rasm yuborib.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - $ref: '#/components/parameters/ServiceId'
+        - name: readingId
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      responses:
+        '202': {description: Navbatga qoʻyildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/recurring:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [utilities]
+      operationId: listRecurringRules
+      summary: Takrorlanuvchi toʻlov va daromadlar (yaqin muddatlisi avval)
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/RecurringRule'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [utilities]
+      operationId: createRecurringRule
+      summary: Takrorlanuvchi toʻlov qoʻshish (owner, adult)
+      description: |
+        Ijara, bogʻcha, kontrakt, obuna, maosh kabi muntazam toʻlov yoki daromad. Pul oʻzi
+        yozilmaydi: bot `remindDaysBefore` kun oldin va muddat kuni eslatadi, foydalanuvchi
+        «Toʻladim» desa amal yoziladi (`createTransaction.recurringRuleId`) va muddat keyingi
+        davrga suriladi. `amountMinor` berilmasa summa har safar soʻraladi. `frequency`:
+        `weekly` — `weekday` (1 = dushanba), `monthly` — `dayOfMonth` (1–28), `yearly` —
+        `month` va `dayOfMonth`. `nextDueOn` berilmasa bugundan keyingi birinchi mos sana olinadi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RecurringRuleInput'}
+      responses:
+        '201':
+          description: Qoʻshildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RecurringRule'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/recurring/{ruleId}:
+    patch:
+      tags: [utilities]
+      operationId: updateRecurringRule
+      summary: Qoidani tahrirlash, toʻxtatib turish yoki arxivlash (owner, adult)
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - $ref: '#/components/parameters/RuleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RecurringRuleInput'
+                - type: object
+                  properties:
+                    paused: {type: boolean}
+                    archived: {type: boolean}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RecurringRule'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/recurring/{ruleId}/skip:
+    post:
+      tags: [utilities]
+      operationId: skipRecurringRule
+      summary: Joriy muddatni toʻlovsiz oʻtkazib yuborish (owner, adult, proxy)
+      description: |
+        Muddat keyingi davrga suriladi, amal yozilmaydi. `dueOn` — mijoz ekranda koʻrgan muddat:
+        berilsa, faqat qoida hali shu muddatda turgan boʻlsa suriladi; allaqachon surilgan boʻlsa
+        hech narsa oʻzgarmaydi va joriy holat qaytadi (ikki marta bosish ikki davrni oʻtkazib
+        yubormaydi). Mijozlar har doim berishi kerak.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - $ref: '#/components/parameters/RuleId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dueOn: {type: string, format: date}
+      responses:
+        '200':
+          description: Yangilangan qoida
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RecurringRule'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
 components:
   parameters:
     HouseholdId:
@@ -1194,6 +1613,16 @@ components:
       schema: {type: integer, format: int64}
     AccountId:
       name: accountId
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
+    ServiceId:
+      name: serviceId
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
+    RuleId:
+      name: ruleId
       in: path
       required: true
       schema: {type: integer, format: int64}
@@ -1583,7 +2012,21 @@ components:
         - purpose
         - confirmStatus
         - confirmMemberId
+        - utilityServiceId
+        - utilityPeriod
+        - recurringRuleId
       properties:
+        utilityServiceId:
+          type: [integer, 'null']
+          format: int64
+          description: Toʻlov bogʻlangan kommunal xizmat
+        utilityPeriod:
+          type: [string, 'null']
+          description: Toʻlov qaysi oy uchun (YYYY-MM); xizmatga bogʻlanmagan amalda `null`
+        recurringRuleId:
+          type: [integer, 'null']
+          format: int64
+          description: Amal shu takrorlanuvchi qoidaning navbatdagi muddati uchun yozilgan
         debtId:
           type: [integer, 'null']
           format: int64
@@ -1665,6 +2108,33 @@ components:
           type: string
           enum: [household, allowance, gift, other]
           description: Faqat `transfer`
+        utilityServiceId:
+          type: integer
+          format: int64
+          description: Faqat `expense` — toʻlov shu kommunal xizmatga bogʻlanadi
+        utilityPeriod:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}$'
+          description: |
+            Toʻlov qaysi oyning hisobi uchun (YYYY-MM). Faqat `utilityServiceId` bilan; berilmasa —
+            amal sanasining oyi (xonadon vaqt mintaqasida). "Bu oy toʻlangan" va eslatmalar
+            toʻlov qilingan kunga emas, shu oyga qarab hisoblanadi.
+        recurringRuleId:
+          type: integer
+          format: int64
+          description: |
+            Faqat `expense` / `income`, qoidaning turiga mos. Amal qoidaning joriy muddati
+            (`nextDueOn`) uchun yoziladi va muddat keyingi davrga suriladi. Shu muddat uchun
+            amal allaqachon yozilgan boʻlsa — oʻsha `200` bilan qaytadi (ikkinchisi yaratilmaydi).
+        recurringDueOn:
+          type: string
+          format: date
+          description: |
+            Mijoz qaysi muddat uchun toʻlayotganini aytadi (ekranda koʻrgan `nextDueOn`). Berilsa:
+            shu muddat allaqachon toʻlangan boʻlsa — oʻsha amal `200` bilan qaytadi (qoida oldinga
+            surilib ketgan boʻlsa ham ikkinchi toʻlov yozilmaydi); muddat oʻtkazib yuborilgan
+            yoki qoida oʻzgargan boʻlsa — `409 conflict`. Berilmasa — joriy muddat olinadi.
+            Mijozlar har doim berishi kerak.
         categoryId: {type: integer, format: int64}
         toAccountId: {type: integer, format: int64}
         toAmountMinor: {type: integer, format: int64, minimum: 1}
@@ -1708,6 +2178,14 @@ components:
           type: [string, 'null']
           enum: [household, allowance, gift, other, null]
           description: Faqat `transfer`
+        utilityServiceId:
+          type: [integer, 'null']
+          format: int64
+          description: Faqat `expense`; `null` — bogʻlanishni uzadi
+        utilityPeriod:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}$'
+          description: Toʻlov qaysi oy uchun; faqat xizmatga bogʻlangan amalda
 
     TransactionPage:
       type: object
@@ -1879,3 +2357,254 @@ components:
         planAmountMinor: {type: [integer, 'null'], format: int64, minimum: 1}
         planDay: {type: [integer, 'null'], minimum: 1, maximum: 28}
         closed: {type: boolean}
+
+    # ── 3-bosqich ────────────────────────────────────────────────────────────
+    Property:
+      type: object
+      required: [id, name, kind, note, archived]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        kind:
+          type: string
+          enum: [house, apartment, dacha, other]
+          description: house — hovli; apartment — kvartira; dacha — dala hovli; other — boshqa
+        note: {type: string}
+        archived: {type: boolean}
+
+    PropertyInput:
+      type: object
+      properties:
+        name: {type: string, minLength: 1, maxLength: 60}
+        kind: {type: string, enum: [house, apartment, dacha, other]}
+        note: {type: string, maxLength: 300}
+
+    UtilityKind:
+      type: string
+      enum: [electricity, gas, cold_water, hot_water, heating, waste, internet, phone, tv, maintenance, tax, other]
+      description: |
+        electricity — elektr; gas — gaz; cold_water — sovuq suv; hot_water — issiq suv;
+        heating — isitish; waste — chiqindi; internet; phone — telefon; tv — televideniye;
+        maintenance — uy-joy xizmati (shirkat); tax — mulk yoki yer soligʻi; other — boshqa.
+
+    TariffTier:
+      type: object
+      required: [upTo, priceMinor]
+      properties:
+        upTo:
+          type: [number, 'null']
+          description: Shu miqdorgacha (birlikda); oxirgi pogʻonada `null`
+        priceMinor:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Bir birlik narxi, minor birlikda
+
+    MeterReading:
+      type: object
+      required: [id, readingOn, value, reset, balanceMinor, hasPhoto, note, createdBy, createdAt]
+      properties:
+        id: {type: integer, format: int64}
+        readingOn: {type: string, format: date}
+        value:
+          type: number
+          description: Hisoblagich koʻrsatkichi (pul emas), 3 kasr xonagacha
+        reset: {type: boolean, description: Hisoblagich almashtirilgan — sarf shu qiymatdan hisoblanadi}
+        balanceMinor: {type: [integer, 'null'], format: int64}
+        hasPhoto: {type: boolean}
+        note: {type: string}
+        createdBy: {type: integer, format: int64}
+        createdAt: {type: string, format: date-time}
+
+    MeterReadingInput:
+      type: object
+      properties:
+        readingOn:
+          type: string
+          format: date
+          description: Berilmasa — bugun (xonadon vaqt mintaqasida); kelajak sana boʻlmaydi
+        value: {type: number, minimum: 0}
+        reset: {type: boolean, default: false}
+        balanceMinor: {type: [integer, 'null'], format: int64}
+        note: {type: string, maxLength: 300}
+
+    UtilityStatus:
+      type: object
+      required:
+        - lastReading
+        - previousReading
+        - consumption
+        - days
+        - dailyAverage
+        - expectedCostMinor
+        - paidThisMonthMinor
+        - lastPaidAt
+        - prepaidBalanceMinor
+        - prepaidDaysLeft
+        - anomalyPercent
+      properties:
+        lastReading:
+          oneOf:
+            - $ref: '#/components/schemas/MeterReading'
+            - type: 'null'
+        previousReading:
+          oneOf:
+            - $ref: '#/components/schemas/MeterReading'
+            - type: 'null'
+        consumption:
+          type: [number, 'null']
+          description: Oxirgi ikki koʻrsatkich orasidagi sarf (birlikda)
+        days: {type: [integer, 'null'], description: Shu ikki koʻrsatkich orasidagi kunlar}
+        dailyAverage: {type: [number, 'null'], description: Kunlik oʻrtacha sarf}
+        expectedCostMinor:
+          type: [integer, 'null']
+          format: int64
+          description: |
+            Shu sarfning tarif boʻyicha taxminiy narxi. Pogʻona chegaralari oylik meʼyor, shuning
+            uchun davr uzunligiga moslanadi: 28–31 kunlik davrda oʻzgarmaydi, qisqaroq davrda
+            kunlar/28 ga, uzunroq davrda kunlar/31 ga koʻpaytiriladi.
+        paidThisMonthMinor:
+          type: integer
+          format: int64
+          description: Joriy oy hisobi uchun (`utilityPeriod` = shu oy, xonadon vaqt mintaqasida) shu xizmatga bogʻlangan toʻlovlar
+        lastPaidAt: {type: [string, 'null'], format: date-time}
+        prepaidBalanceMinor:
+          type: [integer, 'null']
+          format: int64
+          description: |
+            Oldindan toʻlovli xizmatda taxminiy joriy qoldiq: oxirgi yozilgan `balanceMinor` +
+            undan keyingi toʻlovlar − oʻrtacha sarf boʻyicha taxminiy xarajat. Maʼlumot yetarli boʻlmasa `null`.
+        prepaidDaysLeft: {type: [integer, 'null'], description: Shu qoldiq taxminan necha kunga yetadi}
+        anomalyPercent:
+          type: [integer, 'null']
+          description: |
+            Kunlik sarf oldingi davrga nisbatan kamida 40% oshgan boʻlsa — necha foiz; aks holda
+            `null`. Ikkala davr ham kamida 14 kun boʻlishi kerak (qisqa davrlar taqqoslanmaydi).
+
+    UtilityService:
+      type: object
+      required:
+        - id
+        - propertyId
+        - kind
+        - name
+        - provider
+        - accountNumber
+        - unit
+        - hasMeter
+        - prepaid
+        - tariff
+        - currency
+        - categoryId
+        - billingDay
+        - readingDay
+        - archived
+        - status
+      properties:
+        id: {type: integer, format: int64}
+        propertyId: {type: integer, format: int64}
+        kind: {$ref: '#/components/schemas/UtilityKind'}
+        name: {type: string}
+        provider: {type: string}
+        accountNumber: {type: string, description: Shaxsiy hisob raqami}
+        unit: {type: string, enum: [kwh, m3, gcal, none]}
+        hasMeter: {type: boolean}
+        prepaid: {type: boolean}
+        tariff:
+          type: array
+          items: {$ref: '#/components/schemas/TariffTier'}
+        currency: {type: string}
+        categoryId: {type: [integer, 'null'], format: int64}
+        billingDay: {type: [integer, 'null'], minimum: 1, maximum: 28}
+        readingDay: {type: [integer, 'null'], minimum: 1, maximum: 28}
+        archived: {type: boolean}
+        status: {$ref: '#/components/schemas/UtilityStatus'}
+
+    UtilityServiceInput:
+      type: object
+      properties:
+        propertyId: {type: integer, format: int64}
+        kind: {$ref: '#/components/schemas/UtilityKind'}
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: Berilmasa turiga qarab standart nom (masalan «Elektr»)
+        provider: {type: string, maxLength: 80}
+        accountNumber: {type: string, maxLength: 40}
+        unit: {type: string, enum: [kwh, m3, gcal, none]}
+        prepaid: {type: boolean}
+        tariff:
+          type: array
+          maxItems: 6
+          items: {$ref: '#/components/schemas/TariffTier'}
+        categoryId:
+          type: [integer, 'null']
+          format: int64
+          description: Xarajat toifasi; berilmasa turiga qarab «Kommunal toʻlovlar» yoki «Aloqa va internet»
+        billingDay: {type: [integer, 'null'], minimum: 1, maximum: 28}
+        readingDay: {type: [integer, 'null'], minimum: 1, maximum: 28}
+
+    RecurringRule:
+      type: object
+      required:
+        - id
+        - title
+        - kind
+        - amountMinor
+        - currency
+        - accountId
+        - categoryId
+        - memberId
+        - frequency
+        - weekday
+        - dayOfMonth
+        - month
+        - nextDueOn
+        - remindDaysBefore
+        - utilityServiceId
+        - paused
+        - archived
+        - lastPaidAt
+      properties:
+        id: {type: integer, format: int64}
+        title: {type: string}
+        kind: {$ref: '#/components/schemas/CategoryKind'}
+        amountMinor:
+          type: [integer, 'null']
+          format: int64
+          description: '`null` — summa har safar har xil'
+        currency: {type: string}
+        accountId: {type: [integer, 'null'], format: int64}
+        categoryId: {type: integer, format: int64}
+        memberId: {type: integer, format: int64, description: Kimga eslatiladi va amal kim nomiga yoziladi}
+        frequency: {type: string, enum: [weekly, monthly, yearly]}
+        weekday: {type: [integer, 'null'], minimum: 1, maximum: 7}
+        dayOfMonth: {type: [integer, 'null'], minimum: 1, maximum: 28}
+        month: {type: [integer, 'null'], minimum: 1, maximum: 12}
+        nextDueOn: {type: string, format: date}
+        remindDaysBefore: {type: integer, minimum: 0, maximum: 7}
+        utilityServiceId: {type: [integer, 'null'], format: int64}
+        paused: {type: boolean}
+        archived: {type: boolean}
+        lastPaidAt: {type: [string, 'null'], format: date-time}
+
+    RecurringRuleInput:
+      type: object
+      properties:
+        title: {type: string, minLength: 1, maxLength: 80}
+        kind: {$ref: '#/components/schemas/CategoryKind'}
+        amountMinor: {type: [integer, 'null'], format: int64, minimum: 1}
+        accountId:
+          type: [integer, 'null']
+          format: int64
+          description: Valyuta shu hisobdan olinadi; berilmasa xonadonning asosiy valyutasi
+        categoryId: {type: integer, format: int64}
+        memberId: {type: integer, format: int64}
+        frequency: {type: string, enum: [weekly, monthly, yearly]}
+        weekday: {type: [integer, 'null'], minimum: 1, maximum: 7}
+        dayOfMonth: {type: [integer, 'null'], minimum: 1, maximum: 28}
+        month: {type: [integer, 'null'], minimum: 1, maximum: 12}
+        nextDueOn: {type: string, format: date}
+        remindDaysBefore: {type: integer, minimum: 0, maximum: 7}
+        utilityServiceId: {type: [integer, 'null'], format: int64}

@@ -162,9 +162,12 @@ func (c *Money) Callback(ctx context.Context, cb Callback) (res callbackResult, 
 		res, err = c.chooseHousehold(ctx, u, a, cb, locale)
 		return res, true, err
 	}
-	if a.op == cbAccept || a.op == cbReject {
+	switch {
+	case isUtilityOp(a.op):
+		res, err = c.utilityAction(ctx, u, a, cb, locale)
+	case a.op == cbAccept || a.op == cbReject:
 		res, err = c.confirmAction(ctx, u, a, locale)
-	} else {
+	default:
 		res, err = c.txAction(ctx, u, a, locale)
 	}
 	if err != nil {
@@ -407,7 +410,11 @@ func (c *Money) view(ctx context.Context, u BotUser, hh int64, tx ledger.Transac
 	if err != nil {
 		return reply{}, err
 	}
-	return recordedView(locale, hh, tx, catName, accName, now, loc, total, fallback, isSmallSom(tx)), nil
+	var extra []string
+	if l := c.linkLine(ctx, u.ID, hh, tx.UtilityServiceID, locale); l != "" {
+		extra = append(extra, l)
+	}
+	return recordedView(locale, hh, tx, catName, accName, now, loc, total, fallback, isSmallSom(tx), extra...), nil
 }
 
 // categoryPicker lists the active categories of the transaction's kind, paged.

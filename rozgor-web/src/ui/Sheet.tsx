@@ -96,11 +96,14 @@ export function ConfirmDialog({
   onCancel,
   loading,
   error,
+  cancelLabel,
 }: {
   open: boolean;
   title: ReactNode;
   body?: ReactNode;
   confirmLabel: string;
+  /** Default: "Bekor qilish". */
+  cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
   loading?: boolean;
@@ -119,7 +122,7 @@ export function ConfirmDialog({
             {confirmLabel}
           </Button>
           <Button variant="secondary" block onClick={onCancel} data-autofocus>
-            {t('common.cancel')}
+            {cancelLabel ?? t('common.cancel')}
           </Button>
         </div>
       }

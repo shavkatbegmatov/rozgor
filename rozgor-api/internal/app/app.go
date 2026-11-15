@@ -17,6 +17,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
 )
 
 // Deps are the collaborators of the HTTP layer.
@@ -111,6 +112,9 @@ func New(d Deps) *App {
 	}, require)
 	(&household.Handlers{Service: &household.Service{Store: d.Store}, Bot: botInfo}).Register(api, require)
 	(&ledger.Handlers{Service: &ledger.Service{Store: d.Store}}).Register(api, require)
+	(&utility.Handlers{Service: &utility.Service{
+		Store: d.Store, BotEnabled: func() bool { return botInfo.Username() != "" },
+	}}).Register(api, require)
 
 	cop := http.NewCrossOriginProtection()
 	if origin := cfg.PublicOrigin(); origin != "" {

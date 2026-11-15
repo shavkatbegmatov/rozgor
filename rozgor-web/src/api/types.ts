@@ -50,6 +50,24 @@ export type TransferPurpose = NonNullable<TransactionCreate['purpose']>;
 export type InternalDebtMode = NonNullable<TransactionCreate['internalDebt']>;
 export type DebtListState = NonNullable<NonNullable<operations['listDebts']['parameters']['query']>['state']>;
 
+export type Property = Schemas['Property'];
+export type PropertyInput = Schemas['PropertyInput'];
+export type PropertyKind = Property['kind'];
+export type PropertyPatch = NonNullable<operations['updateProperty']['requestBody']>['content']['application/json'];
+export type UtilityKind = Schemas['UtilityKind'];
+export type UtilityUnit = UtilityService['unit'];
+export type TariffTier = Schemas['TariffTier'];
+export type MeterReading = Schemas['MeterReading'];
+export type MeterReadingInput = Schemas['MeterReadingInput'];
+export type UtilityStatus = Schemas['UtilityStatus'];
+export type UtilityService = Schemas['UtilityService'];
+export type UtilityServiceInput = Schemas['UtilityServiceInput'];
+export type UtilityServicePatch = NonNullable<operations['updateUtilityService']['requestBody']>['content']['application/json'];
+export type RecurringRule = Schemas['RecurringRule'];
+export type RecurringRuleInput = Schemas['RecurringRuleInput'];
+export type RecurringRulePatch = NonNullable<operations['updateRecurringRule']['requestBody']>['content']['application/json'];
+export type RecurringFrequency = RecurringRule['frequency'];
+
 export type TransactionListQuery = NonNullable<operations['listTransactions']['parameters']['query']>;
 export type CreateInviteBody = NonNullable<operations['createInvite']['requestBody']>['content']['application/json'];
 export type AddMemberBody = NonNullable<operations['addVirtualMember']['requestBody']>['content']['application/json'];

@@ -8,6 +8,7 @@ const TABLE: Record<Capability, Role[]> = {
   'tx.write': ['owner', 'adult', 'proxy'],
   'ledger.manage': ['owner', 'adult'],
   'household.manage': ['owner'],
+  'utilities.manage': ['owner', 'adult'],
 };
 const ROLES: Role[] = ['owner', 'adult', 'proxy', 'viewer', 'child'];
 

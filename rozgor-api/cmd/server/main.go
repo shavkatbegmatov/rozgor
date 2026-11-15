@@ -23,6 +23,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/migrations"
 )
 
@@ -93,16 +94,19 @@ func run(cfg config.Config, log *slog.Logger) error {
 
 	sessions := auth.NewSessions(st, cfg.SessionTTL)
 	links := auth.NewLoginLinks(st, sessions)
+	utilities := &utility.Service{Store: st}
 	tg, err := bot.New(bot.Config{
 		Token: cfg.TelegramBotToken, Mode: cfg.TelegramMode,
 		WebhookSecret: cfg.TelegramWebhookSecret, PublicBaseURL: cfg.PublicBaseURL,
 	}, bot.Services{
 		Logins: links, Invites: &household.Service{Store: st},
 		Ledger: &ledger.Service{Store: st}, Data: &bot.DBData{Store: st},
+		Utilities: utilities,
 	}, log)
 	if err != nil {
 		return fmt.Errorf("telegram bot: %w", err)
 	}
+	utilities.BotEnabled = func() bool { return tg.Username() != "" }
 
 	deps := app.Deps{
 		Config: cfg, Store: st, Log: log, Version: version,

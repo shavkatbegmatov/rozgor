@@ -338,6 +338,7 @@ func (h *Handlers) listTransactions(w http.ResponseWriter, r *http.Request) {
 		MemberID: queryInt(q, "memberId", f), DebtID: queryInt(q, "debtId", f),
 		AwaitingMe: queryBool(q, "awaitingMe", f), RejectedMine: queryBool(q, "rejectedMine", f),
 		RelatedID: queryInt(q, "relatedId", f), Q: q.Get("q"), Cursor: q.Get("cursor"),
+		UtilityServiceID: queryInt(q, "utilityServiceId", f), RecurringRuleID: queryInt(q, "recurringRuleId", f),
 	}
 	if s := q.Get("limit"); s != "" {
 		n, err := strconv.Atoi(s)
@@ -382,6 +383,11 @@ func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
 		MemberID      *int64     `json:"memberId"`
 		Note          string     `json:"note"`
 		ClientID      string     `json:"clientId"`
+		// 3-bosqich
+		UtilityServiceID int64     `json:"utilityServiceId"`
+		UtilityPeriod    *Period   `json:"utilityPeriod"`
+		RecurringRuleID  int64     `json:"recurringRuleId"`
+		RecurringDueOn   *jsonDate `json:"recurringDueOn"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
@@ -415,6 +421,8 @@ func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
 		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, DebtID: in.DebtID,
 		InternalDebt: in.InternalDebt, FeeMinor: in.FeeMinor, Purpose: in.Purpose, OccurredAt: in.OccurredAt,
 		MemberID: in.MemberID, Note: in.Note, ClientID: in.ClientID, Source: SourceApp,
+		UtilityServiceID: in.UtilityServiceID, UtilityPeriod: in.UtilityPeriod.Ptr(),
+		RecurringRuleID: in.RecurringRuleID, RecurringDueOn: in.RecurringDueOn.ptr(),
 	})
 	if err != nil {
 		fail(w, r, err)
@@ -459,6 +467,9 @@ func (h *Handlers) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		DebtID        *int64                 `json:"debtId"`
 		InternalDebt  httpx.Optional[string] `json:"internalDebt"`
 		Purpose       httpx.Optional[string] `json:"purpose"`
+		// 3-bosqich
+		UtilityServiceID httpx.Optional[int64] `json:"utilityServiceId"`
+		UtilityPeriod    *Period               `json:"utilityPeriod"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
@@ -468,6 +479,7 @@ func (h *Handlers) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		AmountMinor: in.AmountMinor, AccountID: in.AccountID, CategoryID: in.CategoryID,
 		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, OccurredAt: in.OccurredAt,
 		MemberID: in.MemberID, Note: in.Note, DebtID: in.DebtID, InternalDebt: in.InternalDebt, Purpose: in.Purpose,
+		UtilityServiceID: in.UtilityServiceID, UtilityPeriod: in.UtilityPeriod.Ptr(),
 	}
 	if p.Empty() {
 		fail(w, r, access.Invalid("body", httpx.ReasonRequired))

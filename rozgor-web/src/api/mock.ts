@@ -34,8 +34,11 @@
  *    (`accountId: fee_currency`). createDebt's `clientId`: a repeated key returns that debt with 200.
  *  - phase 3 (mockUtilities.ts): properties, utility services with status, meter readings, recurring
  *    rules, `utilityServiceId` / `recurringRuleId` on transactions and their list filters.
+ *  - phase 4 (mockPlanning.ts): rates, budgets, goals, analytics, exports, the Telegram group, and
+ *    eleven months of older history for the charts (balances unchanged).
  */
 import { can, type Capability } from '../features/households/permissions';
+import { createPlanningMock } from './mockPlanning';
 import { createUtilitiesMock, periodOf } from './mockUtilities';
 import type { components } from './schema';
 
@@ -56,6 +59,8 @@ export interface MockOptions {
   role?: Exclude<Role, 'child'>;
   signedIn?: boolean;
   now?: () => Date;
+  /** Phase 4: `none` — the server has no Central Bank rates yet (also `?mock-rates=none`). */
+  rates?: 'seeded' | 'none';
 }
 
 type DebtRow = Omit<S['Debt'], 'balanceMinor'>;
@@ -227,6 +232,18 @@ export function createMockFetch(options: MockOptions = {}) {
     txs: (hid) => ledgerOf(hid).txs,
     categories: (hid) => ledgerOf(hid).categories,
     accounts: (hid) => ledgerOf(hid).accounts,
+  });
+
+  const ratesParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mock-rates') : null;
+  const plan = createPlanningMock({
+    id,
+    clock,
+    txs: (hid) => ledgerOf(hid).txs,
+    categories: (hid) => ledgerOf(hid).categories,
+    accounts: (hid) => withBalance(hid, ledgerOf(hid).accounts),
+    balance: (hid, accountId) => balances(hid).get(accountId) ?? 0,
+    addAccount: (hid, a) => addAccount(hid, a),
+    rates: options.rates ?? (ratesParam === 'none' ? 'none' : 'seeded'),
   });
 
   function addDefaultCategories(hid: number) {
@@ -581,6 +598,24 @@ export function createMockFetch(options: MockOptions = {}) {
       pay: (serviceId, daysAgo, soum, account, member, note = '') =>
         void insertTx(hid, { ...base, type: 'expense', occurredAt: at(daysAgo, 10), amountMinor: soum * 100, currency: account.currency, accountId: account.id, categoryId: l.categories.find((c) => c.systemKey === 'utilities')!.id, memberId: member.id, note, utilityServiceId: serviceId, utilityPeriod: periodOf(at(daysAgo, 10), detail.timezone) }),
     });
+
+    // ── Phase 4: older history, budgets, goals, the Telegram group ──
+    plan.seed({
+      household: detail,
+      me,
+      sardor,
+      dollars,
+      sardorCash,
+      openingDaysAgo: DAYS + 1,
+      earners: [
+        { account: uzcard, member: jasur, incomeSoum: 9_500_000, day: 5, income: 'Ish haqi' },
+        { account: humo, member: me, incomeSoum: 6_200_000, day: 20, income: 'Ish haqi' },
+        { account: onamCash, member: onam, incomeSoum: 1_800_000, day: 12, income: 'Pensiya' },
+      ],
+      insert: (tx) =>
+        void insertTx(hid, { ...base, type: tx.type, occurredAt: tx.occurredAt, amountMinor: tx.amountMinor, currency: tx.account.currency, accountId: tx.account.id, categoryId: cat(tx.category), memberId: tx.member.id, note: tx.note ?? '' }),
+      rnd: prng(7),
+    });
   }
 
   if (options.seeded) seed(options.role ?? 'owner');
@@ -874,6 +909,8 @@ export function createMockFetch(options: MockOptions = {}) {
 
     const utilities = util.routes(h, rest, method, body, url);
     if (utilities) return utilities;
+    const planning = plan.routes(h, rest, method, body, url);
+    if (planning) return planning;
 
     // Accounts
     if (rest === '/accounts' && method === 'GET') {
@@ -1446,6 +1483,7 @@ export function createMockFetch(options: MockOptions = {}) {
 
     if (!authed) return error(401, 'unauthorized', 'Kirish talab qilinadi');
 
+    if (path === '/api/v1/rates' && method === 'GET') return plan.rates(url);
     if (path === '/api/v1/me' && method === 'GET') {
       return json(200, { user: state.user, households: state.households.map(toHousehold) });
     }

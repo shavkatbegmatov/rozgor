@@ -35,6 +35,10 @@ var (
 	LimitProperties      = Limit{"properties", 20, lockClassProperties, `SELECT count(*) FROM properties WHERE household_id = $1`}
 	LimitUtilityServices = Limit{"utility_services", 100, lockClassUtilityServices, `SELECT count(*) FROM utility_services WHERE household_id = $1`}
 	LimitRecurringRules  = Limit{"recurring_rules", 100, lockClassRecurringRules, `SELECT count(*) FROM recurring_rules WHERE household_id = $1`}
+	// 4-bosqich. Only active (not archived) budgets and goals count:
+	// archiving is how they are removed, and an archived one can be replaced.
+	LimitBudgets = Limit{"budgets", 100, lockClassBudgets, `SELECT count(*) FROM budgets WHERE household_id = $1 AND archived_at IS NULL`}
+	LimitGoals   = Limit{"goals", 50, lockClassGoals, `SELECT count(*) FROM goals WHERE household_id = $1 AND archived_at IS NULL`}
 )
 
 // Advisory lock classes (the first key of pg_advisory_xact_lock(int, int)).
@@ -50,6 +54,8 @@ const (
 	lockClassProperties      int32 = 0x525a0007
 	lockClassUtilityServices int32 = 0x525a0008
 	lockClassRecurringRules  int32 = 0x525a0009
+	lockClassBudgets         int32 = 0x525a000a
+	lockClassGoals           int32 = 0x525a000b
 	// LockClassAccountBalance serialises writes that change or depend on an
 	// account's balance (ledger package).
 	LockClassAccountBalance int32 = 0x525a0010

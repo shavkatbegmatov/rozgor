@@ -460,7 +460,11 @@ var catalog = map[string]map[string]string{
 			"/qarz — ochiq qarzlar\n" +
 			"/kommunal — kommunal xizmatlar holati\n" +
 			"/tolovlar — yaqin ikki haftadagi toʻlovlar\n" +
-			"/yordam — misollar",
+			"/byudjet — shu oy byudjeti\n" +
+			"/maqsad — jamgʻarma maqsadlari\n" +
+			"/nusxa — xonadon nusxasi (boshliq uchun)\n" +
+			"/yordam — misollar\n\n" +
+			"Oila guruhiga meni qoʻshib, u yerda /ulash yozsangiz, haftalik xulosa va oylik hisobot guruhga keladi.",
 		msgHelp: "✍️ <b>Qanday yoziladi</b>\n\n" + // HTML
 			"Xarajat yoki daromadni oddiy xabar bilan yuboring:\n" +
 			"• 150 ming bozor naqd\n" +
@@ -479,6 +483,9 @@ var catalog = map[string]map[string]string{
 			"/qarz — ochiq qarzlar: kim kimga qarzdor\n" +
 			"/kommunal — kommunal xizmatlar: toʻlov, koʻrsatkich, kutilayotgan summa\n" +
 			"/tolovlar — yaqin ikki haftadagi toʻlovlar\n" +
+			"/byudjet — shu oy byudjeti: qancha qoldi, bugun yana qancha sarflash mumkin\n" +
+			"/maqsad — jamgʻarma maqsadlari va oyiga qancha kerakligi\n" +
+			"/nusxa — xonadonning toʻliq nusxasi fayl boʻlib (boshliq uchun)\n" +
 			"/xonadon — xonadonni almashtirish\n" +
 			"/bekor — ochiq savolni bekor qilish\n" +
 			"/yordam — shu yordam\n\n" +
@@ -489,7 +496,12 @@ var catalog = map[string]map[string]string{
 			"Eslatmadagi tugma bilan toʻlovni yoki hisoblagich koʻrsatkichini shu yerda yozasiz; " +
 			"koʻrsatkichdan keyin hisoblagich rasmini yuborsangiz, unga biriktiraman. " +
 			"Bot savol bersa, keyingi xabaringiz oʻsha savolga javob boʻladi — buni bot alohida aytadi. " +
-			"«svet 120 000» kabi yozuv xonadondagi yagona elektr xizmatiga oʻzi bogʻlanadi.",
+			"«svet 120 000» kabi yozuv xonadondagi yagona elektr xizmatiga oʻzi bogʻlanadi.\n\n" +
+			"<b>Byudjet va oila guruhi</b>\n" +
+			"Byudjet qoʻyilgan boʻlsa, xarajatdan keyin bugun yana qancha sarflash mumkinligini aytaman, " +
+			"limitga yaqinlashganda ogohlantiraman. Meni oila guruhiga qoʻshib, u yerda /ulash yozsangiz, " +
+			"haftalik xulosa, oylik hisobot va byudjet ogohlantirishlari guruhga keladi. Har oyning 1-kuni " +
+			"boshliqlarga xonadon nusxasini fayl qilib yuboraman.",
 		msgCommandBalance:   "Hisoblar qoldigʻi",
 		msgCommandToday:     "Bugungi yozuvlar",
 		msgCommandMonth:     "Shu oy hisoboti",

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams, Link } from 'react-router';
-import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChartColumn, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useSummary } from '../../api/ledger';
 import type { CategoryKind } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
@@ -90,6 +90,12 @@ export function SummaryScreen() {
           <ChevronRight size={22} aria-hidden="true" />
         </button>
       </div>
+
+      <Link to={`/analytics?month=${monthKey(month)}`} className="mb-5 flex min-h-12 items-center gap-3 rounded-2xl bg-surface px-4 py-2.5 text-link hover:bg-surface-muted">
+        <ChartColumn size={20} aria-hidden="true" />
+        <span className="flex-1">{t('summary.openAnalytics')}</span>
+        <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+      </Link>
 
       {summary.isPending ? <LoadingState /> : null}
       {summary.isError ? <ErrorState error={summary.error} onRetry={() => void summary.refetch()} /> : null}

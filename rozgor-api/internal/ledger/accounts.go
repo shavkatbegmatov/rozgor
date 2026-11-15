@@ -100,6 +100,23 @@ func (s *Service) CreateAccount(ctx context.Context, userID, householdID int64, 
 		if err != nil {
 			return err
 		}
+		out, err = s.CreateAccountTx(ctx, tx, m, in)
+		return err
+	})
+	return out, err
+}
+
+// CreateAccountTx is CreateAccount inside the caller's transaction tx (a
+// store.WithUser one) for the membership m, which must grant
+// access.ManageLedger. 4-bosqich: a goal opens its savings account through
+// it, so a failing goal rolls the account back too.
+func (s *Service) CreateAccountTx(ctx context.Context, tx *store.Tx, m access.Membership, in AccountCreate) (Account, error) {
+	if err := m.Require(access.ManageLedger); err != nil {
+		return Account{}, err
+	}
+	householdID := m.HouseholdID
+	var out Account
+	err := func() error {
 		f := access.Fields{}
 		name, reason := CleanText(in.Name, maxNameRunes)
 		if reason != "" {
@@ -157,7 +174,7 @@ func (s *Service) CreateAccount(ctx context.Context, userID, householdID int64, 
 		}
 		out, err = getAccount(ctx, tx, householdID, id)
 		return err
-	})
+	}()
 	return out, err
 }
 

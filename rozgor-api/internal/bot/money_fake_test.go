@@ -35,6 +35,7 @@ type world struct {
 	confirms    int // decisions recorded
 	now         time.Time
 	uw          *utilWorld // 3-bosqich (utility_fake_test.go)
+	pw          *planWorld // 4-bosqich (planning_fake_test.go)
 }
 
 func newWorld() *world {

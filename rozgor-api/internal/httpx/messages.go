@@ -34,6 +34,8 @@ var messages = map[string]map[string]string{
 		CodeLimitReached + ".properties":       "Xonadonda koʻpi bilan 20 ta obyekt boʻlishi mumkin",
 		CodeLimitReached + ".utility_services": "Xonadonda koʻpi bilan 100 ta kommunal xizmat boʻlishi mumkin",
 		CodeLimitReached + ".recurring_rules":  "Xonadonda koʻpi bilan 100 ta takrorlanuvchi toʻlov boʻlishi mumkin",
+		CodeLimitReached + ".budgets":          "Xonadonda koʻpi bilan 100 ta faol byudjet boʻlishi mumkin",
+		CodeLimitReached + ".goals":            "Xonadonda koʻpi bilan 50 ta faol maqsad boʻlishi mumkin",
 	},
 }
 

@@ -10,35 +10,111 @@ import (
 	"time"
 )
 
+const budgetAlertCurrent = `-- name: BudgetAlertCurrent :one
+SELECT EXISTS (
+  SELECT 1 FROM budgets b
+  JOIN households h ON h.id = b.household_id AND h.archived_at IS NULL
+  CROSS JOIN LATERAL (SELECT CASE WHEN h.timezone = ANY($1::text[]) THEN 'Asia/Tashkent'
+                                  ELSE h.timezone END AS tz) z
+  WHERE b.id = $2 AND b.archived_at IS NULL
+    AND to_char(CAST($3 AS timestamptz) AT TIME ZONE z.tz, 'YYYY-MM') = $4::text
+    AND (SELECT COALESCE(SUM(p.amount_minor), 0)
+         FROM transactions t
+         JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+         JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id AND c.kind = 'expense'
+         WHERE t.household_id = b.household_id AND p.currency = b.currency
+           AND t.occurred_at >= (date_trunc('month', CAST($3 AS timestamptz) AT TIME ZONE z.tz) AT TIME ZONE z.tz)
+           AND t.occurred_at < ((date_trunc('month', CAST($3 AS timestamptz) AT TIME ZONE z.tz) + interval '1 month') AT TIME ZONE z.tz)
+           AND (b.category_id IS NULL OR c.id = b.category_id OR c.parent_id = b.category_id)
+        )::numeric * 100
+        >= b.amount_minor::numeric * (CASE WHEN $5::text = 'limit' THEN 100 ELSE b.alert_percent END)
+)::bool AS current
+`
+
+type BudgetAlertCurrentParams struct {
+	BadZones []string
+	BudgetID int64
+	Now      time.Time
+	Month    string
+	Level    string
+}
+
+// A budget alert is still worth sending: the budget is active, @month is
+// still its household's current month, and the spending is still at the
+// level (limit: 100 %, otherwise the alert percentage).
+func (q *Queries) BudgetAlertCurrent(ctx context.Context, arg BudgetAlertCurrentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, budgetAlertCurrent,
+		arg.BadZones,
+		arg.BudgetID,
+		arg.Now,
+		arg.Month,
+		arg.Level,
+	)
+	var current bool
+	err := row.Scan(&current)
+	return current, err
+}
+
+const chatRecipientCurrent = `-- name: ChatRecipientCurrent :one
+SELECT EXISTS (
+  SELECT 1 FROM household_chats c
+  JOIN households h ON h.id = c.household_id AND h.archived_at IS NULL
+  WHERE c.household_id = $1 AND c.chat_id = $2
+    AND ($3::text <> 'weekly_digest' OR c.weekly_digest)
+    AND ($3::text <> 'monthly_report' OR c.monthly_report)
+)::bool AS current
+`
+
+type ChatRecipientCurrentParams struct {
+	HouseholdID int64
+	ChatID      int64
+	Kind        string
+}
+
+// A chat row is still worth sending: the group is still linked to the
+// household (an active one) and, for the reports, the setting is still on.
+func (q *Queries) ChatRecipientCurrent(ctx context.Context, arg ChatRecipientCurrentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, chatRecipientCurrent, arg.HouseholdID, arg.ChatID, arg.Kind)
+	var current bool
+	err := row.Scan(&current)
+	return current, err
+}
+
 const claimDueNotifications = `-- name: ClaimDueNotifications :many
 
 WITH due AS (
   SELECT n.id, n.send_after AS due_at
   FROM notifications n
   WHERE n.sent_at IS NULL AND n.send_after <= $2 AND n.attempts < $3
+    AND (n.kind = ANY($4::text[])) = $5::bool
   ORDER BY n.send_after, n.id
-  LIMIT $4
+  LIMIT $6
   FOR UPDATE SKIP LOCKED
 )
 UPDATE notifications n
 SET send_after = $1, attempts = n.attempts + 1
-FROM due, users u
-WHERE n.id = due.id AND u.id = n.user_id
-RETURNING n.id, n.household_id, n.user_id, n.kind, n.payload, n.dedupe_key, n.attempts, n.created_at,
-          due.due_at, u.telegram_id, u.locale
+FROM due
+WHERE n.id = due.id
+RETURNING n.id, n.household_id, n.user_id, n.chat_id, n.kind, n.payload, n.dedupe_key, n.attempts, n.created_at,
+          due.due_at,
+          COALESCE((SELECT u.telegram_id FROM users u WHERE u.id = n.user_id), 0)::bigint AS telegram_id,
+          COALESCE((SELECT u.locale FROM users u WHERE u.id = n.user_id), 'uz')::text AS locale
 `
 
 type ClaimDueNotificationsParams struct {
-	LeaseUntil  time.Time
-	Now         time.Time
-	MaxAttempts int32
-	Lim         int32
+	LeaseUntil    time.Time
+	Now           time.Time
+	MaxAttempts   int32
+	DocumentKinds []string
+	Documents     bool
+	Lim           int32
 }
 
 type ClaimDueNotificationsRow struct {
 	ID          int64
 	HouseholdID int64
-	UserID      int64
+	UserID      *int64
+	ChatID      *int64
 	Kind        string
 	Payload     []byte
 	DedupeKey   string
@@ -56,12 +132,19 @@ type ClaimDueNotificationsRow struct {
 // claim, so another runner (another instance during a deploy) neither sees
 // them now nor before the lease expires. Rows another runner is claiming at
 // this moment are skipped. due_at is the row's send_after before the claim
-// (the delivery order, and what a release puts back).
+// (the delivery order, and what a release puts back). A row is for a user
+// (user_id: their telegram_id and locale come along) or, from 4-bosqich, for
+// a household's group chat (chat_id; telegram_id 0, locale 'uz').
+// Two lanes: documents (a kind in @document_kinds: an upload that can take a
+// minute) are claimed apart from every other kind (@documents), so a slow
+// upload never delays ordinary messages and a crashed one hides no other row.
 func (q *Queries) ClaimDueNotifications(ctx context.Context, arg ClaimDueNotificationsParams) ([]ClaimDueNotificationsRow, error) {
 	rows, err := q.db.Query(ctx, claimDueNotifications,
 		arg.LeaseUntil,
 		arg.Now,
 		arg.MaxAttempts,
+		arg.DocumentKinds,
+		arg.Documents,
 		arg.Lim,
 	)
 	if err != nil {
@@ -75,6 +158,7 @@ func (q *Queries) ClaimDueNotifications(ctx context.Context, arg ClaimDueNotific
 			&i.ID,
 			&i.HouseholdID,
 			&i.UserID,
+			&i.ChatID,
 			&i.Kind,
 			&i.Payload,
 			&i.DedupeKey,
@@ -147,12 +231,20 @@ func (q *Queries) DeleteNotification(ctx context.Context, id int64) error {
 }
 
 const deleteOldNotifications = `-- name: DeleteOldNotifications :execrows
-DELETE FROM notifications WHERE created_at < $1
+DELETE FROM notifications
+WHERE created_at < $1 AND (kind <> 'budget_alert' OR created_at < $2)
 `
 
+type DeleteOldNotificationsParams struct {
+	Before       time.Time
+	AlertsBefore time.Time
+}
+
 // Sent or not: after a few days a notification is no longer worth sending.
-func (q *Queries) DeleteOldNotifications(ctx context.Context, before time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOldNotifications, before)
+// Budget alerts stay longer (until alerts_before): their rows are the memory
+// of "already alerted this month" (the scheduler drops unsent old ones).
+func (q *Queries) DeleteOldNotifications(ctx context.Context, arg DeleteOldNotificationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldNotifications, arg.Before, arg.AlertsBefore)
 	if err != nil {
 		return 0, err
 	}
@@ -160,7 +252,9 @@ func (q *Queries) DeleteOldNotifications(ctx context.Context, before time.Time) 
 }
 
 const dropNotification = `-- name: DropNotification :exec
-UPDATE notifications SET sent_at = $1, last_error = 'dropped: no longer current' WHERE id = $2
+UPDATE notifications SET sent_at = $1, last_error = 'dropped: no longer current',
+  dedupe_key = CASE WHEN dedupe_key LIKE '%:pending' THEN dedupe_key || ':' || id::text ELSE dedupe_key END
+WHERE id = $2
 `
 
 type DropNotificationParams struct {
@@ -168,10 +262,218 @@ type DropNotificationParams struct {
 	ID  int64
 }
 
-// Marks a row that is no longer worth sending as done (its dedupe key stays taken).
+// Marks a row that is no longer worth sending as done (its dedupe key stays
+// taken, unless it is a pending key).
 func (q *Queries) DropNotification(ctx context.Context, arg DropNotificationParams) error {
 	_, err := q.db.Exec(ctx, dropNotification, arg.Now, arg.ID)
 	return err
+}
+
+const enqueueChatNotification = `-- name: EnqueueChatNotification :execrows
+
+INSERT INTO notifications (household_id, chat_id, kind, payload, dedupe_key, send_after)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT DO NOTHING
+`
+
+type EnqueueChatNotificationParams struct {
+	HouseholdID int64
+	ChatID      *int64
+	Kind        string
+	Payload     []byte
+	DedupeKey   string
+	SendAfter   time.Time
+}
+
+// ── 4-bosqich: budget alerts, reports, backups, group chats ─────────────────
+// System path only (the application role may not insert chat rows). A
+// repeated (chat, dedupe_key) inserts nothing.
+func (q *Queries) EnqueueChatNotification(ctx context.Context, arg EnqueueChatNotificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, enqueueChatNotification,
+		arg.HouseholdID,
+		arg.ChatID,
+		arg.Kind,
+		arg.Payload,
+		arg.DedupeKey,
+		arg.SendAfter,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const householdHasTransactions = `-- name: HouseholdHasTransactions :one
+SELECT EXISTS (
+  SELECT 1 FROM transactions
+  WHERE household_id = $1 AND occurred_at >= $2 AND occurred_at < $3
+)::bool AS present
+`
+
+type HouseholdHasTransactionsParams struct {
+	HouseholdID int64
+	FromAt      time.Time
+	ToAt        time.Time
+}
+
+// Whether the household has a transaction in [from_at, to_at).
+func (q *Queries) HouseholdHasTransactions(ctx context.Context, arg HouseholdHasTransactionsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, householdHasTransactions, arg.HouseholdID, arg.FromAt, arg.ToAt)
+	var present bool
+	err := row.Scan(&present)
+	return present, err
+}
+
+const listBudgetAlertCandidates = `-- name: ListBudgetAlertCandidates :many
+WITH hb AS (
+  SELECT b.id, b.household_id, b.category_id, b.currency, b.amount_minor, b.alert_percent,
+         to_char(CAST($1 AS timestamptz) AT TIME ZONE z.tz, 'YYYY-MM')::text AS month,
+         (date_trunc('month', CAST($1 AS timestamptz) AT TIME ZONE z.tz) AT TIME ZONE z.tz) AS from_at,
+         ((date_trunc('month', CAST($1 AS timestamptz) AT TIME ZONE z.tz) + interval '1 month') AT TIME ZONE z.tz) AS to_at
+  FROM budgets b
+  JOIN households h ON h.id = b.household_id AND h.archived_at IS NULL
+  CROSS JOIN LATERAL (SELECT CASE WHEN h.timezone = ANY($2::text[]) THEN 'Asia/Tashkent'
+                                  ELSE h.timezone END AS tz) z
+  WHERE b.archived_at IS NULL
+),
+hh AS (SELECT DISTINCT household_id, from_at, to_at FROM hb),
+agg AS (
+  SELECT t.household_id, p.category_id, c.parent_id, p.currency, SUM(p.amount_minor)::bigint AS amt
+  FROM hh
+  JOIN transactions t ON t.household_id = hh.household_id AND t.occurred_at >= hh.from_at AND t.occurred_at < hh.to_at
+  JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+  JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id AND c.kind = 'expense'
+  GROUP BY t.household_id, p.category_id, c.parent_id, p.currency
+)
+SELECT hb.id, hb.household_id, hb.category_id, hb.currency, hb.amount_minor, hb.alert_percent, hb.month,
+       COALESCE(SUM(agg.amt), 0)::bigint AS spent_minor
+FROM hb
+LEFT JOIN agg ON agg.household_id = hb.household_id AND agg.currency = hb.currency
+  AND (hb.category_id IS NULL OR agg.category_id = hb.category_id OR agg.parent_id = hb.category_id)
+GROUP BY hb.id, hb.household_id, hb.category_id, hb.currency, hb.amount_minor, hb.alert_percent, hb.month
+HAVING COALESCE(SUM(agg.amt), 0)::numeric * 100 >= hb.amount_minor::numeric * hb.alert_percent
+ORDER BY hb.household_id, hb.id
+`
+
+type ListBudgetAlertCandidatesParams struct {
+	Now      time.Time
+	BadZones []string
+}
+
+type ListBudgetAlertCandidatesRow struct {
+	ID           int64
+	HouseholdID  int64
+	CategoryID   *int64
+	Currency     string
+	AmountMinor  int64
+	AlertPercent int32
+	Month        string
+	SpentMinor   int64
+}
+
+// Every active budget of an active household whose spending in the current
+// month (household time zone, at @now) has reached its alert percentage, with
+// that spending. One aggregate per household over the month's postings.
+// A household time zone listed in @bad_zones (PostgreSQL does not know it)
+// is read as Asia/Tashkent, so one bad row cannot fail the query for all.
+func (q *Queries) ListBudgetAlertCandidates(ctx context.Context, arg ListBudgetAlertCandidatesParams) ([]ListBudgetAlertCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listBudgetAlertCandidates, arg.Now, arg.BadZones)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBudgetAlertCandidatesRow{}
+	for rows.Next() {
+		var i ListBudgetAlertCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.HouseholdID,
+			&i.CategoryID,
+			&i.Currency,
+			&i.AmountMinor,
+			&i.AlertPercent,
+			&i.Month,
+			&i.SpentMinor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHouseholdOwnerUsers = `-- name: ListHouseholdOwnerUsers :many
+SELECT m.user_id::bigint AS user_id FROM memberships m
+WHERE m.household_id = $1 AND m.role = 'owner' AND m.left_at IS NULL AND m.user_id IS NOT NULL
+ORDER BY m.id
+`
+
+// The users of the household's active real owners.
+func (q *Queries) ListHouseholdOwnerUsers(ctx context.Context, householdID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listHouseholdOwnerUsers, householdID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlanningHouseholds = `-- name: ListPlanningHouseholds :many
+SELECT h.id, h.timezone, c.chat_id, COALESCE(c.weekly_digest, false)::bool AS weekly_digest,
+       COALESCE(c.monthly_report, false)::bool AS monthly_report
+FROM households h
+LEFT JOIN household_chats c ON c.household_id = h.id
+WHERE h.archived_at IS NULL
+ORDER BY h.id
+`
+
+type ListPlanningHouseholdsRow struct {
+	ID            int64
+	Timezone      string
+	ChatID        *int64
+	WeeklyDigest  bool
+	MonthlyReport bool
+}
+
+// Active households with their time zone and linked group chat, if any.
+func (q *Queries) ListPlanningHouseholds(ctx context.Context) ([]ListPlanningHouseholdsRow, error) {
+	rows, err := q.db.Query(ctx, listPlanningHouseholds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlanningHouseholdsRow{}
+	for rows.Next() {
+		var i ListPlanningHouseholdsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Timezone,
+			&i.ChatID,
+			&i.WeeklyDigest,
+			&i.MonthlyReport,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listReminderDebts = `-- name: ListReminderDebts :many
@@ -401,25 +703,41 @@ func (q *Queries) ListReminderUtilityServices(ctx context.Context) ([]ListRemind
 	return items, nil
 }
 
+const lockPlanningEnqueue = `-- name: LockPlanningEnqueue :exec
+SELECT pg_advisory_xact_lock(7234500004)
+`
+
+// Serialises EnqueuePlanning runs (two instances during a deploy), so the
+// household-wide "key taken" checks below hold until the commit.
+func (q *Queries) LockPlanningEnqueue(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockPlanningEnqueue)
+	return err
+}
+
 const markNotificationFailed = `-- name: MarkNotificationFailed :exec
-UPDATE notifications SET attempts = $1, last_error = $2, send_after = $3
-WHERE id = $4 AND sent_at IS NULL AND attempts = $5
+UPDATE notifications SET attempts = $1, last_error = $2, send_after = $3,
+  dedupe_key = CASE WHEN $4::bool AND dedupe_key LIKE '%:pending' THEN dedupe_key || ':' || id::text
+                    ELSE dedupe_key END
+WHERE id = $5 AND sent_at IS NULL AND attempts = $6
 `
 
 type MarkNotificationFailedParams struct {
 	Attempts        int32
 	LastError       *string
 	SendAfter       time.Time
+	Final           bool
 	ID              int64
 	ClaimedAttempts int32
 }
 
 // Only while the row is still this run's claim (attempts unchanged since).
+// final: no attempt follows (a pending key is freed).
 func (q *Queries) MarkNotificationFailed(ctx context.Context, arg MarkNotificationFailedParams) error {
 	_, err := q.db.Exec(ctx, markNotificationFailed,
 		arg.Attempts,
 		arg.LastError,
 		arg.SendAfter,
+		arg.Final,
 		arg.ID,
 		arg.ClaimedAttempts,
 	)
@@ -427,7 +745,10 @@ func (q *Queries) MarkNotificationFailed(ctx context.Context, arg MarkNotificati
 }
 
 const markNotificationSent = `-- name: MarkNotificationSent :exec
-UPDATE notifications SET sent_at = $1, last_error = NULL WHERE id = $2
+
+UPDATE notifications SET sent_at = $1, last_error = NULL,
+  dedupe_key = CASE WHEN dedupe_key LIKE '%:pending' THEN dedupe_key || ':' || id::text ELSE dedupe_key END
+WHERE id = $2
 `
 
 type MarkNotificationSentParams struct {
@@ -435,6 +756,10 @@ type MarkNotificationSentParams struct {
 	ID  int64
 }
 
+// A dedupe key ending in ':pending' (an on-demand export, /nusxa) is taken
+// only while its row waits: once the row is done (sent, dropped, or failed
+// for good) the row's id is appended to the key, so a new request can be
+// queued, while a repeat of a waiting one inserts nothing.
 // The claim already counted the attempt.
 func (q *Queries) MarkNotificationSent(ctx context.Context, arg MarkNotificationSentParams) error {
 	_, err := q.db.Exec(ctx, markNotificationSent, arg.Now, arg.ID)
@@ -460,6 +785,27 @@ func (q *Queries) MeterReadingCurrent(ctx context.Context, arg MeterReadingCurre
 	var current bool
 	err := row.Scan(&current)
 	return current, err
+}
+
+const notificationKeyTaken = `-- name: NotificationKeyTaken :one
+SELECT EXISTS (
+  SELECT 1 FROM notifications WHERE household_id = $1 AND dedupe_key = $2
+)::bool AS taken
+`
+
+type NotificationKeyTakenParams struct {
+	HouseholdID int64
+	DedupeKey   string
+}
+
+// Whether the household already has a notification with this key, for any
+// recipient: a budget alert, a weekly digest or a monthly report goes once
+// per household, whether to the group (whatever chat id it had) or owners.
+func (q *Queries) NotificationKeyTaken(ctx context.Context, arg NotificationKeyTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, notificationKeyTaken, arg.HouseholdID, arg.DedupeKey)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
 }
 
 const recipientRole = `-- name: RecipientRole :one
@@ -502,6 +848,26 @@ func (q *Queries) RecurringDueOpen(ctx context.Context, arg RecurringDueOpenPara
 	var open bool
 	err := row.Scan(&open)
 	return open, err
+}
+
+const releaseExhaustedPendingKeys = `-- name: ReleaseExhaustedPendingKeys :execrows
+UPDATE notifications SET dedupe_key = dedupe_key || ':' || id::text
+WHERE sent_at IS NULL AND attempts >= $1 AND send_after <= $2 AND dedupe_key LIKE '%:pending'
+`
+
+type ReleaseExhaustedPendingKeysParams struct {
+	MaxAttempts int32
+	Now         time.Time
+}
+
+// Frees the pending keys of rows that will never be tried again: out of
+// attempts and past their lease (a send that crashed on its last attempt).
+func (q *Queries) ReleaseExhaustedPendingKeys(ctx context.Context, arg ReleaseExhaustedPendingKeysParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseExhaustedPendingKeys, arg.MaxAttempts, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const releaseNotification = `-- name: ReleaseNotification :exec

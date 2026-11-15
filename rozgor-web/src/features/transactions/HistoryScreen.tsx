@@ -7,7 +7,7 @@ import { ScreenHeader } from '../../app/layout';
 import { iconButton } from '../../app/navigation';
 import { useT } from '../../i18n/context';
 import type { MessageKey } from '../../i18n';
-import { formatDayHeading, formatMonth } from '../../lib/dateLabels';
+import { formatDay, formatDayHeading, formatMonth } from '../../lib/dateLabels';
 import { dayKey, monthKey, monthOf, parseMonthKey, shiftMonth } from '../../lib/dates';
 import { formatDirected } from '../../lib/money';
 import { Button } from '../../ui/Button';
@@ -208,7 +208,8 @@ function ActiveFilters({ filters, onChange, lookups }: { filters: HistoryFilters
   const now = monthOf(new Date(), timezone);
   const chips: { key: keyof HistoryFilters; label: string }[] = [];
   if (filters.type) chips.push({ key: 'type', label: t(TYPE_LABEL[filters.type]) });
-  if (filters.month) chips.push({ key: 'month', label: formatMonth(t, filters.month, now) });
+  if (filters.month && !filters.day) chips.push({ key: 'month', label: formatMonth(t, filters.month, now) });
+  if (filters.day) chips.push({ key: 'day', label: t('history.filter.day', { date: formatDay(t, filters.day, dayKey(new Date(), timezone)) }) });
   if (filters.accountId) chips.push({ key: 'accountId', label: lookups.account(filters.accountId)?.name ?? '…' });
   if (filters.categoryId) chips.push({ key: 'categoryId', label: lookups.category(filters.categoryId)?.name ?? '…' });
   if (filters.memberId) chips.push({ key: 'memberId', label: lookups.member(filters.memberId)?.displayName ?? '…' });
@@ -289,7 +290,7 @@ function FilterSheet({
         <SelectField
           label={t('history.filter.month')}
           value={filters.month ? monthKey(filters.month) : ''}
-          onChange={(e) => onChange({ ...filters, month: parseMonthKey(e.target.value) ?? undefined })}
+          onChange={(e) => onChange({ ...filters, day: undefined, month: parseMonthKey(e.target.value) ?? undefined })}
         >
           <option value="">{t('history.filter.anyMonth')}</option>
           {months.map((m) => (

@@ -91,6 +91,16 @@ npm run typecheck && npm run lint && npm test && npm run build
   (bitta muddatga bitta amal — bazada noyob indeks).
 - Rasmlar Telegram'da saqlanadi, bizda faqat `file_id`; koʻrsatish — botning oʻzi yuboradi.
 
+## Rejalashtirish va tahlil (4-bosqichdan)
+
+- Model `rozgor-api/migrations/0005_planning.sql` boshida. Byudjet sarfi va tahlil yigʻindilari
+  yozuvlardan (`postings`) hisoblanadi; byudjet hech qachon amalni toʻxtatmaydi.
+- Maqsadning taraqqiyoti — bogʻlangan hisobning balansi; alohida "maqsad puli" yoʻq.
+- Kurslar (`exchange_rates`) Markaziy bankdan kuniga bir marta olinadi (`RATES_URL`; boʻsh boʻlsa
+  oʻchiq). Faqat "≈ soʻmda" koʻrsatish uchun — ledger summalari qayta hisoblanmaydi.
+- Guruh chatiga xabar (`notifications.chat_id`) faqat rejalashtirgich yaratadi.
+- Eksport: CSV oqim bilan yoziladi (xotiraga toʻliq yigʻilmaydi), formula inyeksiyasidan himoyalangan.
+
 ## Resurs byudjeti
 
 | Narsa | Chegara |
@@ -126,6 +136,7 @@ npm run typecheck && npm run lint && npm test && npm run build
 | `SESSION_TTL_HOURS` | `720` | |
 | `TRUST_PROXY_HEADERS` | `false` | Traefik ortida `true` (mijoz IP'si `X-Forwarded-For`dan) |
 | `LOG_LEVEL` | `info` | |
+| `RATES_URL` | boʻsh | Markaziy bank kurslari manzili (JSON); boʻsh boʻlsa kurslar olinmaydi. Prod: `https://cbu.uz/uz/arkhiv-kursov-valyut/json/` |
 
 Boshqa belgilangan nuqtalar: HTTP port `8080`; webhook `POST /tg/webhook`
 (`X-Telegram-Bot-Api-Secret-Token`); `server -healthcheck` — konteyner healthcheck'i uchun

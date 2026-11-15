@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -21,15 +22,23 @@ import (
 
 // Scheduler defaults.
 const (
-	DefaultBatch       = 20
-	DefaultMaxAttempts = 8
-	DefaultRetention   = 72 * time.Hour // rows older than this are dropped, sent or not
-	DefaultLookback    = 24 * time.Hour // a reminder missed for longer (downtime) is skipped
-	ReminderHour       = 9              // local time of every reminder
-	OverdueWeeks       = 4              // weekly reminders after the due date, at most
-	sendTimeout        = 10 * time.Second
-	recordTimeout      = 5 * time.Second
-	fallbackTimezone   = "Asia/Tashkent"
+	DefaultBatch = 20
+	// DefaultDocumentBatch: documents are claimed one at a time (their own
+	// lane), so a crashed upload leases a single row.
+	DefaultDocumentBatch = 1
+	// maxDocumentsPerTick bounds one tick's drain of the document lane.
+	maxDocumentsPerTick = 30
+	DefaultMaxAttempts  = 8
+	DefaultRetention    = 72 * time.Hour // rows older than this are dropped, sent or not
+	DefaultLookback     = 24 * time.Hour // a reminder missed for longer (downtime) is skipped
+	ReminderHour        = 9              // local time of every reminder
+	OverdueWeeks        = 4              // weekly reminders after the due date, at most
+	sendTimeout         = 10 * time.Second
+	// documentTimeout bounds a send that uploads a file (the monthly backup,
+	// a CSV export): the file is rendered while it is uploaded.
+	documentTimeout  = 60 * time.Second
+	recordTimeout    = 5 * time.Second
+	fallbackTimezone = "Asia/Tashkent"
 )
 
 // Scheduler enqueues reminders and delivers the outbox. Everything runs on
@@ -39,11 +48,18 @@ type Scheduler struct {
 	Notifier    Notifier // nil: Disabled
 	Log         *slog.Logger
 	Now         func() time.Time // nil: time.Now
-	Batch       int              // 0: DefaultBatch
+	Batch       int              // messages per claim; 0: DefaultBatch
 	MaxAttempts int              // 0: DefaultMaxAttempts
 	Retention   time.Duration    // 0: DefaultRetention
 	Lookback    time.Duration    // 0: DefaultLookback
-	Lease       time.Duration    // 0: Batch × the send timeout + a minute
+	// Lease overrides both lanes' lease (0: the lane's batch × its send
+	// timeout + a minute).
+	Lease time.Duration
+	// DocumentBatch is the document lane's claim size; 0: DefaultDocumentBatch.
+	DocumentBatch int
+	// PlanningEvery is how often Run evaluates budget alerts, digests,
+	// reports and backups (EnqueuePlanning); 0: DefaultPlanningEvery.
+	PlanningEvery time.Duration
 }
 
 func (s *Scheduler) now() time.Time {
@@ -75,20 +91,33 @@ func (s *Scheduler) log() *slog.Logger {
 }
 
 // Run enqueues reminders and delivers due rows every interval, and drops
-// expired rows hourly, until ctx is done.
+// expired rows hourly, until ctx is done. Documents (backups, CSV exports)
+// are delivered by a second goroutine on the same interval (their own lane):
+// an upload that takes a minute never holds back ordinary messages.
 func (s *Scheduler) Run(ctx context.Context, interval time.Duration) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { s.runDocuments(ctx, interval) })
 	t := time.NewTicker(interval)
 	defer t.Stop()
-	var lastCleanup time.Time
+	var lastCleanup, lastPlanning time.Time
 	for {
 		if n, err := s.EnqueueReminders(ctx); err != nil && ctx.Err() == nil {
 			s.log().Error("reminders failed", "error", err)
 		} else if n > 0 {
 			s.log().Info("reminders enqueued", "count", n)
 		}
+		if now := s.now(); now.Sub(lastPlanning) >= orDefault(s.PlanningEvery, DefaultPlanningEvery) {
+			if n, err := s.EnqueuePlanning(ctx); err != nil && ctx.Err() == nil {
+				s.log().Error("planning notifications failed", "error", err)
+			} else if n > 0 {
+				s.log().Info("planning notifications enqueued", "count", n)
+			}
+			lastPlanning = now
+		}
 		// Drain: several batches while they come back full.
 		for range 10 {
-			sent, failed, err := s.Deliver(ctx)
+			sent, failed, err := s.DeliverLane(ctx, LaneMessages)
 			if err != nil && ctx.Err() == nil {
 				s.log().Error("notification delivery failed", "error", err)
 			}
@@ -115,15 +144,79 @@ func (s *Scheduler) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// Cleanup deletes rows older than Retention, sent or not.
+// runDocuments is the document lane of Run: every interval it delivers due
+// documents one claim at a time until none is left (at most
+// maxDocumentsPerTick).
+func (s *Scheduler) runDocuments(ctx context.Context, interval time.Duration) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		for range maxDocumentsPerTick {
+			sent, failed, err := s.DeliverLane(ctx, LaneDocuments)
+			if err != nil && ctx.Err() == nil {
+				s.log().Error("document delivery failed", "error", err)
+			}
+			if failed > 0 {
+				s.log().Warn("documents not delivered", "failed", failed)
+			}
+			if err != nil || sent+failed < orDefault(s.DocumentBatch, DefaultDocumentBatch) {
+				break
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// Cleanup deletes rows older than Retention, sent or not; budget alerts
+// only after AlertRetention (they remember which levels were sent). It also
+// frees the pending keys of rows that will never be tried again.
 func (s *Scheduler) Cleanup(ctx context.Context) (int64, error) {
 	var n int64
+	now := s.now()
 	err := s.Store.WithSystem(ctx, func(tx *store.Tx) error {
 		var err error
-		n, err = tx.DeleteOldNotifications(ctx, s.now().Add(-orDefault(s.Retention, DefaultRetention)))
+		n, err = tx.DeleteOldNotifications(ctx, db.DeleteOldNotificationsParams{
+			Before: now.Add(-orDefault(s.Retention, DefaultRetention)), AlertsBefore: now.Add(-AlertRetention),
+		})
+		if err != nil {
+			return err
+		}
+		_, err = tx.ReleaseExhaustedPendingKeys(ctx, db.ReleaseExhaustedPendingKeysParams{
+			MaxAttempts: int32(orDefault(s.MaxAttempts, DefaultMaxAttempts)), Now: now,
+		})
 		return err
 	})
 	return n, err
+}
+
+// Lane is one of the outbox's two delivery lanes.
+type Lane int
+
+const (
+	// LaneMessages: every kind but the documents (Batch rows per claim,
+	// the short send timeout).
+	LaneMessages Lane = iota
+	// LaneDocuments: DocumentKinds (DocumentBatch rows per claim, the long
+	// document timeout).
+	LaneDocuments
+)
+
+// DocumentKinds are the kinds delivered as an uploaded file.
+var DocumentKinds = []string{KindHouseholdBackup, KindExportCSV}
+
+// PendingSuffix ends a dedupe key that is taken only while its row waits
+// (see the queries): a repeated request is a no-op until the first is done.
+const PendingSuffix = ":pending"
+
+func (s *Scheduler) batch(l Lane) int {
+	if l == LaneDocuments {
+		return orDefault(s.DocumentBatch, DefaultDocumentBatch)
+	}
+	return orDefault(s.Batch, DefaultBatch)
 }
 
 // Backoff is the wait before the next attempt after `attempts` failed ones:
@@ -152,13 +245,26 @@ func Backoff(attempts int) time.Duration {
 // leased: it may be sent once more after the lease expires — never the
 // batch. On cancellation the rows not yet attempted are given back at once.
 // With a disabled notifier nothing is claimed.
+//
+// Deliver runs one claim of each lane (messages first, then documents); Run
+// keeps the lanes apart in two goroutines.
 func (s *Scheduler) Deliver(ctx context.Context) (sent, failed int, err error) {
+	sent, failed, err = s.DeliverLane(ctx, LaneMessages)
+	if err != nil {
+		return sent, failed, err
+	}
+	ds, df, err := s.DeliverLane(ctx, LaneDocuments)
+	return sent + ds, failed + df, err
+}
+
+// DeliverLane is Deliver for one lane: one claim of that lane's rows only.
+func (s *Scheduler) DeliverLane(ctx context.Context, lane Lane) (sent, failed int, err error) {
 	n := s.notifier()
 	if !n.Enabled() {
 		return 0, 0, nil
 	}
 	maxAttempts := orDefault(s.MaxAttempts, DefaultMaxAttempts)
-	rows, err := s.claim(ctx, maxAttempts)
+	rows, err := s.claim(ctx, lane, maxAttempts)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -174,9 +280,9 @@ func (s *Scheduler) Deliver(ctx context.Context) (sent, failed int, err error) {
 			s.release(rows[i:], record)
 			return sent, failed, ctx.Err()
 		}
-		sctx, cancel := context.WithTimeout(ctx, sendTimeout)
+		sctx, cancel := context.WithTimeout(ctx, timeoutFor(r.Kind))
 		sendErr := n.Notify(sctx, Notification{
-			ID: r.ID, HouseholdID: r.HouseholdID, UserID: r.UserID, TelegramID: r.TelegramID,
+			ID: r.ID, HouseholdID: r.HouseholdID, UserID: deref(r.UserID), ChatID: deref(r.ChatID), TelegramID: r.TelegramID,
 			Locale: r.Locale, Kind: r.Kind, Payload: json.RawMessage(r.Payload),
 			Attempt: int(r.Attempts), CreatedAt: r.CreatedAt,
 		})
@@ -206,10 +312,17 @@ func (s *Scheduler) Deliver(ctx context.Context) (sent, failed int, err error) {
 		msg := truncate(sendErr.Error(), 300)
 		now := s.now()
 		if err := record(func(ctx context.Context, tx *store.Tx) error {
-			return tx.MarkNotificationFailed(ctx, db.MarkNotificationFailedParams{
+			if err := tx.MarkNotificationFailed(ctx, db.MarkNotificationFailedParams{
 				Attempts: int32(attempts), LastError: &msg, SendAfter: now.Add(Backoff(attempts)),
-				ID: r.ID, ClaimedAttempts: r.Attempts,
-			})
+				Final: attempts >= maxAttempts, ID: r.ID, ClaimedAttempts: r.Attempts,
+			}); err != nil {
+				return err
+			}
+			if errors.Is(sendErr, ErrRecipientGone) {
+				// The group cannot receive it any more: the owners get it.
+				return groupFallback(ctx, tx, r, now)
+			}
+			return nil
 		}); err != nil {
 			s.release(rows[i+1:], record)
 			return sent, failed, err
@@ -218,25 +331,39 @@ func (s *Scheduler) Deliver(ctx context.Context) (sent, failed int, err error) {
 	return sent, failed, nil
 }
 
-// lease is how long a claimed row stays hidden from other runners: longer
-// than a whole batch of sends can take.
-func (s *Scheduler) lease() time.Duration {
+// lease is how long a claimed row of the lane stays hidden from other
+// runners: longer than a whole batch of the lane's sends can take
+// (messages: 20 × 10 s + 1 min; documents: 1 × 60 s + 1 min).
+func (s *Scheduler) lease(l Lane) time.Duration {
 	if s.Lease > 0 {
 		return s.Lease
 	}
-	return time.Duration(orDefault(s.Batch, DefaultBatch))*sendTimeout + time.Minute
+	timeout := sendTimeout
+	if l == LaneDocuments {
+		timeout = documentTimeout
+	}
+	return time.Duration(s.batch(l))*timeout + time.Minute
+}
+
+// timeoutFor is the send timeout of a row of kind.
+func timeoutFor(kind string) time.Duration {
+	if kind == KindHouseholdBackup || kind == KindExportCSV {
+		return documentTimeout
+	}
+	return sendTimeout
 }
 
 // claim leases a batch and drops the claimed rows that are no longer worth
 // sending, in one short transaction; it returns the rows to send in order.
-func (s *Scheduler) claim(ctx context.Context, maxAttempts int) ([]db.ClaimDueNotificationsRow, error) {
+func (s *Scheduler) claim(ctx context.Context, lane Lane, maxAttempts int) ([]db.ClaimDueNotificationsRow, error) {
 	var out []db.ClaimDueNotificationsRow
 	err := s.Store.WithSystem(ctx, func(tx *store.Tx) error {
 		out = out[:0]
 		now := s.now()
 		rows, err := tx.ClaimDueNotifications(ctx, db.ClaimDueNotificationsParams{
-			LeaseUntil: now.Add(s.lease()), Now: now, MaxAttempts: int32(maxAttempts),
-			Lim: int32(orDefault(s.Batch, DefaultBatch)),
+			LeaseUntil: now.Add(s.lease(lane)), Now: now, MaxAttempts: int32(maxAttempts),
+			DocumentKinds: DocumentKinds, Documents: lane == LaneDocuments,
+			Lim: int32(s.batch(lane)),
 		})
 		if err != nil {
 			return err
@@ -248,7 +375,7 @@ func (s *Scheduler) claim(ctx context.Context, maxAttempts int) ([]db.ClaimDueNo
 			return cmp.Compare(a.ID, b.ID)
 		})
 		for _, r := range rows {
-			current, err := stillCurrent(ctx, tx, r)
+			current, err := stillCurrent(ctx, tx, r, now, orDefault(s.Retention, DefaultRetention))
 			if err != nil {
 				return err
 			}
@@ -307,8 +434,17 @@ func truncate(s string, n int) string {
 // archived, and an anomaly notice or a photo whose reading was deleted.
 // Kinds unknown here are sent as they are (the Notifier decides; the bot
 // answers an unknown kind with ErrPermanent, so it is tried once only).
-func stillCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsRow) (bool, error) {
-	uid := r.UserID
+//
+// 4-bosqich rows (budget alerts, digests, reports, backups; a group chat or
+// an owner) are re-checked by planningCurrent.
+func stillCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsRow, now time.Time, retention time.Duration) (bool, error) {
+	if current, handled, err := planningCurrent(ctx, tx, r, now, retention); handled || err != nil {
+		return current, err
+	}
+	if r.UserID == nil {
+		return false, nil // a chat row of a kind no group receives
+	}
+	uid := *r.UserID
 	role, err := tx.RecipientRole(ctx, db.RecipientRoleParams{HouseholdID: r.HouseholdID, UserID: &uid})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil

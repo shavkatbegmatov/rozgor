@@ -44,6 +44,10 @@ type Config struct {
 	SessionTTL        time.Duration
 	TrustProxyHeaders bool
 	LogLevel          slog.Level
+
+	// RatesURL is the Central Bank's exchange-rate JSON; empty disables the
+	// daily fetch (GET /api/v1/rates then serves what is stored).
+	RatesURL string
 }
 
 // Production reports whether APP_ENV=production.
@@ -112,6 +116,7 @@ func Load(getenv func(string) string) (Config, error) {
 		AuthDevLogin:          boolean("AUTH_DEV_LOGIN", false),
 		SessionTTL:            time.Duration(integer("SESSION_TTL_HOURS", 720)) * time.Hour,
 		TrustProxyHeaders:     boolean("TRUST_PROXY_HEADERS", false),
+		RatesURL:              str("RATES_URL", ""),
 	}
 
 	// Convenience for `go run ./cmd/server` against docker-compose.dev.yml.
@@ -146,6 +151,11 @@ func Load(getenv func(string) string) (Config, error) {
 
 	if u, err := url.Parse(c.PublicBaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		errs = append(errs, fmt.Errorf("PUBLIC_BASE_URL must be an absolute http(s) URL, got %q", c.PublicBaseURL))
+	}
+	if c.RatesURL != "" {
+		if u, err := url.Parse(c.RatesURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			errs = append(errs, fmt.Errorf("RATES_URL must be an absolute http(s) URL, got %q", c.RatesURL))
+		}
 	}
 	if _, _, err := net.SplitHostPort(c.HTTPAddr); err != nil {
 		errs = append(errs, fmt.Errorf("HTTP_ADDR: %v", err))

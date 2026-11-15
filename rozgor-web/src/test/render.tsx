@@ -60,7 +60,8 @@ export function recordingMock(options: MockOptions = {}) {
       query: url.searchParams,
       body: text ? (JSON.parse(text) as unknown) : null,
       status: response.status,
-      response: responseText ? (JSON.parse(responseText) as unknown) : null,
+      // Non-JSON bodies (the CSV export) are kept as text.
+      response: responseText ? (response.headers.get('Content-Type')?.includes('json') ? (JSON.parse(responseText) as unknown) : responseText) : null,
     });
     return response;
   };

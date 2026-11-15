@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
@@ -108,11 +109,15 @@ type DebtPlanPayload struct {
 	Title            string `json:"title"`
 }
 
-// Notification is one row handed to a Notifier.
+// Notification is one row handed to a Notifier. It is for exactly one of a
+// user (UserID, with their TelegramID and Locale) or, from 4-bosqich, a
+// household's Telegram group (ChatID: the group's chat id; UserID and
+// TelegramID are 0 and Locale is "uz").
 type Notification struct {
 	ID          int64
 	HouseholdID int64
 	UserID      int64
+	ChatID      int64
 	TelegramID  int64
 	Locale      string // the user's locale (uz, uz-Cyrl, ru)
 	Kind        string
@@ -135,6 +140,13 @@ type Notifier interface {
 // ErrPermanent marks a delivery error that retrying cannot fix.
 var ErrPermanent = errors.New("permanent delivery failure")
 
+// ErrRecipientGone is a permanent failure about the recipient, not the
+// notification: a group the bot was removed from, that no longer exists or
+// moved to a chat that is not linked to the household. It wraps
+// ErrPermanent; for a group's budget alert or monthly report the scheduler
+// then queues the same notification for the household's owners.
+var ErrRecipientGone = fmt.Errorf("recipient gone: %w", ErrPermanent)
+
 // Disabled is the Notifier used while the bot is off: nothing is delivered.
 type Disabled struct{}
 
@@ -153,7 +165,21 @@ func Enqueue(ctx context.Context, tx *store.Tx, householdID, userID int64, kind 
 		return false, err
 	}
 	n, err := tx.EnqueueNotification(ctx, db.EnqueueNotificationParams{
-		HouseholdID: householdID, UserID: userID, Kind: kind, Payload: b, DedupeKey: dedupeKey, SendAfter: sendAfter,
+		HouseholdID: householdID, UserID: &userID, Kind: kind, Payload: b, DedupeKey: dedupeKey, SendAfter: sendAfter,
+	})
+	return n == 1, err
+}
+
+// EnqueueChat inserts one notification for a household's Telegram group
+// (chatID) in tx; a repeated (chat, dedupeKey) is a no-op and returns false.
+// System path only: the application role cannot insert chat rows.
+func EnqueueChat(ctx context.Context, tx *store.Tx, householdID, chatID int64, kind string, payload any, dedupeKey string, sendAfter time.Time) (bool, error) {
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return false, err
+	}
+	n, err := tx.EnqueueChatNotification(ctx, db.EnqueueChatNotificationParams{
+		HouseholdID: householdID, ChatID: &chatID, Kind: kind, Payload: b, DedupeKey: dedupeKey, SendAfter: sendAfter,
 	})
 	return n == 1, err
 }

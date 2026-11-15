@@ -36,6 +36,19 @@ type AuditLog struct {
 	CreatedAt     time.Time
 }
 
+type Budget struct {
+	ID           int64
+	HouseholdID  int64
+	CategoryID   *int64
+	Currency     string
+	AmountMinor  int64
+	AlertPercent int32
+	CreatedBy    int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	ArchivedAt   *time.Time
+}
+
 type Category struct {
 	ID          int64
 	HouseholdID int64
@@ -92,6 +105,30 @@ type EntryAlias struct {
 	UpdatedAt   time.Time
 }
 
+type ExchangeRate struct {
+	RateOn     time.Time
+	Currency   string
+	UzsPerUnit pgtype.Numeric
+	FetchedAt  time.Time
+}
+
+type Goal struct {
+	ID          int64
+	HouseholdID int64
+	Title       string
+	Icon        string
+	TargetMinor int64
+	Currency    string
+	AccountID   int64
+	MemberID    *int64
+	TargetOn    *time.Time
+	CreatedBy   int64
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	AchievedAt  *time.Time
+	ArchivedAt  *time.Time
+}
+
 type Household struct {
 	ID           int64
 	Name         string
@@ -101,6 +138,17 @@ type Household struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	ArchivedAt   *time.Time
+}
+
+type HouseholdChat struct {
+	ID            int64
+	HouseholdID   int64
+	ChatID        int64
+	Title         string
+	WeeklyDigest  bool
+	MonthlyReport bool
+	LinkedBy      int64
+	CreatedAt     time.Time
 }
 
 type HouseholdInvite struct {
@@ -159,7 +207,7 @@ type MeterReading struct {
 type Notification struct {
 	ID          int64
 	HouseholdID int64
-	UserID      int64
+	UserID      *int64
 	Kind        string
 	Payload     []byte
 	DedupeKey   string
@@ -168,6 +216,7 @@ type Notification struct {
 	Attempts    int32
 	LastError   *string
 	CreatedAt   time.Time
+	ChatID      *int64
 }
 
 type Posting struct {

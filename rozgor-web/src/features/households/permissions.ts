@@ -10,12 +10,15 @@ import type { Role, TransactionType } from '../../api/types';
  *   household.manage — members, invites, household settings
  *   utilities.manage — properties, utility services and recurring rules (phase 3: owner, adult).
  *                      Reading them is ledger.read; readings, payments and skipping are tx.write.
+ *   plan.manage      — budgets and savings goals (phase 4: owner, adult). Reading them, analytics and
+ *                      the CSV export are ledger.read; the full household copy and the Telegram group
+ *                      settings are household.manage (owner only).
  */
-export type Capability = 'ledger.read' | 'tx.write' | 'ledger.manage' | 'household.manage' | 'utilities.manage';
+export type Capability = 'ledger.read' | 'tx.write' | 'ledger.manage' | 'household.manage' | 'utilities.manage' | 'plan.manage';
 
 const TABLE: Record<Role, readonly Capability[]> = {
-  owner: ['ledger.read', 'tx.write', 'ledger.manage', 'household.manage', 'utilities.manage'],
-  adult: ['ledger.read', 'tx.write', 'ledger.manage', 'utilities.manage'],
+  owner: ['ledger.read', 'tx.write', 'ledger.manage', 'household.manage', 'utilities.manage', 'plan.manage'],
+  adult: ['ledger.read', 'tx.write', 'ledger.manage', 'utilities.manage', 'plan.manage'],
   proxy: ['ledger.read', 'tx.write'],
   viewer: ['ledger.read'],
   child: [],

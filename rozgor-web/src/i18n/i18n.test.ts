@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { translate, type Dictionary } from './index';
 import { uz } from './uz';
 import { uzUtil } from '../features/utilities/strings';
+import { uzPlan } from '../features/planning/strings';
 
 describe('translate', () => {
   it('returns the uz text and interpolates params', () => {
@@ -58,11 +59,15 @@ describe('translate', () => {
 });
 
 describe('uz dictionary orthography (CLAUDE.md rule 8)', () => {
-  // The utilities area's lazy dictionary follows the same rules.
-  const entries = [...Object.entries(uz), ...Object.entries(uzUtil)];
+  // The utilities and planning areas' lazy dictionaries follow the same rules.
+  const entries = [...Object.entries(uz), ...Object.entries(uzUtil), ...Object.entries(uzPlan)];
 
   it('the utilities dictionary does not redefine main keys', () => {
     expect(Object.keys(uzUtil).filter((k) => k in uz)).toEqual([]);
+  });
+
+  it('the planning dictionary redefines neither main nor utilities keys', () => {
+    expect(Object.keys(uzPlan).filter((k) => k in uz || k in uzUtil)).toEqual([]);
   });
 
   it('has no ASCII apostrophes, backticks or typographic quotes standing in for ʻ / ʼ', () => {

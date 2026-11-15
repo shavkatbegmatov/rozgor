@@ -1,0 +1,532 @@
+/**
+ * Phase 4 part of the in-memory API fake (see mock.ts): Central Bank rates, budgets with their
+ * spending, savings goals, analytics (monthly and breakdowns), exports and the household's Telegram
+ * group. Loaded only with mock.ts, so it never reaches a production bundle.
+ *
+ * Rules followed: role table (budgets and goals managed by owner / adult, exports and analytics read
+ * by every reader, the full copy and the group by the owner), limits (100 active budgets, 50 goals →
+ * 409 limit_reached), one active budget per category (or overall) and currency and one active goal
+ * per account (409 conflict), budgets on expense categories only, a goal's account moved only within
+ * its currency. Spending is recomputed from the transactions on every read, in the household zone:
+ * expenses and expense-kind `debt_charge`; a category budget includes the subcategories.
+ *
+ * Seed (relative to today): rates for USD / EUR / RUB (`rates: 'none'` or `?mock-rates=none` — no
+ * rates yet); an overall UZS limit with room left, a category over its limit, one past its alert level
+ * and one well under; goals "Mashina" (USD, dated) and an achieved one on Sardor's pocket money;
+ * a linked group; and eleven months of older history (before the main seed's opening balances, net
+ * zero per account so every balance stays as it was) for the charts.
+ */
+import { can, type Capability } from '../features/households/permissions';
+import { dayKey, parseDayKey, shiftDay, shiftMonth, zonedToUtc } from '../lib/dates';
+import type { components } from './schema';
+
+type S = components['schemas'];
+type Body = Record<string, unknown>;
+type BudgetRow = Omit<S['Budget'], 'spentMinor' | 'remainingMinor' | 'percent' | 'safeToSpendTodayMinor'>;
+type GoalRow = Omit<S['Goal'], 'savedMinor' | 'percent' | 'monthlyNeededMinor' | 'achieved'>;
+
+export interface PlanningMockDeps {
+  id: () => number;
+  clock: () => Date;
+  txs: (hid: number) => S['Transaction'][];
+  categories: (hid: number) => S['Category'][];
+  accounts: (hid: number) => S['Account'][];
+  balance: (hid: number, accountId: number) => number;
+  addAccount: (hid: number, a: Pick<S['Account'], 'name' | 'type' | 'currency' | 'ownerMemberId' | 'cardLast4'>) => S['Account'];
+  rates: 'seeded' | 'none';
+}
+
+interface PlanState {
+  budgets: BudgetRow[];
+  goals: GoalRow[];
+  chat: S['HouseholdChat'] | null;
+}
+
+const LIMITS = { budgets: 100, goals: 50, accounts: 100 };
+const MAX_DAYS = 400;
+
+function json(status: number, body: unknown, type = 'application/json'): Response {
+  return new Response(body === undefined ? null : type === 'application/json' ? JSON.stringify(body) : (body as string), {
+    status,
+    headers: body === undefined ? {} : { 'Content-Type': type },
+  });
+}
+function error(status: number, code: string, message: string, details?: Record<string, unknown>): Response {
+  return json(status, { error: { code, message, ...(details ? { details } : {}) } });
+}
+const invalid = (field: string, reason = 'invalid') => error(422, 'validation_failed', 'Maʼlumot notoʻgʻri', { fields: { [field]: reason } });
+const forbidden = () => error(403, 'forbidden', 'Ruxsat yoʻq');
+const notFound = () => error(404, 'not_found', 'Topilmadi');
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isDate = (v: unknown): v is string => isStr(v) && /^\d{4}-\d{2}-\d{2}$/.test(v) && parseDayKey(v) !== null;
+const isMonth = (v: unknown): v is string => isStr(v) && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+const ICON = /^[a-z0-9-]{1,40}$/;
+const ACCOUNT_TYPES = ['cash', 'card', 'deposit', 'ewallet', 'other'];
+
+const monthIndex = (key: string) => Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7)) - 1;
+
+/** Contract: `qolgan summa ÷ qolgan toʻliq oylar, kamida 1 oy; yuqoriga yaxlitlangan`. */
+export function fullMonthsBetween(today: string, target: string): number {
+  const a = parseDayKey(today)!;
+  const b = parseDayKey(target)!;
+  let months = (b.year - a.year) * 12 + (b.month - a.month);
+  if (b.day < a.day) months -= 1;
+  return Math.max(1, months);
+}
+
+export function createPlanningMock(deps: PlanningMockDeps) {
+  const states = new Map<number, PlanState>();
+  /** Times of "send the CSV by bot" requests (contract: 3 a minute per user). */
+  let botSends: number[] = [];
+  const stateOf = (hid: number) => {
+    let s = states.get(hid);
+    if (!s) states.set(hid, (s = { budgets: [], goals: [], chat: null }));
+    return s;
+  };
+
+  /** Expense or income kind of a transaction for budgets and analytics (contract: summary rules). */
+  function kindOf(hid: number, tx: S['Transaction']): S['CategoryKind'] | null {
+    if (tx.type === 'expense' || tx.type === 'income') return tx.type;
+    if (tx.type === 'debt_charge') return deps.categories(hid).find((c) => c.id === tx.categoryId)?.kind ?? null;
+    return null;
+  }
+
+  const today = (tz: string) => dayKey(deps.clock(), tz);
+
+  function toBudget(h: S['HouseholdDetail'], row: BudgetRow, month: string): S['Budget'] {
+    const ids = row.categoryId === null ? null : new Set([row.categoryId, ...deps.categories(h.id).filter((c) => c.parentId === row.categoryId).map((c) => c.id)]);
+    let spent = 0;
+    for (const tx of deps.txs(h.id)) {
+      if (tx.currency !== row.currency || kindOf(h.id, tx) !== 'expense') continue;
+      if (dayKey(tx.occurredAt, h.timezone).slice(0, 7) !== month) continue;
+      if (ids && (tx.categoryId === null || !ids.has(tx.categoryId))) continue;
+      spent += tx.amountMinor;
+    }
+    const remaining = row.amountMinor - spent;
+    const now = today(h.timezone);
+    let safe: number | null = null;
+    if (row.categoryId === null && month === now.slice(0, 7)) {
+      const p = parseDayKey(now)!;
+      const last = Number(shiftDay(`${shiftMonthKey(month, 1)}-01`, -1).slice(8, 10));
+      const daysLeft = last - p.day + 1;
+      safe = remaining > 0 ? Math.floor(remaining / daysLeft) : 0;
+    }
+    return { ...row, spentMinor: spent, remainingMinor: remaining, percent: Math.floor((spent * 100) / row.amountMinor), safeToSpendTodayMinor: safe };
+  }
+
+  function shiftMonthKey(key: string, delta: number): string {
+    const ym = shiftMonth({ year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) }, delta);
+    return `${ym.year}-${String(ym.month).padStart(2, '0')}`;
+  }
+
+  function toGoal(h: S['HouseholdDetail'], row: GoalRow): S['Goal'] {
+    const saved = Math.max(0, deps.balance(h.id, row.accountId));
+    const achieved = saved >= row.targetMinor;
+    const missing = row.targetMinor - saved;
+    return {
+      ...row,
+      savedMinor: saved,
+      percent: Math.min(100, Math.floor((saved * 100) / row.targetMinor)),
+      achieved,
+      monthlyNeededMinor: achieved || !row.targetOn ? null : Math.ceil(missing / fullMonthsBetween(today(h.timezone), row.targetOn)),
+    };
+  }
+
+  // ── Rates ────────────────────────────────────────────────────────────────
+
+  function rates(url: URL): Response {
+    if (deps.rates === 'none') return json(200, { date: null, base: 'UZS', rates: {} });
+    const asked = url.searchParams.get('date');
+    const latest = shiftDay(dayKey(deps.clock(), 'Asia/Tashkent'), -1);
+    const date = asked && isDate(asked) && asked < latest ? asked : latest;
+    return json(200, { date, base: 'UZS', rates: { USD: '12734.5600', EUR: '13802.1200', RUB: '131.4500' } });
+  }
+
+  // ── Routes ───────────────────────────────────────────────────────────────
+
+  function range(url: URL): Response | { from: number; to: number } {
+    const from = url.searchParams.get('from');
+    const to = url.searchParams.get('to');
+    if (!from || Number.isNaN(Date.parse(from))) return invalid('from');
+    if (!to || Number.isNaN(Date.parse(to)) || Date.parse(to) <= Date.parse(from)) return invalid('to');
+    if (Date.parse(to) - Date.parse(from) > MAX_DAYS * 864e5 + 3 * 3600_000) return invalid('to', 'out_of_range');
+    return { from: Date.parse(from), to: Date.parse(to) };
+  }
+
+  function routes(h: S['HouseholdDetail'], rest: string, method: string, body: Body, url: URL): Response | null {
+    const hid = h.id;
+    const st = stateOf(hid);
+    const need = (capability: Capability) => (can(h.myRole, capability) ? null : forbidden());
+    let m: RegExpExecArray | null;
+    const planning = /^\/(budgets|goals|analytics|export|chat)(\/|$)/.test(rest);
+    if (!planning) return null;
+    const denied = need('ledger.read');
+    if (denied) return denied;
+
+    // Budgets
+    if (rest === '/budgets' && method === 'GET') {
+      const month = url.searchParams.get('month') ?? today(h.timezone).slice(0, 7);
+      if (!isMonth(month)) return invalid('month');
+      // Like the server: active budgets only, unless archived ones are asked for.
+      const includeArchived = url.searchParams.get('includeArchived') === 'true';
+      return json(200, { month, items: st.budgets.filter((b) => includeArchived || !b.archived).map((b) => toBudget(h, b, month)) });
+    }
+    if (rest === '/budgets' && method === 'POST') {
+      const no = need('plan.manage');
+      if (no) return no;
+      const categoryId = body.categoryId ?? null;
+      const currency = body.currency ?? h.baseCurrency;
+      if (categoryId !== null) {
+        const c = deps.categories(hid).find((x) => x.id === categoryId);
+        if (!c) return invalid('categoryId');
+        if (c.kind !== 'expense') return invalid('categoryId', 'kind_mismatch');
+        if (c.archived) return error(422, 'archived', 'Toifa arxivlangan', { fields: { categoryId: 'archived' } });
+      }
+      if (!isStr(currency) || !/^[A-Z]{3}$/.test(currency)) return invalid('currency');
+      if (!isInt(body.amountMinor) || body.amountMinor < 1) return invalid('amountMinor');
+      const alert = body.alertPercent ?? 80;
+      if (!isInt(alert) || alert < 50 || alert > 99) return invalid('alertPercent');
+      const active = st.budgets.filter((b) => !b.archived);
+      if (active.some((b) => b.categoryId === categoryId && b.currency === currency)) return error(409, 'conflict', 'Byudjet bor');
+      if (active.length >= LIMITS.budgets) return error(409, 'limit_reached', 'Chegara', { limit: 'budgets' });
+      const row: BudgetRow = { id: deps.id(), categoryId: categoryId as number | null, currency, amountMinor: body.amountMinor, alertPercent: alert, archived: false };
+      st.budgets.push(row);
+      return json(201, toBudget(h, row, today(h.timezone).slice(0, 7)));
+    }
+    if ((m = /^\/budgets\/(\d+)$/.exec(rest)) && method === 'PATCH') {
+      const row = st.budgets.find((b) => b.id === Number(m![1]));
+      if (!row) return notFound();
+      const no = need('plan.manage');
+      if (no) return no;
+      if (Object.keys(body).length === 0) return invalid('body', 'empty');
+      if (body.amountMinor !== undefined && (!isInt(body.amountMinor) || body.amountMinor < 1)) return invalid('amountMinor');
+      if (body.alertPercent !== undefined && (!isInt(body.alertPercent) || body.alertPercent < 50 || body.alertPercent > 99)) return invalid('alertPercent');
+      if (body.archived !== undefined && typeof body.archived !== 'boolean') return invalid('archived');
+      if (body.archived === false && row.archived) {
+        const active = st.budgets.filter((b) => !b.archived);
+        if (active.some((b) => b.categoryId === row.categoryId && b.currency === row.currency)) return error(409, 'conflict', 'Byudjet bor');
+        if (active.length >= LIMITS.budgets) return error(409, 'limit_reached', 'Chegara', { limit: 'budgets' });
+      }
+      if (isInt(body.amountMinor)) row.amountMinor = body.amountMinor;
+      if (isInt(body.alertPercent)) row.alertPercent = body.alertPercent;
+      if (typeof body.archived === 'boolean') row.archived = body.archived;
+      return json(200, toBudget(h, row, today(h.timezone).slice(0, 7)));
+    }
+
+    // Goals
+    if (rest === '/goals' && method === 'GET') {
+      const includeArchived = url.searchParams.get('includeArchived') === 'true';
+      return json(200, { items: st.goals.filter((g) => includeArchived || !g.archived).map((g) => toGoal(h, g)) });
+    }
+    const checkGoalFields = (input: Body, partial: boolean): Response | null => {
+      if (input.title !== undefined || !partial) {
+        if (!isStr(input.title) || !input.title.trim()) return invalid('title', 'required');
+        if (input.title.length > 80) return invalid('title', 'too_long');
+      }
+      if (input.icon !== undefined && (!isStr(input.icon) || !ICON.test(input.icon))) return invalid('icon');
+      if (input.targetMinor !== undefined || !partial) {
+        if (!isInt(input.targetMinor) || input.targetMinor < 1) return invalid('targetMinor');
+      }
+      if (input.targetOn !== undefined && !(input.targetOn === null && partial) && !isDate(input.targetOn)) return invalid('targetOn');
+      if (input.memberId !== undefined && input.memberId !== null && !h.members.some((x) => x.id === input.memberId)) return invalid('memberId');
+      return null;
+    };
+    if (rest === '/goals' && method === 'POST') {
+      const no = need('plan.manage');
+      if (no) return no;
+      const bad = checkGoalFields(body, false);
+      if (bad) return bad;
+      if ((body.accountId === undefined) === (body.newAccount === undefined)) return invalid('accountId', 'exactly_one');
+      if (st.goals.filter((g) => !g.archived).length >= LIMITS.goals) return error(409, 'limit_reached', 'Chegara', { limit: 'goals' });
+      let account: S['Account'] | undefined;
+      if (body.accountId !== undefined) {
+        account = deps.accounts(hid).find((a) => a.id === body.accountId);
+        if (!account) return invalid('accountId');
+        if (account.archived) return error(422, 'archived', 'Hisob arxivlangan', { fields: { accountId: 'archived' } });
+        if (st.goals.some((g) => !g.archived && g.accountId === account!.id)) return error(409, 'conflict', 'Hisobda maqsad bor');
+      } else {
+        const n = body.newAccount as Body;
+        if (!n || !isStr(n.name) || !n.name.trim() || n.name.length > 60) return invalid('newAccount.name');
+        const type = n.type ?? 'cash';
+        if (!isStr(type) || !ACCOUNT_TYPES.includes(type)) return invalid('newAccount.type');
+        const currency = n.currency ?? h.baseCurrency;
+        if (!isStr(currency) || !/^[A-Z]{3}$/.test(currency)) return invalid('newAccount.currency');
+        if (deps.accounts(hid).filter((a) => !a.archived).length >= LIMITS.accounts) return error(409, 'limit_reached', 'Chegara', { limit: 'accounts' });
+        account = deps.addAccount(hid, { name: n.name.trim(), type: type as S['AccountType'], currency, ownerMemberId: (n.ownerMemberId as number | null | undefined) ?? null, cardLast4: null });
+      }
+      const row: GoalRow = {
+        id: deps.id(),
+        title: (body.title as string).trim(),
+        icon: isStr(body.icon) ? body.icon : 'coins',
+        targetMinor: body.targetMinor as number,
+        currency: account.currency,
+        accountId: account.id,
+        memberId: (body.memberId as number | null | undefined) ?? null,
+        targetOn: isStr(body.targetOn) ? body.targetOn : null,
+        archived: false,
+        createdAt: deps.clock().toISOString(),
+      };
+      st.goals.push(row);
+      return json(201, toGoal(h, row));
+    }
+    if ((m = /^\/goals\/(\d+)$/.exec(rest)) && method === 'PATCH') {
+      const row = st.goals.find((g) => g.id === Number(m![1]));
+      if (!row) return notFound();
+      const no = need('plan.manage');
+      if (no) return no;
+      if (Object.keys(body).length === 0) return invalid('body', 'empty');
+      const bad = checkGoalFields(body, true);
+      if (bad) return bad;
+      const accountId = body.accountId ?? row.accountId;
+      if (body.accountId !== undefined) {
+        const account = deps.accounts(hid).find((a) => a.id === body.accountId);
+        if (!account) return invalid('accountId');
+        if (account.archived) return error(422, 'archived', 'Hisob arxivlangan', { fields: { accountId: 'archived' } });
+        if (account.currency !== row.currency) return invalid('accountId', 'currency_mismatch');
+      }
+      const willBeActive = body.archived === false || (body.archived === undefined && !row.archived);
+      if (willBeActive && st.goals.some((g) => g.id !== row.id && !g.archived && g.accountId === accountId)) return error(409, 'conflict', 'Hisobda maqsad bor');
+      if (body.archived === false && row.archived && st.goals.filter((g) => !g.archived).length >= LIMITS.goals) return error(409, 'limit_reached', 'Chegara', { limit: 'goals' });
+      if (isStr(body.title)) row.title = body.title.trim();
+      if (isStr(body.icon)) row.icon = body.icon;
+      if (isInt(body.targetMinor)) row.targetMinor = body.targetMinor;
+      if (body.targetOn !== undefined) row.targetOn = body.targetOn as string | null;
+      if (body.memberId !== undefined) row.memberId = body.memberId as number | null;
+      if (isInt(body.accountId)) row.accountId = body.accountId;
+      if (typeof body.archived === 'boolean') row.archived = body.archived;
+      return json(200, toGoal(h, row));
+    }
+
+    // Analytics
+    if (rest === '/analytics/monthly' && method === 'GET') {
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
+      if (!isMonth(from)) return invalid('from');
+      if (!isMonth(to) || monthIndex(to) < monthIndex(from) || monthIndex(to) - monthIndex(from) >= 24) return invalid('to');
+      const cells = new Map<string, { month: string; currency: string; expenseMinor: number; incomeMinor: number }>();
+      for (const tx of deps.txs(hid)) {
+        const kind = kindOf(hid, tx);
+        if (!kind) continue;
+        const month = dayKey(tx.occurredAt, h.timezone).slice(0, 7);
+        if (monthIndex(month) < monthIndex(from) || monthIndex(month) > monthIndex(to)) continue;
+        const k = `${month}:${tx.currency}`;
+        const cell = cells.get(k) ?? { month, currency: tx.currency, expenseMinor: 0, incomeMinor: 0 };
+        if (kind === 'expense') cell.expenseMinor += tx.amountMinor;
+        else cell.incomeMinor += tx.amountMinor;
+        cells.set(k, cell);
+      }
+      return json(200, { items: [...cells.values()].sort((a, b) => a.month.localeCompare(b.month) || a.currency.localeCompare(b.currency)) });
+    }
+    if (rest === '/analytics/breakdown' && method === 'GET') {
+      const by = url.searchParams.get('by');
+      if (by !== 'category' && by !== 'member' && by !== 'accountType' && by !== 'day') return invalid('by');
+      const r = range(url);
+      if (r instanceof Response) return r;
+      const accounts = deps.accounts(hid);
+      const cells = new Map<string, { key: string; currency: string; expenseMinor: number; incomeMinor: number; count: number }>();
+      for (const tx of deps.txs(hid)) {
+        const kind = kindOf(hid, tx);
+        const t = Date.parse(tx.occurredAt);
+        if (!kind || t < r.from || t >= r.to) continue;
+        const key =
+          by === 'category'
+            ? String(tx.categoryId)
+            : by === 'member'
+              ? String(tx.memberId)
+              : by === 'day'
+                ? dayKey(tx.occurredAt, h.timezone)
+                : (accounts.find((a) => a.id === tx.accountId)?.type ?? 'none');
+        const k = `${key}:${tx.currency}`;
+        const cell = cells.get(k) ?? { key, currency: tx.currency, expenseMinor: 0, incomeMinor: 0, count: 0 };
+        if (kind === 'expense') cell.expenseMinor += tx.amountMinor;
+        else cell.incomeMinor += tx.amountMinor;
+        cell.count += 1;
+        cells.set(k, cell);
+      }
+      return json(200, { items: [...cells.values()] });
+    }
+
+    // Exports
+    if (rest === '/export/transactions.csv' && method === 'GET') {
+      const r = range(url);
+      if (r instanceof Response) return r;
+      const accounts = deps.accounts(hid);
+      const categories = deps.categories(hid);
+      const cell = (v: string) => {
+        const safe = /^[=+\-@]/.test(v) ? `'${v}` : v;
+        return /[;"\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+      };
+      const amount = (minor: number) => `${Math.trunc(minor / 100)},${String(Math.abs(minor % 100)).padStart(2, '0')}`;
+      const lines = ['Sana;Turi;Summa;Valyuta;Hisob;Toifa;Kim;Izoh'];
+      for (const tx of deps.txs(hid)) {
+        const t = Date.parse(tx.occurredAt);
+        if (t < r.from || t >= r.to) continue;
+        lines.push(
+          [
+            dayKey(tx.occurredAt, h.timezone),
+            tx.type,
+            amount(tx.amountMinor),
+            tx.currency,
+            accounts.find((a) => a.id === tx.accountId)?.name ?? '',
+            categories.find((c) => c.id === tx.categoryId)?.name ?? '',
+            h.members.find((x) => x.id === tx.memberId)?.displayName ?? '',
+            tx.note,
+          ]
+            .map(cell)
+            .join(';'),
+        );
+      }
+      return json(200, '﻿' + lines.join('\r\n') + '\r\n', 'text/csv; charset=utf-8');
+    }
+    if (rest === '/export/transactions/send' && method === 'POST') {
+      // Same range rules as the download; at most 3 requests a minute (the mock has one user).
+      const q = new URLSearchParams();
+      if (isStr(body.from)) q.set('from', body.from);
+      if (isStr(body.to)) q.set('to', body.to);
+      const r = range(new URL(`http://x/?${q.toString()}`));
+      if (r instanceof Response) return r;
+      const nowMs = deps.clock().getTime();
+      botSends = botSends.filter((at) => nowMs - at < 60_000);
+      if (botSends.length >= 3) return error(429, 'rate_limited', 'Juda tez-tez');
+      botSends.push(nowMs);
+      return json(202, undefined);
+    }
+    if (rest === '/export/household.json' && method === 'GET') {
+      const no = need('household.manage');
+      if (no) return no;
+      return json(200, {
+        household: { name: h.name, baseCurrency: h.baseCurrency, timezone: h.timezone },
+        members: h.members.map(({ id, displayName, role }) => ({ id, displayName, role })),
+        accounts: deps.accounts(hid),
+        categories: deps.categories(hid),
+        transactions: deps.txs(hid),
+        budgets: st.budgets,
+        goals: st.goals,
+      });
+    }
+
+    // Telegram group
+    if (rest === '/chat' && method === 'GET') return json(200, { chat: st.chat });
+    if (rest === '/chat' && method === 'PATCH') {
+      const no = need('household.manage');
+      if (no) return no;
+      if (!st.chat) return notFound();
+      if (Object.keys(body).length === 0) return invalid('body', 'empty');
+      if (body.weeklyDigest !== undefined && typeof body.weeklyDigest !== 'boolean') return invalid('weeklyDigest');
+      if (body.monthlyReport !== undefined && typeof body.monthlyReport !== 'boolean') return invalid('monthlyReport');
+      st.chat = { ...st.chat, ...(typeof body.weeklyDigest === 'boolean' ? { weeklyDigest: body.weeklyDigest } : {}), ...(typeof body.monthlyReport === 'boolean' ? { monthlyReport: body.monthlyReport } : {}) };
+      return json(200, st.chat);
+    }
+    if (rest === '/chat' && method === 'DELETE') {
+      const no = need('household.manage');
+      if (no) return no;
+      if (!st.chat) return notFound();
+      st.chat = null;
+      return json(204, undefined);
+    }
+    return null;
+  }
+
+  // ── Seed ─────────────────────────────────────────────────────────────────
+
+  interface SeedContext {
+    household: S['HouseholdDetail'];
+    me: S['Member'];
+    sardor: S['Member'];
+    dollars: S['Account'];
+    sardorCash: S['Account'];
+    /** Day offset of the main seed's opening balances: older history goes before them. */
+    openingDaysAgo: number;
+    /** Payers of the older history: account, member, monthly income (soʻm), its day of month and category. */
+    earners: { account: S['Account']; member: S['Member']; incomeSoum: number; day: number; income: string }[];
+    insert: (tx: { type: 'expense' | 'income'; occurredAt: string; amountMinor: number; account: S['Account']; member: S['Member']; category: string; note?: string }) => void;
+    rnd: () => number;
+  }
+
+  /** Older history: incomes as they are, expenses scaled so that each payer's account ends where it started. */
+  function seedHistory(ctx: SeedContext) {
+    const tz = ctx.household.timezone;
+    const todayKey = today(tz);
+    const startOfDay = (key: string, hour: number, minute: number) => {
+      const p = parseDayKey(key)!;
+      return zonedToUtc(p.year, p.month, p.day, hour, minute, tz).toISOString();
+    };
+    const DAILY: [string, number][] = [
+      ['Bozor', 3], ['Supermarket', 3], ['Non va sut', 2], ['Kafe va restoran', 2], ['Taksi', 2], ['Yoqilgʻi', 1], ['Uy-roʻzgʻor', 1], ['Salomatlik', 1], ['Kiyim-kechak', 1], ['Bolalar', 1],
+    ];
+    const weighted = DAILY.flatMap(([name, w]) => Array<string>(w).fill(name));
+    const pick = <T,>(list: readonly T[]) => list[Math.floor(ctx.rnd() * list.length)]!;
+    const first = ctx.openingDaysAgo + 1;
+    const last = 335;
+    for (const earner of ctx.earners) {
+      const planned: { day: string; hour: number; minute: number; weight: number; category: string; note: string }[] = [];
+      let income = 0;
+      for (let d = last; d >= first; d--) {
+        const key = shiftDay(todayKey, -d);
+        const dom = Number(key.slice(8, 10));
+        const month = Number(key.slice(5, 7));
+        if (dom === earner.day) {
+          ctx.insert({ type: 'income', occurredAt: startOfDay(key, 10, 0), amountMinor: earner.incomeSoum * 100, account: earner.account, member: earner.member, category: earner.income, note: 'oylik' });
+          income += earner.incomeSoum * 100;
+        }
+        if (ctx.rnd() < 0.55) planned.push({ day: key, hour: 9 + Math.floor(ctx.rnd() * 11), minute: Math.floor(ctx.rnd() * 60), weight: 1 + Math.floor(ctx.rnd() * 6), category: pick(weighted), note: '' });
+        if (dom === 10) planned.push({ day: key, hour: 11, minute: 15, weight: month <= 3 || month >= 11 ? 6 : 3, category: 'Gaz', note: 'Hududgaz' });
+        // Seasonal: a wedding in the family in June, school things in late August.
+        if (month === 6 && dom === 14) planned.push({ day: key, hour: 16, minute: 0, weight: 40, category: 'Toʻy va marosimlar', note: 'toʻyona' });
+        if (month === 8 && dom === 25) planned.push({ day: key, hour: 12, minute: 30, weight: 18, category: 'Taʼlim', note: 'maktab anjomlari' });
+      }
+      if (planned.length === 0 || income === 0) continue;
+      const totalWeight = planned.reduce((s, p) => s + p.weight, 0);
+      let spent = 0;
+      planned.forEach((p, i) => {
+        const amount = i === planned.length - 1 ? income - spent : Math.max(100_000, Math.round((income * p.weight) / totalWeight / 100_000) * 100_000);
+        if (amount <= 0) return;
+        spent += amount;
+        ctx.insert({ type: 'expense', occurredAt: startOfDay(p.day, p.hour, p.minute), amountMinor: amount, account: earner.account, member: earner.member, category: p.category, note: p.note });
+      });
+    }
+  }
+
+  function seed(ctx: SeedContext) {
+    const h = ctx.household;
+    const hid = h.id;
+    const st = stateOf(hid);
+    seedHistory(ctx);
+
+    const month = today(h.timezone).slice(0, 7);
+    const categories = deps.categories(hid);
+    const topOf = (id: number | null) => {
+      const c = categories.find((x) => x.id === id);
+      return c ? (c.parentId ?? c.id) : null;
+    };
+    // This month's UZS spending per top-level category, heaviest first.
+    const spentBy = new Map<number, number>();
+    let overall = 0;
+    for (const tx of deps.txs(hid)) {
+      if (tx.currency !== 'UZS' || kindOf(hid, tx) !== 'expense' || dayKey(tx.occurredAt, h.timezone).slice(0, 7) !== month) continue;
+      overall += tx.amountMinor;
+      const top = topOf(tx.categoryId);
+      if (top !== null) spentBy.set(top, (spentBy.get(top) ?? 0) + tx.amountMinor);
+    }
+    const round = (v: number, up: boolean) => (up ? Math.ceil(v / 100_000) : Math.floor(v / 100_000)) * 100_000;
+    const add = (categoryId: number | null, amountMinor: number, alertPercent = 80) =>
+      st.budgets.push({ id: deps.id(), categoryId, currency: 'UZS', amountMinor: Math.max(100_000, amountMinor), alertPercent, archived: false });
+    add(null, overall > 0 ? round(overall * 1.6, true) : 600_000_000);
+    const ranked = [...spentBy].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    const [over, alert, under] = ranked;
+    if (over) add(over[0], round(over[1] * 0.8, false));
+    if (alert) add(alert[0], round((alert[1] * 100) / 86, true));
+    if (under) add(under[0], round(under[1] * 3, true));
+    else add(categories.find((c) => c.systemKey === 'fun')!.id, 50_000_000);
+
+    const target = shiftDay(today(h.timezone), 600);
+    st.goals.push({ id: deps.id(), title: 'Mashina', icon: 'car', targetMinor: 800_000, currency: ctx.dollars.currency, accountId: ctx.dollars.id, memberId: null, targetOn: target, archived: false, createdAt: deps.clock().toISOString() });
+    const pocket = Math.max(1, deps.balance(hid, ctx.sardorCash.id));
+    st.goals.push({ id: deps.id(), title: 'Futbol toʻpi', icon: 'sport', targetMinor: pocket, currency: ctx.sardorCash.currency, accountId: ctx.sardorCash.id, memberId: ctx.sardor.id, targetOn: null, archived: false, createdAt: deps.clock().toISOString() });
+
+    st.chat = { title: 'Karimovlar oilasi', weeklyDigest: true, monthlyReport: false, linkedAt: new Date(deps.clock().getTime() - 20 * 864e5).toISOString() };
+  }
+
+  return { routes, rates, seed };
+}

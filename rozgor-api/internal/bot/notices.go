@@ -25,13 +25,32 @@ var errNoticeSkip = errors.New("bot: notification no longer relevant")
 // payload that cannot be decoded is a permanent failure; errNoticeSkip means
 // there is nothing to send any more.
 func (c *Money) Notice(ctx context.Context, n notify.Notification) (reply, error) {
-	locale := n.Locale
-	m, err := c.membership(ctx, n.UserID, n.HouseholdID)
+	return c.notice(ctx, n, n.UserID, n.Locale, false)
+}
+
+// GroupNotice renders a notification for the household's linked group, as
+// actingUser (an owner of the household: planning.ActingOwner), so every
+// read stays under that owner's RLS. Only the group kinds are accepted.
+func (c *Money) GroupNotice(ctx context.Context, n notify.Notification, actingUser int64) (reply, error) {
+	if !groupKind(n.Kind) {
+		return reply{}, fmt.Errorf("bot: %s is not for a group: %w", n.Kind, notify.ErrPermanent)
+	}
+	return c.notice(ctx, n, actingUser, defaultLocale, true)
+}
+
+func (c *Money) notice(ctx context.Context, n notify.Notification, userID int64, locale string, group bool) (reply, error) {
+	m, err := c.membership(ctx, userID, n.HouseholdID)
 	if errors.Is(err, access.ErrNotFound) {
 		return reply{}, errNoticeSkip
 	}
 	if err != nil {
 		return reply{}, err
+	}
+	if isPlanningKind(n.Kind) {
+		return c.planningNotice(ctx, n, userID, m, locale, group)
+	}
+	if group {
+		return reply{}, fmt.Errorf("bot: %s is not for a group: %w", n.Kind, notify.ErrPermanent)
 	}
 	if isUtilityKind(n.Kind) {
 		return c.utilityNotice(ctx, n, m, locale)

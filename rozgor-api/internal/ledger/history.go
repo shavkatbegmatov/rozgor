@@ -34,10 +34,17 @@ type Filter struct {
 	AwaitingMe bool  // only transactions pending the caller's confirmation
 	// RejectedMine: only transactions the caller recorded whose confirmation was rejected.
 	RejectedMine bool
-	RelatedID    int64  // transactions linked to this one (a transfer's fee)
-	Q            string // substring of the note, case-insensitive
-	Limit        int    // 0: DefaultPageSize
-	Cursor       string // NextCursor of the previous page
+	RelatedID    int64 // transactions linked to this one (a transfer's fee)
+	// UtilityServiceID: payments of a utility service; RecurringRuleID: the
+	// transactions recorded for a recurring rule.
+	UtilityServiceID int64
+	RecurringRuleID  int64
+	// UtilityPeriod (internal; not an API parameter): payments for the bill
+	// of that month (its first day), whatever day they were paid on.
+	UtilityPeriod *time.Time
+	Q             string // substring of the note, case-insensitive
+	Limit         int    // 0: DefaultPageSize
+	Cursor        string // NextCursor of the previous page
 }
 
 // Page is one page of history; NextCursor is nil on the last page.
@@ -102,6 +109,11 @@ func (s *Service) ListTransactions(ctx context.Context, userID, householdID int6
 	}
 	p.AccountID, p.CategoryID, p.MemberID, p.DebtID = opt(f.AccountID), opt(f.CategoryID), opt(f.MemberID), opt(f.DebtID)
 	p.RelatedID = opt(f.RelatedID)
+	p.UtilityServiceID, p.RecurringRuleID = opt(f.UtilityServiceID), opt(f.RecurringRuleID)
+	if f.UtilityPeriod != nil {
+		pp := PeriodOf(*f.UtilityPeriod)
+		p.UtilityPeriod = &pp
+	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		if httpx.HasControl(q) {
 			fields.Set("q", httpx.ReasonInvalid)

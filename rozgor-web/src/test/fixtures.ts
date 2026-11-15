@@ -27,6 +27,9 @@ export function makeTx(partial: Partial<Transaction> & Pick<Transaction, 'type'>
     purpose: null,
     confirmStatus: 'none',
     confirmMemberId: null,
+    utilityServiceId: null,
+    utilityPeriod: null,
+    recurringRuleId: null,
     ...partial,
   };
 }

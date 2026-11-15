@@ -37,6 +37,8 @@ type Services struct {
 	Invites InviteService
 	Ledger  Ledger
 	Data    Data
+	// Utilities (3-bosqich, optional): utility services and recurring rules.
+	Utilities Utilities
 }
 
 // Bot is the Telegram I/O layer.
@@ -72,6 +74,10 @@ func New(cfg Config, svc Services, log *slog.Logger) (*Bot, error) {
 		b.money = &Money{
 			Data: svc.Data, Ledger: svc.Ledger, AppURL: cfg.PublicBaseURL,
 			Limit: NewLimiter(entryPerMinute, entryBurst, maxLimitedUsers),
+		}
+		if svc.Utilities != nil {
+			b.money.Utilities = svc.Utilities
+			b.money.Dialogs = NewDialogs(nil)
 		}
 	}
 	opts := []tgbot.Option{
@@ -158,6 +164,14 @@ func (b *Bot) setup(ctx context.Context) {
 			models.BotCommand{Command: "bugun", Description: T(defaultLocale, msgCommandToday)},
 			models.BotCommand{Command: "oy", Description: T(defaultLocale, msgCommandMonth)},
 			models.BotCommand{Command: "qarz", Description: T(defaultLocale, msgCommandDebts)},
+		)
+		if b.money.Utilities != nil {
+			commands = append(commands,
+				models.BotCommand{Command: "kommunal", Description: T(defaultLocale, msgCommandUtilities)},
+				models.BotCommand{Command: "tolovlar", Description: T(defaultLocale, msgCommandPayments)},
+			)
+		}
+		commands = append(commands,
 			models.BotCommand{Command: "xonadon", Description: T(defaultLocale, msgCommandHousehold)},
 			models.BotCommand{Command: "yordam", Description: T(defaultLocale, msgCommandHelp)},
 		)
@@ -271,12 +285,21 @@ func incoming(m *models.Message) Incoming {
 	if m.From != nil {
 		in.From = telegramUser(m.From)
 	}
+	if n := len(m.Photo); n > 0 {
+		in.PhotoID = m.Photo[n-1].FileID // the sizes come smallest first
+	}
+	if r := m.ReplyToMessage; r != nil && r.From != nil && r.From.IsBot {
+		in.ReplyText = r.Text
+	}
 	return in
 }
 
 func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
 	locale := localeFor(m.From.LanguageCode)
 	payload, isStart := parseStart(m.Text)
+	if isStart && b.money != nil {
+		b.money.Dialogs.Clear(m.From.ID) // a command closes an open question
+	}
 	var rep reply
 	switch {
 	case isStart && strings.HasPrefix(payload, loginPayloadPrefix):

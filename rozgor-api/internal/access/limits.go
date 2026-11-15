@@ -9,7 +9,7 @@ import (
 
 // Limit is one per-household limit of the contract ("Chegaralar").
 type Limit struct {
-	Kind  string // accounts | categories | members | invites | debts | counterparties
+	Kind  string // accounts | categories | members | invites | debts | counterparties | properties | utility_services | recurring_rules
 	Max   int64
 	class int32  // advisory lock class
 	count string // counts the household's rows ($1 = household id)
@@ -30,21 +30,42 @@ var (
 	LimitDebts = Limit{"debts", 300, lockClassDebts, `SELECT count(*) FROM debts
 		WHERE household_id = $1 AND kind = 'external' AND closed_at IS NULL`}
 	LimitCounterparties = Limit{"counterparties", 300, lockClassCounterparties, `SELECT count(*) FROM counterparties WHERE household_id = $1`}
+	// 3-bosqich. Archived rows count, as for accounts and categories: there is
+	// no delete, and an archived row can be restored.
+	LimitProperties      = Limit{"properties", 20, lockClassProperties, `SELECT count(*) FROM properties WHERE household_id = $1`}
+	LimitUtilityServices = Limit{"utility_services", 100, lockClassUtilityServices, `SELECT count(*) FROM utility_services WHERE household_id = $1`}
+	LimitRecurringRules  = Limit{"recurring_rules", 100, lockClassRecurringRules, `SELECT count(*) FROM recurring_rules WHERE household_id = $1`}
 )
 
 // Advisory lock classes (the first key of pg_advisory_xact_lock(int, int)).
 // The second key is the household or account id folded into 31 bits; a
 // collision only makes two unrelated writers wait for each other.
 const (
-	lockClassAccounts       int32 = 0x525a0001
-	lockClassCategories     int32 = 0x525a0002
-	lockClassMembers        int32 = 0x525a0003
-	lockClassInvites        int32 = 0x525a0004
-	lockClassDebts          int32 = 0x525a0005
-	lockClassCounterparties int32 = 0x525a0006
+	lockClassAccounts        int32 = 0x525a0001
+	lockClassCategories      int32 = 0x525a0002
+	lockClassMembers         int32 = 0x525a0003
+	lockClassInvites         int32 = 0x525a0004
+	lockClassDebts           int32 = 0x525a0005
+	lockClassCounterparties  int32 = 0x525a0006
+	lockClassProperties      int32 = 0x525a0007
+	lockClassUtilityServices int32 = 0x525a0008
+	lockClassRecurringRules  int32 = 0x525a0009
 	// LockClassAccountBalance serialises writes that change or depend on an
 	// account's balance (ledger package).
 	LockClassAccountBalance int32 = 0x525a0010
+	// LockClassMeterReadings serialises writes of one service's meter
+	// readings (create, update, delete), so the ordering checks against the
+	// neighbouring readings see each other's result.
+	LockClassMeterReadings int32 = 0x525a0011
+	// LockClassRecurringRule serialises the writes that move one recurring
+	// rule's due date (a payment, a skip, a deleted payment, an edit). A row
+	// lock would need the rule's UPDATE policy, which a proxy (who may pay and
+	// skip) does not have.
+	LockClassRecurringRule int32 = 0x525a0012
+	// LockClassUtilityBill serialises "record this bill once" payments of one
+	// utility service, so two members answering the same reminder cannot both
+	// record it.
+	LockClassUtilityBill int32 = 0x525a0013
 )
 
 // LimitError is the concrete ErrLimitReached.

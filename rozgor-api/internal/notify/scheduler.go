@@ -301,7 +301,12 @@ func truncate(s string, n int) string {
 // who is still an active member of the household (not archived) with a role
 // that can read the ledger. Beyond that, a confirmation request whose
 // transaction is no longer pending for them (decided, edited again, deleted)
-// or a reminder of a debt that was settled or closed meanwhile is dropped.
+// or a reminder of a debt that was settled or closed meanwhile is dropped;
+// so is a bill reminder once the bill is paid, a reading reminder once the
+// reading exists, a rule reminder once the rule moved on, was paused or
+// archived, and an anomaly notice or a photo whose reading was deleted.
+// Kinds unknown here are sent as they are (the Notifier decides; the bot
+// answers an unknown kind with ErrPermanent, so it is tried once only).
 func stillCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsRow) (bool, error) {
 	uid := r.UserID
 	role, err := tx.RecipientRole(ctx, db.RecipientRoleParams{HouseholdID: r.HouseholdID, UserID: &uid})
@@ -313,6 +318,22 @@ func stillCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsR
 	}
 	if !(access.Membership{Role: role}).Can(access.ReadLedger) {
 		return false, nil
+	}
+	// A reminder goes to someone who can act on it (the role may have
+	// changed since it was queued): bills and readings to owners and adults,
+	// a rule's due date to a member who may pay or skip it.
+	switch r.Kind {
+	case KindUtilityBill, KindUtilityReading:
+		if !(access.Membership{Role: role}).Can(access.ManageLedger) {
+			return false, nil
+		}
+	case KindRecurringDue:
+		if !(access.Membership{Role: role}).Can(access.WriteTransactions) {
+			return false, nil
+		}
+	}
+	if current, handled, err := utilityCurrent(ctx, tx, r); handled || err != nil {
+		return current, err
 	}
 	var p struct {
 		TransactionID int64 `json:"transactionId"`
@@ -412,7 +433,8 @@ func location(tz string) *time.Location {
 }
 
 // EnqueueReminders enqueues the reminders due now for every open external
-// debt with a due date or a payment plan and a non-zero balance. Repeated
+// debt with a due date or a payment plan and a non-zero balance, and (from
+// 3-bosqich) for utility services and recurring rules. Repeated
 // runs are no-ops thanks to the dedupe keys. It returns how many rows were
 // inserted.
 func (s *Scheduler) EnqueueReminders(ctx context.Context) (int, error) {
@@ -440,7 +462,9 @@ func (s *Scheduler) EnqueueReminders(ctx context.Context) (int, error) {
 				}
 			}
 		}
-		return nil
+		n, err := enqueueUtilityReminders(ctx, tx, now, lookback)
+		inserted += n
+		return err
 	})
 	return inserted, err
 }

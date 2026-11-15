@@ -26,7 +26,7 @@ import { Sheet } from '../../ui/Sheet';
 import { useCurrentHousehold } from '../households/current';
 import { defaultAccountId } from '../transactions/accountMemory';
 import { debtPartyName, useLookups, type Lookups } from '../transactions/lookups';
-import { CategoryPicker, CheckRow, DayPicker, FieldError } from '../transactions/TransactionFormScreen';
+import { CategoryPicker, CheckRow, DayPicker, FieldError } from '../transactions/formParts';
 import { TransactionRow } from '../transactions/TransactionRow';
 import { PlanFields } from './DebtFormScreen';
 import {

@@ -2,25 +2,24 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, ChevronRight, CircleX, Hourglass, Info, Trash } from 'lucide-react';
-import { useConfirmTransaction } from '../../api/debts';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, CircleX, Hourglass, Info, Trash } from 'lucide-react';
 import { ApiError } from '../../api/errors';
 import { isTransactionDeleted, useCreateTransaction, useDeleteTransaction, useRelatedTransactions, useTransaction, useUpdateTransaction } from '../../api/ledger';
-import type { Category, CategoryKind, InternalDebtMode, Member, Transaction } from '../../api/types';
+import { useProperties, useUtilityServices } from '../../api/utilities';
+import type { InternalDebtMode, Member, Property, Transaction, UtilityService } from '../../api/types';
 import { ScreenHeader, StickyActions } from '../../app/layout';
 import { iconButton, useGoBack } from '../../app/navigation';
 import type { MessageKey } from '../../i18n';
 import { useT } from '../../i18n/context';
-import { formatDay } from '../../lib/dateLabels';
-import { dayKey, shiftDay } from '../../lib/dates';
+import { monthName } from '../../lib/dateLabels';
+import { dayKey, monthKey, parseMonthKey, shiftMonth } from '../../lib/dates';
 import { minorToInput } from '../../lib/amount';
 import { archivedKey, errorKey, isFeeCurrency, isOutOfRange } from '../../lib/errorMessage';
 import { formatMoney } from '../../lib/money';
 import { uuid } from '../../lib/uuid';
 import { useShell } from '../../shell/ShellContext';
 import { Button } from '../../ui/Button';
-import { IconBadge } from '../../ui/CategoryIcon';
-import { AmountInput, ChipGroup, Segmented } from '../../ui/controls';
+import { AmountInput, ChipGroup, Segmented, SelectField } from '../../ui/controls';
 import { ErrorState, LoadingState } from '../../ui/ErrorState';
 import { Field } from '../../ui/Field';
 import { ConfirmDialog } from '../../ui/Sheet';
@@ -37,6 +36,9 @@ import {
   categoryKindFor,
   currencyMoved,
   effectiveChoice,
+  currentPeriod,
+  effectivePeriod,
+  effectiveServiceId,
   expenseLoanOffered,
   hasNoAccount,
   isBalanceEntry,
@@ -47,8 +49,10 @@ import {
   loanOffered,
   loanOutcome,
   meaningChanges,
+  mismatchedService,
   needsToAmount,
   purposeOffered,
+  serviceOptions,
   stateFromTransactionWithMeaning,
   toCurrencyMoved,
   validateTxForm,
@@ -60,9 +64,12 @@ import {
   type TransferChoice,
   type TxFormState,
 } from './form';
-import { debtPartyName, transactionTitle, useLookups, type Lookups } from './lookups';
+import { debtPartyName, useLookups, type Lookups } from './lookups';
+import { ConfirmActions } from './ConfirmActions';
+import { CategoryPicker, CheckRow, DayPicker, FieldError, Notice } from './formParts';
 import { defaultAccountId, rememberAccount } from './accountMemory';
 import { internalWording } from '../debts/wording';
+import { activeServices, servicePayState } from '../utilities/due';
 
 // ── Error texts ────────────────────────────────────────────────────────────
 
@@ -114,8 +121,12 @@ export function NewTransactionScreen() {
   const [params] = useSearchParams();
   const current = useCurrentHousehold();
   const lookups = useLookups();
+  const services = useUtilityServices(current.household.id, current.can('ledger.read'));
   const rawType = params.get('type');
   const type: EntryType = isEntryType(rawType) ? rawType : 'expense';
+  // `service`: "Toʻlov yozish" on a utility service — an expense in its category, linked to it.
+  const rawService = params.get('service');
+  const serviceParam = type === 'expense' && rawService && /^\d+$/.test(rawService) ? Number(rawService) : null;
 
   if (!current.can('tx.write')) {
     return (
@@ -126,7 +137,12 @@ export function NewTransactionScreen() {
     );
   }
   if (lookups.error) return <ErrorState error={lookups.error} />;
-  if (lookups.isPending) return <LoadingState />;
+  if (lookups.isPending || (serviceParam !== null && services.isPending)) return <LoadingState />;
+  const linkedService = serviceParam !== null ? services.data?.find((s) => s.id === serviceParam && !s.archived) : undefined;
+  const serviceCategory = linkedService ? lookups.category(linkedService.categoryId) : undefined;
+  // Opened from a service that is due: the bill is for the month of its billing date.
+  const due = linkedService ? servicePayState(linkedService, dayKey(new Date(), current.timezone)) : null;
+  const duePeriod = due && due.dueOn && (due.state === 'overdue' || due.state === 'today' || due.state === 'soon') ? due.dueOn.slice(0, 7) : null;
 
   // The form reads `initial` only when it mounts, so a background refetch never resets what the user typed.
   const hid = current.household.id;
@@ -150,7 +166,7 @@ export function NewTransactionScreen() {
     type,
     amount: '',
     toAmount: '',
-    categoryId: null,
+    categoryId: serviceCategory && !serviceCategory.archived && serviceCategory.kind === 'expense' ? serviceCategory.id : null,
     accountId,
     toAccountId,
     day: dayKey(new Date(), current.timezone),
@@ -159,6 +175,8 @@ export function NewTransactionScreen() {
     purpose: loan,
     fee: '',
     expenseLoan: false,
+    utilityServiceId: linkedService?.id ?? null,
+    utilityPeriod: duePeriod,
   };
   return <TransactionForm original={null} initial={initial} lookups={lookups} />;
 }
@@ -242,6 +260,8 @@ function TransactionForm({
   // key, so the server returns the saved transaction instead of a duplicate; any change gets a new key.
   const clientIds = useRef(new Map<string, string>());
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // A category change that no longer suits the linked service: drop the link? (kept unless confirmed)
+  const [unlinkAsk, setUnlinkAsk] = useState<UtilityService | null>(null);
   const create = useCreateTransaction(hid);
   const update = useUpdateTransaction(hid, original?.id ?? 0);
   const remove = useDeleteTransaction(hid);
@@ -253,8 +273,12 @@ function TransactionForm({
   const readOnly = !canEditTransaction(household.myRole, original?.type ?? state.type);
   const balanceEntry = isBalanceEntry(state.type);
   const debtMovement = isDebtMovement(state.type);
+  const utilityServices = useUtilityServices(hid, current.can('ledger.read'));
+  const properties = useProperties(hid, current.can('ledger.read'));
+  const linkable = linkableServices(utilityServices.data, properties.data, original?.utilityServiceId ?? null);
 
   const ctx: TxContext = {
+    services: linkable,
     accounts: lookups.accounts,
     categories: lookups.categories,
     // A debt_charge has no account: its amount is in the debt's (the transaction's) currency.
@@ -284,6 +308,8 @@ function TransactionForm({
       purpose: null,
       fee: '',
       expenseLoan: false,
+      utilityServiceId: null,
+      utilityPeriod: null,
     });
   };
 
@@ -416,9 +442,23 @@ function TransactionForm({
               onChange={(categoryId) => {
                 haptic('selection');
                 set({ categoryId });
+                setUnlinkAsk(mismatchedService({ ...state, categoryId }, ctx));
               }}
               error={err('category')}
             />
+          ) : null}
+
+          {serviceOptions(state, ctx).length > 0 ? (
+            <ServicePicker
+              services={serviceOptions(state, ctx)}
+              properties={properties.data ?? []}
+              value={effectiveServiceId(state, ctx)}
+              onChange={(utilityServiceId) => set({ utilityServiceId })}
+            />
+          ) : null}
+
+          {effectiveServiceId(state, ctx) !== null ? (
+            <PeriodPicker value={effectivePeriod(state, ctx)} current={currentPeriod(ctx)} onChange={(utilityPeriod) => set({ utilityPeriod })} />
           ) : null}
 
           {hasNoAccount(state.type) ? null : balanceEntry ? (
@@ -544,6 +584,19 @@ function TransactionForm({
         ) : null}
       </form>
 
+      <ConfirmDialog
+        open={unlinkAsk !== null}
+        title={t('tx.serviceUnlinkTitle', { name: unlinkAsk?.name ?? '' })}
+        body={t('tx.serviceUnlinkBody', { name: unlinkAsk?.name ?? '' })}
+        confirmLabel={t('tx.serviceUnlink')}
+        cancelLabel={t('tx.serviceKeep')}
+        onCancel={() => setUnlinkAsk(null)}
+        onConfirm={() => {
+          set({ utilityServiceId: null, utilityPeriod: null });
+          setUnlinkAsk(null);
+        }}
+      />
+
       {original ? (
         <ConfirmDialog
           open={confirmDelete}
@@ -566,19 +619,6 @@ function TransactionForm({
         />
       ) : null}
     </>
-  );
-}
-
-/** A labelled checkbox row (≥ 44 px), used for "bu qarz". */
-export function CheckRow({ checked, onChange, label, hint }: { checked: boolean; onChange: (checked: boolean) => void; label: string; hint?: string }) {
-  return (
-    <label className="flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[var(--accent)]" />
-      <span className="flex flex-col gap-0.5">
-        <span className="text-[15px] font-medium">{label}</span>
-        {hint ? <span className="text-[13px] text-ink-muted">{hint}</span> : null}
-      </span>
-    </label>
   );
 }
 
@@ -759,182 +799,60 @@ function TransactionContext({ tx, lookups, fee }: { tx: Transaction; lookups: Lo
   return <div className="mb-4 flex flex-col gap-2">{lines.map((l) => <div key={l.key}>{l.node}</div>)}</div>;
 }
 
-export function Notice({ icon, tone = 'muted', children }: { icon: ReactNode; tone?: 'muted' | 'danger'; children: ReactNode }) {
-  return (
-    <p className={`flex gap-2 rounded-xl bg-surface px-4 py-3 text-[14px] ${tone === 'danger' ? 'text-danger' : 'text-ink-muted'}`}>
-      <span className="mt-0.5 shrink-0">{icon}</span>
-      <span>{children}</span>
-    </p>
-  );
+/** Active services (their property active too), plus the one this expense is already linked to. */
+function linkableServices(services: readonly UtilityService[] | undefined, properties: readonly Property[] | undefined, keep: number | null): UtilityService[] | undefined {
+  if (!services || !properties) return undefined;
+  const active = activeServices(services, properties);
+  const kept = keep !== null && !active.some((s) => s.id === keep) ? services.filter((s) => s.id === keep) : [];
+  return [...active, ...kept];
 }
 
-/** Tasdiqlash / Rad etish for a transaction that waits for me. Rejecting asks first. */
-export function ConfirmActions({ tx, compact, onDecidedElsewhere }: { tx: Transaction; compact?: boolean; onDecidedElsewhere?: () => void }) {
-  const { t } = useT();
-  const { haptic } = useShell();
-  const { household } = useCurrentHousehold();
-  const lookups = useLookups();
-  const confirm = useConfirmTransaction(household.id);
-  const [asking, setAsking] = useState(false);
-  const title = transactionLabel(tx, lookups, t);
-  const decide = (accept: boolean) =>
-    void confirm.mutateAsync({ id: tx.id, accept }).then(
-      () => {
-        haptic(accept ? 'success' : 'warning');
-        setAsking(false);
-      },
-      (error: unknown) => {
-        haptic('error');
-        // Already decided (409): the hook refetches, so these buttons go away with the stale state;
-        // the parent keeps saying why.
-        if (error instanceof ApiError && error.code === 'conflict') {
-          setAsking(false);
-          onDecidedElsewhere?.();
-        }
-      },
-    );
-  const conflict = confirm.error instanceof ApiError && confirm.error.code === 'conflict';
-  // A parent that explains a 409 itself (it outlives these buttons) gets no second copy here.
-  const failure = !confirm.error || (conflict && onDecidedElsewhere) ? null : t(conflict ? 'confirm.err.decided' : errorKey(confirm.error));
-  return (
-    <div className={compact ? 'flex flex-col gap-2' : 'flex flex-col gap-2 rounded-xl bg-surface px-4 py-3'}>
-      {!compact ? <p className="text-[14px] text-ink-muted">{t('confirm.awaitingYou')}</p> : null}
-      <div className="flex gap-2">
-        <Button className="flex-1" loading={confirm.isPending && confirm.variables?.accept === true} disabled={confirm.isPending} onClick={() => decide(true)} aria-label={t('confirm.acceptLabel', { title })}>
-          {t('confirm.accept')}
-        </Button>
-        <Button variant="danger" className="flex-1" disabled={confirm.isPending} onClick={() => setAsking(true)} aria-label={t('confirm.rejectLabel', { title })}>
-          {t('confirm.reject')}
-        </Button>
-      </div>
-      {failure && !asking ? (
-        <p role="alert" className="text-[13px] text-danger">
-          {failure}
-        </p>
-      ) : null}
-      <ConfirmDialog
-        open={asking}
-        title={t('confirm.rejectTitle')}
-        body={t('confirm.rejectBody', { name: lookups.member(tx.createdBy)?.displayName ?? '…' })}
-        confirmLabel={t('confirm.reject')}
-        loading={confirm.isPending}
-        error={asking ? failure : null}
-        onCancel={() => setAsking(false)}
-        onConfirm={() => decide(false)}
-      />
-    </div>
-  );
-}
-
-/** Short label of a transaction for button names: its title and amount. */
-function transactionLabel(tx: Transaction, lookups: Lookups, t: ReturnType<typeof useT>['t']): string {
-  return `${transactionTitle(tx, lookups, t)}, ${formatMoney(tx.amountMinor, tx.currency)}`;
-}
-
-export function FieldError({ text }: { text: string | null }) {
-  return text ? (
-    <p role="alert" className="px-1 text-[13px] text-danger">
-      {text}
-    </p>
-  ) : null;
-}
-
-/** Icon grid of top-level categories; a chip row for subcategories of the chosen one. */
-export function CategoryPicker({
-  kind,
-  categories,
+/** "Qaysi xizmat uchun?" for an expense whose category a utility service is paid from. */
+function ServicePicker({
+  services,
+  properties,
   value,
   onChange,
-  error,
 }: {
-  kind: CategoryKind;
-  categories: readonly Category[];
+  services: readonly UtilityService[];
+  properties: readonly Property[];
   value: number | null;
-  onChange: (id: number) => void;
-  error: string | null;
+  onChange: (id: number | null) => void;
 }) {
   const { t } = useT();
-  const active = categories.filter((c) => c.kind === kind && (!c.archived || c.id === value));
-  const top = active.filter((c) => c.parentId === null);
-  const selected = active.find((c) => c.id === value);
-  const selectedTop = selected ? (selected.parentId === null ? selected : active.find((c) => c.id === selected.parentId)) : undefined;
-  const children = selectedTop ? active.filter((c) => c.parentId === selectedTop.id) : [];
-
+  const propertyName = (id: number) => properties.find((p) => p.id === id)?.name;
   return (
-    <div className="flex flex-col gap-2">
-      <div role="radiogroup" aria-label={t('tx.category')} className="grid grid-cols-4 gap-1.5">
-        {top.map((c) => {
-          const checked = selectedTop?.id === c.id;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              role="radio"
-              aria-checked={checked}
-              onClick={() => onChange(c.id)}
-              className={
-                'flex min-h-[76px] flex-col items-center justify-start gap-1 rounded-xl border px-1 pt-2 pb-1.5 text-center transition-colors ' +
-                (checked ? 'border-accent bg-accent-soft' : 'border-transparent bg-surface')
-              }
-            >
-              <IconBadge icon={c.icon} size={36} tone={checked ? 'accent' : 'muted'} />
-              <span className="line-clamp-2 text-[12px] leading-tight">{c.name}</span>
-            </button>
-          );
-        })}
-      </div>
-      {top.length === 0 ? <p className="px-1 text-[14px] text-ink-muted">{t('tx.noCategories')}</p> : null}
-      {selectedTop && children.length > 0 ? (
-        <ChipGroup
-          label={t('tx.subcategory')}
-          value={value}
-          onChange={onChange}
-          options={[
-            { value: selectedTop.id, label: t('tx.subcategoryAll') },
-            ...children.map((c) => ({ value: c.id, label: c.name })),
-          ]}
-        />
-      ) : null}
-      <FieldError text={error} />
-    </div>
+    <ChipGroup
+      label={t('tx.service')}
+      value={value ?? 0}
+      onChange={(id) => onChange(id === 0 ? null : id)}
+      options={[{ value: 0, label: t('tx.serviceNone') }, ...services.map((s) => ({ value: s.id, label: s.name, hint: propertyName(s.propertyId) }))]}
+    />
   );
 }
 
-/** Bugun / Kecha / any earlier day (native date picker; the future is not allowed). */
-export function DayPicker({ value, onChange, today, error }: { value: string; onChange: (day: string) => void; today: string; error: string | null }) {
+/** "Qaysi oy uchun": the bill's month, from a year back to two months ahead (and the current value). */
+function PeriodPicker({ value, current, onChange }: { value: string; current: string; onChange: (period: string) => void }) {
   const { t } = useT();
-  const yesterday = shiftDay(today, -1);
-  const other = value !== today && value !== yesterday;
-  const chip = (checked: boolean) =>
-    'relative inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 text-[15px] ' +
-    (checked ? 'border-accent bg-accent-soft font-medium' : 'border-line bg-surface');
+  const now = parseMonthKey(current)!;
+  const months = Array.from({ length: 15 }, (_, i) => monthKey(shiftMonth(now, 2 - i)));
+  if (!months.includes(value)) months.unshift(value);
+  const label = (key: string) => {
+    const ym = parseMonthKey(key);
+    return ym ? t('date.monthYear', { month: capitalize(monthName(t, ym.month)), year: ym.year }) : key;
+  };
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="px-1 text-[14px] font-medium text-ink-muted">{t('tx.date')}</span>
-      <div className="flex flex-wrap gap-2" role="group" aria-label={t('tx.date')}>
-        <button type="button" aria-pressed={value === today} className={chip(value === today)} onClick={() => onChange(today)}>
-          {t('date.today')}
-        </button>
-        <button type="button" aria-pressed={value === yesterday} className={chip(value === yesterday)} onClick={() => onChange(yesterday)}>
-          {t('date.yesterday')}
-        </button>
-        <label className={chip(other)}>
-          <CalendarDays size={18} aria-hidden="true" />
-          <span>{other ? formatDay(t, value, today) : t('tx.pickDate')}</span>
-          <input
-            type="date"
-            aria-label={t('tx.pickDate')}
-            max={today}
-            value={value}
-            onChange={(e) => e.target.value && onChange(e.target.value)}
-            className="absolute inset-0 cursor-pointer opacity-0"
-          />
-        </label>
-      </div>
-      <FieldError text={error} />
-    </div>
+    <SelectField label={t('tx.servicePeriod')} value={value} onChange={(e) => onChange(e.target.value)}>
+      {months.map((m) => (
+        <option key={m} value={m}>
+          {label(m)}
+        </option>
+      ))}
+    </SelectField>
   );
 }
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function MemberPicker({ members, value, onChange }: { members: readonly Member[]; value: number | null; onChange: (id: number) => void }) {
   const { t } = useT();

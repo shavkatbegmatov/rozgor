@@ -73,6 +73,7 @@ func sentTo(calls []string, chat int64) []string {
 type notifyFx struct {
 	*dbFx
 	api      *tgAPI
+	apiURL   string
 	bot      *Bot
 	sched    *notify.Scheduler
 	now      time.Time
@@ -94,6 +95,7 @@ func newNotifyFx(t *testing.T, now string) *notifyFx {
 	nf.dbFx = newDBFx(t, clock)
 	srv := httptest.NewServer(http.HandlerFunc(nf.api.handler))
 	t.Cleanup(srv.Close)
+	nf.apiURL = srv.URL
 	nf.bot, err = New(Config{Token: "1:x", Mode: config.TelegramWebhook, WebhookSecret: "s", PublicBaseURL: "https://r.example", APIServerURL: srv.URL},
 		Services{Ledger: nf.svc, Data: &DBData{Store: nf.st}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {

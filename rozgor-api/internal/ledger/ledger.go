@@ -176,6 +176,14 @@ type Transaction struct {
 	Purpose         *string   `json:"purpose"`
 	ConfirmStatus   string    `json:"confirmStatus"`
 	ConfirmMemberID *int64    `json:"confirmMemberId"`
+	// 3-bosqich: the utility service a payment is linked to, and the
+	// recurring rule (with the due date it was recorded for).
+	UtilityServiceID *int64 `json:"utilityServiceId"`
+	// UtilityPeriod is the month (YYYY-MM) the linked payment is for; nil
+	// exactly when UtilityServiceID is.
+	UtilityPeriod   *string    `json:"utilityPeriod"`
+	RecurringRuleID *int64     `json:"recurringRuleId"`
+	RecurringDueOn  *time.Time `json:"-"` // civil date; not part of the API contract
 }
 
 // Account returns the account id, 0 for a debt_charge or debt_opening (which have none).
@@ -219,6 +227,8 @@ func transactionFrom(t db.Transaction) Transaction {
 		CreatedAt: t.CreatedAt.UTC(), UpdatedAt: t.UpdatedAt.UTC(),
 		DebtID: t.DebtID, DebtDeltaMinor: t.DebtDeltaMinor, RelatedID: t.RelatedID, Purpose: t.Purpose,
 		ConfirmStatus: t.ConfirmStatus, ConfirmMemberID: t.ConfirmMemberID,
+		UtilityServiceID: t.UtilityServiceID, UtilityPeriod: periodString(t.UtilityPeriod),
+		RecurringRuleID: t.RecurringRuleID, RecurringDueOn: t.RecurringDueOn,
 	}
 }
 
@@ -275,6 +285,11 @@ func CleanText(s string, max int) (clean, reason string) {
 
 // cleanNote trims a note; newlines and tabs are allowed, other controls are not.
 func cleanNote(s string) (string, string) { return cleanMultiline(s, MaxNoteRunes) }
+
+// CleanNote trims a multi-line note of at most max characters (newlines and
+// tabs allowed, other controls not); reason is "" when valid. The utility
+// package uses it for its notes.
+func CleanNote(s string, max int) (clean, reason string) { return cleanMultiline(s, max) }
 
 // cleanMultiline is cleanNote with another length limit.
 func cleanMultiline(s string, max int) (string, string) {

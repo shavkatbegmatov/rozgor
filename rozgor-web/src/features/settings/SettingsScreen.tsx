@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { Check, ChevronRight, House, LogOut, Plus, Tags } from 'lucide-react';
+import { CalendarClock, Check, ChevronRight, House, LogOut, Plus, Repeat, Tags } from 'lucide-react';
 import { useConfig, useLogout, useUpdateMe } from '../../api/queries';
 import type { Locale, User } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
@@ -174,6 +174,20 @@ function HouseholdSection() {
           <Row>
             <Tags size={20} className="text-ink-muted" aria-hidden="true" />
             <span className="flex-1">{t('categories.title')}</span>
+            <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+          </Row>
+        </Link>
+        <Link to="/utilities" className={rowLink}>
+          <Row>
+            <CalendarClock size={20} className="text-ink-muted" aria-hidden="true" />
+            <span className="flex-1">{t('settings.utilities')}</span>
+            <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+          </Row>
+        </Link>
+        <Link to="/recurring" className={rowLink}>
+          <Row>
+            <Repeat size={20} className="text-ink-muted" aria-hidden="true" />
+            <span className="flex-1">{t('settings.recurring')}</span>
             <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
           </Row>
         </Link>

@@ -48,6 +48,30 @@ type NewTransaction struct {
 	Note          string
 	ClientID      string // optional UUID; a repeated key returns the existing transaction
 	Source        string // SourceApp (default) or SourceBot
+	// UtilityServiceID links an expense to a utility service (3-bosqich).
+	// Zero: no link, unless the recurring rule paid has a service (then that one).
+	UtilityServiceID int64
+	// RecurringRuleID records the payment of a recurring rule's current due
+	// date (expense or income, the rule's kind); the rule moves on to the next
+	// period in the same database transaction. When that due date already has
+	// a payment, it is returned (created false) and nothing is written.
+	RecurringRuleID int64
+	// RecurringDueOn (optional): the due date the user is paying, as shown in
+	// a reminder or on screen. When the rule has already moved past it, the
+	// payment recorded for it is returned, or ErrConflict when there is none
+	// (the date was skipped or the rule was edited).
+	RecurringDueOn *time.Time
+	// UtilityPeriod (with UtilityServiceID only): the month whose bill this
+	// pays (any day of it; stored as the first). Default: the month of the
+	// due date paid when the service comes from a recurring rule, else the
+	// month of OccurredAt in the household's time zone.
+	UtilityPeriod *time.Time
+	// UtilityOnce (the bot's bill answer): record only when the service has
+	// no payment for that month yet. Otherwise nothing is written and the
+	// error is ErrAlreadyPaid with that payment returned. The check runs under
+	// a per-service lock, so of two members answering the same reminder only
+	// one records it. A deliberate extra payment simply leaves it unset.
+	UtilityOnce bool
 }
 
 // TransactionPatch changes fields of an existing transaction; nil = unchanged.
@@ -75,13 +99,21 @@ type TransactionPatch struct {
 	DebtID        *int64
 	InternalDebt  httpx.Optional[string]
 	Purpose       httpx.Optional[string]
+	// UtilityServiceID (expenses only) links the payment to a service, or with
+	// null removes the link (and the period). A new link without
+	// UtilityPeriod is for the month of the transaction's date.
+	UtilityServiceID httpx.Optional[int64]
+	// UtilityPeriod: the month the linked payment is for (not_allowed on a
+	// transaction that is not, or will not be, linked to a service).
+	UtilityPeriod *time.Time
 }
 
 // Empty reports whether the patch changes nothing.
 func (p TransactionPatch) Empty() bool {
 	return p.AmountMinor == nil && p.AccountID == nil && p.CategoryID == nil && p.ToAccountID == nil &&
 		p.ToAmountMinor == nil && p.OccurredAt == nil && p.MemberID == nil && p.Note == nil &&
-		p.DebtID == nil && !p.InternalDebt.Set && !p.Purpose.Set
+		p.DebtID == nil && !p.InternalDebt.Set && !p.Purpose.Set && !p.UtilityServiceID.Set &&
+		p.UtilityPeriod == nil
 }
 
 // snapshot is the audit form of a transaction: header plus postings.
@@ -122,6 +154,11 @@ func checkMember(ctx context.Context, tx *store.Tx, householdID, id int64, field
 		return access.Invalid(field, ReasonInactive)
 	}
 	return nil
+}
+
+// CheckMember is checkMember for other packages (the utility rules).
+func CheckMember(ctx context.Context, tx *store.Tx, householdID, id int64, field string) error {
+	return checkMember(ctx, tx, householdID, id, field)
 }
 
 // memberUser returns the user of an active real member (nil: virtual, left
@@ -171,14 +208,18 @@ func sameID(a, b *int64) bool { return (a == nil) == (b == nil) && (a == nil || 
 
 // rowMeta is the part of a new row that does not affect its postings.
 type rowMeta struct {
-	OccurredAt      time.Time
-	MemberID        int64
-	Note            string
-	Source          string
-	ClientID        pgtype.UUID
-	RelatedID       *int64
-	Purpose         *string
-	ConfirmMemberID *int64 // non-nil: the row is written as pending confirmation
+	OccurredAt       time.Time
+	MemberID         int64
+	Note             string
+	Source           string
+	ClientID         pgtype.UUID
+	RelatedID        *int64
+	Purpose          *string
+	ConfirmMemberID  *int64 // non-nil: the row is written as pending confirmation
+	UtilityServiceID *int64
+	UtilityPeriod    *time.Time
+	RecurringRuleID  *int64
+	RecurringDueOn   *time.Time
 }
 
 // record inserts a header and its postings and writes the audit row. created
@@ -200,6 +241,8 @@ func (s *Service) record(ctx context.Context, tx *store.Tx, m access.Membership,
 		MemberID: meta.MemberID, Note: meta.Note, Source: meta.Source, ClientID: meta.ClientID, CreatedBy: m.ID,
 		DebtID: h.DebtID, DebtDeltaMinor: h.DebtDelta, RelatedID: meta.RelatedID, Purpose: meta.Purpose,
 		ConfirmStatus: status, ConfirmMemberID: meta.ConfirmMemberID,
+		UtilityServiceID: meta.UtilityServiceID, UtilityPeriod: meta.UtilityPeriod,
+		RecurringRuleID: meta.RecurringRuleID, RecurringDueOn: meta.RecurringDueOn,
 	})
 	if errors.Is(err, pgx.ErrNoRows) && meta.ClientID.Valid {
 		// Same clientId committed concurrently by the same author: return that one.
@@ -230,6 +273,10 @@ func sameRequest(in NewTransaction, t db.Transaction) bool {
 			return false
 		}
 	} else if (in.InternalDebt != "") != (t.DebtID != nil) {
+		return false
+	}
+	if in.RecurringRuleID != deref(t.RecurringRuleID) ||
+		(in.UtilityServiceID != 0 && in.UtilityServiceID != deref(t.UtilityServiceID)) {
 		return false
 	}
 	if in.ToAmountMinor != nil {
@@ -264,7 +311,7 @@ func (s *Service) CreateTransaction(ctx context.Context, userID, householdID int
 		return err
 	})
 	switch {
-	case errors.Is(err, access.ErrConflict) && out.ID != 0:
+	case (errors.Is(err, access.ErrConflict) || errors.Is(err, ErrAlreadyPaid)) && out.ID != 0:
 		return out, false, err
 	case err != nil:
 		return Transaction{}, false, err
@@ -364,6 +411,28 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 			checkPositive(f, "feeMinor", in.FeeMinor)
 		}
 	}
+	switch {
+	case in.UtilityServiceID == 0:
+	case in.Type != TypeExpense:
+		f.Set("utilityServiceId", access.ReasonNotAllowed)
+	case in.UtilityServiceID < 0:
+		f.Set("utilityServiceId", httpx.ReasonInvalid)
+	}
+	switch {
+	case in.UtilityPeriod == nil:
+	case in.UtilityServiceID == 0:
+		f.Set("utilityPeriod", access.ReasonNotAllowed)
+	case !validDate(*in.UtilityPeriod):
+		f.Set("utilityPeriod", access.ReasonOutOfRange)
+	}
+	switch {
+	case in.RecurringRuleID == 0:
+		notAllowed("recurringDueOn", in.RecurringDueOn != nil)
+	case in.Type != TypeExpense && in.Type != TypeIncome:
+		f.Set("recurringRuleId", access.ReasonNotAllowed)
+	case in.RecurringRuleID < 0:
+		f.Set("recurringRuleId", httpx.ReasonInvalid)
+	}
 	var purpose *string
 	if in.Purpose != "" {
 		switch {
@@ -445,6 +514,49 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 		return db.Transaction{}, false, access.Archived("categoryId")
 	}
 
+	// 3-bosqich: the recurring rule paid and the utility service linked.
+	var pay recurringPayment
+	if in.RecurringRuleID != 0 {
+		var existing db.Transaction
+		if pay, existing, err = resolveRecurring(ctx, tx, householdID, in); err != nil {
+			return db.Transaction{}, false, err
+		}
+		if existing.ID != 0 {
+			return existing, false, nil // this due date is paid already
+		}
+	}
+	serviceID, err := paymentService(ctx, tx, householdID, in, pay)
+	if err != nil {
+		return db.Transaction{}, false, err
+	}
+	var period *time.Time
+	if serviceID != nil {
+		var p time.Time
+		switch {
+		case in.UtilityPeriod != nil:
+			p = PeriodOf(*in.UtilityPeriod)
+		case pay.rule.ID != 0:
+			p = PeriodOf(pay.due)
+		default:
+			p = PeriodAt(occurredAt, m.Timezone)
+		}
+		period = &p
+		if in.UtilityOnce {
+			// Serialised per service: the second of two concurrent answers
+			// waits here, then sees the first one's committed payment.
+			if err := access.XactLock(ctx, tx, access.LockClassUtilityBill, *serviceID); err != nil {
+				return db.Transaction{}, false, err
+			}
+			paid, err := tx.UtilityPeriodPayment(ctx, db.UtilityPeriodPaymentParams{HouseholdID: householdID, UtilityServiceID: serviceID, Period: p})
+			if err == nil {
+				return paid, false, ErrAlreadyPaid
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return db.Transaction{}, false, err
+			}
+		}
+	}
+
 	h := header{Type: in.Type, AmountMinor: in.AmountMinor, Currency: acc.Currency, AccountID: acc.ID}
 	switch in.Type {
 	case TypeTransfer:
@@ -485,10 +597,14 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	if err := lockAccounts(ctx, tx, accounts...); err != nil {
 		return db.Transaction{}, false, err
 	}
-	row, isNew, err := s.record(ctx, tx, m, h, rowMeta{
+	meta := rowMeta{
 		OccurredAt: occurredAt, MemberID: memberID, Note: note, Source: source, ClientID: clientID,
-		Purpose: purpose, ConfirmMemberID: confirm,
-	})
+		Purpose: purpose, ConfirmMemberID: confirm, UtilityServiceID: serviceID, UtilityPeriod: period,
+	}
+	if pay.rule.ID != 0 {
+		meta.RecurringRuleID, meta.RecurringDueOn = &pay.rule.ID, &pay.due
+	}
+	row, isNew, err := s.record(ctx, tx, m, h, meta)
 	if err != nil {
 		return row, false, err
 	}
@@ -498,6 +614,11 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 			return row, false, access.ErrConflict
 		}
 		return row, false, nil
+	}
+	if pay.rule.ID != 0 {
+		if err := pay.advance(ctx, tx); err != nil {
+			return row, false, err
+		}
 	}
 	if in.FeeMinor > 0 {
 		fees, err := tx.GetSystemCategory(ctx, db.GetSystemCategoryParams{HouseholdID: householdID, SystemKey: refOf("fees")})
@@ -797,6 +918,36 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 			}
 			h.ToAccountID, h.ToAmountMinor, h.ToCurrency = &to, &amt, &cur
 		}
+		serviceID, period := old.UtilityServiceID, old.UtilityPeriod
+		if v := p.UtilityServiceID; v.Set {
+			switch {
+			case old.Type != TypeExpense:
+				return access.Invalid("utilityServiceId", access.ReasonNotAllowed)
+			case v.Null:
+				serviceID, period = nil, nil
+			case old.UtilityServiceID == nil || *old.UtilityServiceID != v.Value:
+				ref, err := serviceRef(ctx, tx, householdID, v.Value)
+				if err != nil {
+					return err
+				}
+				archive("utilityServiceId", ref.ArchivedAt != nil || ref.PropertyArchivedAt != nil)
+				serviceID = &ref.ID
+				if period == nil {
+					pp := PeriodAt(occurredAt, m.Timezone)
+					period = &pp
+				}
+			}
+		}
+		if p.UtilityPeriod != nil {
+			switch {
+			case serviceID == nil:
+				return access.Invalid("utilityPeriod", access.ReasonNotAllowed)
+			case !validDate(*p.UtilityPeriod):
+				return access.Invalid("utilityPeriod", access.ReasonOutOfRange)
+			}
+			pp := PeriodOf(*p.UtilityPeriod)
+			period = &pp
+		}
 		memberID := old.MemberID
 		if p.MemberID != nil && *p.MemberID != old.MemberID {
 			if err := checkMember(ctx, tx, householdID, *p.MemberID, "memberId"); err != nil {
@@ -934,7 +1085,7 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 			CategoryID: h.CategoryID, MemberID: memberID, Note: note,
 			DebtID: h.DebtID, DebtDeltaMinor: h.DebtDelta, Purpose: purpose,
 			ConfirmStatus: status, ConfirmMemberID: confirmMember, ConfirmDecidedAt: decidedAt,
-			ID: id, HouseholdID: householdID,
+			UtilityServiceID: serviceID, UtilityPeriod: period, ID: id, HouseholdID: householdID,
 		})
 		if err != nil {
 			return err
@@ -1005,7 +1156,7 @@ func moveFee(ctx context.Context, tx *store.Tx, m access.Membership, seen db.Tra
 		CategoryID: fee.CategoryID, MemberID: fee.MemberID, Note: fee.Note,
 		DebtID: fee.DebtID, DebtDeltaMinor: fee.DebtDeltaMinor, Purpose: fee.Purpose,
 		ConfirmStatus: fee.ConfirmStatus, ConfirmMemberID: fee.ConfirmMemberID, ConfirmDecidedAt: fee.ConfirmDecidedAt,
-		ID: fee.ID, HouseholdID: fee.HouseholdID,
+		UtilityServiceID: fee.UtilityServiceID, UtilityPeriod: fee.UtilityPeriod, ID: fee.ID, HouseholdID: fee.HouseholdID,
 	})
 	if err != nil {
 		return err
@@ -1024,6 +1175,10 @@ func moveFee(ctx context.Context, tx *store.Tx, m access.Membership, seen db.Tra
 // foreign key cascades); its snapshot is audited as well. Removing a
 // movement must leave an external debt's balance non-negative
 // (out_of_range otherwise), and a closed debt's movements cannot be deleted.
+//
+// Deleting a recurring rule's latest payment while the rule has not moved
+// since (it is due one period after that date) moves the rule back to that
+// date in the same database transaction, so it can be paid again.
 func (s *Service) DeleteTransaction(ctx context.Context, userID, householdID, id int64) error {
 	return s.withUser(ctx, userID, func(tx *store.Tx) error {
 		m, err := access.LoadFor(ctx, tx, userID, householdID, access.WriteTransactions)
@@ -1055,8 +1210,28 @@ func (s *Service) DeleteTransaction(ctx context.Context, userID, householdID, id
 				return access.Archived("debtId")
 			}
 		}
+		var rule db.RecurringRule
+		if old.RecurringRuleID != nil {
+			if rule, err = LockRule(ctx, tx, householdID, *old.RecurringRuleID); err != nil {
+				return err
+			}
+		}
 		if err := lockAccounts(ctx, tx, accounts...); err != nil {
 			return err
+		}
+		if rule.ID != 0 && old.RecurringDueOn != nil {
+			before := rule.NextDueOn
+			moved, err := unpayRecurring(ctx, tx, rule, *old.RecurringDueOn)
+			if err != nil {
+				return err
+			}
+			if moved {
+				if err := Audit(ctx, tx, householdID, m.ID, "recurring_rule.unpay", rule.ID,
+					map[string]string{"nextDueOn": before.Format(time.DateOnly)},
+					map[string]string{"nextDueOn": old.RecurringDueOn.Format(time.DateOnly)}); err != nil {
+					return err
+				}
+			}
 		}
 		for _, r := range related {
 			before, err := loadSnapshot(ctx, tx, r)

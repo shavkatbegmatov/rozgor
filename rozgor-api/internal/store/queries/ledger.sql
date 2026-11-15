@@ -126,12 +126,15 @@ WHERE household_id = @household_id AND created_by = @created_by AND client_id = 
 INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id,
                           to_account_id, to_amount_minor, to_currency, category_id, member_id,
                           note, source, client_id, created_by, debt_id, debt_delta_minor,
-                          related_id, purpose, confirm_status, confirm_member_id)
+                          related_id, purpose, confirm_status, confirm_member_id,
+                          utility_service_id, utility_period, recurring_rule_id, recurring_due_on)
 VALUES (@household_id, @type, @occurred_at, @amount_minor, @currency, sqlc.narg(account_id),
         sqlc.narg(to_account_id), sqlc.narg(to_amount_minor), sqlc.narg(to_currency),
         sqlc.narg(category_id), @member_id, @note, @source, sqlc.narg(client_id), @created_by,
         sqlc.narg(debt_id), sqlc.narg(debt_delta_minor), sqlc.narg(related_id), sqlc.narg(purpose),
-        @confirm_status, sqlc.narg(confirm_member_id))
+        @confirm_status, sqlc.narg(confirm_member_id),
+        sqlc.narg(utility_service_id), sqlc.narg(utility_period), sqlc.narg(recurring_rule_id),
+        sqlc.narg(recurring_due_on))
 ON CONFLICT (household_id, created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING
 RETURNING *;
 
@@ -152,7 +155,9 @@ UPDATE transactions SET
   purpose            = sqlc.narg(purpose),
   confirm_status     = @confirm_status,
   confirm_member_id  = sqlc.narg(confirm_member_id),
-  confirm_decided_at = sqlc.narg(confirm_decided_at)
+  confirm_decided_at = sqlc.narg(confirm_decided_at),
+  utility_service_id = sqlc.narg(utility_service_id),
+  utility_period     = sqlc.narg(utility_period)
 WHERE id = @id AND household_id = @household_id
 RETURNING *;
 
@@ -192,6 +197,9 @@ WHERE t.household_id = @household_id
   AND (sqlc.narg(rejected_author_id)::bigint IS NULL
        OR (t.confirm_status = 'rejected' AND t.created_by = sqlc.narg(rejected_author_id)::bigint))
   AND (sqlc.narg(related_id)::bigint IS NULL OR t.related_id = sqlc.narg(related_id)::bigint)
+  AND (sqlc.narg(utility_service_id)::bigint IS NULL OR t.utility_service_id = sqlc.narg(utility_service_id)::bigint)
+  AND (sqlc.narg(recurring_rule_id)::bigint IS NULL OR t.recurring_rule_id = sqlc.narg(recurring_rule_id)::bigint)
+  AND (sqlc.narg(utility_period)::date IS NULL OR t.utility_period = sqlc.narg(utility_period)::date)
   AND (sqlc.narg(cursor_at)::timestamptz IS NULL
        OR (t.occurred_at, t.id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::bigint))
 ORDER BY t.occurred_at DESC, t.id DESC

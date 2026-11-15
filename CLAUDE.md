@@ -81,6 +81,16 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Xabarnomalar `notifications` navbati orqali: yozuv amal bilan bitta tranzaksiyada qoʻshiladi,
   yuborishni rejalashtirgich bajaradi (`SKIP LOCKED`, `dedupe_key`). Bot oʻchiq boʻlsa — kutadi.
 
+## Kommunal va takrorlanuvchi toʻlovlar (3-bosqichdan)
+
+- Model `rozgor-api/migrations/0004_utilities.sql` boshida: obyekt → xizmat → koʻrsatkichlar.
+  Toʻlov — oddiy `expense`, `utility_service_id` bilan bogʻlangan; alohida "kommunal ledger" yoʻq.
+- Hisoblagich koʻrsatkichi pul emas (`NUMERIC`); narx hisoblanganda natija baribir butun minor
+  birlikka yaxlitlanadi va faqat koʻrsatish uchun — hech qachon ledgerga oʻzi yozilmaydi.
+- Takrorlanuvchi qoida pulni oʻzi yozmaydi: eslatadi, foydalanuvchi tasdiqlagach amal yoziladi
+  (bitta muddatga bitta amal — bazada noyob indeks).
+- Rasmlar Telegram'da saqlanadi, bizda faqat `file_id`; koʻrsatish — botning oʻzi yuboradi.
+
 ## Resurs byudjeti
 
 | Narsa | Chegara |

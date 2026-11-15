@@ -138,7 +138,8 @@ func appButton(locale, appURL string) *models.InlineKeyboardMarkup {
 }
 
 // recordedView describes a recorded transaction with its correction buttons.
-func recordedView(locale string, hh int64, tx ledger.Transaction, catName, accName string, now time.Time, loc *time.Location, todayTotal int64, fallback, small bool) reply {
+// extra lines (already escaped) follow the note.
+func recordedView(locale string, hh int64, tx ledger.Transaction, catName, accName string, now time.Time, loc *time.Location, todayTotal int64, fallback, small bool, extra ...string) reply {
 	now = now.In(loc)
 	title, totalKey := msgRecordedExpense, msgTodayExpense
 	if tx.Type == ledger.TypeIncome {
@@ -165,6 +166,7 @@ func recordedView(locale string, hh int64, tx ledger.Transaction, catName, accNa
 	if tx.Note != "" {
 		lines = append(lines, T(locale, msgLineNote, esc(clip(tx.Note, 100))))
 	}
+	lines = append(lines, extra...)
 	lines = append(lines, "", T(locale, totalKey, esc(money(locale, todayTotal, tx.Currency))))
 
 	catButton := msgBtnCategory

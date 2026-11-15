@@ -32,8 +32,11 @@
  *    Changing the loan link counts like amount or account: the other side is asked again.
  *    A transfer's fee moves with its source account; to another currency → 422 validation_failed
  *    (`accountId: fee_currency`). createDebt's `clientId`: a repeated key returns that debt with 200.
+ *  - phase 3 (mockUtilities.ts): properties, utility services with status, meter readings, recurring
+ *    rules, `utilityServiceId` / `recurringRuleId` on transactions and their list filters.
  */
 import { can, type Capability } from '../features/households/permissions';
+import { createUtilitiesMock, periodOf } from './mockUtilities';
 import type { components } from './schema';
 
 type S = components['schemas'];
@@ -73,7 +76,7 @@ interface Ledger {
 
 type InternalMode = 'lend' | 'repay';
 
-type TxExtra = 'debtId' | 'debtDeltaMinor' | 'relatedId' | 'purpose' | 'confirmStatus' | 'confirmMemberId';
+type TxExtra = 'debtId' | 'debtDeltaMinor' | 'relatedId' | 'purpose' | 'confirmStatus' | 'confirmMemberId' | 'utilityServiceId' | 'utilityPeriod' | 'recurringRuleId';
 type TxInsert = Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | TxExtra> & Partial<Pick<S['Transaction'], TxExtra>>;
 const TX_DEFAULTS: Pick<S['Transaction'], TxExtra> = {
   debtId: null,
@@ -82,6 +85,9 @@ const TX_DEFAULTS: Pick<S['Transaction'], TxExtra> = {
   purpose: null,
   confirmStatus: 'none',
   confirmMemberId: null,
+  utilityServiceId: null,
+  utilityPeriod: null,
+  recurringRuleId: null,
 };
 
 /** Account effects of one transaction (what its account postings do to balances). */
@@ -214,6 +220,14 @@ export function createMockFetch(options: MockOptions = {}) {
     }
     return l;
   }
+
+  const util = createUtilitiesMock({
+    id,
+    clock,
+    txs: (hid) => ledgerOf(hid).txs,
+    categories: (hid) => ledgerOf(hid).categories,
+    accounts: (hid) => ledgerOf(hid).accounts,
+  });
 
   function addDefaultCategories(hid: number) {
     const l = ledgerOf(hid);
@@ -554,6 +568,19 @@ export function createMockFetch(options: MockOptions = {}) {
     insertTx(hid, { ...base, type: 'expense', occurredAt: feeTransfer.occurredAt, amountMinor: 500_000, currency: 'UZS', accountId: humo.id, categoryId: l.categories.find((c) => c.systemKey === 'fees')!.id, memberId: me.id, relatedId: feeTransfer.id });
 
     l.invites.push({ id: id(), role: 'viewer', memberId: null, expiresAt: new Date(now + 2 * 864e5).toISOString(), maxUses: 1, usedCount: 0, createdAt: nowIso(), revoked: false });
+
+    // ── Phase 3: properties, utility services, readings, recurring rules ──
+    util.seed({
+      household: detail,
+      me,
+      jasur,
+      humo,
+      uzcard,
+      cash,
+      category: (key) => l.categories.find((c) => c.systemKey === key)!.id,
+      pay: (serviceId, daysAgo, soum, account, member, note = '') =>
+        void insertTx(hid, { ...base, type: 'expense', occurredAt: at(daysAgo, 10), amountMinor: soum * 100, currency: account.currency, accountId: account.id, categoryId: l.categories.find((c) => c.systemKey === 'utilities')!.id, memberId: member.id, note, utilityServiceId: serviceId, utilityPeriod: periodOf(at(daysAgo, 10), detail.timezone) }),
+    });
   }
 
   if (options.seeded) seed(options.role ?? 'owner');
@@ -574,7 +601,7 @@ export function createMockFetch(options: MockOptions = {}) {
     internalDebt?: unknown;
     purpose?: unknown;
   };
-  type Checked = Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | 'source' | 'createdBy' | 'relatedId' | 'confirmStatus' | 'confirmMemberId'> & {
+  type Checked = Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | 'source' | 'createdBy' | 'relatedId' | 'confirmStatus' | 'confirmMemberId' | 'utilityServiceId' | 'utilityPeriod' | 'recurringRuleId'> & {
     /** Who would have to confirm a transaction like this one (null: nobody). */
     confirmCandidate: number | null;
     /** Its link to an internal debt, if any. */
@@ -845,6 +872,9 @@ export function createMockFetch(options: MockOptions = {}) {
     const read = need('ledger.read');
     if (read) return read;
 
+    const utilities = util.routes(h, rest, method, body, url);
+    if (utilities) return utilities;
+
     // Accounts
     if (rest === '/accounts' && method === 'GET') {
       const includeArchived = url.searchParams.get('includeArchived') === 'true';
@@ -992,6 +1022,7 @@ export function createMockFetch(options: MockOptions = {}) {
           (!awaitingMe || (tx.confirmStatus === 'pending' && tx.confirmMemberId === h.myMemberId)) &&
           (!rejectedMine || (tx.confirmStatus === 'rejected' && tx.createdBy === h.myMemberId)) &&
           (relatedId === null || tx.relatedId === relatedId) &&
+          util.matchesFilters(tx, q) &&
           (!text || tx.note.toLowerCase().includes(text)),
       );
       const cursor = q.get('cursor');
@@ -1028,6 +1059,10 @@ export function createMockFetch(options: MockOptions = {}) {
           return same ? json(200, found) : error(409, 'conflict', 'clientId boshqa amalga tegishli');
         }
       }
+      // Phase 3: a rule's due date already paid answers with that transaction.
+      const linked = util.beforeCreate(h, body);
+      if (linked instanceof Response) return linked;
+      if ('existing' in linked) return json(200, linked.existing);
       if (body.type !== 'transfer' && body.feeMinor !== undefined) return invalid('feeMinor', 'transfer_only');
       if (body.feeMinor !== undefined && (!isInt(body.feeMinor) || body.feeMinor < 1 || body.feeMinor > LIMITS.txAmount)) return invalid('feeMinor');
       const checked = checkTx(h, body as TxDraft, null);
@@ -1042,7 +1077,9 @@ export function createMockFetch(options: MockOptions = {}) {
         createdBy: h.myMemberId,
         confirmStatus: confirmCandidate === null ? 'none' : 'pending',
         confirmMemberId: confirmCandidate,
+        ...linked.link,
       });
+      util.afterCreate(h, linked.rule, tx, linked.due);
       if (internalMode) l.internalModes.set(tx.id, internalMode);
       if (fee) {
         const feeCategory = l.categories.find((c) => c.systemKey === 'fees') ?? l.categories.find((c) => c.kind === 'expense')!;
@@ -1128,6 +1165,8 @@ export function createMockFetch(options: MockOptions = {}) {
         } else if (material && (confirmStatus !== 'none' || linkChanged)) {
           [confirmStatus, confirmMemberId] = ['pending', confirmCandidate];
         }
+        const linkError = util.patchLink(h, tx, body);
+        if (linkError) return linkError;
         if (internalMode) l.internalModes.set(tx.id, internalMode);
         else l.internalModes.delete(tx.id);
         Object.assign(tx, fields, { confirmStatus, confirmMemberId, updatedAt: nowIso() });

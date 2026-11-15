@@ -17,7 +17,7 @@ import { ErrorState, LoadingState } from '../../ui/ErrorState';
 import { Field } from '../../ui/Field';
 import { useCurrentHousehold } from '../households/current';
 import { useLookups, type Lookups } from '../transactions/lookups';
-import { CheckRow, DayPicker, FieldError } from '../transactions/TransactionFormScreen';
+import { CheckRow, DayPicker, FieldError } from '../transactions/formParts';
 import {
   COUNTERPARTY_KIND_KEY,
   DEBT_VARIANTS,

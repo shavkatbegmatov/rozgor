@@ -253,6 +253,154 @@ func (q *Queries) ListReminderDebts(ctx context.Context) ([]ListReminderDebtsRow
 	return items, nil
 }
 
+const listReminderRecurringRules = `-- name: ListReminderRecurringRules :many
+SELECT r.id, r.household_id, r.title, r.kind, r.amount_minor, r.currency, r.account_id, r.category_id,
+       r.member_id, r.next_due_on, r.remind_days_before, r.utility_service_id, h.timezone,
+       COALESCE(rm.user_id, cm.user_id)::bigint AS user_id
+FROM recurring_rules r
+JOIN households h ON h.id = r.household_id AND h.archived_at IS NULL
+JOIN memberships cm ON cm.id = r.created_by
+LEFT JOIN memberships rm ON rm.id = r.member_id AND rm.left_at IS NULL AND rm.user_id IS NOT NULL
+                          AND rm.role IN ('owner', 'adult', 'proxy')
+WHERE r.archived_at IS NULL AND r.paused_at IS NULL
+  AND r.next_due_on BETWEEN $1 AND $2
+  AND (rm.user_id IS NOT NULL OR (cm.left_at IS NULL AND cm.user_id IS NOT NULL
+                                   AND cm.role IN ('owner', 'adult', 'proxy')))
+ORDER BY r.id
+`
+
+type ListReminderRecurringRulesParams struct {
+	FromOn time.Time
+	ToOn   time.Time
+}
+
+type ListReminderRecurringRulesRow struct {
+	ID               int64
+	HouseholdID      int64
+	Title            string
+	Kind             string
+	AmountMinor      *int64
+	Currency         string
+	AccountID        *int64
+	CategoryID       int64
+	MemberID         int64
+	NextDueOn        time.Time
+	RemindDaysBefore int32
+	UtilityServiceID *int64
+	Timezone         string
+	UserID           int64
+}
+
+// Active rules (not paused, not archived, household active) whose due date
+// lies in [from_on, to_on], with the recipient: the rule's member's user, or
+// the creator's when that member is virtual, has left or cannot write
+// transactions (a viewer can neither pay nor skip). Without a recipient who
+// can act on it the rule gets no reminder.
+func (q *Queries) ListReminderRecurringRules(ctx context.Context, arg ListReminderRecurringRulesParams) ([]ListReminderRecurringRulesRow, error) {
+	rows, err := q.db.Query(ctx, listReminderRecurringRules, arg.FromOn, arg.ToOn)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReminderRecurringRulesRow{}
+	for rows.Next() {
+		var i ListReminderRecurringRulesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.HouseholdID,
+			&i.Title,
+			&i.Kind,
+			&i.AmountMinor,
+			&i.Currency,
+			&i.AccountID,
+			&i.CategoryID,
+			&i.MemberID,
+			&i.NextDueOn,
+			&i.RemindDaysBefore,
+			&i.UtilityServiceID,
+			&i.Timezone,
+			&i.UserID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReminderUtilityServices = `-- name: ListReminderUtilityServices :many
+
+SELECT s.id, s.household_id, s.property_id, p.name AS property_name, s.kind, s.name, s.provider,
+       s.account_number, s.unit, s.currency, s.billing_day, s.reading_day, h.timezone,
+       m.user_id::bigint AS user_id
+FROM utility_services s
+JOIN properties p ON p.id = s.property_id AND p.household_id = s.household_id AND p.archived_at IS NULL
+JOIN households h ON h.id = s.household_id AND h.archived_at IS NULL
+JOIN memberships m ON m.household_id = s.household_id AND m.role IN ('owner', 'adult') AND m.left_at IS NULL
+                  AND m.user_id IS NOT NULL
+WHERE s.archived_at IS NULL AND (s.billing_day IS NOT NULL OR s.reading_day IS NOT NULL)
+ORDER BY s.id, m.id
+`
+
+type ListReminderUtilityServicesRow struct {
+	ID            int64
+	HouseholdID   int64
+	PropertyID    int64
+	PropertyName  string
+	Kind          string
+	Name          string
+	Provider      string
+	AccountNumber string
+	Unit          string
+	Currency      string
+	BillingDay    *int32
+	ReadingDay    *int32
+	Timezone      string
+	UserID        int64
+}
+
+// ── 3-bosqich: utility and recurring reminders ──────────────────────────────
+// Active services (the service, its property and the household not archived)
+// with a billing or reading day, once per recipient: every real owner and
+// adult of the household (those who manage the services and pay the bills).
+func (q *Queries) ListReminderUtilityServices(ctx context.Context) ([]ListReminderUtilityServicesRow, error) {
+	rows, err := q.db.Query(ctx, listReminderUtilityServices)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReminderUtilityServicesRow{}
+	for rows.Next() {
+		var i ListReminderUtilityServicesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.HouseholdID,
+			&i.PropertyID,
+			&i.PropertyName,
+			&i.Kind,
+			&i.Name,
+			&i.Provider,
+			&i.AccountNumber,
+			&i.Unit,
+			&i.Currency,
+			&i.BillingDay,
+			&i.ReadingDay,
+			&i.Timezone,
+			&i.UserID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markNotificationFailed = `-- name: MarkNotificationFailed :exec
 UPDATE notifications SET attempts = $1, last_error = $2, send_after = $3
 WHERE id = $4 AND sent_at IS NULL AND attempts = $5
@@ -293,6 +441,27 @@ func (q *Queries) MarkNotificationSent(ctx context.Context, arg MarkNotification
 	return err
 }
 
+const meterReadingCurrent = `-- name: MeterReadingCurrent :one
+SELECT EXISTS (
+  SELECT 1 FROM meter_readings r
+  WHERE r.id = $1 AND (NOT $2::bool OR r.photo_file_id IS NOT NULL)
+)::bool AS current
+`
+
+type MeterReadingCurrentParams struct {
+	ReadingID int64
+	NeedPhoto bool
+}
+
+// An anomaly notice or a photo is still worth sending: the reading exists
+// (and, for a photo, still has one).
+func (q *Queries) MeterReadingCurrent(ctx context.Context, arg MeterReadingCurrentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, meterReadingCurrent, arg.ReadingID, arg.NeedPhoto)
+	var current bool
+	err := row.Scan(&current)
+	return current, err
+}
+
 const recipientRole = `-- name: RecipientRole :one
 SELECT m.role FROM memberships m
 JOIN households h ON h.id = m.household_id AND h.archived_at IS NULL
@@ -314,6 +483,27 @@ func (q *Queries) RecipientRole(ctx context.Context, arg RecipientRoleParams) (s
 	return role, err
 }
 
+const recurringDueOpen = `-- name: RecurringDueOpen :one
+SELECT EXISTS (
+  SELECT 1 FROM recurring_rules r
+  JOIN households h ON h.id = r.household_id AND h.archived_at IS NULL
+  WHERE r.id = $1 AND r.archived_at IS NULL AND r.paused_at IS NULL AND r.next_due_on = CAST($2 AS date)
+)::bool AS open
+`
+
+type RecurringDueOpenParams struct {
+	RuleID int64
+	DueOn  time.Time
+}
+
+// A rule reminder is still worth sending: the rule is active and still due on due_on.
+func (q *Queries) RecurringDueOpen(ctx context.Context, arg RecurringDueOpenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, recurringDueOpen, arg.RuleID, arg.DueOn)
+	var open bool
+	err := row.Scan(&open)
+	return open, err
+}
+
 const releaseNotification = `-- name: ReleaseNotification :exec
 UPDATE notifications SET attempts = attempts - 1, send_after = $1
 WHERE id = $2 AND sent_at IS NULL AND attempts = $3
@@ -329,4 +519,58 @@ type ReleaseNotificationParams struct {
 func (q *Queries) ReleaseNotification(ctx context.Context, arg ReleaseNotificationParams) error {
 	_, err := q.db.Exec(ctx, releaseNotification, arg.SendAfter, arg.ID, arg.ClaimedAttempts)
 	return err
+}
+
+const utilityBillOpen = `-- name: UtilityBillOpen :one
+SELECT EXISTS (
+  SELECT 1 FROM utility_services s
+  JOIN properties p ON p.id = s.property_id AND p.household_id = s.household_id AND p.archived_at IS NULL
+  JOIN households h ON h.id = s.household_id AND h.archived_at IS NULL
+  WHERE s.id = $1 AND s.archived_at IS NULL AND s.billing_day IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM transactions t
+      WHERE t.utility_service_id = s.id AND t.household_id = s.household_id
+        AND t.utility_period = date_trunc('month', CAST($2 AS date)::timestamp)::date)
+)::bool AS open
+`
+
+type UtilityBillOpenParams struct {
+	ServiceID int64
+	BillOn    time.Time
+}
+
+// A billing reminder is still worth sending: the service, its property and
+// household are active, it has a billing day, and no expense linked to it is
+// for the bill of bill_on's month (transactions.utility_period), whenever it
+// was paid: a bill paid the day before its billing date stays paid, and a
+// late payment of last month's bill does not silence this month's.
+func (q *Queries) UtilityBillOpen(ctx context.Context, arg UtilityBillOpenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, utilityBillOpen, arg.ServiceID, arg.BillOn)
+	var open bool
+	err := row.Scan(&open)
+	return open, err
+}
+
+const utilityReadingOpen = `-- name: UtilityReadingOpen :one
+SELECT EXISTS (
+  SELECT 1 FROM utility_services s
+  JOIN properties p ON p.id = s.property_id AND p.household_id = s.household_id AND p.archived_at IS NULL
+  JOIN households h ON h.id = s.household_id AND h.archived_at IS NULL
+  WHERE s.id = $1 AND s.archived_at IS NULL AND s.reading_day IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM meter_readings r WHERE r.service_id = s.id AND r.reading_on = CAST($2 AS date))
+)::bool AS open
+`
+
+type UtilityReadingOpenParams struct {
+	ServiceID int64
+	ReadingOn time.Time
+}
+
+// A reading reminder is still worth sending: the service is active with a
+// reading day and has no reading for reading_on yet.
+func (q *Queries) UtilityReadingOpen(ctx context.Context, arg UtilityReadingOpenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, utilityReadingOpen, arg.ServiceID, arg.ReadingOn)
+	var open bool
+	err := row.Scan(&open)
+	return open, err
 }

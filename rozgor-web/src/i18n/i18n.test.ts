@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { translate, type Dictionary } from './index';
 import { uz } from './uz';
+import { uzUtil } from '../features/utilities/strings';
 
 describe('translate', () => {
   it('returns the uz text and interpolates params', () => {
@@ -57,7 +58,12 @@ describe('translate', () => {
 });
 
 describe('uz dictionary orthography (CLAUDE.md rule 8)', () => {
-  const entries = Object.entries(uz);
+  // The utilities area's lazy dictionary follows the same rules.
+  const entries = [...Object.entries(uz), ...Object.entries(uzUtil)];
+
+  it('the utilities dictionary does not redefine main keys', () => {
+    expect(Object.keys(uzUtil).filter((k) => k in uz)).toEqual([]);
+  });
 
   it('has no ASCII apostrophes, backticks or typographic quotes standing in for ʻ / ʼ', () => {
     const bad = entries.filter(([, v]) => /['`‘’]/.test(v));
@@ -67,5 +73,16 @@ describe('uz dictionary orthography (CLAUDE.md rule 8)', () => {
   it('writes oʻ / gʻ with U+02BB, not U+02BC', () => {
     const bad = entries.filter(([, v]) => /[oOgG]ʼ/.test(v));
     expect(bad).toEqual([]);
+  });
+});
+
+describe('dictionary split (initial strings vs. lazily loaded ones)', () => {
+  it('core and more do not overlap, and together are the whole dictionary', async () => {
+    const { uzCore } = await import('./uz.core');
+    const { uzMore } = await import('./uz.more');
+    const core = Object.keys(uzCore);
+    const more = Object.keys(uzMore);
+    expect(core.filter((k) => more.includes(k))).toEqual([]);
+    expect([...core, ...more].sort()).toEqual(Object.keys(uz).sort());
   });
 });

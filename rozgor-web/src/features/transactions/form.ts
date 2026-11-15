@@ -14,6 +14,7 @@ import type {
   TransactionType,
   TransactionUpdate,
   TransferPurpose,
+  UtilityService,
 } from '../../api/types';
 import { minorToInput, minorToNumber, parseAmount, type AmountError } from '../../lib/amount';
 import { dayKey, occurredAtForDay, parseDayKey } from '../../lib/dates';
@@ -67,6 +68,10 @@ export interface TxFormState {
   fee?: string;
   /** New expense paid for another member than the account's owner: "they owe me". */
   expenseLoan?: boolean;
+  /** Expense: the utility service it pays for (phase 3), or null. */
+  utilityServiceId?: number | null;
+  /** Linked expense: the month (YYYY-MM) the bill is for; unset means the current month. */
+  utilityPeriod?: string | null;
 }
 
 export type TxErrorCode =
@@ -93,9 +98,56 @@ export interface TxContext {
   fallbackCurrency: string;
   timezone: string;
   now: Date;
+  /** Utility services an expense may be linked to; absent while unknown (then links are left alone). */
+  services?: readonly UtilityService[];
 }
 
 export const NOTE_MAX = 500;
+
+/** A service suits a category when its own category is that one or its parent (or it has none). */
+export function serviceFitsCategory(service: Pick<UtilityService, 'categoryId'>, category: Pick<Category, 'id' | 'parentId'> | undefined): boolean {
+  return !!category && (service.categoryId === null || service.categoryId === category.id || service.categoryId === category.parentId);
+}
+
+/**
+ * Services offered for an expense: those that suit the picked category, plus the one it is linked to
+ * whatever its category (the server does not tie the two, and a rule's payment can link across them),
+ * so an existing link is always visible and only removed on purpose. Only for expenses.
+ */
+export function serviceOptions(state: TxFormState, ctx: TxContext): UtilityService[] {
+  if (state.type !== 'expense' || !ctx.services) return [];
+  const category = ctx.categories.find((c) => c.id === state.categoryId);
+  const linked = state.utilityServiceId ?? null;
+  return ctx.services.filter((s) => s.id === linked || serviceFitsCategory(s, category));
+}
+
+/** The service link that will be sent: exactly what the user has (never dropped behind their back). */
+export function effectiveServiceId(state: TxFormState, ctx: TxContext): number | null {
+  const id = state.utilityServiceId ?? null;
+  if (state.type !== 'expense' || id === null) return null;
+  return !ctx.services || ctx.services.some((s) => s.id === id) ? id : null;
+}
+
+/**
+ * After a category change: the linked service when it does not suit the new category — the screen
+ * then asks whether to drop the link (it stays unless the user says so).
+ */
+export function mismatchedService(state: TxFormState, ctx: TxContext): UtilityService | null {
+  const id = effectiveServiceId(state, ctx);
+  const service = id === null ? undefined : ctx.services?.find((s) => s.id === id);
+  if (!service) return null;
+  return serviceFitsCategory(service, ctx.categories.find((c) => c.id === state.categoryId)) ? null : service;
+}
+
+/** The current month (YYYY-MM) in the household zone: the default period of a utility payment. */
+export function currentPeriod(ctx: Pick<TxContext, 'now' | 'timezone'>): string {
+  return dayKey(ctx.now, ctx.timezone).slice(0, 7);
+}
+
+/** The month a linked expense is for, as shown and sent. */
+export function effectivePeriod(state: TxFormState, ctx: Pick<TxContext, 'now' | 'timezone'>): string {
+  return state.utilityPeriod ?? currentPeriod(ctx);
+}
 
 export function accountById(accounts: readonly Account[], id: number | null): Account | undefined {
   return id === null ? undefined : accounts.find((a) => a.id === id);
@@ -260,6 +312,11 @@ export function buildCreateBody(state: TxFormState, ctx: TxContext, clientId: st
     if (parsed.fee !== null) body.feeMinor = minorToNumber(parsed.fee);
   }
   if (state.type === 'expense' && state.expenseLoan && expenseLoanOffered(state, ctx)) body.internalDebt = 'lend';
+  const serviceId = effectiveServiceId(state, ctx);
+  if (serviceId !== null) {
+    body.utilityServiceId = serviceId;
+    body.utilityPeriod = effectivePeriod(state, ctx);
+  }
   return { errors, body };
 }
 
@@ -317,7 +374,12 @@ export function loanOutcome(
 export function stateFromTransactionWithMeaning(tx: Transaction, timezone: string, loan: InternalDebtMode | null): TxFormState {
   const state = stateFromTransaction(tx, timezone);
   if (tx.type === 'transfer') state.purpose = loan ?? tx.purpose;
-  if (tx.type === 'expense') state.expenseLoan = loan !== null;
+  if (tx.type === 'expense') {
+    state.expenseLoan = loan !== null;
+    state.utilityServiceId = tx.utilityServiceId;
+    // An old link without a period counts for the month it was paid in (as the server reads it).
+    state.utilityPeriod = tx.utilityServiceId === null ? null : (tx.utilityPeriod ?? state.day.slice(0, 7));
+  }
   return state;
 }
 
@@ -385,6 +447,17 @@ export function buildUpdateBody(
       }
     }
     Object.assign(body, meaningChanges(original, state, ctx, originalLoan));
+    // The link changes only when the user changed it: linked, re-linked or unlinked (null). The
+    // period goes with a new link, and otherwise only when it was changed.
+    if (original.type === 'expense' && state.utilityServiceId !== undefined) {
+      const serviceId = state.utilityServiceId;
+      if (serviceId !== original.utilityServiceId) body.utilityServiceId = serviceId;
+      if (serviceId !== null) {
+        const period = effectivePeriod(state, ctx);
+        const before = original.utilityPeriod ?? dayKey(original.occurredAt, ctx.timezone).slice(0, 7);
+        if (original.utilityServiceId === null || period !== before) body.utilityPeriod = period;
+      }
+    }
   }
   return { errors, body };
 }

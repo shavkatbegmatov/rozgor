@@ -34,6 +34,7 @@ type world struct {
 	ledgerCalls int
 	confirms    int // decisions recorded
 	now         time.Time
+	uw          *utilWorld // 3-bosqich (utility_fake_test.go)
 }
 
 func newWorld() *world {
@@ -126,6 +127,11 @@ func (w *world) tx(hh int64, t ledger.Transaction) *ledger.Transaction {
 	}
 	if t.OccurredAt.IsZero() {
 		t.OccurredAt = w.now.Add(-time.Hour)
+	}
+	if t.UtilityServiceID != nil && t.UtilityPeriod == nil {
+		// Like the ledger: the month of the date in the household's zone.
+		p := ledger.FormatPeriod(ledger.PeriodAt(t.OccurredAt, "Asia/Tashkent"))
+		t.UtilityPeriod = &p
 	}
 	w.txs[hh][t.ID] = &t
 	return &t
@@ -262,11 +268,57 @@ func (l fakeLedger) CreateTransaction(_ context.Context, userID, hh int64, in le
 	if acc == nil {
 		return ledger.Transaction{}, false, access.ErrNotFound
 	}
+	var due time.Time
+	if in.RecurringRuleID != 0 {
+		existing, d, err := l.createRecurring(hh, in)
+		if err != nil {
+			return ledger.Transaction{}, false, err
+		}
+		if existing != nil {
+			return *existing, false, nil
+		}
+		due = d
+	}
 	cat := in.CategoryID
+	member := m.MemberID
+	if in.MemberID != nil {
+		member = *in.MemberID
+	}
 	t := &ledger.Transaction{
 		ID: l.w.id(), Type: in.Type, OccurredAt: in.OccurredAt.UTC(), AmountMinor: in.AmountMinor,
-		Currency: acc.Currency, AccountID: &acc.ID, CategoryID: &cat, MemberID: m.MemberID,
+		Currency: acc.Currency, AccountID: &acc.ID, CategoryID: &cat, MemberID: member,
 		Note: in.Note, Source: in.Source, CreatedBy: m.MemberID,
+	}
+	if in.UtilityServiceID != 0 {
+		if s := l.w.findService(hh, in.UtilityServiceID); s == nil {
+			return ledger.Transaction{}, false, access.ErrNotFound
+		}
+		id := in.UtilityServiceID
+		t.UtilityServiceID = &id
+		p := ledger.PeriodAt(t.OccurredAt, "Asia/Tashkent")
+		if in.UtilityPeriod != nil {
+			p = ledger.PeriodOf(*in.UtilityPeriod)
+		}
+		ps := ledger.FormatPeriod(p)
+		t.UtilityPeriod = &ps
+		if in.UtilityOnce {
+			for _, o := range l.w.txs[hh] {
+				if o.UtilityServiceID != nil && *o.UtilityServiceID == id && o.UtilityPeriod != nil && *o.UtilityPeriod == ps {
+					return *o, false, ledger.ErrAlreadyPaid
+				}
+			}
+		}
+	}
+	if in.RecurringRuleID != 0 {
+		r := l.w.findRule(hh, in.RecurringRuleID)
+		id := r.ID
+		t.RecurringRuleID, t.RecurringDueOn = &id, &due
+		if in.UtilityServiceID == 0 && r.UtilityServiceID != nil {
+			sid := *r.UtilityServiceID
+			ps := ledger.FormatPeriod(ledger.PeriodOf(due))
+			t.UtilityServiceID, t.UtilityPeriod = &sid, &ps
+		}
+		r.NextDueOn = nextMonth(due.Format(time.DateOnly))
 	}
 	l.w.txs[hh][t.ID] = t
 	if in.ClientID != "" {
@@ -355,6 +407,15 @@ func (l fakeLedger) ListTransactions(_ context.Context, userID, hh int64, f ledg
 	}
 	out := ledger.Page{Items: []ledger.Transaction{}}
 	for _, t := range l.w.txs[hh] {
+		if f.UtilityServiceID != 0 && (t.UtilityServiceID == nil || *t.UtilityServiceID != f.UtilityServiceID) {
+			continue
+		}
+		if f.RecurringRuleID != 0 && (t.RecurringRuleID == nil || *t.RecurringRuleID != f.RecurringRuleID) {
+			continue
+		}
+		if f.UtilityPeriod != nil && (t.UtilityPeriod == nil || *t.UtilityPeriod != ledger.FormatPeriod(*f.UtilityPeriod)) {
+			continue
+		}
 		if (f.From == nil || !t.OccurredAt.Before(*f.From)) && (f.To == nil || t.OccurredAt.Before(*f.To)) {
 			out.Items = append(out.Items, *t)
 		}
@@ -365,6 +426,9 @@ func (l fakeLedger) ListTransactions(_ context.Context, userID, hh int64, f ledg
 		}
 		return int(b.ID - a.ID)
 	})
+	if f.Limit > 0 && len(out.Items) > f.Limit {
+		out.Items = out.Items[:f.Limit]
+	}
 	return out, nil
 }
 

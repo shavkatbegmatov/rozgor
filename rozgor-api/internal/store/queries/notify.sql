@@ -104,3 +104,84 @@ WHERE d.kind = 'external' AND d.closed_at IS NULL
   AND (rm.user_id IS NOT NULL OR (cm.left_at IS NULL AND cm.user_id IS NOT NULL
                                    AND cm.role IN ('owner', 'adult', 'proxy', 'viewer')))
 ORDER BY d.id;
+
+-- ── 3-bosqich: utility and recurring reminders ──────────────────────────────
+
+-- name: ListReminderUtilityServices :many
+-- Active services (the service, its property and the household not archived)
+-- with a billing or reading day, once per recipient: every real owner and
+-- adult of the household (those who manage the services and pay the bills).
+SELECT s.id, s.household_id, s.property_id, p.name AS property_name, s.kind, s.name, s.provider,
+       s.account_number, s.unit, s.currency, s.billing_day, s.reading_day, h.timezone,
+       m.user_id::bigint AS user_id
+FROM utility_services s
+JOIN properties p ON p.id = s.property_id AND p.household_id = s.household_id AND p.archived_at IS NULL
+JOIN households h ON h.id = s.household_id AND h.archived_at IS NULL
+JOIN memberships m ON m.household_id = s.household_id AND m.role IN ('owner', 'adult') AND m.left_at IS NULL
+                  AND m.user_id IS NOT NULL
+WHERE s.archived_at IS NULL AND (s.billing_day IS NOT NULL OR s.reading_day IS NOT NULL)
+ORDER BY s.id, m.id;
+
+-- name: UtilityBillOpen :one
+-- A billing reminder is still worth sending: the service, its property and
+-- household are active, it has a billing day, and no expense linked to it is
+-- for the bill of bill_on's month (transactions.utility_period), whenever it
+-- was paid: a bill paid the day before its billing date stays paid, and a
+-- late payment of last month's bill does not silence this month's.
+SELECT EXISTS (
+  SELECT 1 FROM utility_services s
+  JOIN properties p ON p.id = s.property_id AND p.household_id = s.household_id AND p.archived_at IS NULL
+  JOIN households h ON h.id = s.household_id AND h.archived_at IS NULL
+  WHERE s.id = @service_id AND s.archived_at IS NULL AND s.billing_day IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM transactions t
+      WHERE t.utility_service_id = s.id AND t.household_id = s.household_id
+        AND t.utility_period = date_trunc('month', CAST(@bill_on AS date)::timestamp)::date)
+)::bool AS open;
+
+-- name: UtilityReadingOpen :one
+-- A reading reminder is still worth sending: the service is active with a
+-- reading day and has no reading for reading_on yet.
+SELECT EXISTS (
+  SELECT 1 FROM utility_services s
+  JOIN properties p ON p.id = s.property_id AND p.household_id = s.household_id AND p.archived_at IS NULL
+  JOIN households h ON h.id = s.household_id AND h.archived_at IS NULL
+  WHERE s.id = @service_id AND s.archived_at IS NULL AND s.reading_day IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM meter_readings r WHERE r.service_id = s.id AND r.reading_on = CAST(@reading_on AS date))
+)::bool AS open;
+
+-- name: ListReminderRecurringRules :many
+-- Active rules (not paused, not archived, household active) whose due date
+-- lies in [from_on, to_on], with the recipient: the rule's member's user, or
+-- the creator's when that member is virtual, has left or cannot write
+-- transactions (a viewer can neither pay nor skip). Without a recipient who
+-- can act on it the rule gets no reminder.
+SELECT r.id, r.household_id, r.title, r.kind, r.amount_minor, r.currency, r.account_id, r.category_id,
+       r.member_id, r.next_due_on, r.remind_days_before, r.utility_service_id, h.timezone,
+       COALESCE(rm.user_id, cm.user_id)::bigint AS user_id
+FROM recurring_rules r
+JOIN households h ON h.id = r.household_id AND h.archived_at IS NULL
+JOIN memberships cm ON cm.id = r.created_by
+LEFT JOIN memberships rm ON rm.id = r.member_id AND rm.left_at IS NULL AND rm.user_id IS NOT NULL
+                          AND rm.role IN ('owner', 'adult', 'proxy')
+WHERE r.archived_at IS NULL AND r.paused_at IS NULL
+  AND r.next_due_on BETWEEN @from_on AND @to_on
+  AND (rm.user_id IS NOT NULL OR (cm.left_at IS NULL AND cm.user_id IS NOT NULL
+                                   AND cm.role IN ('owner', 'adult', 'proxy')))
+ORDER BY r.id;
+
+-- name: RecurringDueOpen :one
+-- A rule reminder is still worth sending: the rule is active and still due on due_on.
+SELECT EXISTS (
+  SELECT 1 FROM recurring_rules r
+  JOIN households h ON h.id = r.household_id AND h.archived_at IS NULL
+  WHERE r.id = @rule_id AND r.archived_at IS NULL AND r.paused_at IS NULL AND r.next_due_on = CAST(@due_on AS date)
+)::bool AS open;
+
+-- name: MeterReadingCurrent :one
+-- An anomaly notice or a photo is still worth sending: the reading exists
+-- (and, for a photo, still has one).
+SELECT EXISTS (
+  SELECT 1 FROM meter_readings r
+  WHERE r.id = @reading_id AND (NOT @need_photo::bool OR r.photo_file_id IS NOT NULL)
+)::bool AS current;

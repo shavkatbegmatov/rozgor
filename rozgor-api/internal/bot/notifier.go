@@ -37,6 +37,16 @@ func (b *Bot) Notify(ctx context.Context, n notify.Notification) error {
 	if err != nil {
 		return err
 	}
+	if rep.Photo != "" {
+		// reading_photo: the stored file_id is sent back; a file_id Telegram
+		// no longer knows is a 400, which is permanent.
+		params := &tgbot.SendPhotoParams{ChatID: n.TelegramID, Photo: &models.InputFileString{Data: rep.Photo}, Caption: rep.Text}
+		if rep.HTML {
+			params.ParseMode = models.ParseModeHTML
+		}
+		_, err = b.api.SendPhoto(ctx, params)
+		return deliveryError(err)
+	}
 	params := &tgbot.SendMessageParams{ChatID: n.TelegramID, Text: rep.Text}
 	if rep.HTML {
 		params.ParseMode = models.ParseModeHTML

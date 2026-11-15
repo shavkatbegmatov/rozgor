@@ -33,6 +33,9 @@ func (c *Money) Notice(ctx context.Context, n notify.Notification) (reply, error
 	if err != nil {
 		return reply{}, err
 	}
+	if isUtilityKind(n.Kind) {
+		return c.utilityNotice(ctx, n, m, locale)
+	}
 	bad := func(err error) error {
 		return fmt.Errorf("bot: %s payload: %v: %w", n.Kind, err, notify.ErrPermanent)
 	}

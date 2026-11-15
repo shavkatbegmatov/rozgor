@@ -36,6 +36,14 @@ type Config struct {
 	DBSSLMode  string
 	DBMaxConns int32
 
+	// DBAdminUser and DBAdminPassword are the PostgreSQL administrator
+	// (superuser). When the password is set, the server connects as the
+	// administrator once at startup to prepare DBUser as a restricted role
+	// (store.Provision) and then works only as DBUser. Empty: DBUser must
+	// already exist (local development).
+	DBAdminUser     string
+	DBAdminPassword string
+
 	TelegramBotToken      string
 	TelegramMode          string
 	TelegramWebhookSecret string
@@ -111,6 +119,8 @@ func Load(getenv func(string) string) (Config, error) {
 		DBPassword:            getenv("DB_PASSWORD"),
 		DBSSLMode:             str("DB_SSLMODE", "disable"),
 		DBMaxConns:            int32(integer("DB_MAX_CONNS", 5)),
+		DBAdminUser:           str("DB_ADMIN_USERNAME", "postgres"),
+		DBAdminPassword:       getenv("DB_ADMIN_PASSWORD"),
 		TelegramBotToken:      str("TELEGRAM_BOT_TOKEN", ""),
 		TelegramWebhookSecret: str("TELEGRAM_WEBHOOK_SECRET", ""),
 		AuthDevLogin:          boolean("AUTH_DEV_LOGIN", false),
@@ -159,6 +169,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if _, _, err := net.SplitHostPort(c.HTTPAddr); err != nil {
 		errs = append(errs, fmt.Errorf("HTTP_ADDR: %v", err))
+	}
+	if c.DBAdminPassword != "" && c.DBAdminUser == c.DBUser {
+		errs = append(errs, errors.New("DB_USERNAME must differ from DB_ADMIN_USERNAME: the server does not run as the administrator"))
 	}
 	if c.DBMaxConns < 1 {
 		errs = append(errs, errors.New("DB_MAX_CONNS must be >= 1"))

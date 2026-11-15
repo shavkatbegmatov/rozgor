@@ -46,6 +46,11 @@ npm run typecheck && npm run lint && npm test && npm run build
    har soʻrov `store.WithUser` ichida (`SET LOCAL ROLE rozgor_app` + `app.user_id`) bajariladi.
    `store.WithSystem` faqat auth, xonadon yaratish, taklifni qabul qilish va rejalashtirgich uchun.
    Har yangi endpoint uchun "boshqa xonadon maʼlumotiga kira olmaslik" testi yoziladi.
+   Ilova bazaga **superuser bilan ulanmaydi**: `DB_ADMIN_PASSWORD` berilsa, ishga tushishda
+   administrator bilan bir marta ulanib oʻz rolini cheklangan qilib tayyorlaydi (`store.Provision`),
+   `APP_ENV=production` esa superuser bilan ishlashni rad etadi. Testlar ham shunday rol bilan
+   yuradi (`internal/testdb`), shuning uchun migratsiya yoki soʻrov superuser huquqini talab qilsa —
+   test yiqiladi; yechim huquq berish emas, kodni tuzatish.
 5. **Vaqt.** Bazada `timestamptz` (UTC). Koʻrsatishda xonadon vaqt mintaqasi (standart `Asia/Tashkent`).
 6. **Sirlar bazada ochiq saqlanmaydi:** sessiya, taklif, kirish kodlari — faqat `sha256`.
    Karta raqami umuman saqlanmaydi, faqat oxirgi 4 raqam va nom.
@@ -168,7 +173,8 @@ npm run typecheck && npm run lint && npm test && npm run build
 | `HTTP_ADDR` | `:8080` | |
 | `PUBLIC_BASE_URL` | `http://localhost:5173` | Tashqi manzil: webhook URL, Mini App tugmasi, ruxsat etilgan origin |
 | `DB_HOST` / `DB_PORT` | `127.0.0.1` / `5439` | |
-| `DB_NAME` / `DB_USERNAME` / `DB_PASSWORD` | `rozgor` / `rozgor` / — | Lokal parol: `rozgor-dev` |
+| `DB_NAME` / `DB_USERNAME` / `DB_PASSWORD` | `rozgor` / `rozgor` / — | Lokal parol: `rozgor-dev`. Prod'da cheklangan rol (superuser emas) |
+| `DB_ADMIN_USERNAME` / `DB_ADMIN_PASSWORD` | `postgres` / boʻsh | Baza administratori; parol berilsa ilova ishga tushishda `DB_USERNAME` rolini tayyorlaydi. Prod'da majburiy, lokalda boʻsh |
 | `DB_SSLMODE` | `disable` | |
 | `DB_MAX_CONNS` | `5` | |
 | `TELEGRAM_BOT_TOKEN` | boʻsh | Boʻsh boʻlsa bot oʻchiq, ilova baribir ishga tushadi |

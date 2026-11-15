@@ -8,6 +8,12 @@
 // TEST_DATABASE_URL points at a server where the user may CREATE DATABASE
 // (default: the docker-compose.dev.yml instance). When it is unreachable the
 // DB tests are skipped locally but fail when CI=true.
+//
+// When that user is a superuser (the dev instance, CI), the tests do not run
+// as it: store.Provision prepares a restricted owner role, exactly as the
+// server does in production, and the package's Store connects as that role.
+// A migration or a query that needs superuser rights therefore fails here
+// first.
 package testdb
 
 import (
@@ -32,8 +38,15 @@ const DefaultURL = "postgres://rozgor:rozgor-dev@127.0.0.1:5439/postgres?sslmode
 
 // setupLockKey serialises database creation and migration across test
 // processes. It is taken in the admin database: advisory locks are
-// per-database, while the rozgor_app role created by 0001 is cluster-wide.
+// per-database, while the roles (rozgor_app, the test owner) are cluster-wide.
 const setupLockKey int64 = 0x726f7a74657374
+
+// The restricted role the tests connect as when the admin user is a
+// superuser. It is shared by all test databases of the instance.
+const (
+	ownerRole     = "rozgor_test_owner"
+	ownerPassword = "rozgor-test"
+)
 
 var (
 	shared   *store.Store
@@ -101,9 +114,22 @@ func setup(label string) (string, error) {
 	}
 	u, err := url.Parse(URL())
 	if err != nil {
-		return name, err
+		_ = drop(name)
+		return "", err
 	}
 	u.Path = "/" + name
+	var super bool
+	if err := admin.QueryRow(ctx, "SELECT rolsuper FROM pg_roles WHERE rolname = current_user").Scan(&super); err != nil {
+		_ = drop(name)
+		return "", err
+	}
+	if super {
+		if _, err := store.ProvisionAs(ctx, u.String(), ownerRole, ownerPassword); err != nil {
+			_ = drop(name)
+			return "", err
+		}
+		u.User = url.UserPassword(ownerRole, ownerPassword)
+	}
 	st, err := store.Open(ctx, u.String(), 8)
 	if err != nil {
 		_ = drop(name)

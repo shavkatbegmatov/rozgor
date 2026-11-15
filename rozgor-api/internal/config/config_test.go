@@ -57,3 +57,22 @@ func TestRatesURL(t *testing.T) {
 		}
 	}
 }
+
+func TestDatabaseAdministrator(t *testing.T) {
+	// Off by default: the server just connects as DB_USERNAME.
+	if c, err := load(nil); err != nil || c.DBAdminPassword != "" || c.DBAdminUser != "postgres" {
+		t.Fatalf("default: %+v %v", c, err)
+	}
+	c, err := load(map[string]string{"DB_ADMIN_PASSWORD": "admin-secret", "DB_USERNAME": "rozgor", "DB_PASSWORD": "app-secret"})
+	if err != nil || c.DBAdminUser != "postgres" || c.DBAdminPassword != "admin-secret" || c.DBUser != "rozgor" {
+		t.Fatalf("set: %+v %v", c, err)
+	}
+	// The server never runs as the administrator.
+	if _, err := load(map[string]string{"DB_ADMIN_PASSWORD": "x", "DB_ADMIN_USERNAME": "rozgor", "DB_USERNAME": "rozgor"}); err == nil {
+		t.Fatal("DB_USERNAME equal to DB_ADMIN_USERNAME must fail")
+	}
+	// Without an administrator password the names may coincide (nothing is provisioned).
+	if _, err := load(map[string]string{"DB_ADMIN_USERNAME": "rozgor", "DB_USERNAME": "rozgor"}); err != nil {
+		t.Fatal(err)
+	}
+}

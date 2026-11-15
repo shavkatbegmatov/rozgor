@@ -15,6 +15,10 @@
 Domen faqat `rozgor-app` ga, **8080** port bilan ulanadi. nginx, Node, Redis yoʻq. Migratsiyalar
 ilova ishga tushganda avtomatik qoʻllanadi.
 
+Ilova bazada **superuser bilan ishlamaydi**: ishga tushganda administrator (`postgres`) bilan bir
+marta ulanib, oʻz rolini (`DB_USERNAME`) cheklangan qilib tayyorlaydi va faqat shu rol bilan
+ishlaydi. Batafsil: "Baza rollari" boʻlimi.
+
 Protektor'da oʻrganilgan qoidalar (compose shularni hisobga olgan):
 
 - **Servis nomlari noyob** (`rozgor-db`, `rozgor-app`): Coolify umumiy tarmogʻida boshqa
@@ -78,11 +82,12 @@ oʻsha PAT shu egadagi `rozgor` paketini ham oʻqiy oladi — qayta login shart 
 
 | ENV | Qiymat | Izoh |
 |---|---|---|
-| `DB_PASSWORD` | kuchli parol (`openssl rand -hex 24`) | **majburiy** — boʻlmasa compose ishga tushmaydi |
+| `DB_ADMIN_PASSWORD` | kuchli parol (`openssl rand -hex 24`) | **majburiy** — baza administratori (`postgres`) paroli. Faqat volume birinchi marta yaratilganda oʻrnatiladi; keyin UI'da oʻzgartirmang ("Baza rollari") |
+| `DB_PASSWORD` | boshqa kuchli parol (`openssl rand -hex 24`) | **majburiy** — ilova rolining paroli. Oʻzgartirilsa, ilova keyingi ishga tushishda oʻzi yangilaydi |
 | `PUBLIC_BASE_URL` | `https://<domen>` | **majburiy** — webhook URL, Mini App tugmasi va ruxsat etilgan origin shundan |
 | `TELEGRAM_BOT_TOKEN` | @BotFather tokeni (4-boʻlim) | **majburiy** — kirish Telegram orqali |
 | `TELEGRAM_WEBHOOK_SECRET` | `openssl rand -hex 32` (5-boʻlim) | **majburiy** |
-| `DB_NAME` / `DB_USERNAME` | `rozgor` / `rozgor` | ixtiyoriy, standart qiymatlar bor |
+| `DB_NAME` / `DB_USERNAME` | `rozgor` / `rozgor` | ixtiyoriy, standart qiymatlar bor. `DB_USERNAME` `postgres` boʻlishi mumkin emas |
 | `DB_MAX_CONNS` | `5` | ixtiyoriy |
 | `SESSION_TTL_HOURS` | `720` | ixtiyoriy |
 | `LOG_LEVEL` | `info` | ixtiyoriy |
@@ -90,7 +95,8 @@ oʻsha PAT shu egadagi `rozgor` paketini ham oʻqiy oladi — qayta login shart 
 
    Compose'da qatʼiy yozilganlar (UI'da berish shart emas, bersangiz ham oʻzgarmaydi):
    `APP_ENV=production`, `TELEGRAM_MODE=webhook`, `TRUST_PROXY_HEADERS=true`, `AUTH_DEV_LOGIN=false`,
-   `GOMEMLIMIT=64MiB`, `TZ=Asia/Tashkent`, `DB_HOST=rozgor-db`, `DB_PORT=5432`, `DB_SSLMODE=disable`.
+   `GOMEMLIMIT=64MiB`, `TZ=Asia/Tashkent`, `DB_HOST=rozgor-db`, `DB_PORT=5432`, `DB_SSLMODE=disable`,
+   `DB_ADMIN_USERNAME=postgres`.
 
 4. **Domen**: Domains → Add → servis **`rozgor-app`**, `https://<domen>`, **Port 8080**. SSL avtomatik
    (Traefik + Let's Encrypt). `rozgor-db` ga domen ULANMAYDI.
@@ -143,6 +149,14 @@ tushirish kifoya (webhook yangi sir bilan qayta oʻrnatiladi).
       ```
       `version` oxirgi `master` commit SHA'siga teng boʻlsin — aks holda eski image ishlayapti.
 - [ ] `https://<domen>/` brauzerda ochiladi (SPA).
+- [ ] Ilova cheklangan rol bilan ishlayapti: `rozgor-app` logida `database role ready` qatori bor
+      (birinchi marta `changed` ichida `role created`, keyingi ishga tushishlarda boʻsh) va
+      ```bash
+      docker exec $(docker ps --format '{{.Names}}' | grep '^rozgor-db') psql -U postgres -d rozgor -Atc \
+        "select rolname, rolsuper from pg_roles where rolname in ('postgres','rozgor')"
+      # postgres|t
+      # rozgor|f
+      ```
 - [ ] **RAM oʻlchash** (serverda, ilova bir necha daqiqa boʻsh turgandan keyin):
       ```bash
       docker stats --no-stream $(docker ps --format '{{.Names}}' | grep -E '^rozgor-(app|db)')
@@ -159,6 +173,46 @@ tushirish kifoya (webhook yangi sir bilan qayta oʻrnatiladi).
 - [ ] Botga `/start` yozing → javob keladi; menyu tugmasi Mini App'ni ochadi.
 - [ ] Ilova logida mijoz IP'si haqiqiy manzil (Traefik'ning `172.x` manzili emas) —
       `TRUST_PROXY_HEADERS=true` ishlayapti.
+
+## Baza rollari
+
+| Rol | Kim | Huquqi |
+|---|---|---|
+| `postgres` | administrator (`DB_ADMIN_PASSWORD`) | superuser. Ilova u bilan faqat ishga tushishda, bir necha soʻrov uchun ulanadi va ulanishni yopadi |
+| `DB_USERNAME` (`rozgor`) | ilova (`DB_PASSWORD`) | superuser emas; rol va baza yarata olmaydi, RLS'ni chetlab oʻtish huquqi yoʻq. Faqat `rozgor` bazasining va undagi jadvallarning egasi |
+| `rozgor_app` | foydalanuvchi soʻrovlari | login qila olmaydi; ilova har foydalanuvchi tranzaksiyasida shunga oʻtadi, RLS shu rolga yozilgan |
+
+Nega: superuser hech qanday ruxsat tekshiruvidan oʻtmaydi va baza konteynerida dastur ishga tushira
+oladi (`COPY ... PROGRAM`), fayl oʻqiy oladi. Ilovada xato topilsa ham, zarar bitta baza bilan
+chegaralanishi kerak. Shuning uchun `APP_ENV=production` da ilova superuser bilan ishlashni **rad
+etadi** (logda `database role "..." is a superuser`).
+
+Ilova har ishga tushishda (`DB_ADMIN_PASSWORD` berilgan boʻlsa) quyidagilarni tekshiradi va faqat
+farq qilganini tuzatadi — oʻzgarish boʻlmasa bazaga hech narsa yozilmaydi:
+
+1. `DB_USERNAME` roli bor, login qila oladi, ortiqcha huquqi yoʻq; paroli `DB_PASSWORD` ga teng.
+   Parol bazaga ochiq matnda yuborilmaydi (SCRAM-SHA-256 koʻrinishida), shuning uchun logga tushmaydi.
+2. `rozgor_app` roli bor va ilova roli unga oʻta oladi.
+3. Baza egasi — ilova roli.
+4. `public` sxemasida boshqa rolga tegishli obyekt yoʻq (boʻlsa, ilova toʻxtaydi va sababini yozadi).
+
+Amaliy oqibatlar:
+
+- **`DB_PASSWORD` ni almashtirish**: Coolify UI'da yangi qiymat → Redeploy. Boshqa hech narsa kerak emas.
+- **`DB_ADMIN_PASSWORD` ni almashtirish**: PostgreSQL image parolni faqat volume birinchi marta
+  yaratilganda oʻrnatadi. Avval bazada almashtiring, keyin UI'da:
+  ```bash
+  docker exec -it $(docker ps --format '{{.Names}}' | grep '^rozgor-db') psql -U postgres
+  # psql ichida:  \password postgres
+  ```
+- **Eski volume**: bu compose'ning oldingi koʻrinishi bilan (administrator `rozgor` boʻlgan) yaratilgan
+  volume'da `postgres` roli yoʻq — ilova `connect as administrator` xatosi bilan toʻxtaydi. Maʼlumot
+  hali yoʻq boʻlsa, volume'ni oʻchirib qayta deploy qiling.
+- Qoʻlda SQL kerak boʻlsa — yuqoridagi `docker exec ... psql -U postgres` (konteyner ichidan parolsiz).
+
+> ⚠️ *Tasdiqlash kerak:* bu tartib lokal PostgreSQL 17 da toʻliq sinalgan (yangi baza, qayta ishga
+> tushish, parol almashtirish, rad etish holatlari) va barcha backend testlari shu cheklangan rol bilan
+> yuradi; haqiqiy Coolify'da birinchi deploy'da 6-boʻlimdagi tekshiruvni albatta bajaring.
 
 ## Orqaga qaytarish (rollback)
 

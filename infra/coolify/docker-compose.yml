@@ -31,15 +31,20 @@ services:
       - effective_cache_size=96MB
     environment:
       POSTGRES_DB: ${DB_NAME:-rozgor}
-      POSTGRES_USER: ${DB_USERNAME:-rozgor}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      # Administrator (superuser). Ilova u bilan ISHLAMAYDI: ishga tushganda bir marta ulanib,
+      # DB_USERNAME ni cheklangan rol sifatida tayyorlaydi va faqat shu rol bilan ishlaydi
+      # (DEPLOY.md, "Baza rollari"). Nomi qatʼiy `postgres` — DB_USERNAME undan farq qilishi shart.
+      # Parol faqat volume birinchi marta yaratilganda oʻrnatiladi; keyin UI'da oʻzgartirish
+      # bazadagi parolni oʻzgartirmaydi.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?DB_ADMIN_PASSWORD is required}
       # Dev compose bilan bir xil. Maʼlumot baribir timestamptz (UTC) da saqlanadi.
       TZ: Asia/Tashkent
     volumes:
       - rozgor_pg:/var/lib/postgresql/data
     mem_limit: 160m
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-rozgor} -d ${DB_NAME:-rozgor}"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${DB_NAME:-rozgor}"]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -67,8 +72,12 @@ services:
       DB_HOST: rozgor-db
       DB_PORT: "5432"
       DB_NAME: ${DB_NAME:-rozgor}
+      # Ilovaning oʻz roli: superuser emas, faqat shu bazaning egasi.
       DB_USERNAME: ${DB_USERNAME:-rozgor}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      # Faqat ishga tushishda, yuqoridagi rolni tayyorlash uchun (ulanish darhol yopiladi).
+      DB_ADMIN_USERNAME: postgres
+      DB_ADMIN_PASSWORD: ${DB_ADMIN_PASSWORD:?DB_ADMIN_PASSWORD is required}
       DB_SSLMODE: disable
       DB_MAX_CONNS: ${DB_MAX_CONNS:-5}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN is required (@BotFather)}

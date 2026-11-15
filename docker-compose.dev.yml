@@ -1,6 +1,8 @@
 # Lokal ishlab chiqish: faqat PostgreSQL.
 # Ilovaning oʻzi hostda ishlaydi (`go run ./cmd/server`, `npm run dev`).
 # Port 5439: kompyuterdagi boshqa PostgreSQL (5432) bilan toʻqnashmasligi uchun.
+# Bu yerda `rozgor` — superuser (lokal qulaylik). Testlar u bilan ishlamaydi: prod'dagi kabi
+# cheklangan rolni oʻzlari tayyorlaydi (internal/testdb), prod compose'da esa administrator alohida.
 name: rozgor-dev
 
 services:

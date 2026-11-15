@@ -83,12 +83,36 @@ func run(cfg config.Config, log *slog.Logger) error {
 
 	startCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	// With an administrator configured, prepare DB_USERNAME as a restricted
+	// role first. The administrator connection is closed again right away;
+	// everything below runs as DB_USERNAME.
+	if cfg.DBAdminPassword != "" {
+		adminDSN := store.DSN(cfg.DBHost, cfg.DBPort, cfg.DBName, cfg.DBAdminUser, cfg.DBAdminPassword, cfg.DBSSLMode)
+		changed, err := store.ProvisionAs(startCtx, adminDSN, cfg.DBUser, cfg.DBPassword)
+		if err != nil {
+			return fmt.Errorf("database role: %w", err)
+		}
+		log.Info("database role ready", "role", cfg.DBUser, "changed", changed)
+	}
+
 	dsn := store.DSN(cfg.DBHost, cfg.DBPort, cfg.DBName, cfg.DBUser, cfg.DBPassword, cfg.DBSSLMode)
 	st, err := store.Open(startCtx, dsn, cfg.DBMaxConns)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+
+	// A superuser is not subject to any permission check and can run programs
+	// on the database host, so production refuses to work as one.
+	if super, err := st.Superuser(startCtx); err != nil {
+		return fmt.Errorf("check database role: %w", err)
+	} else if super {
+		if cfg.Production() {
+			return fmt.Errorf("database role %q is a superuser: production runs as a restricted role "+
+				"(set DB_ADMIN_PASSWORD and a DB_USERNAME other than the administrator, see DEPLOY.md)", cfg.DBUser)
+		}
+		log.Warn("database role is a superuser (fine for local development only)", "role", cfg.DBUser)
+	}
 
 	applied, err := store.Migrate(startCtx, st.Pool, migrations.FS)
 	if err != nil {

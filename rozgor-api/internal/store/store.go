@@ -10,6 +10,10 @@
 // validated under RLS, for what the application role cannot address (the
 // members and names of other households in a family circle). Its callers
 // bound every query by explicit checks; see AsSystem for what they may do.
+//
+// The connection owner owns the tables (which is why RLS does not apply to
+// it) but is not a superuser: Provision prepares it as a restricted role and
+// production refuses to start as a superuser.
 package store
 
 import (

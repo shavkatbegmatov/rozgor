@@ -39,11 +39,12 @@ type CategoryPatch struct {
 	Archived  *bool
 }
 
-// ListCategories returns categories ordered by kind, sortOrder, id.
+// ListCategories returns categories ordered by kind, sortOrder, id (a child
+// reads them too, to record its expenses).
 func (s *Service) ListCategories(ctx context.Context, userID, householdID int64, includeArchived bool) ([]Category, error) {
 	out := []Category{}
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		if _, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadLedger); err != nil {
+		if _, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadWallet); err != nil {
 			return err
 		}
 		rows, err := tx.ListCategories(ctx, db.ListCategoriesParams{HouseholdID: householdID, IncludeArchived: includeArchived})

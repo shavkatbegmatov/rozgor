@@ -72,6 +72,14 @@ type NewTransaction struct {
 	// a per-service lock, so of two members answering the same reminder only
 	// one records it. A deliberate extra payment simply leaves it unset.
 	UtilityOnce bool
+	// ReceiptRef (6-bosqich, expense only): the fiscal receipt the expense is
+	// recorded from (ValidReceiptRef). A receipt is recorded once per
+	// household: a second time is access.ErrDuplicateReceipt.
+	ReceiptRef string
+	// RememberPhrase (6-bosqich, expense or income): the phrase (e.g. a bank
+	// message's merchant) is learned for the transaction's category, so the
+	// bot and smart entry suggest it next time. Ignored for a child.
+	RememberPhrase string
 }
 
 // TransactionPatch changes fields of an existing transaction; nil = unchanged.
@@ -220,6 +228,7 @@ type rowMeta struct {
 	UtilityPeriod    *time.Time
 	RecurringRuleID  *int64
 	RecurringDueOn   *time.Time
+	ReceiptRef       *string
 }
 
 // record inserts a header and its postings and writes the audit row. created
@@ -234,6 +243,7 @@ func (s *Service) record(ctx context.Context, tx *store.Tx, m access.Membership,
 	if meta.ConfirmMemberID != nil {
 		status = ConfirmPending
 	}
+	testHook("insert")
 	row, err := tx.InsertTransaction(ctx, db.InsertTransactionParams{
 		HouseholdID: m.HouseholdID, Type: h.Type, OccurredAt: meta.OccurredAt, AmountMinor: h.AmountMinor,
 		Currency: h.Currency, AccountID: ptrIf(h.AccountID), ToAccountID: h.ToAccountID,
@@ -243,14 +253,20 @@ func (s *Service) record(ctx context.Context, tx *store.Tx, m access.Membership,
 		ConfirmStatus: status, ConfirmMemberID: meta.ConfirmMemberID,
 		UtilityServiceID: meta.UtilityServiceID, UtilityPeriod: meta.UtilityPeriod,
 		RecurringRuleID: meta.RecurringRuleID, RecurringDueOn: meta.RecurringDueOn,
+		ReceiptRef: meta.ReceiptRef,
 	})
 	if errors.Is(err, pgx.ErrNoRows) && meta.ClientID.Valid {
 		// Same clientId committed concurrently by the same author: return that one.
 		row, err = tx.GetTransactionByClientID(ctx, db.GetTransactionByClientIDParams{HouseholdID: m.HouseholdID, CreatedBy: m.ID, ClientID: meta.ClientID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			// The key's transaction exists but is no longer visible to its
+			// author (a child's, moved out of its wallet by a parent).
+			return row, false, access.ErrConflict
+		}
 		return row, false, err
 	}
 	if err != nil {
-		return row, false, err
+		return row, false, duplicateReceipt(err)
 	}
 	if err := writePostings(ctx, tx, m.HouseholdID, row.ID, ps); err != nil {
 		return row, false, err
@@ -299,13 +315,13 @@ func sameRequest(in NewTransaction, t db.Transaction) bool {
 // transfer) in the same database transaction; out is the transfer.
 func (s *Service) CreateTransaction(ctx context.Context, userID, householdID int64, in NewTransaction) (out Transaction, created bool, err error) {
 	err = s.withUser(ctx, userID, func(tx *store.Tx) error {
-		m, err := access.LoadFor(ctx, tx, userID, householdID, access.WriteTransactions)
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.WriteWallet)
 		if err != nil {
 			return err
 		}
 		row, isNew, err := s.create(ctx, tx, m, in)
 		if row.ID != 0 {
-			out = transactionFrom(row)
+			out = forMember(m, transactionFrom(row))
 		}
 		created = isNew
 		return err
@@ -323,6 +339,13 @@ func (s *Service) CreateTransaction(ctx context.Context, userID, householdID int
 // for the initial movement of a new debt).
 func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership, in NewTransaction) (db.Transaction, bool, error) {
 	householdID := m.HouseholdID
+	if err := childCreate(m, in); err != nil {
+		return db.Transaction{}, false, err
+	}
+	w, err := LoadWallet(ctx, tx, m)
+	if err != nil {
+		return db.Transaction{}, false, err
+	}
 	var clientID pgtype.UUID
 	if in.ClientID != "" {
 		var ok bool
@@ -466,23 +489,44 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	if source != SourceApp && source != SourceBot {
 		f.Set("source", httpx.ReasonInvalid)
 	}
+	var receipt *string
+	switch {
+	case in.ReceiptRef == "":
+	case in.Type != TypeExpense:
+		f.Set("receiptRef", access.ReasonNotAllowed)
+	case !ValidReceiptRef(in.ReceiptRef):
+		f.Set("receiptRef", httpx.ReasonInvalid)
+	default:
+		receipt = &in.ReceiptRef
+	}
+	var phrase string
+	switch {
+	case in.RememberPhrase == "" || m.IsChild(): // a child's phrase is ignored
+	case in.Type != TypeExpense && in.Type != TypeIncome:
+		f.Set("rememberPhrase", access.ReasonNotAllowed)
+	default:
+		var reason string
+		if phrase, reason = AliasPhrase(in.RememberPhrase); reason != "" {
+			f.Set("rememberPhrase", reason)
+		}
+	}
 	if err := f.Err(); err != nil {
 		return db.Transaction{}, false, err
 	}
 
-	// References: unknown or foreign ids are 404 before any other rule.
+	// References: unknown or foreign ids are 404 before any other rule (for
+	// a child, an account outside its wallet is 422 not_found).
 	var (
 		acc, toAcc db.GetAccountRefRow
 		cat        db.Category
-		err        error
 	)
 	if hasAccount(in.Type) {
-		if acc, err = accountRef(ctx, tx, householdID, in.AccountID); err != nil {
+		if acc, err = walletRef(ctx, tx, m, w, in.AccountID, "accountId"); err != nil {
 			return db.Transaction{}, false, err
 		}
 	}
 	if in.Type == TypeTransfer {
-		if toAcc, err = accountRef(ctx, tx, householdID, in.ToAccountID); err != nil {
+		if toAcc, err = walletRef(ctx, tx, m, w, in.ToAccountID, "toAccountId"); err != nil {
 			return db.Transaction{}, false, err
 		}
 	} else if in.CategoryID != 0 {
@@ -593,6 +637,11 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 		return db.Transaction{}, false, err
 	}
 
+	if receipt != nil {
+		if err := checkReceipt(ctx, tx, householdID, *receipt); err != nil {
+			return db.Transaction{}, false, err
+		}
+	}
 	accounts := headerAccounts(h)
 	if err := lockAccounts(ctx, tx, accounts...); err != nil {
 		return db.Transaction{}, false, err
@@ -600,6 +649,7 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	meta := rowMeta{
 		OccurredAt: occurredAt, MemberID: memberID, Note: note, Source: source, ClientID: clientID,
 		Purpose: purpose, ConfirmMemberID: confirm, UtilityServiceID: serviceID, UtilityPeriod: period,
+		ReceiptRef: receipt,
 	}
 	if pay.rule.ID != 0 {
 		meta.RecurringRuleID, meta.RecurringDueOn = &pay.rule.ID, &pay.due
@@ -645,6 +695,11 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 			return row, false, err
 		}
 	}
+	if phrase != "" && h.CategoryID != nil {
+		if err := TeachPhrase(ctx, tx, householdID, phrase, *h.CategoryID); err != nil {
+			return row, false, err
+		}
+	}
 	return row, true, nil
 }
 
@@ -683,14 +738,19 @@ func transferLeg(fromCurrency string, to db.GetAccountRefRow, amount int64, toAm
 func (s *Service) GetTransaction(ctx context.Context, userID, householdID, id int64) (Transaction, error) {
 	var out Transaction
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		if _, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadLedger); err != nil {
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadWallet)
+		if err != nil {
+			return err
+		}
+		w, err := LoadWallet(ctx, tx, m)
+		if err != nil {
 			return err
 		}
 		row, err := tx.GetTransaction(ctx, db.GetTransactionParams{ID: id, HouseholdID: householdID})
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !w.touches(row)) {
 			return access.ErrNotFound
 		}
-		out = transactionFrom(row)
+		out = forMember(m, transactionFrom(row))
 		return err
 	})
 	return out, err
@@ -712,12 +772,18 @@ func loadSnapshot(ctx context.Context, tx *store.Tx, row db.Transaction) (snapsh
 // edit or delete. Opening and adjustment transactions belong to account
 // management: without that permission they are ErrForbidden. The check runs
 // before the row lock, which row-level security would hide from a proxy.
-func lockForChange(ctx context.Context, tx *store.Tx, m access.Membership, id int64) (db.Transaction, error) {
+//
+// A child (w restricted) sees only transactions touching its wallet (others
+// are ErrNotFound) and changes only its own plain ones (ErrForbidden).
+func lockForChange(ctx context.Context, tx *store.Tx, m access.Membership, w Wallet, id int64) (db.Transaction, error) {
 	cur, err := tx.GetTransaction(ctx, db.GetTransactionParams{ID: id, HouseholdID: m.HouseholdID})
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !w.touches(cur)) {
 		return cur, access.ErrNotFound
 	}
 	if err != nil {
+		return cur, err
+	}
+	if err := childChange(m, w, cur); err != nil {
 		return cur, err
 	}
 	if cur.Type == TypeOpening || cur.Type == TypeAdjustment {
@@ -749,11 +815,18 @@ func lockForChange(ctx context.Context, tx *store.Tx, m access.Membership, id in
 func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id int64, p TransactionPatch) (Transaction, error) {
 	var out Transaction
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		m, err := access.LoadFor(ctx, tx, userID, householdID, access.WriteTransactions)
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.WriteWallet)
 		if err != nil {
 			return err
 		}
-		old, err := lockForChange(ctx, tx, m, id)
+		if err := childPatch(m, p); err != nil {
+			return err
+		}
+		w, err := LoadWallet(ctx, tx, m)
+		if err != nil {
+			return err
+		}
+		old, err := lockForChange(ctx, tx, m, w, id)
 		if err != nil {
 			return err
 		}
@@ -859,7 +932,7 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 			if p.AccountID != nil {
 				accountID = *p.AccountID
 			}
-			if acc, err = accountRef(ctx, tx, householdID, accountID); err != nil {
+			if acc, err = walletRef(ctx, tx, m, w, accountID, "accountId"); err != nil {
 				return err
 			}
 			if acc.Currency != old.Currency && p.AmountMinor == nil {
@@ -899,7 +972,7 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 			if p.ToAccountID != nil {
 				toID = *p.ToAccountID
 			}
-			if toAcc, err = accountRef(ctx, tx, householdID, toID); err != nil {
+			if toAcc, err = walletRef(ctx, tx, m, w, toID, "toAccountId"); err != nil {
 				return err
 			}
 			if toID == acc.ID {
@@ -1079,6 +1152,7 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 		if err != nil {
 			return err
 		}
+		testHook("update")
 		row, err := tx.UpdateTransactionHeader(ctx, db.UpdateTransactionHeaderParams{
 			OccurredAt: occurredAt, AmountMinor: h.AmountMinor, Currency: h.Currency, AccountID: ptrIf(h.AccountID),
 			ToAccountID: h.ToAccountID, ToAmountMinor: h.ToAmountMinor, ToCurrency: h.ToCurrency,
@@ -1087,6 +1161,9 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 			ConfirmStatus: status, ConfirmMemberID: confirmMember, ConfirmDecidedAt: decidedAt,
 			UtilityServiceID: serviceID, UtilityPeriod: period, ID: id, HouseholdID: householdID,
 		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return access.ErrNotFound // the row left the caller's reach meanwhile (RLS)
+		}
 		if err != nil {
 			return err
 		}
@@ -1123,7 +1200,11 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 			}
 		}
 		out = transactionFrom(row)
-		return Audit(ctx, tx, householdID, m.ID, "transaction.update", id, before, snapshot{out, ps})
+		if err := Audit(ctx, tx, householdID, m.ID, "transaction.update", id, before, snapshot{out, ps}); err != nil {
+			return err
+		}
+		out = forMember(m, out)
+		return nil
 	})
 	return out, err
 }
@@ -1181,11 +1262,15 @@ func moveFee(ctx context.Context, tx *store.Tx, m access.Membership, seen db.Tra
 // date in the same database transaction, so it can be paid again.
 func (s *Service) DeleteTransaction(ctx context.Context, userID, householdID, id int64) error {
 	return s.withUser(ctx, userID, func(tx *store.Tx) error {
-		m, err := access.LoadFor(ctx, tx, userID, householdID, access.WriteTransactions)
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.WriteWallet)
 		if err != nil {
 			return err
 		}
-		old, err := lockForChange(ctx, tx, m, id)
+		w, err := LoadWallet(ctx, tx, m)
+		if err != nil {
+			return err
+		}
+		old, err := lockForChange(ctx, tx, m, w, id)
 		if err != nil {
 			return err
 		}

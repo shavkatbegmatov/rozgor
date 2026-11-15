@@ -399,6 +399,7 @@ type Transaction struct {
 	UtilityPeriod    *time.Time
 	RecurringRuleID  *int64
 	RecurringDueOn   *time.Time
+	ReceiptRef       *string
 }
 
 type User struct {

@@ -274,6 +274,26 @@ func (q *Queries) GetCategory(ctx context.Context, arg GetCategoryParams) (Categ
 	return i, err
 }
 
+const getEntryAlias = `-- name: GetEntryAlias :one
+
+SELECT category_id FROM entry_aliases WHERE household_id = $1 AND phrase = $2
+`
+
+type GetEntryAliasParams struct {
+	HouseholdID int64
+	Phrase      string
+}
+
+// ── Learned phrases (6-bosqich) ─────────────────────────────────────────────
+// The category taught for a normalized phrase. A read only: smart-entry
+// drafts write nothing, so the use is not counted.
+func (q *Queries) GetEntryAlias(ctx context.Context, arg GetEntryAliasParams) (int64, error) {
+	row := q.db.QueryRow(ctx, getEntryAlias, arg.HouseholdID, arg.Phrase)
+	var category_id int64
+	err := row.Scan(&category_id)
+	return category_id, err
+}
+
 const getMyMembership = `-- name: GetMyMembership :one
 
 SELECT m.id, m.role, h.name AS household_name, h.base_currency, h.timezone
@@ -341,7 +361,7 @@ func (q *Queries) GetSystemCategory(ctx context.Context, arg GetSystemCategoryPa
 
 const getTransaction = `-- name: GetTransaction :one
 
-SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on FROM transactions WHERE id = $1 AND household_id = $2
+SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on, receipt_ref FROM transactions WHERE id = $1 AND household_id = $2
 `
 
 type GetTransactionParams struct {
@@ -383,12 +403,13 @@ func (q *Queries) GetTransaction(ctx context.Context, arg GetTransactionParams) 
 		&i.UtilityPeriod,
 		&i.RecurringRuleID,
 		&i.RecurringDueOn,
+		&i.ReceiptRef,
 	)
 	return i, err
 }
 
 const getTransactionByClientID = `-- name: GetTransactionByClientID :one
-SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on FROM transactions
+SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on, receipt_ref FROM transactions
 WHERE household_id = $1 AND created_by = $2 AND client_id = $3
 `
 
@@ -432,8 +453,27 @@ func (q *Queries) GetTransactionByClientID(ctx context.Context, arg GetTransacti
 		&i.UtilityPeriod,
 		&i.RecurringRuleID,
 		&i.RecurringDueOn,
+		&i.ReceiptRef,
 	)
 	return i, err
+}
+
+const getTransactionByReceipt = `-- name: GetTransactionByReceipt :one
+SELECT id FROM transactions WHERE household_id = $1 AND receipt_ref = $2
+`
+
+type GetTransactionByReceiptParams struct {
+	HouseholdID int64
+	ReceiptRef  *string
+}
+
+// The transaction that recorded a fiscal receipt, if the caller can see it
+// (6-bosqich; a receipt is unique per household: transactions_receipt_uq).
+func (q *Queries) GetTransactionByReceipt(ctx context.Context, arg GetTransactionByReceiptParams) (int64, error) {
+	row := q.db.QueryRow(ctx, getTransactionByReceipt, arg.HouseholdID, arg.ReceiptRef)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertAudit = `-- name: InsertAudit :exec
@@ -469,16 +509,17 @@ INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currenc
                           to_account_id, to_amount_minor, to_currency, category_id, member_id,
                           note, source, client_id, created_by, debt_id, debt_delta_minor,
                           related_id, purpose, confirm_status, confirm_member_id,
-                          utility_service_id, utility_period, recurring_rule_id, recurring_due_on)
+                          utility_service_id, utility_period, recurring_rule_id, recurring_due_on,
+                          receipt_ref)
 VALUES ($1, $2, $3, $4, $5, $6,
         $7, $8, $9,
         $10, $11, $12, $13, $14, $15,
         $16, $17, $18, $19,
         $20, $21,
         $22, $23, $24,
-        $25)
+        $25, $26)
 ON CONFLICT (household_id, created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING
-RETURNING id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on
+RETURNING id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on, receipt_ref
 `
 
 type InsertTransactionParams struct {
@@ -507,6 +548,7 @@ type InsertTransactionParams struct {
 	UtilityPeriod    *time.Time
 	RecurringRuleID  *int64
 	RecurringDueOn   *time.Time
+	ReceiptRef       *string
 }
 
 // A repeated client_id of the same author inserts nothing (no row returned);
@@ -539,6 +581,7 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 		arg.UtilityPeriod,
 		arg.RecurringRuleID,
 		arg.RecurringDueOn,
+		arg.ReceiptRef,
 	)
 	var i Transaction
 	err := row.Scan(
@@ -571,6 +614,7 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 		&i.UtilityPeriod,
 		&i.RecurringRuleID,
 		&i.RecurringDueOn,
+		&i.ReceiptRef,
 	)
 	return i, err
 }
@@ -720,7 +764,7 @@ func (q *Queries) ListPostings(ctx context.Context, arg ListPostingsParams) ([]P
 }
 
 const listRelatedTransactions = `-- name: ListRelatedTransactions :many
-SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on FROM transactions WHERE related_id = $1 AND household_id = $2 ORDER BY id
+SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on, receipt_ref FROM transactions WHERE related_id = $1 AND household_id = $2 ORDER BY id
 `
 
 type ListRelatedTransactionsParams struct {
@@ -768,6 +812,7 @@ func (q *Queries) ListRelatedTransactions(ctx context.Context, arg ListRelatedTr
 			&i.UtilityPeriod,
 			&i.RecurringRuleID,
 			&i.RecurringDueOn,
+			&i.ReceiptRef,
 		); err != nil {
 			return nil, err
 		}
@@ -780,7 +825,7 @@ func (q *Queries) ListRelatedTransactions(ctx context.Context, arg ListRelatedTr
 }
 
 const listTransactions = `-- name: ListTransactions :many
-SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on FROM transactions t
+SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on, receipt_ref FROM transactions t
 WHERE t.household_id = $1
   AND ($2::timestamptz IS NULL OR t.occurred_at >= $2::timestamptz)
   AND ($3::timestamptz IS NULL OR t.occurred_at < $3::timestamptz)
@@ -802,10 +847,16 @@ WHERE t.household_id = $1
   AND ($13::bigint IS NULL OR t.utility_service_id = $13::bigint)
   AND ($14::bigint IS NULL OR t.recurring_rule_id = $14::bigint)
   AND ($15::date IS NULL OR t.utility_period = $15::date)
-  AND ($16::timestamptz IS NULL
-       OR (t.occurred_at, t.id) < ($16::timestamptz, $17::bigint))
+  -- 6-bosqich: a child's history is its own wallet (also enforced by RLS).
+  AND ($16::bigint IS NULL
+       OR t.account_id IN (SELECT a.id FROM accounts a
+                           WHERE a.household_id = $1 AND a.owner_member_id = $16::bigint)
+       OR t.to_account_id IN (SELECT a.id FROM accounts a
+                              WHERE a.household_id = $1 AND a.owner_member_id = $16::bigint))
+  AND ($17::timestamptz IS NULL
+       OR (t.occurred_at, t.id) < ($17::timestamptz, $18::bigint))
 ORDER BY t.occurred_at DESC, t.id DESC
-LIMIT $18
+LIMIT $19
 `
 
 type ListTransactionsParams struct {
@@ -824,6 +875,7 @@ type ListTransactionsParams struct {
 	UtilityServiceID *int64
 	RecurringRuleID  *int64
 	UtilityPeriod    *time.Time
+	WalletMemberID   *int64
 	CursorAt         *time.Time
 	CursorID         *int64
 	Lim              int32
@@ -846,6 +898,7 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 		arg.UtilityServiceID,
 		arg.RecurringRuleID,
 		arg.UtilityPeriod,
+		arg.WalletMemberID,
 		arg.CursorAt,
 		arg.CursorID,
 		arg.Lim,
@@ -887,10 +940,41 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 			&i.UtilityPeriod,
 			&i.RecurringRuleID,
 			&i.RecurringDueOn,
+			&i.ReceiptRef,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWalletAccountIDs = `-- name: ListWalletAccountIDs :many
+SELECT id FROM accounts WHERE household_id = $1 AND owner_member_id = $2 ORDER BY id
+`
+
+type ListWalletAccountIDsParams struct {
+	HouseholdID int64
+	MemberID    *int64
+}
+
+// The accounts a member owns (a child's wallet, 6-bosqich).
+func (q *Queries) ListWalletAccountIDs(ctx context.Context, arg ListWalletAccountIDsParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listWalletAccountIDs, arg.HouseholdID, arg.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -971,7 +1055,7 @@ func (q *Queries) LockCategories(ctx context.Context, arg LockCategoriesParams) 
 }
 
 const lockTransaction = `-- name: LockTransaction :one
-SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on FROM transactions WHERE id = $1 AND household_id = $2 FOR UPDATE
+SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on, receipt_ref FROM transactions WHERE id = $1 AND household_id = $2 FOR UPDATE
 `
 
 type LockTransactionParams struct {
@@ -1012,6 +1096,7 @@ func (q *Queries) LockTransaction(ctx context.Context, arg LockTransactionParams
 		&i.UtilityPeriod,
 		&i.RecurringRuleID,
 		&i.RecurringDueOn,
+		&i.ReceiptRef,
 	)
 	return i, err
 }
@@ -1054,14 +1139,18 @@ JOIN transactions t ON t.id = p.transaction_id AND t.household_id = p.household_
 JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id
 WHERE p.household_id = $1 AND p.leg = 'category'
   AND t.occurred_at >= $2 AND t.occurred_at < $3
+  AND ($4::bigint IS NULL
+       OR t.account_id IN (SELECT a.id FROM accounts a
+                           WHERE a.household_id = $1 AND a.owner_member_id = $4::bigint))
 GROUP BY p.category_id, c.kind, p.currency
 ORDER BY total_minor DESC, p.category_id, p.currency
 `
 
 type SummaryByCategoryParams struct {
-	HouseholdID int64
-	FromAt      time.Time
-	ToAt        time.Time
+	HouseholdID    int64
+	FromAt         time.Time
+	ToAt           time.Time
+	WalletMemberID *int64
 }
 
 type SummaryByCategoryRow struct {
@@ -1078,7 +1167,12 @@ type SummaryByCategoryRow struct {
 // transfer, opening, adjustment, debt_out and debt_in have no category leg,
 // so they are neither expense nor income.
 func (q *Queries) SummaryByCategory(ctx context.Context, arg SummaryByCategoryParams) ([]SummaryByCategoryRow, error) {
-	rows, err := q.db.Query(ctx, summaryByCategory, arg.HouseholdID, arg.FromAt, arg.ToAt)
+	rows, err := q.db.Query(ctx, summaryByCategory,
+		arg.HouseholdID,
+		arg.FromAt,
+		arg.ToAt,
+		arg.WalletMemberID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1112,14 +1206,18 @@ JOIN transactions t ON t.id = p.transaction_id AND t.household_id = p.household_
 JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id
 WHERE p.household_id = $1 AND p.leg = 'category'
   AND t.occurred_at >= $2 AND t.occurred_at < $3
+  AND ($4::bigint IS NULL
+       OR t.account_id IN (SELECT a.id FROM accounts a
+                           WHERE a.household_id = $1 AND a.owner_member_id = $4::bigint))
 GROUP BY t.member_id, p.currency
 ORDER BY t.member_id, p.currency
 `
 
 type SummaryByMemberParams struct {
-	HouseholdID int64
-	FromAt      time.Time
-	ToAt        time.Time
+	HouseholdID    int64
+	FromAt         time.Time
+	ToAt           time.Time
+	WalletMemberID *int64
 }
 
 type SummaryByMemberRow struct {
@@ -1130,7 +1228,12 @@ type SummaryByMemberRow struct {
 }
 
 func (q *Queries) SummaryByMember(ctx context.Context, arg SummaryByMemberParams) ([]SummaryByMemberRow, error) {
-	rows, err := q.db.Query(ctx, summaryByMember, arg.HouseholdID, arg.FromAt, arg.ToAt)
+	rows, err := q.db.Query(ctx, summaryByMember,
+		arg.HouseholdID,
+		arg.FromAt,
+		arg.ToAt,
+		arg.WalletMemberID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1259,7 +1362,7 @@ UPDATE transactions SET
   utility_service_id = $17,
   utility_period     = $18
 WHERE id = $19 AND household_id = $20
-RETURNING id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on
+RETURNING id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on, receipt_ref
 `
 
 type UpdateTransactionHeaderParams struct {
@@ -1339,6 +1442,7 @@ func (q *Queries) UpdateTransactionHeader(ctx context.Context, arg UpdateTransac
 		&i.UtilityPeriod,
 		&i.RecurringRuleID,
 		&i.RecurringDueOn,
+		&i.ReceiptRef,
 	)
 	return i, err
 }

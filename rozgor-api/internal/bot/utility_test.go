@@ -756,7 +756,7 @@ func TestUtilitiesReport(t *testing.T) {
 	if r := e.sendAs(viewerTg, "/kommunal"); r.Markup != nil || !strings.Contains(r.Text, "Elektr energiyasi") {
 		t.Fatalf("%+v", r)
 	}
-	mustContain(t, e.sendAs(childTg, "/kommunal").Text, "hisobotlarni koʻrishga ruxsat bermaydi")
+	mustContain(t, e.sendAs(childTg, "/kommunal").Text, T("uz", msgChildNotForYou))
 
 	// Empty household.
 	e.w.util().services[e.hh] = nil

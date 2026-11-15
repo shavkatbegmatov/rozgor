@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from './ApiContext';
 import { isUnauthorized, unwrap } from './errors';
 import type { HouseholdDetail, Locale, MeResponse, User } from './types';
+import { wipeOfflineData } from '../offline/wipe';
+import { isOnline } from '../offline/online';
 
 export const queryKeys = {
   config: ['config'] as const,
@@ -85,17 +87,32 @@ export function useDevLogin() {
   });
 }
 
+/**
+ * Logout. The local part (session token, this user's data on the device, the query cache) always
+ * happens at once; the server call is best effort — offline, or with no answer, the user is still
+ * back at the login screen right away, never behind a spinner or a paused mutation. The caller
+ * confirms losing unsent outbox items first (settings); `keepOutbox` keeps them on the device.
+ */
 export function useLogout() {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
-      // A 401 here means the session is already gone, which is the goal anyway.
-      const result = await api.client.POST('/api/v1/auth/logout');
-      if (!result.response.ok && result.response.status !== 401) unwrap(result);
+    networkMode: 'always',
+    mutationFn: async (options: { keepOutbox?: boolean } = {}) => {
+      const request = isOnline() ? api.client.POST('/api/v1/auth/logout').catch(() => null) : null;
+      if (!request) {
+        // Offline: the cookie / token is dropped locally; the server's session expires by itself.
+        void api.client.POST('/api/v1/auth/logout').catch(() => null);
+        return options;
+      }
+      const result = await request;
+      // A 401 means the session is already gone, which is the goal anyway; a lost answer too.
+      if (result && !result.response.ok && result.response.status !== 401 && result.response.status < 500) unwrap(result);
+      return options;
     },
-    onSuccess: () => {
+    onSuccess: (options) => {
       api.tokens.clear();
+      wipeOfflineData(options);
       // Keep the observed `me` query (set to null → session gate shows Login); drop user data.
       queryClient.setQueryData(queryKeys.me, null);
       const keep = new Set<unknown>([queryKeys.config[0], queryKeys.me[0]]);

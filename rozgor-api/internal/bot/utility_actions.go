@@ -687,7 +687,8 @@ func (c *Money) answer(ctx context.Context, in Incoming, d dialog, locale string
 		}
 		return internalReply(locale), true, err
 	}
-	if !canWrite(m) {
+	// A receipt's sum is a child's answer too (its own wallet, 6-bosqich).
+	if !canWrite(m) && !(d.kind == askReceiptAmount && (access.Membership{Role: m.Role}).Can(access.WriteWallet)) {
 		c.Dialogs.Clear(in.From.ID)
 		return roleRefusal(locale, m, msgForbiddenWrite), true, nil
 	}
@@ -695,6 +696,9 @@ func (c *Money) answer(ctx context.Context, in Incoming, d dialog, locale string
 		return reply{Text: T(locale, msgRateLimited)}, true, nil
 	}
 	switch d.kind {
+	case askReceiptAmount:
+		rep, err = c.answerReceiptAmount(ctx, u, m, in, d, locale)
+		return rep, true, err
 	case askReading, askReadingReset:
 		rep, err = c.answerReading(ctx, u, m, in, d, locale)
 		return rep, true, err

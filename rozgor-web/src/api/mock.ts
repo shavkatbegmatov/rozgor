@@ -38,12 +38,21 @@
  *    eleven months of older history for the charts (balances unchanged).
  *  - phase 5 (mockCircles.ts): family circles, invites, shared pots with entries and positions, and
  *    the gift ledger.
+ *  - phase 6: `role: 'child'` (`?mock-role=child`) — the user is Sardor, a child in the Karimovs'
+ *    household: a wallet and a "Kopilka" with the goal "Velosiped", entries of his own and one made
+ *    by his mother, and pocket money from Jasur waiting for his "Oldim". `secondHousehold`
+ *    (`?mock-second=adult`) makes him also the owner of a household of his own. The child sees only
+ *    his own wallet (accounts he owns, transactions touching them, goals on them) and gets the
+ *    contract's 403 / 404 / 422 for the rest. Smart entry (mockSmart.ts): bank-message and receipt
+ *    drafts, `rememberPhrase`, `receiptRef` with `409 duplicate_receipt`; the seed has a taught
+ *    merchant, a bank message already recorded and a receipt already recorded.
  */
 import { can, type Capability } from '../features/households/permissions';
 import { createCirclesMock } from './mockCircles';
 import { createPlanningMock } from './mockPlanning';
 import { createUtilitiesMock, periodOf } from './mockUtilities';
 import type { components } from './schema';
+import { BANK_SAMPLES, bankClientId, parseBankText, parseReceiptLink, receiptSample, receiptUrlOf } from './mockSmart';
 
 type S = components['schemas'];
 type Role = S['Role'];
@@ -59,7 +68,14 @@ export interface MockOptions {
   /** Fixed delay per response, or a function of the request to stagger responses. */
   latencyMs?: number | ((request: MockRequestInfo) => number);
   seeded?: boolean;
-  role?: Exclude<Role, 'child'>;
+  role?: Role;
+  /** Phase 6, with `role: 'child'`: the user also owns a household of their own. */
+  secondHousehold?: boolean;
+  /**
+   * Phase 6: seed a bank message and a receipt already recorded, and a taught merchant (dev mock: on;
+   * tests: off unless asked, so the older phases' figures stay as they were).
+   */
+  smartSeed?: boolean;
   signedIn?: boolean;
   now?: () => Date;
   /** Phase 4: `none` — the server has no Central Bank rates yet (also `?mock-rates=none`). */
@@ -85,11 +101,13 @@ interface Ledger {
   debts: DebtRow[];
   /** lend / repay of transactions linked to an internal debt (the API does not return it). */
   internalModes: Map<number, InternalMode>;
+  /** rememberPhrase: merchant (lower case) → category. */
+  phrases: Map<string, number>;
 }
 
 type InternalMode = 'lend' | 'repay';
 
-type TxExtra = 'debtId' | 'debtDeltaMinor' | 'relatedId' | 'purpose' | 'confirmStatus' | 'confirmMemberId' | 'utilityServiceId' | 'utilityPeriod' | 'recurringRuleId';
+type TxExtra = 'debtId' | 'debtDeltaMinor' | 'relatedId' | 'purpose' | 'confirmStatus' | 'confirmMemberId' | 'utilityServiceId' | 'utilityPeriod' | 'recurringRuleId' | 'receiptRef' | 'receiptUrl';
 type TxInsert = Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | TxExtra> & Partial<Pick<S['Transaction'], TxExtra>>;
 const TX_DEFAULTS: Pick<S['Transaction'], TxExtra> = {
   debtId: null,
@@ -101,6 +119,8 @@ const TX_DEFAULTS: Pick<S['Transaction'], TxExtra> = {
   utilityServiceId: null,
   utilityPeriod: null,
   recurringRuleId: null,
+  receiptRef: null,
+  receiptUrl: null,
 };
 
 /** Account effects of one transaction (what its account postings do to balances). */
@@ -228,7 +248,7 @@ export function createMockFetch(options: MockOptions = {}) {
   function ledgerOf(hid: number): Ledger {
     let l = state.ledgers.get(hid);
     if (!l) {
-      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map() };
+      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map() };
       state.ledgers.set(hid, l);
     }
     return l;
@@ -353,6 +373,8 @@ export function createMockFetch(options: MockOptions = {}) {
 
   function insertTx(hid: number, tx: TxInsert): S['Transaction'] {
     const record: S['Transaction'] = { ...TX_DEFAULTS, ...tx, id: id(), createdAt: nowIso(), updatedAt: nowIso() };
+    // The server builds the link to the tax site from the receipt reference.
+    record.receiptUrl = receiptUrlOf(record.receiptRef);
     ledgerOf(hid).txs.push(record);
     return record;
   }
@@ -658,7 +680,18 @@ export function createMockFetch(options: MockOptions = {}) {
 
     // ── Phase 5: a family circle with shared pots, and the gift ledger ──
     const daysAgo = (n: number) => dayStr(-n);
-    if (circleMode !== 'none') {
+    // ── Phase 6: a taught merchant, a bank message and a receipt already recorded ──
+    if (options.smartSeed) seedSmart();
+    function seedSmart() {
+      l.phrases.set('korzinka chilonzor', cat('Supermarket'));
+      const recorded = parseBankText(BANK_SAMPLES.recorded)!;
+      const evos = insertTx(hid, { ...base, type: 'expense', occurredAt: recorded.occurredAt!, amountMinor: recorded.amountMinor, currency: 'UZS', accountId: humo.id, categoryId: cat('Kafe va restoran'), memberId: me.id, note: recorded.merchant ?? '' });
+      l.clientIds.set(bankClientId(BANK_SAMPLES.recorded), evos.id);
+      const receipt = parseReceiptLink(receiptSample(1))!;
+      insertTx(hid, { ...base, type: 'expense', occurredAt: receipt.occurredAt, amountMinor: 8_650_000, currency: 'UZS', accountId: cash.id, categoryId: cat('Supermarket'), memberId: me.id, note: 'Korzinka', receiptRef: receipt.receiptRef });
+    }
+
+    if (circleMode !== 'none' && options.role !== 'child') {
       let parentsId = 9002;
       if (circleMode === 'two') {
         const second = createHousehold({ name: 'Ota-onam uyi', displayName: 'Dilnoza' }, 'owner');
@@ -669,7 +702,41 @@ export function createMockFetch(options: MockOptions = {}) {
     circles.seedGifts(detail, daysAgo);
   }
 
-  if (options.seeded) seed(options.role ?? 'owner');
+  /** Phase 6: the seeded user becomes Sardor, the child of the household (see the header). */
+  function becomeChild() {
+    const h = state.households[0]!;
+    const hid = h.id;
+    const l = ledgerOf(hid);
+    const mother = h.members.find((m) => m.isMe)!;
+    const sardor = h.members.find((m) => m.displayName === 'Sardor')!;
+    const jasur = h.members.find((m) => m.displayName === 'Jasur')!;
+    Object.assign(mother, { isMe: false, userId: 4 });
+    Object.assign(sardor, { isMe: true, isVirtual: false, userId: state.user.id, username: 'sardor_k' });
+    h.myRole = 'child';
+    h.myMemberId = sardor.id;
+    state.user = { ...state.user, firstName: 'Sardor', lastName: 'Karimov', username: 'sardor_k' };
+    const wallet = l.accounts.find((a) => a.ownerMemberId === sardor.id)!;
+    const uzcard = l.accounts.find((a) => a.ownerMemberId === jasur.id && a.type === 'card' && !a.archived)!;
+    const kopilka = addAccount(hid, { name: 'Kopilka', type: 'cash', currency: 'UZS', ownerMemberId: sardor.id, cardLast4: null });
+    const cat = (key: string) => l.categories.find((c) => c.systemKey === key)!.id;
+    const ago = (days: number, hours = 2) => new Date(clock().getTime() - days * 864e5 - hours * 3600_000).toISOString();
+    const mine = { toAccountId: null, toAmountMinor: null, toCurrency: null, categoryId: null, note: '', source: 'app' as const, memberId: sardor.id, createdBy: sardor.id, currency: 'UZS' };
+    insertTx(hid, { ...mine, type: 'income', occurredAt: ago(10), amountMinor: 15_000_000, accountId: wallet.id, categoryId: cat('gift_income'), note: 'buvimdan' });
+    insertTx(hid, { ...mine, type: 'transfer', occurredAt: ago(8), amountMinor: 12_000_000, accountId: wallet.id, toAccountId: kopilka.id, toAmountMinor: 12_000_000, toCurrency: 'UZS' });
+    insertTx(hid, { ...mine, type: 'expense', occurredAt: ago(1), amountMinor: 800_000, accountId: wallet.id, categoryId: cat('cafe'), note: 'muzqaymoq' });
+    insertTx(hid, {
+      ...mine, type: 'transfer', occurredAt: ago(0, 1), amountMinor: 2_000_000, accountId: uzcard.id, toAccountId: wallet.id, toAmountMinor: 2_000_000, toCurrency: 'UZS',
+      memberId: jasur.id, createdBy: jasur.id, purpose: 'allowance', note: 'haftalik', confirmStatus: 'pending', confirmMemberId: sardor.id,
+    });
+    plan.addGoal(hid, { title: 'Velosiped', icon: 'sport', targetMinor: 90_000_000, currency: 'UZS', accountId: kopilka.id, memberId: sardor.id, targetOn: null });
+    if (options.secondHousehold) createHousehold({ name: 'Ijaradagi uy', displayName: 'Sardor' }, 'owner');
+  }
+
+  if (options.seeded) {
+    const role = options.role ?? 'owner';
+    seed(role === 'child' ? 'owner' : role);
+    if (role === 'child') becomeChild();
+  }
 
   // ── Transaction validation (createTransaction / updateTransaction) ─────────
 
@@ -687,7 +754,7 @@ export function createMockFetch(options: MockOptions = {}) {
     internalDebt?: unknown;
     purpose?: unknown;
   };
-  type Checked = Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | 'source' | 'createdBy' | 'relatedId' | 'confirmStatus' | 'confirmMemberId' | 'utilityServiceId' | 'utilityPeriod' | 'recurringRuleId'> & {
+  type Checked = Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | 'source' | 'createdBy' | 'relatedId' | 'confirmStatus' | 'confirmMemberId' | 'utilityServiceId' | 'utilityPeriod' | 'recurringRuleId' | 'receiptRef' | 'receiptUrl'> & {
     /** Who would have to confirm a transaction like this one (null: nobody). */
     confirmCandidate: number | null;
     /** Its link to an internal debt, if any. */
@@ -884,7 +951,7 @@ export function createMockFetch(options: MockOptions = {}) {
           if (!isStr(body.displayName) || !body.displayName.trim() || body.displayName.length > 60) return invalid('displayName');
         }
         if (body.role !== undefined) {
-          const allowed: Role[] = target.isVirtual ? ['adult', 'child'] : ['owner', 'adult', 'viewer', 'proxy'];
+          const allowed: Role[] = target.isVirtual ? ['adult', 'child'] : ['owner', 'adult', 'viewer', 'proxy', 'child'];
           if (!allowed.includes(body.role as Role)) return invalid('role');
           if (target.role === 'owner' && body.role !== 'owner' && owners <= 1) return error(409, 'last_owner', 'Oxirgi boshliq');
         }
@@ -921,7 +988,7 @@ export function createMockFetch(options: MockOptions = {}) {
     if (rest === '/invites' && method === 'POST') {
       const now = clock().getTime();
       if (l.invites.filter((i) => !i.revoked && Date.parse(i.expiresAt) > now && i.usedCount < i.maxUses).length >= LIMITS.invites) return limitReached('invites');
-      if (body.role !== 'adult' && body.role !== 'viewer' && body.role !== 'proxy') return invalid('role');
+      if (body.role !== 'adult' && body.role !== 'viewer' && body.role !== 'proxy' && body.role !== 'child') return invalid('role');
       let memberId: number | null = null;
       if (body.memberId !== undefined) {
         const target = h.members.find((x) => x.id === body.memberId);
@@ -954,21 +1021,73 @@ export function createMockFetch(options: MockOptions = {}) {
       return json(204, undefined);
     }
 
-    // Everything below is the ledger: children (phase 1) have no access at all.
-    const read = need('ledger.read');
-    if (read) return read;
+    // Everything below is the ledger. A child (phase 6) reaches only these, and only for their own
+    // wallet (contract: "Bolalar rejimi"); everything else is 403.
+    const child = h.myRole === 'child';
+    const own = new Set(l.accounts.filter((a) => a.ownerMemberId === h.myMemberId).map((a) => a.id));
+    const shown = (tx: S['Transaction']): S['Transaction'] => (child ? { ...tx, debtId: null, debtDeltaMinor: null } : tx);
+    const visible = (tx: S['Transaction']) => !child || (tx.accountId !== null && own.has(tx.accountId)) || (tx.toAccountId !== null && own.has(tx.toAccountId));
+    if (child) {
+      const open =
+        ((rest === '/accounts' || rest === '/categories' || rest === '/summary') && method === 'GET') ||
+        rest === '/transactions' ||
+        /^\/transactions\/\d+(\/confirm)?$/.test(rest) ||
+        /^\/goals(\/\d+)?$/.test(rest) ||
+        ((rest === '/bank-messages/parse' || rest === '/receipts/parse') && method === 'POST');
+      if (!open) return forbidden();
+    } else {
+      const read = need('ledger.read');
+      if (read) return read;
+    }
+
+    // Smart entry: drafts only, nothing is written (contract: parseBankMessage, parseReceipt).
+    if (rest === '/bank-messages/parse' && method === 'POST') {
+      const denied = need('smart.entry');
+      if (denied) return denied;
+      if (!isStr(body.text) || body.text.length < 1 || body.text.length > 2000) return invalid('text');
+      const p = parseBankText(body.text);
+      if (!p) return invalid('text', 'unrecognized');
+      const accounts = withBalance(hid, l.accounts.filter((a) => !a.archived && (!child || own.has(a.id))));
+      const matches = p.cardLast4 ? accounts.filter((a) => a.cardLast4 === p.cardLast4 && a.currency === p.currency) : [];
+      const account = matches.length === 1 ? matches[0]! : null;
+      // Neither a time nor a balance: two such purchases look the same, so the key is random.
+      const distinct = p.occurredAt !== null || p.balanceAfterMinor !== null;
+      const clientId = distinct ? bankClientId(body.text) : crypto.randomUUID();
+      const knownId = distinct ? l.clientIds.get(clientId) : undefined;
+      const existing = knownId === undefined ? undefined : l.txs.find((x) => x.id === knownId && x.createdBy === h.myMemberId);
+      const remembered = p.merchant ? l.phrases.get(p.merchant.toLowerCase()) : undefined;
+      const category = l.categories.find((c) => c.id === remembered && c.kind === p.type && !c.archived);
+      const after = account ? account.balanceMinor + (p.type === 'expense' ? -p.amountMinor : p.amountMinor) : 0;
+      return json(200, {
+        ...p,
+        accountId: account?.id ?? null,
+        categoryId: category?.id ?? null,
+        balanceDiffMinor: account && p.balanceAfterMinor !== null && !existing ? p.balanceAfterMinor - after : null,
+        clientId,
+        existingTransactionId: existing?.id ?? null,
+      });
+    }
+    if (rest === '/receipts/parse' && method === 'POST') {
+      const denied = need('smart.entry');
+      if (denied) return denied;
+      if (!isStr(body.text) || body.text.length < 1 || body.text.length > 600) return invalid('text');
+      const p = parseReceiptLink(body.text);
+      if (!p) return invalid('text', 'unrecognized');
+      const dup = l.txs.find((x) => x.receiptRef === p.receiptRef);
+      return json(200, { ...p, currency: 'UZS', duplicate: !!dup, existingTransactionId: dup && visible(dup) ? dup.id : null });
+    }
 
     const giftRoutes = circles.giftRoutes(h, rest, method, body, url);
     if (giftRoutes) return giftRoutes;
     const utilities = util.routes(h, rest, method, body, url);
     if (utilities) return utilities;
-    const planning = plan.routes(h, rest, method, body, url);
+    const planning = plan.routes(h, rest, method, body, url, child ? own : undefined);
     if (planning) return planning;
 
     // Accounts
     if (rest === '/accounts' && method === 'GET') {
       const includeArchived = url.searchParams.get('includeArchived') === 'true';
-      const list = l.accounts.filter((a) => includeArchived || !a.archived).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+      const list = l.accounts.filter((a) => (includeArchived || !a.archived) && (!child || own.has(a.id))).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
       return json(200, { items: withBalance(hid, list) });
     }
     if (rest === '/accounts' && method === 'POST') {
@@ -1102,13 +1221,14 @@ export function createMockFetch(options: MockOptions = {}) {
       const categoryIds = categoryId === null ? null : new Set([categoryId, ...l.categories.filter((c) => c.parentId === categoryId).map((c) => c.id)]);
       let items = sortedTxs(hid).filter(
         (tx) =>
+          visible(tx) &&
           (!from || Date.parse(tx.occurredAt) >= Date.parse(from)) &&
           (!to || Date.parse(tx.occurredAt) < Date.parse(to)) &&
           (!type || tx.type === type) &&
           (accountId === null || tx.accountId === accountId || tx.toAccountId === accountId) &&
           (categoryIds === null || (tx.categoryId !== null && categoryIds.has(tx.categoryId))) &&
           (memberId === null || tx.memberId === memberId) &&
-          (debtId === null || tx.debtId === debtId) &&
+          (debtId === null || (!child && tx.debtId === debtId)) &&
           (!awaitingMe || (tx.confirmStatus === 'pending' && tx.confirmMemberId === h.myMemberId)) &&
           (!rejectedMine || (tx.confirmStatus === 'rejected' && tx.createdBy === h.myMemberId)) &&
           (relatedId === null || tx.relatedId === relatedId) &&
@@ -1124,11 +1244,20 @@ export function createMockFetch(options: MockOptions = {}) {
       const page = items.slice(0, limit);
       const last = page[page.length - 1];
       const nextCursor = items.length > limit && last ? btoa(`${last.occurredAt}|${last.id}`) : null;
-      return json(200, { items: page, nextCursor });
+      return json(200, { items: page.map(shown), nextCursor });
     }
     if (rest === '/transactions' && method === 'POST') {
-      const denied = need('tx.write');
-      if (denied) return denied;
+      if (child) {
+        // Contract: a child records only plain movements of their own wallet, as themselves.
+        if (body.type !== 'expense' && body.type !== 'income' && body.type !== 'transfer') return forbidden();
+        if (['debtId', 'internalDebt', 'feeMinor', 'utilityServiceId', 'recurringRuleId'].some((k) => body[k] !== undefined)) return forbidden();
+        if (body.memberId !== undefined && body.memberId !== h.myMemberId) return forbidden();
+        if (!own.has(body.accountId as number)) return invalid('accountId', 'not_found');
+        if (body.type === 'transfer' && !own.has(body.toAccountId as number)) return invalid('toAccountId', 'not_found');
+      } else {
+        const denied = need('tx.write');
+        if (denied) return denied;
+      }
       const creatable = ['expense', 'income', 'transfer', 'debt_out', 'debt_in', 'debt_charge', 'debt_opening'];
       if (!isStr(body.type) || !creatable.includes(body.type)) return invalid('type');
       const clientId = isStr(body.clientId) ? body.clientId : null;
@@ -1154,6 +1283,15 @@ export function createMockFetch(options: MockOptions = {}) {
       if (linked instanceof Response) return linked;
       if ('existing' in linked) return json(200, linked.existing);
       if (body.type !== 'transfer' && body.feeMinor !== undefined) return invalid('feeMinor', 'transfer_only');
+      // Phase 6: one receipt, one transaction in the household; a remembered phrase.
+      if (body.receiptRef !== undefined) {
+        if (body.type !== 'expense' || !isStr(body.receiptRef) || !/^[A-Za-z0-9]{1,40}:[0-9]{1,20}:[0-9]{14}:[0-9]{1,20}(:epi)?$/.test(body.receiptRef)) return invalid('receiptRef');
+        const dup = l.txs.find((x) => x.receiptRef === body.receiptRef);
+        if (dup) return error(409, 'duplicate_receipt', 'Chek allaqachon yozilgan', visible(dup) ? { transactionId: dup.id } : undefined);
+      }
+      if (body.rememberPhrase !== undefined) {
+        if ((body.type !== 'expense' && body.type !== 'income') || !isStr(body.rememberPhrase) || !body.rememberPhrase.trim() || body.rememberPhrase.length > 60) return invalid('rememberPhrase');
+      }
       if (body.feeMinor !== undefined && (!isInt(body.feeMinor) || body.feeMinor < 1 || body.feeMinor > LIMITS.txAmount)) return invalid('feeMinor');
       const checked = checkTx(h, body as TxDraft, null);
       if (checked instanceof Response) return checked;
@@ -1168,7 +1306,9 @@ export function createMockFetch(options: MockOptions = {}) {
         confirmStatus: confirmCandidate === null ? 'none' : 'pending',
         confirmMemberId: confirmCandidate,
         ...linked.link,
+        receiptRef: isStr(body.receiptRef) ? body.receiptRef : null,
       });
+      if (isStr(body.rememberPhrase) && !child && tx.categoryId !== null) l.phrases.set(body.rememberPhrase.trim().toLowerCase(), tx.categoryId);
       util.afterCreate(h, linked.rule, tx, linked.due);
       if (internalMode) l.internalModes.set(tx.id, internalMode);
       if (fee) {
@@ -1180,7 +1320,7 @@ export function createMockFetch(options: MockOptions = {}) {
     }
     if ((m = /^\/transactions\/(\d+)\/confirm$/.exec(rest)) && method === 'POST') {
       const tx = l.txs.find((x) => x.id === Number(m![1]));
-      if (!tx) return notFound();
+      if (!tx || !visible(tx)) return notFound();
       if (typeof body.accept !== 'boolean') return invalid('accept');
       if (tx.confirmMemberId !== h.myMemberId) return forbidden();
       if (tx.confirmStatus !== 'pending') return error(409, 'conflict', 'Allaqachon hal qilingan');
@@ -1190,10 +1330,19 @@ export function createMockFetch(options: MockOptions = {}) {
     }
     if ((m = /^\/transactions\/(\d+)$/.exec(rest))) {
       const tx = l.txs.find((x) => x.id === Number(m![1]));
-      if (!tx) return notFound();
-      if (method === 'GET') return json(200, tx);
-      const denied = need('tx.write') ?? (tx.type === 'opening' || tx.type === 'adjustment' ? need('ledger.manage') : null);
+      if (!tx || !visible(tx)) return notFound();
+      if (method === 'GET') return json(200, shown(tx));
+      const denied = child
+        ? tx.createdBy === h.myMemberId && (tx.type === 'expense' || tx.type === 'income' || tx.type === 'transfer')
+          ? null
+          : forbidden()
+        : (need('tx.write') ?? (tx.type === 'opening' || tx.type === 'adjustment' ? need('ledger.manage') : null));
       if (denied) return denied;
+      if (child && method === 'PATCH') {
+        if (['debtId', 'internalDebt', 'memberId'].some((k) => body[k] !== undefined && body[k] !== h.myMemberId)) return forbidden();
+        if (body.accountId !== undefined && !own.has(body.accountId as number)) return invalid('accountId', 'not_found');
+        if (body.toAccountId !== undefined && !own.has(body.toAccountId as number)) return invalid('toAccountId', 'not_found');
+      }
       if (method === 'DELETE') {
         // A transfer's fee goes with it.
         l.txs = l.txs.filter((x) => x.id !== tx.id && x.relatedId !== tx.id);
@@ -1453,7 +1602,7 @@ export function createMockFetch(options: MockOptions = {}) {
           : tx.type === 'debt_charge'
             ? (l.categories.find((c) => c.id === tx.categoryId)?.kind ?? null)
             : null;
-      const inRange = l.txs.filter((tx) => kindOf(tx) !== null && Date.parse(tx.occurredAt) >= Date.parse(from) && Date.parse(tx.occurredAt) < Date.parse(to));
+      const inRange = l.txs.filter((tx) => visible(tx) && kindOf(tx) !== null && Date.parse(tx.occurredAt) >= Date.parse(from) && Date.parse(tx.occurredAt) < Date.parse(to));
       const totals = new Map<string, { currency: string; expenseMinor: number; incomeMinor: number }>();
       const byCategory = new Map<string, { categoryId: number; kind: S['CategoryKind']; currency: string; amountMinor: number; count: number }>();
       const byMember = new Map<string, { memberId: number; currency: string; expenseMinor: number; incomeMinor: number }>();

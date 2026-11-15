@@ -1,7 +1,16 @@
-import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, Route, Routes } from 'react-router';
-import { RotateCw, ShieldAlert, X } from 'lucide-react';
+import { CloudOff, RotateCw, ShieldAlert, X } from 'lucide-react';
 import { useMe } from '../api/queries';
+import { isNetworkError } from '../offline/queue';
+import { EntryOr, OnlineOr } from '../offline/OnlineOr';
+import { useKeepSnapshot, useOutboxReplay } from '../offline/session';
+import { useOfflineEditing } from '../offline/editing';
+import { useOutbox } from '../offline/outbox';
+import { clearSessionMarker, dropSnapshot, readSnapshot, sessionMarker } from '../offline/snapshot';
+import type { Household, Role } from '../api/types';
+import type { CurrentHousehold } from '../features/households/current';
 import type { MeResponse } from '../api/types';
 import { AccountsScreen } from '../features/accounts/AccountsScreen';
 import { HomeScreen } from '../features/home/HomeScreen';
@@ -75,6 +84,15 @@ const GiftsScreen = lazy(() => withStrings(import('../features/gifts/GiftsScreen
 const giftForm = () => withStrings(import('../features/gifts/GiftFormScreen'));
 const NewGiftScreen = lazy(() => giftForm().then((m) => ({ default: m.NewGiftScreen })));
 const EditGiftScreen = lazy(() => giftForm().then((m) => ({ default: m.EditGiftScreen })));
+// Phase 6: the child's own app, the parents' "Bolalar", smart entry and the offline screens.
+const ChildApp = lazy(() => import('../features/kids/ChildApp').then((m) => ({ default: m.ChildApp })));
+const KidsScreen = lazy(() => withStrings(import('../features/kids/KidsScreen')).then((m) => ({ default: m.KidsScreen })));
+const BankEntryScreen = lazy(() => withStrings(import('../features/smart/BankEntryScreen')).then((m) => ({ default: m.BankEntryScreen })));
+const ReceiptEntryScreen = lazy(() => withStrings(import('../features/smart/ReceiptEntryScreen')).then((m) => ({ default: m.ReceiptEntryScreen })));
+const offlineScreens = () => withStrings(import('../offline/OfflineScreens'));
+const OutboxScreen = lazy(() => offlineScreens().then((m) => ({ default: m.OutboxScreen })));
+const OfflineApp = lazy(() => offlineScreens().then((m) => ({ default: m.OfflineApp })));
+const ForeignOutboxGate = lazy(() => offlineScreens().then((m) => ({ default: m.ForeignOutboxGate })));
 const GiftPersonScreen = lazy(() => withStrings(import('../features/gifts/GiftPersonScreen')).then((m) => ({ default: m.GiftPersonScreen })));
 
 /**
@@ -87,7 +105,20 @@ const GiftPersonScreen = lazy(() => withStrings(import('../features/gifts/GiftPe
 export function App() {
   const me = useMe();
   const { kind } = useShell();
+  const editingOffline = useOfflineEditing();
+  const [startedOffline, setStartedOffline] = useState(false);
+  const offlineNow = (me.isPending && me.fetchStatus === 'paused') || (me.isError && isNetworkError(me.error));
+  if (offlineNow && !startedOffline) setStartedOffline(true);
+  // The session is known to be gone: the offline app must not open for that user any more.
+  const signedOut = me.isSuccess && me.data === null;
+  useEffect(() => {
+    if (signedOut) clearSessionMarker();
+  }, [signedOut]);
 
+  // No connection at start: the session cannot be checked. With a snapshot of this device's last
+  // household the outbox and the short entry form still work; otherwise a calm explanation. A form
+  // being filled in offline stays until the user leaves it, even when the connection is back.
+  if (offlineNow || (startedOffline && editingOffline)) return <OfflineStart onRetry={() => void me.refetch()} />;
   if (me.isPending) return <Splash />;
   if (me.isError) {
     return (
@@ -122,17 +153,49 @@ export function App() {
 function SignedIn({ me }: { me: MeResponse }) {
   const { selected } = useSelectedHousehold(me.households);
   const current = useMemo(() => (selected ? makeCurrentHousehold(selected, me) : null), [selected, me]);
-  useEffect(preloadTransactionForm, []);
+  const outbox = useOutbox();
+  // Another user's unsent items on this device: asked about before anything else (never wiped silently).
+  const foreign = outbox.items.length > 0 && outbox.userId !== me.user.id ? outbox.items.length : 0;
+  const isChild = current?.household.myRole === 'child';
+  // The adult form's chunk is fetched ahead only for adults.
+  useEffect(() => (isChild === false ? preloadTransactionForm() : undefined), [isChild]);
+  useOutboxReplay(me, foreign === 0);
   if (!current) return null;
+  if (foreign > 0) {
+    return (
+      <Suspense fallback={<Splash />}>
+        <ForeignOutboxGate count={foreign} />
+      </Suspense>
+    );
+  }
+  // A child here gets the child's app; the same user may be an adult in their other household.
+  if (isChild) {
+    return (
+      <CurrentHouseholdContext.Provider value={current}>
+        <RoleGate household={current.household}>
+          <KeepSnapshot me={me} current={current} />
+          <Suspense fallback={<Splash />}>
+            <ChildApp me={me} />
+          </Suspense>
+        </RoleGate>
+      </CurrentHouseholdContext.Provider>
+    );
+  }
   return (
     <CurrentHouseholdContext.Provider value={current}>
+      <RoleGate household={current.household}>
+      <KeepSnapshot me={me} current={current} />
       <Routes>
         <Route element={<AppLayout />}>
-          <Route index element={<HomeScreen me={me} />} />
-          <Route path="history" element={<HistoryScreen />} />
-          <Route path="tx/new" element={<Lazy><NewTransactionScreen /></Lazy>} />
+          <Route index element={<OnlineOr><HomeScreen me={me} /></OnlineOr>} />
+          <Route path="history" element={<OnlineOr><HistoryScreen /></OnlineOr>} />
+          <Route path="tx/new" element={<EntryOr><Lazy><NewTransactionScreen /></Lazy></EntryOr>} />
+          <Route path="tx/bank" element={<Lazy><BankEntryScreen /></Lazy>} />
+          <Route path="tx/receipt" element={<Lazy><ReceiptEntryScreen /></Lazy>} />
           <Route path="tx/:transactionId" element={<Lazy><EditTransactionScreen /></Lazy>} />
-          <Route path="accounts" element={<AccountsScreen />} />
+          <Route path="outbox" element={<Lazy><OutboxScreen /></Lazy>} />
+          <Route path="kids" element={<Lazy><KidsScreen /></Lazy>} />
+          <Route path="accounts" element={<OnlineOr><AccountsScreen /></OnlineOr>} />
           <Route path="accounts/new" element={<Lazy><AccountNewScreen /></Lazy>} />
           <Route path="accounts/:accountId" element={<Lazy><AccountDetailScreen /></Lazy>} />
           <Route path="summary" element={<Lazy><SummaryScreen /></Lazy>} />
@@ -172,7 +235,66 @@ function SignedIn({ me }: { me: MeResponse }) {
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>
+      </RoleGate>
     </CurrentHouseholdContext.Provider>
+  );
+}
+
+/** The role last rendered per household (this session). */
+const renderedRoles = new Map<number, Role>();
+
+/**
+ * The user's role in this household changed while the app is open (either way): its cached ledger,
+ * planning and other household data and its offline snapshot go before the new app renders, so a
+ * new child never sees cached adult data and the snapshot never keeps accounts they may not see.
+ */
+function RoleGate({ household, children }: { household: Household; children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const known = renderedRoles.get(household.id);
+  const changed = known !== undefined && known !== household.myRole;
+  const [, rerender] = useState(0);
+  useLayoutEffect(() => {
+    if (!changed) {
+      renderedRoles.set(household.id, household.myRole);
+      return;
+    }
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[1] === household.id && q.queryKey[0] !== 'household' });
+    dropSnapshot(household.id);
+    renderedRoles.set(household.id, household.myRole);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- render again once the old data is gone, before paint
+    rerender((n) => n + 1);
+  }, [changed, queryClient, household.id, household.myRole]);
+  return changed ? null : children;
+}
+
+function KeepSnapshot({ me, current }: { me: MeResponse; current: CurrentHousehold }) {
+  useKeepSnapshot(me, current);
+  return null;
+}
+
+/** Started with no connection: the offline app from this device's snapshot, or an explanation. */
+function OfflineStart({ onRetry }: { onRetry: () => void }) {
+  const { t } = useT();
+  const snapshot = readSnapshot();
+  // Only for the user last signed in here, while their session is not known to be gone.
+  if (snapshot && sessionMarker() === snapshot.userId) {
+    return (
+      <Suspense fallback={<Splash />}>
+        <OfflineApp snapshot={snapshot} onRetry={onRetry} />
+      </Suspense>
+    );
+  }
+  return (
+    <div className="flex min-h-dvh items-center justify-center pt-safe pb-safe px-safe">
+      <div className="flex max-w-sm flex-col items-center gap-4 text-center" role="status">
+        <CloudOff size={36} className="text-ink-muted" aria-hidden="true" />
+        <h1 className="text-[20px] font-semibold">{t('offline.startTitle')}</h1>
+        <p className="text-ink-muted">{t('offline.startBody')}</p>
+        <Button variant="secondary" onClick={onRetry} icon={<RotateCw size={18} aria-hidden="true" />}>
+          {t('common.retry')}
+        </Button>
+      </div>
+    </div>
   );
 }
 

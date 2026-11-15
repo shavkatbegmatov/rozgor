@@ -136,9 +136,15 @@ func (s *Service) ListTransactions(ctx context.Context, userID, householdID int6
 
 	out := Page{Items: []Transaction{}}
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		m, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadLedger)
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadWallet)
 		if err != nil {
 			return err
+		}
+		if m.IsChild() {
+			p.WalletMemberID = &m.ID // only its own wallet (RLS agrees)
+			if f.DebtID != 0 {
+				return nil // debts are closed to a child: their history is empty
+			}
 		}
 		if f.AwaitingMe {
 			p.AwaitingMemberID = &m.ID
@@ -155,7 +161,7 @@ func (s *Service) ListTransactions(ctx context.Context, userID, householdID int6
 			rows = rows[:limit]
 		}
 		for _, r := range rows {
-			out.Items = append(out.Items, transactionFrom(r))
+			out.Items = append(out.Items, forMember(m, transactionFrom(r)))
 		}
 		if more {
 			last := rows[len(rows)-1]
@@ -208,10 +214,15 @@ func (s *Service) Summary(ctx context.Context, userID, householdID int64, from, 
 	}
 	out := Summary{Totals: []CurrencyTotal{}, ByCategory: []CategoryTotal{}, ByMember: []MemberTotal{}}
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		if _, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadLedger); err != nil {
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadWallet)
+		if err != nil {
 			return err
 		}
-		cats, err := tx.SummaryByCategory(ctx, db.SummaryByCategoryParams{HouseholdID: householdID, FromAt: from, ToAt: to})
+		var wallet *int64
+		if m.IsChild() {
+			wallet = &m.ID // a child's summary covers its own wallet only
+		}
+		cats, err := tx.SummaryByCategory(ctx, db.SummaryByCategoryParams{HouseholdID: householdID, FromAt: from, ToAt: to, WalletMemberID: wallet})
 		if err != nil {
 			return err
 		}
@@ -220,7 +231,7 @@ func (s *Service) Summary(ctx context.Context, userID, householdID int64, from, 
 				CategoryID: c.CategoryID, Kind: c.Kind, Currency: c.Currency, AmountMinor: c.TotalMinor, Count: int(c.TxCount),
 			})
 		}
-		members, err := tx.SummaryByMember(ctx, db.SummaryByMemberParams{HouseholdID: householdID, FromAt: from, ToAt: to})
+		members, err := tx.SummaryByMember(ctx, db.SummaryByMemberParams{HouseholdID: householdID, FromAt: from, ToAt: to, WalletMemberID: wallet})
 		if err != nil {
 			return err
 		}

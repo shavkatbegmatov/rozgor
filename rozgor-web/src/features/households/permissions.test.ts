@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Role } from '../../api/types';
-import { assignableRoles, can, canEditTransaction, type Capability } from './permissions';
+import { assignableRoles, can, canEditTransaction, childCanEdit, INVITE_ROLES, type Capability } from './permissions';
 
 // The contract's role table, row by row (docs/openapi.yaml header).
 const TABLE: Record<Capability, Role[]> = {
@@ -10,6 +10,9 @@ const TABLE: Record<Capability, Role[]> = {
   'household.manage': ['owner'],
   'utilities.manage': ['owner', 'adult'],
   'plan.manage': ['owner', 'adult'],
+  // Phase 6: a child sees only their own wallet; smart and offline entry for whoever records.
+  'wallet.own': ['child'],
+  'smart.entry': ['owner', 'adult', 'proxy', 'child'],
 };
 const ROLES: Role[] = ['owner', 'adult', 'proxy', 'viewer', 'child'];
 
@@ -31,8 +34,16 @@ describe('role table', () => {
     }
   });
 
-  it('assignable roles: virtual members are adult or child; real members never child', () => {
+  it('assignable roles: virtual members are adult or child; real members any role, child included (phase 6)', () => {
     expect(assignableRoles(true)).toEqual(['adult', 'child']);
-    expect(assignableRoles(false)).not.toContain('child');
+    expect(assignableRoles(false)).toEqual(['owner', 'adult', 'proxy', 'viewer', 'child']);
+    expect(INVITE_ROLES).toContain('child');
+  });
+
+  it('a child edits only plain movements they entered themselves', () => {
+    expect(childCanEdit({ createdBy: 7, type: 'expense' }, 7)).toBe(true);
+    expect(childCanEdit({ createdBy: 7, type: 'transfer' }, 7)).toBe(true);
+    expect(childCanEdit({ createdBy: 3, type: 'expense' }, 7)).toBe(false);
+    expect(childCanEdit({ createdBy: 7, type: 'opening' }, 7)).toBe(false);
   });
 });

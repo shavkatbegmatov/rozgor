@@ -311,11 +311,11 @@ func TestPrivateBudgetsGoalsAndEmpty(t *testing.T) {
 			t.Fatalf("%s: %d units", cmd, utf16Len(r.Text))
 		}
 	}
-	// Roles: a child is refused like for other reports.
+	// Roles: a child gets the friendly line (6-bosqich).
 	kid := e.another(9020, e.hh, "child")
 	_ = kid
 	e.tg = 9020
-	if r = e.send("/byudjet"); !strings.Contains(r.Text, "hisobotlarni koʻrishga ruxsat bermaydi") {
+	if r = e.send("/byudjet"); r.Text != T("uz", msgChildNotForYou) {
 		t.Fatalf("child: %s", r.Text)
 	}
 }

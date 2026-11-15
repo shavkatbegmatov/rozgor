@@ -172,3 +172,21 @@ func TestOrthography(t *testing.T) {
 		}
 	}
 }
+
+// TestCSPServiceWorker (6-bosqich, PWA): the policy lets the app register its
+// own worker and read its own manifest, and nothing else (no blob:, data:
+// or other origins for workers).
+func TestCSPServiceWorker(t *testing.T) {
+	directives := map[string]string{}
+	for _, d := range strings.Split(ContentSecurityPolicy, ";") {
+		name, value, _ := strings.Cut(strings.TrimSpace(d), " ")
+		directives[name] = value
+	}
+	if directives["worker-src"] != "'self'" || directives["manifest-src"] != "'self'" {
+		t.Fatalf("worker-src %q manifest-src %q", directives["worker-src"], directives["manifest-src"])
+	}
+	if directives["default-src"] != "'self'" || directives["connect-src"] != "'self'" ||
+		directives["script-src"] != "'self' https://telegram.org" {
+		t.Fatalf("other directives changed: %v", directives)
+	}
+}

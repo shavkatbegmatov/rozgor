@@ -195,6 +195,9 @@ const ContentSecurityPolicy = "default-src 'self'; " +
 	"style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: https://t.me https://*.telegram.org; " +
 	"connect-src 'self'; " +
+	// 6-bosqich (PWA): the app's own service worker (/sw.js) and manifest.
+	"worker-src 'self'; " +
+	"manifest-src 'self'; " +
 	"frame-ancestors 'self' https://web.telegram.org https://*.telegram.org; " +
 	"base-uri 'self'; " +
 	"form-action 'self'"

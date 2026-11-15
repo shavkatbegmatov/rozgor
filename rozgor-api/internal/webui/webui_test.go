@@ -123,8 +123,67 @@ func TestPrecompressed(t *testing.T) {
 	if w = get("/assets/app-abc.js.gz", ""); w.Code != 404 {
 		t.Fatalf("direct .gz request: %d", w.Code)
 	}
-	if w = get("/index.html.gz", ""); w.Header().Get("Content-Encoding") != "" || !strings.Contains(w.Body.String(), "<title>app</title>") {
-		t.Fatalf("direct root .gz must fall back to the app: %v %q", w.Header(), w.Body.String())
+	// 6-bosqich: a missing file with an extension is a real 404, never the app.
+	if w = get("/index.html.gz", ""); w.Code != 404 || w.Header().Get("Content-Encoding") != "" || strings.Contains(w.Body.String(), "<title>app</title>") {
+		t.Fatalf("direct root .gz must be 404: %d %v %q", w.Code, w.Header(), w.Body.String())
+	}
+}
+
+// TestServiceWorker (6-bosqich, PWA): /sw.js and /manifest.webmanifest come
+// from the build with their types and no-cache; a missing worker is a 404.
+func TestServiceWorker(t *testing.T) {
+	fs := fstest.MapFS{
+		"index.html":           {Data: []byte("<!doctype html><title>app</title>")},
+		"sw.js":                {Data: []byte("self.addEventListener('fetch', () => {})")},
+		"sw.js.br":             {Data: []byte("BR-SW")},
+		"manifest.webmanifest": {Data: []byte(`{"name":"Roʻzgʻor"}`)},
+	}
+	w := serve(fs, "GET", "/sw.js")
+	if w.Code != 200 || w.Header().Get("Content-Type") != "text/javascript; charset=utf-8" ||
+		w.Header().Get("Cache-Control") != "no-cache" || !strings.Contains(w.Body.String(), "addEventListener") {
+		t.Fatalf("sw.js: %d %v %q", w.Code, w.Header(), w.Body.String())
+	}
+	r := httptest.NewRequest("GET", "/sw.js", nil)
+	r.Header.Set("Accept-Encoding", "br")
+	w = httptest.NewRecorder()
+	New(fs).ServeHTTP(w, r)
+	if w.Body.String() != "BR-SW" || w.Header().Get("Content-Encoding") != "br" || w.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("sw.js br: %v %q", w.Header(), w.Body.String())
+	}
+	w = serve(fs, "GET", "/manifest.webmanifest")
+	if w.Code != 200 || w.Header().Get("Content-Type") != "application/manifest+json" || w.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("manifest: %d %v", w.Code, w.Header())
+	}
+	if w = serve(fs, "HEAD", "/sw.js"); w.Code != 200 {
+		t.Fatalf("HEAD sw.js: %d", w.Code)
+	}
+
+	missing := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>app</title>")}}
+	for _, p := range []string{"/sw.js", "/manifest.webmanifest", "/icon-512.png", "/workbox-abc.js", "/a/b/c.css"} {
+		w = serve(missing, "GET", p)
+		if w.Code != 404 || strings.Contains(w.Body.String(), "<title>app</title>") || strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+			t.Fatalf("missing %s: %d %v %q", p, w.Code, w.Header(), w.Body.String())
+		}
+	}
+	// Client-side routes still fall back to the app (no extension).
+	for _, p := range []string{"/households/5", "/settings", "/tx/12/edit", "/.well-known"} {
+		if w = serve(missing, "GET", p); w.Code != 200 || !strings.Contains(w.Body.String(), "<title>app</title>") {
+			t.Fatalf("route %s: %d %q", p, w.Code, w.Body.String())
+		}
+	}
+	// Without a build, the not-built page stays for routes, a worker is 404.
+	if w = serve(fstest.MapFS{".gitkeep": {}}, "GET", "/sw.js"); w.Code != 404 {
+		t.Fatalf("not built sw.js: %d", w.Code)
+	}
+}
+
+func TestHasExtension(t *testing.T) {
+	for name, want := range map[string]bool{
+		"sw.js": true, "a/b.css": true, "x.tar.gz": true, "households/5": false, ".gitkeep": false, "a.": false, "": false, "a/.b": false,
+	} {
+		if hasExtension(name) != want {
+			t.Errorf("hasExtension(%q) = %v", name, !want)
+		}
 	}
 }
 
@@ -141,5 +200,24 @@ func TestNotBuilt(t *testing.T) {
 func TestEmbeddedFSOpens(t *testing.T) {
 	if Embedded() == nil {
 		t.Fatal("embedded fs is nil")
+	}
+}
+
+// TestShareTargetPost (6-bosqich): a share-target POST no service worker took
+// is sent back to the page with 303; other non-GETs are refused as before.
+func TestShareTargetPost(t *testing.T) {
+	fs := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>app</title>")}}
+	r := httptest.NewRequest("POST", "/share-target", strings.NewReader("text=Oplata+MAXFIY+50000+UZS"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	New(fs).ServeHTTP(w, r)
+	if w.Code != 303 || w.Header().Get("Location") != "/tx/bank" || w.Header().Get("Cache-Control") != "no-store" ||
+		strings.Contains(w.Body.String(), "MAXFIY") {
+		t.Fatalf("share target: %d %v %q", w.Code, w.Header(), w.Body.String())
+	}
+	for _, c := range []struct{ method, path string }{{"POST", "/share-target/"}, {"POST", "/tx/bank"}, {"PUT", "/share-target"}, {"POST", "/"}} {
+		if w := serve(fs, c.method, c.path); w.Code != 405 {
+			t.Fatalf("%s %s: %d", c.method, c.path, w.Code)
+		}
 	}
 }

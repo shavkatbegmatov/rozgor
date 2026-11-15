@@ -156,6 +156,9 @@ func (c *Money) confirmCard(ctx context.Context, userID int64, m Membership, tx 
 	if err != nil {
 		return reply{}, err
 	}
+	if kidCard(m, tx) {
+		return c.kidConfirmCard(ctx, userID, m, tx, names, locale, mode, outcome)
+	}
 	d, err := c.cardDetails(ctx, userID, m, tx, names, locale)
 	if err != nil {
 		return reply{}, err
@@ -278,10 +281,12 @@ func (c *Money) cardDetails(ctx context.Context, userID int64, m Membership, tx 
 	}
 	if tx.DebtID != nil {
 		d, err := c.Ledger.GetDebt(ctx, userID, m.HouseholdID, *tx.DebtID)
-		if err != nil {
+		switch {
+		case errors.Is(err, access.ErrForbidden):
+			// A child (6-bosqich) cannot read debts; its card goes without the line.
+		case err != nil:
 			return nil, err
-		}
-		if d.Kind == ledger.DebtInternal {
+		case d.Kind == ledger.DebtInternal:
 			lines = append(lines, T(locale, msgLineFamilyDebt, familyLine(locale, d, names, m.MemberID, cardFamilyKeys)))
 		}
 	}
@@ -451,6 +456,12 @@ func (c *Money) confirmAction(ctx context.Context, u BotUser, a action, locale s
 	if !accept {
 		outcome = T(locale, msgRejected, esc(memberName(locale, names, tx.CreatedBy)))
 		toast = T(locale, msgRejectedToast)
+	}
+	if kidCard(m, tx) {
+		outcome = T(locale, msgKidAccepted)
+		if !accept {
+			outcome = T(locale, msgKidRejected, esc(memberName(locale, names, tx.CreatedBy)))
+		}
 	}
 	card, err := c.confirmCard(ctx, u.ID, m, tx, locale, cardDone, outcome)
 	return callbackResult{Toast: toast, Edit: &card}, err

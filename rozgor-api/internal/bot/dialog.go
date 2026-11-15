@@ -1,6 +1,7 @@
 package bot
 
 import (
+	mrand "math/rand/v2"
 	"sync"
 	"time"
 
@@ -11,11 +12,12 @@ import (
 type askKind uint8
 
 const (
-	askNone         askKind = iota
-	askBillAmount           // the amount paid for a utility service (target: service, due: billing date)
-	askRuleAmount           // the amount of a recurring rule's due date (target: rule, due)
-	askReading              // a meter reading (target: service)
-	askReadingReset         // confirm a reading below the previous one (target: service, value)
+	askNone          askKind = iota
+	askBillAmount            // the amount paid for a utility service (target: service, due: billing date)
+	askRuleAmount            // the amount of a recurring rule's due date (target: rule, due)
+	askReading               // a meter reading (target: service)
+	askReadingReset          // confirm a reading below the previous one (target: service, value)
+	askReceiptAmount         // the sum of a receipt's draft (target: the draft's token; 6-bosqich)
 	// awaitPhoto is not a question: a reading was just saved. Until
 	// photoUntil a photo is attached to it (reading; 0 once one is) and a
 	// bare number is explained instead of becoming an expense; for the
@@ -178,6 +180,179 @@ func (s *Dialogs) Len() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.m)
+}
+
+// ── Smart-entry drafts (6-bosqich) ──────────────────────────────────────────
+
+// draftKind is where a draft was read from.
+type draftKind uint8
+
+const (
+	draftBank    draftKind = iota + 1 // a bank notification
+	draftReceipt                      // a fiscal receipt's QR link
+)
+
+// smartDraft is a transaction the user has not saved yet, read from a bank
+// message or a receipt. It holds only what was parsed (never the message's
+// text) and lives in memory for draftTTL: nothing is written before "Saqlash".
+type smartDraft struct {
+	token        int64 // random id in the buttons' callback data
+	kind         draftKind
+	hh           int64
+	typ          string // ledger.TypeExpense or TypeIncome
+	amount       int64
+	currency     string
+	occurredAt   *time.Time
+	card         string // last four digits ("" none)
+	merchant     string
+	accountID    int64 // 0: the user still has to choose
+	categoryID   int64 // 0: the catch-all of the kind when saved
+	learned      bool  // the category came from the merchant's learned phrase
+	picked       bool  // the user chose the category: the merchant is remembered
+	balanceAfter *int64
+	clientID     string // bank: the content-derived idempotency key
+	receiptRef   string // receipt: transactions.receipt_ref
+	url          string // receipt: the link rebuilt from its parts
+}
+
+// Draft limits: a draft is kept draftTTL (time enough to check it against
+// the bank app), each user has at most draftsPerUser open at once (older
+// ones are dropped first) and at most maxDraftUsers users are tracked.
+const (
+	draftTTL      = 30 * time.Minute
+	draftsPerUser = 5
+	maxDraftUsers = 2000
+	maxDraftToken = 1_000_000_000 // tokens are 1..999 999 999 (nine digits)
+)
+
+type draftEntry struct {
+	d     smartDraft
+	until time.Time
+}
+
+// Drafts keeps the open smart-entry drafts per Telegram user, in memory only
+// (a restart forgets them; their buttons then say the draft is gone).
+type Drafts struct {
+	now   func() time.Time
+	token func() int64
+
+	mu sync.Mutex
+	m  map[int64][]draftEntry
+}
+
+// NewDrafts returns an empty store; now nil is time.Now.
+func NewDrafts(now func() time.Time) *Drafts {
+	if now == nil {
+		now = time.Now
+	}
+	return &Drafts{now: now, token: func() int64 { return mrand.Int64N(maxDraftToken-1) + 1 }, m: map[int64][]draftEntry{}}
+}
+
+// Open stores d for user under a new token and returns the stored draft;
+// false when the store is full.
+func (s *Drafts) Open(user int64, d smartDraft) (smartDraft, bool) {
+	if s == nil {
+		return d, false
+	}
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.liveLocked(user, now)
+	if len(list) == 0 && len(s.m) >= maxDraftUsers {
+		for k := range s.m {
+			s.liveLocked(k, now)
+		}
+		if len(s.m) >= maxDraftUsers {
+			return d, false
+		}
+	}
+	for {
+		d.token = s.token()
+		dup := false
+		for _, e := range list {
+			dup = dup || e.d.token == d.token
+		}
+		if !dup {
+			break
+		}
+	}
+	if len(list) >= draftsPerUser {
+		list = list[len(list)-draftsPerUser+1:]
+	}
+	s.m[user] = append(list, draftEntry{d: d, until: now.Add(draftTTL)})
+	return d, true
+}
+
+// Get returns the user's open draft with this token in household hh.
+func (s *Drafts) Get(user, hh, token int64) (smartDraft, bool) {
+	if s == nil {
+		return smartDraft{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.liveLocked(user, s.now()) {
+		if e.d.token == token && e.d.hh == hh {
+			return e.d, true
+		}
+	}
+	return smartDraft{}, false
+}
+
+// Put replaces the user's open draft with d's token (a correction); false
+// when it is gone.
+func (s *Drafts) Put(user int64, d smartDraft) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.liveLocked(user, s.now())
+	for i := range list {
+		if list[i].d.token == d.token && list[i].d.hh == d.hh {
+			list[i].d = d
+			return true
+		}
+	}
+	return false
+}
+
+// Close forgets the user's draft with this token; it reports whether it was open.
+func (s *Drafts) Close(user, token int64) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.liveLocked(user, s.now())
+	for i := range list {
+		if list[i].d.token == token {
+			list = append(list[:i:i], list[i+1:]...)
+			if len(list) == 0 {
+				delete(s.m, user)
+			} else {
+				s.m[user] = list
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// liveLocked drops the user's expired drafts and returns the rest.
+func (s *Drafts) liveLocked(user int64, now time.Time) []draftEntry {
+	list := s.m[user]
+	out := list[:0]
+	for _, e := range list {
+		if now.Before(e.until) {
+			out = append(out, e)
+		}
+	}
+	if len(out) == 0 {
+		delete(s.m, user)
+		return nil
+	}
+	s.m[user] = out
+	return out
 }
 
 // sweepLocked turns expired questions into tombstones and drops what is past

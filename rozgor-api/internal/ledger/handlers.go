@@ -42,6 +42,9 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	route("POST "+base+"/debts", h.createDebt)
 	route("GET "+base+"/debts/{debtId}", h.getDebt)
 	route("PATCH "+base+"/debts/{debtId}", h.updateDebt)
+	// 6-bosqich
+	route("POST "+base+"/bank-messages/parse", h.parseBankMessage)
+	route("POST "+base+"/receipts/parse", h.parseReceipt)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, err error) {
@@ -388,6 +391,9 @@ func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
 		UtilityPeriod    *Period   `json:"utilityPeriod"`
 		RecurringRuleID  int64     `json:"recurringRuleId"`
 		RecurringDueOn   *jsonDate `json:"recurringDueOn"`
+		// 6-bosqich
+		ReceiptRef     string `json:"receiptRef"`
+		RememberPhrase string `json:"rememberPhrase"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
@@ -423,6 +429,7 @@ func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
 		MemberID: in.MemberID, Note: in.Note, ClientID: in.ClientID, Source: SourceApp,
 		UtilityServiceID: in.UtilityServiceID, UtilityPeriod: in.UtilityPeriod.Ptr(),
 		RecurringRuleID: in.RecurringRuleID, RecurringDueOn: in.RecurringDueOn.ptr(),
+		ReceiptRef: in.ReceiptRef, RememberPhrase: in.RememberPhrase,
 	})
 	if err != nil {
 		fail(w, r, err)

@@ -240,7 +240,8 @@ func TestHouseholdResolution(t *testing.T) {
 }
 
 func TestRoleRefusal(t *testing.T) {
-	for _, role := range []string{"viewer", "child"} {
+	// From 6-bosqich a child records into its own wallet (kids_db_test.go).
+	for _, role := range []string{"viewer"} {
 		e := newEnv(t)
 		e.w.members[e.user][0].Role = role
 		r := e.send("bozor 20 ming")
@@ -249,11 +250,7 @@ func TestRoleRefusal(t *testing.T) {
 			t.Fatalf("%s recorded an entry", role)
 		}
 		r = e.send("/balans")
-		if role == "viewer" {
-			mustContain(t, r.Text, "Balans")
-		} else {
-			mustContain(t, r.Text, "hisobotlarni koʻrishga ruxsat bermaydi")
-		}
+		mustContain(t, r.Text, "Balans")
 	}
 }
 

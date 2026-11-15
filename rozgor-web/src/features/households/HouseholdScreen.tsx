@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { Copy, DoorOpen, Link2, Pencil, Send, UserMinus, UserPlus } from 'lucide-react';
+import { DoorOpen, Link2, Pencil, UserMinus, UserPlus } from 'lucide-react';
 import {
   useAddVirtualMember,
   useCreateInvite,
@@ -20,13 +20,14 @@ import { dayKey, safeTimezone, timeOfDay } from '../../lib/dates';
 import { errorKey } from '../../lib/errorMessage';
 import { useShell } from '../../shell/ShellContext';
 import { Avatar } from '../../ui/Avatar';
-import { Button, LinkButton } from '../../ui/Button';
+import { Button } from '../../ui/Button';
 import { ChipGroup, SelectField } from '../../ui/controls';
 import { ErrorState, LoadingState } from '../../ui/ErrorState';
 import { Field } from '../../ui/Field';
 import { Row, Section } from '../../ui/Section';
 import { ConfirmDialog, Sheet } from '../../ui/Sheet';
-import { INVITE_EXPIRY_HOURS, copyText, telegramShareUrl } from './invite';
+import { INVITE_EXPIRY_HOURS } from './invite';
+import { InviteCreatedSheet } from './InviteCreatedSheet';
 import { INVITE_ROLES, assignableRoles, can } from './permissions';
 import { ROLE_KEY } from './roles';
 import { GroupSection } from '../planning/GroupSection';
@@ -412,6 +413,7 @@ function MemberSheet({
           options={assignableRoles(member.isVirtual).map((r) => ({ value: r, label: t(ROLE_KEY[r]) }))}
         />
         <p className="text-[13px] text-ink-muted">{t(ROLE_HINT[role])}</p>
+        {role === 'child' && member.role !== 'child' ? <p className="text-[13px] text-ink-muted">{t('invite.childExplain')}</p> : null}
         {update.isError ? (
           <p role="alert" className="text-[14px] text-danger">
             {t(errorKey(update.error))}
@@ -548,6 +550,7 @@ function InviteSheet({ householdId, virtualMembers, onClose }: { householdId: nu
           options={INVITE_ROLES.map((r) => ({ value: r, label: t(ROLE_KEY[r]) }))}
         />
         <p className="-mt-2 text-[13px] text-ink-muted">{t(ROLE_HINT[role])}</p>
+        {role === 'child' ? <p className="-mt-2 text-[13px] text-ink-muted">{t('invite.childExplain')}</p> : null}
         {virtualMembers.length > 0 ? (
           <SelectField
             label={t('invite.forMember')}
@@ -588,55 +591,3 @@ function InviteSheet({ householdId, virtualMembers, onClose }: { householdId: nu
   );
 }
 
-/** The link is shown exactly once (the server keeps only its hash): copy or share it now. */
-function InviteCreatedSheet({ invite, onClose }: { invite: InviteCreated; onClose: () => void }) {
-  const { t } = useT();
-  const { webApp, haptic } = useShell();
-  const [copied, setCopied] = useState<boolean | null>(null);
-  const shareUrl = telegramShareUrl(invite.link, t('invite.shareText'));
-  const canOpenInTelegram = !!webApp?.openTelegramLink;
-
-  return (
-    <Sheet
-      open
-      title={t('invite.readyTitle')}
-      onClose={onClose}
-      footer={
-        <div className="flex flex-col gap-2">
-          {canOpenInTelegram ? (
-            <Button block icon={<Send size={18} aria-hidden="true" />} onClick={() => webApp?.openTelegramLink?.(shareUrl)}>
-              {t('invite.share')}
-            </Button>
-          ) : (
-            <LinkButton block href={shareUrl} target="_blank" rel="noopener noreferrer" icon={<Send size={18} aria-hidden="true" />}>
-              {t('invite.share')}
-            </LinkButton>
-          )}
-          <Button
-            variant="secondary"
-            block
-            icon={<Copy size={18} aria-hidden="true" />}
-            onClick={() =>
-              void copyText(invite.link).then((ok) => {
-                setCopied(ok);
-                haptic(ok ? 'success' : 'error');
-              })
-            }
-          >
-            {t('invite.copy')}
-          </Button>
-        </div>
-      }
-    >
-      <p className="mb-3 text-[14px] text-ink-muted">{t('invite.onceHint')}</p>
-      <p className="rounded-xl border border-line bg-surface px-3 py-3 text-[15px] break-all select-all" data-testid="invite-link">
-        {invite.link}
-      </p>
-      {copied !== null ? (
-        <p role="status" className={`mt-2 text-[14px] ${copied ? 'text-accent' : 'text-danger'}`}>
-          {copied ? t('invite.copied') : t('invite.copyFailed')}
-        </p>
-      ) : null}
-    </Sheet>
-  );
-}

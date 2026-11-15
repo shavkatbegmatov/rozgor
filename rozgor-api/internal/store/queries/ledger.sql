@@ -127,14 +127,15 @@ INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currenc
                           to_account_id, to_amount_minor, to_currency, category_id, member_id,
                           note, source, client_id, created_by, debt_id, debt_delta_minor,
                           related_id, purpose, confirm_status, confirm_member_id,
-                          utility_service_id, utility_period, recurring_rule_id, recurring_due_on)
+                          utility_service_id, utility_period, recurring_rule_id, recurring_due_on,
+                          receipt_ref)
 VALUES (@household_id, @type, @occurred_at, @amount_minor, @currency, sqlc.narg(account_id),
         sqlc.narg(to_account_id), sqlc.narg(to_amount_minor), sqlc.narg(to_currency),
         sqlc.narg(category_id), @member_id, @note, @source, sqlc.narg(client_id), @created_by,
         sqlc.narg(debt_id), sqlc.narg(debt_delta_minor), sqlc.narg(related_id), sqlc.narg(purpose),
         @confirm_status, sqlc.narg(confirm_member_id),
         sqlc.narg(utility_service_id), sqlc.narg(utility_period), sqlc.narg(recurring_rule_id),
-        sqlc.narg(recurring_due_on))
+        sqlc.narg(recurring_due_on), sqlc.narg(receipt_ref))
 ON CONFLICT (household_id, created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING
 RETURNING *;
 
@@ -200,10 +201,25 @@ WHERE t.household_id = @household_id
   AND (sqlc.narg(utility_service_id)::bigint IS NULL OR t.utility_service_id = sqlc.narg(utility_service_id)::bigint)
   AND (sqlc.narg(recurring_rule_id)::bigint IS NULL OR t.recurring_rule_id = sqlc.narg(recurring_rule_id)::bigint)
   AND (sqlc.narg(utility_period)::date IS NULL OR t.utility_period = sqlc.narg(utility_period)::date)
+  -- 6-bosqich: a child's history is its own wallet (also enforced by RLS).
+  AND (sqlc.narg(wallet_member_id)::bigint IS NULL
+       OR t.account_id IN (SELECT a.id FROM accounts a
+                           WHERE a.household_id = @household_id AND a.owner_member_id = sqlc.narg(wallet_member_id)::bigint)
+       OR t.to_account_id IN (SELECT a.id FROM accounts a
+                              WHERE a.household_id = @household_id AND a.owner_member_id = sqlc.narg(wallet_member_id)::bigint))
   AND (sqlc.narg(cursor_at)::timestamptz IS NULL
        OR (t.occurred_at, t.id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::bigint))
 ORDER BY t.occurred_at DESC, t.id DESC
 LIMIT @lim;
+
+-- name: GetTransactionByReceipt :one
+-- The transaction that recorded a fiscal receipt, if the caller can see it
+-- (6-bosqich; a receipt is unique per household: transactions_receipt_uq).
+SELECT id FROM transactions WHERE household_id = @household_id AND receipt_ref = @receipt_ref;
+
+-- name: ListWalletAccountIDs :many
+-- The accounts a member owns (a child's wallet, 6-bosqich).
+SELECT id FROM accounts WHERE household_id = @household_id AND owner_member_id = @member_id ORDER BY id;
 
 -- ── Summary (from postings: the category legs) ──────────────────────────────
 -- Every category posting counts under its category's kind: expense and income
@@ -220,6 +236,9 @@ JOIN transactions t ON t.id = p.transaction_id AND t.household_id = p.household_
 JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id
 WHERE p.household_id = @household_id AND p.leg = 'category'
   AND t.occurred_at >= @from_at AND t.occurred_at < @to_at
+  AND (sqlc.narg(wallet_member_id)::bigint IS NULL
+       OR t.account_id IN (SELECT a.id FROM accounts a
+                           WHERE a.household_id = @household_id AND a.owner_member_id = sqlc.narg(wallet_member_id)::bigint))
 GROUP BY p.category_id, c.kind, p.currency
 ORDER BY total_minor DESC, p.category_id, p.currency;
 
@@ -232,8 +251,18 @@ JOIN transactions t ON t.id = p.transaction_id AND t.household_id = p.household_
 JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id
 WHERE p.household_id = @household_id AND p.leg = 'category'
   AND t.occurred_at >= @from_at AND t.occurred_at < @to_at
+  AND (sqlc.narg(wallet_member_id)::bigint IS NULL
+       OR t.account_id IN (SELECT a.id FROM accounts a
+                           WHERE a.household_id = @household_id AND a.owner_member_id = sqlc.narg(wallet_member_id)::bigint))
 GROUP BY t.member_id, p.currency
 ORDER BY t.member_id, p.currency;
+
+-- ── Learned phrases (6-bosqich) ─────────────────────────────────────────────
+
+-- name: GetEntryAlias :one
+-- The category taught for a normalized phrase. A read only: smart-entry
+-- drafts write nothing, so the use is not counted.
+SELECT category_id FROM entry_aliases WHERE household_id = @household_id AND phrase = @phrase;
 
 -- ── Audit ───────────────────────────────────────────────────────────────────
 

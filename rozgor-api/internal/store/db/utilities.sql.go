@@ -342,7 +342,7 @@ func (q *Queries) GetRecurringRule(ctx context.Context, arg GetRecurringRulePara
 }
 
 const getTransactionByRecurringDue = `-- name: GetTransactionByRecurringDue :one
-SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on FROM transactions
+SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on, receipt_ref FROM transactions
 WHERE household_id = $1 AND recurring_rule_id = $2 AND recurring_due_on = $3
 `
 
@@ -385,6 +385,7 @@ func (q *Queries) GetTransactionByRecurringDue(ctx context.Context, arg GetTrans
 		&i.UtilityPeriod,
 		&i.RecurringRuleID,
 		&i.RecurringDueOn,
+		&i.ReceiptRef,
 	)
 	return i, err
 }
@@ -1477,7 +1478,7 @@ func (q *Queries) UpdateUtilityService(ctx context.Context, arg UpdateUtilitySer
 }
 
 const utilityPeriodPayment = `-- name: UtilityPeriodPayment :one
-SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on FROM transactions
+SELECT id, household_id, type, occurred_at, amount_minor, currency, account_id, to_account_id, to_amount_minor, to_currency, category_id, member_id, note, source, client_id, created_by, created_at, updated_at, debt_id, debt_delta_minor, related_id, purpose, confirm_status, confirm_member_id, confirm_decided_at, utility_service_id, utility_period, recurring_rule_id, recurring_due_on, receipt_ref FROM transactions
 WHERE household_id = $1 AND utility_service_id = $2
   AND utility_period = CAST($3 AS date)
 ORDER BY occurred_at DESC, id DESC
@@ -1524,6 +1525,7 @@ func (q *Queries) UtilityPeriodPayment(ctx context.Context, arg UtilityPeriodPay
 		&i.UtilityPeriod,
 		&i.RecurringRuleID,
 		&i.RecurringDueOn,
+		&i.ReceiptRef,
 	)
 	return i, err
 }

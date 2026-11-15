@@ -3,6 +3,8 @@ package notify_test
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -158,18 +160,67 @@ func TestDeliverRechecksRecipient(t *testing.T) {
 	if _, err := f.svc.ConfirmTransaction(ctx, f.wifeUsr, f.hh, tr.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	// The wife is asked about another transfer, then becomes a child.
-	f.toWife(5)
+	// The wife is asked about another transfer, then becomes a child: from
+	// 6-bosqich a child is still asked about a transfer into its own wallet.
+	five := f.toWife(5)
+	// She was also asked about an internal-debt expense paid from the
+	// owner's cash for her: as a child she cannot see it, so it is dropped.
+	food := scalar(t, st, "SELECT id FROM categories WHERE household_id = $1 AND system_key = 'food'", f.hh)
+	if _, _, err := f.svc.CreateTransaction(ctx, f.ownerUser, f.hh, ledger.NewTransaction{
+		Type: ledger.TypeExpense, AmountMinor: 6, AccountID: f.ownerCash, CategoryID: food, MemberID: &f.wife, InternalDebt: ledger.InternalLend,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	exec(t, st, "UPDATE memberships SET role = 'child' WHERE id = $1", f.wife)
 	// The author leaves (another owner stays: a household keeps one).
 	boss := scalar(t, st, "INSERT INTO users (telegram_id, first_name) VALUES ($1, 'B') RETURNING id", tgSeq.Add(1))
 	exec(t, st, "INSERT INTO memberships (household_id, user_id, role, display_name) VALUES ($1, $2, 'owner', 'B')", f.hh, boss)
 	exec(t, st, "UPDATE memberships SET left_at = now() WHERE id = $1", f.owner)
-	if sent, _, err := s.Deliver(ctx); sent != 0 || err != nil {
-		t.Fatalf("delivered %d to people who cannot read the ledger: %v %+v", sent, err, fk.got)
+	if sent, _, err := s.Deliver(ctx); sent != 1 || err != nil || len(fk.got) != 1 || fk.got[0].UserID != f.wifeUsr ||
+		!strings.Contains(string(fk.got[0].Payload), `"transactionId": `+strconv.FormatInt(five.ID, 10)) {
+		t.Fatalf("delivered %d (want only the child's own transfer): %v %+v", sent, err, fk.got)
 	}
 	if n := scalar(t, st, "SELECT count(*) FROM notifications WHERE last_error LIKE 'dropped%'"); n != 3 {
 		t.Fatalf("dropped: %d", n)
+	}
+}
+
+// TestChildRecipientRules (6-bosqich): of every notification kind, a child
+// receives only the confirmation request of a transfer into its own wallet.
+// Each row is queued for the child directly (as if its role changed after
+// the row was queued) and must be dropped at delivery.
+func TestChildRecipientRules(t *testing.T) {
+	st := testdb.Store(t)
+	reset(t, st)
+	f := newFx(t, "Asia/Tashkent")
+	ctx := context.Background()
+	tr := f.toWife(7) // queues the confirmation request while she is an adult
+	exec(t, st, "UPDATE memberships SET role = 'child' WHERE id = $1", f.wife)
+	kinds := []string{
+		notify.KindConfirmRejected, notify.KindDebtDue, notify.KindDebtPlan,
+		notify.KindUtilityBill, notify.KindUtilityReading, notify.KindRecurringDue, notify.KindUtilityAnomaly, notify.KindReadingPhoto,
+		notify.KindBudgetAlert, notify.KindWeeklyDigest, notify.KindMonthlyReport, notify.KindHouseholdBackup, notify.KindExportCSV,
+		notify.KindCircleEntry, notify.KindCircleTransferRequest, notify.KindCircleTransferRejected, notify.KindCircleFundDue, notify.KindCircleTransferRemoved,
+	}
+	for i, k := range kinds {
+		exec(t, st, `INSERT INTO notifications (household_id, user_id, kind, payload, dedupe_key, send_after)
+			VALUES ($1, $2, $3, $4::jsonb, $5, now() - interval '1 minute')`, f.hh, f.wifeUsr, k,
+			`{"householdId": `+strconv.FormatInt(f.hh, 10)+`, "transactionId": `+strconv.FormatInt(tr.ID, 10)+`}`, "child-test:"+strconv.Itoa(i))
+	}
+	fk := &fake{}
+	s := &notify.Scheduler{Store: st, Notifier: fk, Now: func() time.Time { return time.Now().Add(time.Second) }}
+	for range 3 { // the document lane claims one row at a time
+		for _, lane := range []notify.Lane{notify.LaneMessages, notify.LaneDocuments} {
+			if _, _, err := s.DeliverLane(ctx, lane); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if len(fk.got) != 1 || fk.got[0].Kind != notify.KindConfirmRequest || fk.got[0].UserID != f.wifeUsr {
+		t.Fatalf("delivered to the child: %+v", fk.got)
+	}
+	if n := scalar(t, st, "SELECT count(*) FROM notifications WHERE user_id = $1 AND last_error LIKE 'dropped%'", f.wifeUsr); n != int64(len(kinds)) {
+		t.Fatalf("dropped %d of %d other kinds", n, len(kinds))
 	}
 }
 

@@ -417,7 +417,9 @@ func TestDebtsCommand(t *testing.T) {
 	kid := g.w.user(900)
 	g.w.join(kid, g.hh, "Bizning uy", "child")
 	rr, _, _ = g.m.Message(context.Background(), Incoming{ChatID: 900, ChatType: "private", MessageID: 1, From: auth.TelegramUser{ID: 900}, Text: "/qarz"})
-	mustContain(t, rr.Text, "rolingiz — bola")
+	if rr.Text != T("uz", msgChildNotForYou) {
+		t.Fatalf("child /qarz: %q", rr.Text)
+	}
 }
 
 func TestTodayWithDebtMovements(t *testing.T) {

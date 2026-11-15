@@ -154,15 +154,24 @@ export function createPlanningMock(deps: PlanningMockDeps) {
     return { from: Date.parse(from), to: Date.parse(to) };
   }
 
-  function routes(h: S['HouseholdDetail'], rest: string, method: string, body: Body, url: URL): Response | null {
+  /**
+   * `ownAccounts` (phase 6): the caller is a child — only goals on these accounts exist for them,
+   * they create and edit such goals themselves, and every other planning route is 403.
+   */
+  function routes(h: S['HouseholdDetail'], rest: string, method: string, body: Body, url: URL, ownAccounts?: ReadonlySet<number>): Response | null {
     const hid = h.id;
     const st = stateOf(hid);
     const need = (capability: Capability) => (can(h.myRole, capability) ? null : forbidden());
     let m: RegExpExecArray | null;
     const planning = /^\/(budgets|goals|analytics|export|chat)(\/|$)/.test(rest);
     if (!planning) return null;
-    const denied = need('ledger.read');
-    if (denied) return denied;
+    if (ownAccounts) {
+      if (!/^\/goals(\/\d+)?$/.test(rest)) return forbidden();
+    } else {
+      const denied = need('ledger.read');
+      if (denied) return denied;
+    }
+    const manageGoals = () => (ownAccounts ? null : need('plan.manage'));
 
     // Budgets
     if (rest === '/budgets' && method === 'GET') {
@@ -217,7 +226,7 @@ export function createPlanningMock(deps: PlanningMockDeps) {
     // Goals
     if (rest === '/goals' && method === 'GET') {
       const includeArchived = url.searchParams.get('includeArchived') === 'true';
-      return json(200, { items: st.goals.filter((g) => includeArchived || !g.archived).map((g) => toGoal(h, g)) });
+      return json(200, { items: st.goals.filter((g) => (includeArchived || !g.archived) && (!ownAccounts || ownAccounts.has(g.accountId))).map((g) => toGoal(h, g)) });
     }
     const checkGoalFields = (input: Body, partial: boolean): Response | null => {
       if (input.title !== undefined || !partial) {
@@ -233,8 +242,10 @@ export function createPlanningMock(deps: PlanningMockDeps) {
       return null;
     };
     if (rest === '/goals' && method === 'POST') {
-      const no = need('plan.manage');
+      const no = manageGoals();
       if (no) return no;
+      if (ownAccounts && body.newAccount !== undefined) return forbidden();
+      if (ownAccounts && !ownAccounts.has(body.accountId as number)) return invalid('accountId', 'not_found');
       const bad = checkGoalFields(body, false);
       if (bad) return bad;
       if ((body.accountId === undefined) === (body.newAccount === undefined)) return invalid('accountId', 'exactly_one');
@@ -272,9 +283,10 @@ export function createPlanningMock(deps: PlanningMockDeps) {
     }
     if ((m = /^\/goals\/(\d+)$/.exec(rest)) && method === 'PATCH') {
       const row = st.goals.find((g) => g.id === Number(m![1]));
-      if (!row) return notFound();
-      const no = need('plan.manage');
+      if (!row || (ownAccounts && !ownAccounts.has(row.accountId))) return notFound();
+      const no = manageGoals();
       if (no) return no;
+      if (ownAccounts && body.accountId !== undefined && !ownAccounts.has(body.accountId as number)) return invalid('accountId', 'not_found');
       if (Object.keys(body).length === 0) return invalid('body', 'empty');
       const bad = checkGoalFields(body, true);
       if (bad) return bad;
@@ -528,5 +540,10 @@ export function createPlanningMock(deps: PlanningMockDeps) {
     st.chat = { title: 'Karimovlar oilasi', weeklyDigest: true, monthlyReport: false, linkedAt: new Date(deps.clock().getTime() - 20 * 864e5).toISOString() };
   }
 
-  return { routes, rates, seed };
+  /** Phase 6 seed: a goal added directly (the child's "Velosiped"). */
+  function addGoal(hid: number, goal: Omit<GoalRow, 'id' | 'archived' | 'createdAt'>) {
+    stateOf(hid).goals.push({ ...goal, id: deps.id(), archived: false, createdAt: deps.clock().toISOString() });
+  }
+
+  return { routes, rates, seed, addGoal };
 }

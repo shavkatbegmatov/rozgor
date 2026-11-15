@@ -21,6 +21,7 @@ var messages = map[string]map[string]string{
 		CodeCurrencyMismatch:      "Hisoblar valyutasi har xil: qabul qiluvchi hisobga tushgan summani kiriting",
 		CodeArchived:              "Arxivlangan hisob, toifa yoki kontragent, yopilgan qarz bilan amal yozib boʻlmaydi",
 		CodeLimitReached:          "Xonadon chegarasiga yetildi",
+		CodeDuplicateReceipt:      "Bu chek allaqachon yozilgan",
 		"method_not_allowed":      "Bu HTTP usuli qoʻllab-quvvatlanmaydi",
 		"database_unavailable":    "Maʼlumotlar bazasi bilan aloqa yoʻq",
 

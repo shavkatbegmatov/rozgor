@@ -27,7 +27,12 @@ func TestConfirmEndpointRoles(t *testing.T) {
 		}
 		path := w.pa + "/transactions/" + s(num(r, "id")) + "/confirm"
 		for role, a := range actors {
-			if role != named {
+			switch {
+			case role == named:
+			case role == "child":
+				// 6-bosqich: a transaction outside a child's wallet does not exist for it.
+				expect(t, role+" decides for "+named, a.do("POST", path, map[string]any{"accept": true}, nil), 404, httpx.CodeNotFound)
+			default:
 				expect(t, role+" decides for "+named, a.do("POST", path, map[string]any{"accept": true}, nil), 403, httpx.CodeForbidden)
 			}
 		}
@@ -43,12 +48,18 @@ func TestConfirmEndpointRoles(t *testing.T) {
 		}
 		expect(t, named+" decides twice", m.do("POST", path, map[string]any{"accept": true}, nil), 409, httpx.CodeConflict)
 	}
-	// A child's account: nobody to ask (a child cannot see the ledger).
-	r := w.owner.do("POST", w.pa+"/accounts", map[string]any{"name": "Bola", "type": "cash", "ownerMemberId": w.roles["child"].memberID}, nil)
+	// 6-bosqich: a child's account: the child is asked (it sees its wallet).
+	child := w.roles["child"]
+	r := w.owner.do("POST", w.pa+"/accounts", map[string]any{"name": "Bola", "type": "cash", "ownerMemberId": child.memberID}, nil)
 	expect(t, "child account", r, 201, "")
 	r = w.owner.do("POST", w.pa+"/transactions", map[string]any{"type": "transfer", "amountMinor": 10, "accountId": w.cashA, "toAccountId": num(r, "id")}, nil)
-	if r.status != 201 || r.body["confirmStatus"] != "none" {
+	if r.status != 201 || r.body["confirmStatus"] != "pending" || num(r, "confirmMemberId") != child.memberID {
 		t.Fatalf("transfer to the child: %s", r.raw)
+	}
+	path := w.pa + "/transactions/" + s(num(r, "id")) + "/confirm"
+	expect(t, "viewer decides for the child", w.roles["viewer"].do("POST", path, map[string]any{"accept": true}, nil), 403, httpx.CodeForbidden)
+	if r = child.do("POST", path, map[string]any{"accept": true}, nil); r.status != 200 || r.body["confirmStatus"] != "confirmed" {
+		t.Fatalf("child decides: %s", r.raw)
 	}
 	r = w.roles["viewer"].do("GET", w.pa+"/transactions?awaitingMe=true", nil, nil)
 	if r.status != 200 || len(r.body["items"].([]any)) != 0 {

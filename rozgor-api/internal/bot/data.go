@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
 )
@@ -84,7 +85,7 @@ func (d *DBData) UseAlias(ctx context.Context, userID, householdID int64, phrase
 
 func (d *DBData) TeachAlias(ctx context.Context, userID, householdID int64, phrase string, categoryID int64) error {
 	return d.Store.WithUser(ctx, userID, func(tx *store.Tx) error {
-		return tx.UpsertEntryAlias(ctx, db.UpsertEntryAliasParams{HouseholdID: householdID, Phrase: phrase, CategoryID: categoryID})
+		return ledger.TeachPhrase(ctx, tx, householdID, phrase, categoryID) // at most ledger.MaxPhrases, LRU
 	})
 }
 

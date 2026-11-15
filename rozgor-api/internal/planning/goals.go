@@ -112,14 +112,54 @@ func goalFrom(r db.ListGoalsRow, today time.Time) Goal {
 	return g
 }
 
+// listGoals lists the goals m may see: a child only those on its own
+// accounts (6-bosqich; RLS agrees).
 func (s *Service) listGoals(ctx context.Context, tx *store.Tx, m access.Membership, includeArchived bool, id *int64) ([]Goal, error) {
+	w, err := ledger.LoadWallet(ctx, tx, m)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := tx.ListGoals(ctx, db.ListGoalsParams{HouseholdID: m.HouseholdID, IncludeArchived: includeArchived || id != nil, GoalID: id})
 	today := civil(s.now().In(location(m.Timezone)))
 	out := make([]Goal, 0, len(rows))
 	for _, r := range rows {
+		if !w.Has(r.AccountID) {
+			continue
+		}
 		out = append(out, goalFrom(r, today))
 	}
 	return out, err
+}
+
+// childGoalMember: a child's goal is always its own (the goals_child_*
+// policies require it); naming another member, or none, is 403.
+func childGoalMember(m access.Membership, v httpx.Optional[int64]) error {
+	if m.IsChild() && v.Set && (v.Null || v.Value != m.ID) {
+		return access.ErrForbidden
+	}
+	return nil
+}
+
+// walletGoalAccount is goalAccount for a child: an account outside its
+// wallet is 422 accountId: not_found.
+func walletGoalAccount(ctx context.Context, tx *store.Tx, m access.Membership, w ledger.Wallet, id int64) (string, error) {
+	if w.Restricted() && !w.Has(id) {
+		return "", access.Invalid("accountId", access.ReasonNotFound)
+	}
+	cur, err := goalAccount(ctx, tx, m.HouseholdID, id)
+	if w.Restricted() && errors.Is(err, access.ErrNotFound) {
+		return "", access.Invalid("accountId", access.ReasonNotFound)
+	}
+	return cur, err
+}
+
+// reserveGoal is access.Reserve of a goal; a child sees only its own goals,
+// so its count is the household's (access.ReserveWhole).
+func reserveGoal(ctx context.Context, tx *store.Tx, m access.Membership) error {
+	if m.IsChild() {
+		return access.ReserveWhole(ctx, tx, m.HouseholdID, access.LimitGoals)
+	}
+	return access.Reserve(ctx, tx, m.HouseholdID, access.LimitGoals)
 }
 
 func (s *Service) oneGoal(ctx context.Context, tx *store.Tx, m access.Membership, id int64) (Goal, error) {
@@ -138,7 +178,7 @@ func (s *Service) oneGoal(ctx context.Context, tx *store.Tx, m access.Membership
 func (s *Service) ListGoals(ctx context.Context, userID, householdID int64, includeArchived bool) ([]Goal, error) {
 	var out []Goal
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		m, err := access.LoadFor(ctx, tx, userID, householdID, permRead)
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.ReadWallet)
 		if err != nil {
 			return err
 		}
@@ -204,7 +244,18 @@ func prefixed(err error, prefix string) error {
 func (s *Service) CreateGoal(ctx context.Context, userID, householdID int64, in GoalCreate) (Goal, error) {
 	var out Goal
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		m, err := access.LoadFor(ctx, tx, userID, householdID, permManage)
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.ManageGoals)
+		if err != nil {
+			return err
+		}
+		// A child does not open accounts and sets goals only for itself.
+		if m.IsChild() && in.NewAccount != nil {
+			return access.ErrForbidden
+		}
+		if err := childGoalMember(m, in.MemberID); err != nil {
+			return err
+		}
+		w, err := ledger.LoadWallet(ctx, tx, m)
 		if err != nil {
 			return err
 		}
@@ -241,7 +292,7 @@ func (s *Service) CreateGoal(ctx context.Context, userID, householdID int64, in 
 		var currency string
 		if in.AccountID != nil {
 			accountID = *in.AccountID
-			if currency, err = goalAccount(ctx, tx, householdID, accountID); err != nil {
+			if currency, err = walletGoalAccount(ctx, tx, m, w, accountID); err != nil {
 				return err
 			}
 		} else {
@@ -265,12 +316,15 @@ func (s *Service) CreateGoal(ctx context.Context, userID, householdID int64, in 
 		// Checks that may fail after the account was opened: the whole
 		// database transaction (the new account included) rolls back.
 		memberID := in.MemberID.Ptr()
+		if m.IsChild() {
+			memberID = &m.ID
+		}
 		if memberID != nil {
 			if err := ledger.CheckMember(ctx, tx, householdID, *memberID, "memberId"); err != nil {
 				return err
 			}
 		}
-		if err := access.Reserve(ctx, tx, householdID, access.LimitGoals); err != nil {
+		if err := reserveGoal(ctx, tx, m); err != nil {
 			return err
 		}
 		taken, err := tx.ActiveGoalOnAccount(ctx, db.ActiveGoalOnAccountParams{HouseholdID: householdID, AccountID: accountID})
@@ -304,12 +358,19 @@ func (s *Service) CreateGoal(ctx context.Context, userID, householdID int64, in 
 func (s *Service) UpdateGoal(ctx context.Context, userID, householdID, id int64, in GoalUpdate) (Goal, error) {
 	var out Goal
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		m, err := access.LoadFor(ctx, tx, userID, householdID, permManage)
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.ManageGoals)
+		if err != nil {
+			return err
+		}
+		if err := childGoalMember(m, in.MemberID); err != nil {
+			return err
+		}
+		w, err := ledger.LoadWallet(ctx, tx, m)
 		if err != nil {
 			return err
 		}
 		cur, err := tx.GetGoal(ctx, db.GetGoalParams{ID: id, HouseholdID: householdID})
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !w.Has(cur.AccountID)) {
 			return access.ErrNotFound
 		}
 		if err != nil {
@@ -346,7 +407,7 @@ func (s *Service) UpdateGoal(ctx context.Context, userID, householdID, id int64,
 		}
 		moved := false
 		if in.AccountID != nil && *in.AccountID != cur.AccountID {
-			currency, err := goalAccount(ctx, tx, householdID, *in.AccountID)
+			currency, err := walletGoalAccount(ctx, tx, m, w, *in.AccountID)
 			if err != nil {
 				return err
 			}
@@ -363,13 +424,19 @@ func (s *Service) UpdateGoal(ctx context.Context, userID, householdID, id int64,
 				}
 			}
 		}
+		if m.IsChild() {
+			// The goals_child_update policy keeps a child's goal its own: a
+			// goal a parent set on the child's account becomes the child's
+			// when the child edits it.
+			next.MemberID = &m.ID
+		}
 		restore := cur.ArchivedAt != nil && !next.Archived
 		if !next.Archived && (moved || restore) {
 			if restore {
 				if _, err := goalAccount(ctx, tx, householdID, next.AccountID); err != nil {
 					return err
 				}
-				if err := access.Reserve(ctx, tx, householdID, access.LimitGoals); err != nil {
+				if err := reserveGoal(ctx, tx, m); err != nil {
 					return err
 				}
 			} else if err := access.Lock(ctx, tx, householdID, access.LimitGoals); err != nil {

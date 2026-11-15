@@ -14,6 +14,7 @@ const BY_CODE: Partial<Record<string, MessageKey>> = {
   currency_mismatch: 'error.currency_mismatch',
   archived: 'error.archived',
   limit_reached: 'error.limit_reached',
+  duplicate_receipt: 'error.duplicate_receipt',
 };
 
 /** `422 validation_failed` with a field whose reason is `reason` (contract: details.fields). */

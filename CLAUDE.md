@@ -66,7 +66,7 @@ npm run typecheck && npm run lint && npm test && npm run build
   Bu tekshiruv ishga tushsa — ilova kodida xato bor; uni "chetlab oʻtish" emas, sababini topish kerak.
 - Valyutalar hech qachon qoʻshilmaydi: yigʻindilar har valyuta uchun alohida.
 - Rollar: `owner`/`adult` — hammasi; `proxy` — amallarni yozadi; `viewer` — oʻqiydi; `child` —
-  1-bosqichda ledgerga kira olmaydi. Ruxsatlar jadvali `docs/openapi.yaml` boshida; RLS ikkinchi himoya.
+  faqat oʻz hamyoni (6-bosqichdan, pastda). Ruxsatlar jadvali `docs/openapi.yaml` boshida; RLS ikkinchi himoya.
 - Bot ham foydalanuvchi nomidan `store.WithUser` ichida ishlaydi.
 
 ## Qarzlar (2-bosqichdan)
@@ -120,6 +120,28 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Ulushlar butun xarajatga joriy ulush ogʻirliklari bilan hisoblanadi, shuning uchun ochiq ishda
   yozuvi bor xonadon doiradan chiqa olmaydi (avval ish yopiladi).
 - Toʻyona daftari (`gift_records`) — xonadon ichidagi oddiy tenant jadvali.
+
+## Bolalar rejimi va aqlli kiritish (6-bosqichdan)
+
+- Model `rozgor-api/migrations/0007_kids.sql` boshida. Bola (`child`) faqat oʻz hamyonini koʻradi:
+  egasi oʻzi boʻlgan hisoblar, shularga tegadigan amallar, shularga bogʻlangan maqsad. Bu
+  mavjud siyosatlarni oʻzgartirmaydi — bola uchun alohida `*_child_*` siyosatlari qoʻshilgan.
+- Bola faqat oʻz hamyonidan oddiy amal yozadi va faqat oʻzi yozganini oʻzgartiradi; ota-ona bergan
+  pulni koʻradi, lekin manba hisobni emas. Yangi endpoint bolaga ochilsa — shartnomadagi roʻyxatga
+  qoʻshiladi va "bola begona hamyonni koʻrmasligi" testi yoziladi; aks holda bola uchun `403`.
+- Bank xabari va chek QR kodi faqat **qoralama** beradi: hech narsa oʻzi yozilmaydi, xom matn
+  saqlanmaydi va logga tushmaydi, tashqi tarmoqqa murojaat yoʻq. Tahlil — sof funksiyalar
+  (`internal/smartentry`), haqiqiy namunalar kelganda jadval testlariga qoʻshiladi.
+- Bitta chek — bitta amal (`transactions.receipt_ref`, noyob indeks); bitta bank xabari — bitta
+  amal (mazmundan hosil qilingan `clientId`).
+- Soliq cheki QR kodida **summa yoʻq**: `t` — terminal, `r` — chek raqami, `c` — vaqt, `s` —
+  fiskal belgi. Summani foydalanuvchi kiritadi; chek havolasini faqat server tuzadi
+  (`Transaction.receiptUrl`). Summa va mahsulotlarni chek sahifasidan olish — keyingi ish
+  (rasmiy API yoʻq; egasi qaror qilgach va haqiqiy namunalar bilan).
+- Bank xabari matni URL'ga tushmaydi: PWA "ulashish" POST orqali, service worker ichida.
+- PWA oflayn: service worker qoʻlda yozilgan (bogʻliqliksiz), faqat ilova qobigʻini keshlaydi —
+  API javoblari (moliyaviy maʼlumot) keshga tushmaydi. Oflayn kiritilgan xarajat navbatda turadi
+  va `clientId` bilan bir marta yoziladi; chiqishda (logout) navbat va kesh tozalanadi.
 
 ## Resurs byudjeti
 

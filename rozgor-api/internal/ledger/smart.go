@@ -1,0 +1,298 @@
+package ledger
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/quickentry"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/smartentry"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
+)
+
+// ── Aqlli kiritish (6-bosqich) ──────────────────────────────────────────────
+//
+// Drafts from a bank notification and from a fiscal receipt's QR code. They
+// write nothing and call nothing outside the database; the text itself is
+// neither stored nor logged (it is never part of an error either).
+
+// BankDraft is the contract's BankDraft schema.
+type BankDraft struct {
+	Type                  string     `json:"type"`
+	AmountMinor           int64      `json:"amountMinor"`
+	Currency              string     `json:"currency"`
+	OccurredAt            *time.Time `json:"occurredAt"`
+	CardLast4             *string    `json:"cardLast4"`
+	AccountID             *int64     `json:"accountId"`
+	Merchant              *string    `json:"merchant"`
+	CategoryID            *int64     `json:"categoryId"`
+	BalanceAfterMinor     *int64     `json:"balanceAfterMinor"`
+	BalanceDiffMinor      *int64     `json:"balanceDiffMinor"`
+	ClientID              string     `json:"clientId"`
+	ExistingTransactionID *int64     `json:"existingTransactionId"`
+}
+
+// ReceiptDraft is the contract's ReceiptDraft schema.
+type ReceiptDraft struct {
+	ReceiptRef            string    `json:"receiptRef"`
+	AmountMinor           *int64    `json:"amountMinor"` // always nil: the QR code has no amount
+	Currency              string    `json:"currency"`
+	OccurredAt            time.Time `json:"occurredAt"`
+	URL                   string    `json:"url"`
+	Duplicate             bool      `json:"duplicate"`
+	ExistingTransactionID *int64    `json:"existingTransactionId"`
+}
+
+// errUnrecognized: the text is not a notification or receipt we can read
+// (422 text: unrecognized).
+var errUnrecognized = access.Invalid("text", access.ReasonUnrecognized)
+
+// BankClientID is the idempotency key of a bank message: a UUID (version 5
+// layout) of the household and the message's normalised text, so the same
+// message sent twice records one transaction. The direction is part of the
+// key because normalisation drops the ➖ / ➕ marks.
+func BankClientID(householdID int64, direction, text string) string {
+	h := sha256.Sum256([]byte("rozgor/bank-message/v1\x00" + strconv.FormatInt(householdID, 10) + "\x00" +
+		direction + "\x00" + quickentry.Normalize(text)))
+	b := h[:16]
+	b[6] = b[6]&0x0f | 0x50 // version 5 (name-based)
+	b[8] = b[8]&0x3f | 0x80 // RFC 4122 variant
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func location(tz string) *time.Location {
+	if loc, err := time.LoadLocation(tz); err == nil {
+		return loc
+	}
+	return time.FixedZone("UTC+5", 5*3600)
+}
+
+// randomClientID is a fresh idempotency key (UUID version 4), for a bank
+// message that cannot be told from an identical second purchase.
+func randomClientID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails (Go 1.24+)
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// afterSmartParse, when set (tests), runs right after a draft's text was
+// parsed: no database transaction is open then.
+var afterSmartParse func()
+
+func parsed() {
+	if afterSmartParse != nil {
+		afterSmartParse()
+	}
+}
+
+// DraftBankMessage reads a bank notification into a draft for userID in
+// householdID: the account by card and currency among the accounts the
+// caller sees, the category learned for the merchant, the clientId and the
+// transaction already recorded with it, and the balance difference. Owner,
+// adult, proxy and child (own wallet) may call it.
+//
+// The text is parsed before any database transaction is opened (no pool
+// connection is held while parsing); the role is still checked before the
+// text's validity is reported. The clientId is derived from the household
+// and the message — unless the message has neither a date nor a balance:
+// then it cannot be told from an identical second purchase, so the key is
+// random and existingTransactionId is null.
+func (s *Service) DraftBankMessage(ctx context.Context, userID, householdID int64, text string) (BankDraft, error) {
+	b, ok := smartentry.ParseBank(text, nil)
+	parsed()
+	clientID, distinct := "", b.When != nil || b.BalanceAfterMinor != nil
+	if ok {
+		clientID = randomClientID()
+		if distinct {
+			clientID = BankClientID(householdID, b.Direction, text)
+		}
+	}
+	var out BankDraft
+	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.WriteWallet)
+		if err != nil {
+			return err
+		}
+		if err := checkText(text, smartentry.MaxBankText); err != nil {
+			return err
+		}
+		if !ok {
+			return errUnrecognized
+		}
+		b.OccurredAt = b.OccurredIn(location(m.Timezone))
+		out, err = s.bankDraft(ctx, tx, m, b, clientID, distinct)
+		return err
+	})
+	return out, err
+}
+
+func (s *Service) bankDraft(ctx context.Context, tx *store.Tx, m access.Membership, b smartentry.Bank, clientID string, lookup bool) (BankDraft, error) {
+	out := BankDraft{Type: b.Direction, AmountMinor: b.AmountMinor, Currency: b.Currency, OccurredAt: b.OccurredAt,
+		BalanceAfterMinor: b.BalanceAfterMinor, ClientID: clientID}
+	if b.CardLast4 != "" {
+		out.CardLast4 = &b.CardLast4
+	}
+	if b.Merchant != "" {
+		out.Merchant = &b.Merchant
+	}
+	// The account: exactly one active account the caller sees with this card
+	// and currency (a child: one of its own).
+	var balance int64
+	if b.CardLast4 != "" {
+		rows, err := tx.ListAccounts(ctx, db.ListAccountsParams{HouseholdID: m.HouseholdID})
+		if err != nil {
+			return out, err
+		}
+		n := 0
+		for _, a := range rows {
+			if m.IsChild() && (a.OwnerMemberID == nil || *a.OwnerMemberID != m.ID) {
+				continue
+			}
+			if a.ArchivedAt == nil && a.CardLast4 != nil && *a.CardLast4 == b.CardLast4 && a.Currency == b.Currency {
+				n++
+				id := a.ID
+				out.AccountID, balance = &id, a.BalanceMinor
+			}
+		}
+		if n != 1 {
+			out.AccountID = nil
+		}
+	}
+	if b.Merchant != "" {
+		if phrase, reason := AliasPhrase(b.Merchant); reason == "" {
+			id, err := LearnedCategory(ctx, tx, m.HouseholdID, phrase, b.Direction)
+			if err != nil {
+				return out, err
+			}
+			if id != 0 {
+				out.CategoryID = &id
+			}
+		}
+	}
+	if u, ok := parseUUID(clientID); ok && lookup {
+		row, err := tx.GetTransactionByClientID(ctx, db.GetTransactionByClientIDParams{HouseholdID: m.HouseholdID, CreatedBy: m.ID, ClientID: u})
+		switch {
+		case err == nil:
+			out.ExistingTransactionID = &row.ID
+		case !errors.Is(err, pgx.ErrNoRows):
+			return out, err
+		}
+	}
+	if out.AccountID != nil && b.BalanceAfterMinor != nil && out.ExistingTransactionID == nil {
+		after := balance - b.AmountMinor
+		if b.Direction == TypeIncome {
+			after = balance + b.AmountMinor
+		}
+		diff := *b.BalanceAfterMinor - after
+		out.BalanceDiffMinor = &diff
+	}
+	return out, nil
+}
+
+// DraftReceipt reads a fiscal receipt's QR link into an expense draft. The
+// QR code carries no amount (AmountMinor is always nil): the user enters it.
+// Duplicate is true when the receipt is recorded in the household at all,
+// also by a transaction the caller cannot see (ReceiptRecorded);
+// ExistingTransactionID only when the caller can see it. The link is parsed
+// before any database transaction is opened.
+func (s *Service) DraftReceipt(ctx context.Context, userID, householdID int64, text string) (ReceiptDraft, error) {
+	r, ok := smartentry.ParseReceipt(text)
+	parsed()
+	var out ReceiptDraft
+	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.WriteWallet)
+		if err != nil {
+			return err
+		}
+		if err := checkText(text, smartentry.MaxReceiptText); err != nil {
+			return err
+		}
+		if !ok {
+			return errUnrecognized
+		}
+		out = ReceiptDraft{ReceiptRef: r.Ref(), Currency: r.Currency, OccurredAt: r.OccurredAt, URL: r.URL}
+		out.Duplicate, out.ExistingTransactionID, err = ReceiptRecorded(ctx, tx, m, out.ReceiptRef)
+		return err
+	})
+	return out, err
+}
+
+// checkText applies the contract's length bounds (characters).
+func checkText(text string, max int) error {
+	switch n := utf8.RuneCountInString(text); {
+	case n == 0:
+		return access.Invalid("text", httpx.ReasonRequired)
+	case n > max:
+		return access.Invalid("text", httpx.ReasonTooLong)
+	}
+	return nil
+}
+
+// ── Handlers ────────────────────────────────────────────────────────────────
+
+// smartText decodes {"text": …}. The body never reaches a log or an error
+// detail: a decoding failure is a plain 400 (its cause is not logged below
+// status 500), and the handlers report only field reasons.
+func smartText(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var in struct {
+		Text *string `json:"text"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest()) // without the decoder's cause
+		return "", false
+	}
+	if in.Text == nil {
+		fail(w, r, access.Invalid("text", httpx.ReasonRequired))
+		return "", false
+	}
+	return *in.Text, true
+}
+
+func (h *Handlers) parseBankMessage(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	text, ok := smartText(w, r)
+	if !ok {
+		return
+	}
+	d, err := h.Service.DraftBankMessage(r.Context(), uid, hid, text)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, d)
+}
+
+func (h *Handlers) parseReceipt(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	text, ok := smartText(w, r)
+	if !ok {
+		return
+	}
+	d, err := h.Service.DraftReceipt(r.Context(), uid, hid, text)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, d)
+}

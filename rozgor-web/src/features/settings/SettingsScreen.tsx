@@ -1,7 +1,13 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
-import { BookHeart, CalendarClock, ChartColumn, Check, ChevronRight, Download, House, LogOut, PiggyBank, Plus, Repeat, Tags, Target, UsersRound } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useApi } from '../../api/ApiContext';
+import { isOnline } from '../../offline/online';
+import { unsentCount } from '../../offline/wipe';
+import { ConfirmDialog } from '../../ui/Sheet';
+import { Baby, BookHeart, CalendarClock, ChartColumn, Check, ChevronRight, Download, House, LogOut, PiggyBank, Plus, Repeat, Tags, Target, UsersRound } from 'lucide-react';
 import { useConfig, useLogout, useUpdateMe } from '../../api/queries';
-import type { Locale, User } from '../../api/types';
+import type { Household, Locale, User } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
 import { LOCALES, type MessageKey } from '../../i18n';
 import { useT } from '../../i18n/context';
@@ -11,7 +17,7 @@ import { Avatar } from '../../ui/Avatar';
 import { Button } from '../../ui/Button';
 import { Row, Section } from '../../ui/Section';
 import { Spinner } from '../../ui/Spinner';
-import { useCurrentHousehold } from '../households/current';
+import { useCurrentHousehold, useMembers } from '../households/current';
 import { ROLE_KEY } from '../households/roles';
 import { setSelectedHouseholdId } from '../households/selection';
 
@@ -41,13 +47,41 @@ export function SettingsScreen({ user }: { user: User }) {
   const pendingLocale = update.isPending ? update.variables?.locale : undefined;
   const zoneLabel = (zone: string) => zone.replace(/_/g, ' ');
 
-  const onLogout = () => {
-    logout.mutate(undefined, {
-      onSuccess: () => {
-        // Inside Telegram there is no login screen to return to: close the Mini App.
-        if (shell.kind === 'telegram') shell.webApp?.close();
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const [sending, setSending] = useState(false);
+  const [lose, setLose] = useState<number | null>(null);
+
+  const doLogout = () => {
+    setLose(null);
+    logout.mutate(
+      {},
+      {
+        onSuccess: () => {
+          // Inside Telegram there is no login screen to return to: close the Mini App.
+          if (shell.kind === 'telegram') shell.webApp?.close();
+        },
       },
-    });
+    );
+  };
+
+  // Unsent outbox items are never discarded silently: online, they are sent first; whatever is
+  // left needs a confirmation naming the count (cancel is the default).
+  const onLogout = async () => {
+    let count = unsentCount(user.id);
+    if (count > 0 && isOnline()) {
+      setSending(true);
+      try {
+        const { replayOutbox } = await import('../../offline/replay');
+        await replayOutbox(api, queryClient, user.id);
+      } catch {
+        // Could not send: the count below says what would be lost.
+      }
+      setSending(false);
+      count = unsentCount(user.id);
+    }
+    if (count > 0) return setLose(count);
+    doLogout();
   };
 
   return (
@@ -126,12 +160,25 @@ export function SettingsScreen({ user }: { user: User }) {
       <Button
         variant="danger"
         block
-        loading={logout.isPending}
+        loading={logout.isPending || sending}
         icon={<LogOut size={18} aria-hidden="true" />}
-        onClick={onLogout}
+        onClick={() => void onLogout()}
       >
         {t('settings.logout')}
       </Button>
+      {sending ? (
+        <p role="status" className="mt-2 px-4 text-[14px] text-ink-muted">
+          {t('offline.lose.sending')}
+        </p>
+      ) : null}
+      <ConfirmDialog
+        open={lose !== null}
+        title={t('offline.lose.title')}
+        body={t('offline.lose.body', { count: lose ?? 0 })}
+        confirmLabel={t('offline.lose.confirm')}
+        onCancel={() => setLose(null)}
+        onConfirm={doLogout}
+      />
       {logout.isError ? (
         <p role="alert" className="mt-2 px-4 text-[14px] text-danger">
           {t(errorKey(logout.error))}
@@ -150,16 +197,38 @@ export function SettingsScreen({ user }: { user: User }) {
 /** Current household (manage, categories), switching to another one, and creating a new one. */
 function HouseholdSection() {
   const { t } = useT();
-  const { haptic } = useShell();
   const current = useCurrentHousehold();
   const { household, me } = current;
+  const { members } = useMembers();
   // Circles: owner or adult in any of my households (they are the user's, not the selected
   // household's); the gift ledger: whoever reads this household's ledger.
+  // Phase 6: parents reach "Bolalar" when there are children (the owner also to invite the first one).
+  const kids = household.myRole === 'owner' || (household.myRole === 'adult' && members.some((m) => m.role === 'child'));
   const family = [
+    ...(kids ? [['/kids', Baby, 'settings.kids'] as const] : []),
     ...(me.households.some((h) => h.myRole === 'owner' || h.myRole === 'adult') ? [['/circles', UsersRound, 'settings.circles'] as const] : []),
     ...(current.can('ledger.read') ? [['/gifts', BookHeart, 'settings.gifts'] as const] : []),
   ];
   const others = me.households.filter((h) => h.id !== household.id);
+  // A child's settings: their household by name, switching to another one, and nothing to manage.
+  if (household.myRole === 'child') {
+    return (
+      <>
+        <Section title={t('settings.household')}>
+          <Row>
+            <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <House size={20} aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{household.name}</span>
+              <span className="block text-[13px] text-ink-muted">{t(ROLE_KEY[household.myRole])}</span>
+            </span>
+          </Row>
+        </Section>
+        {others.length > 0 ? <SwitchSection others={others} create={false} /> : null}
+      </>
+    );
+  }
   return (
     <>
       <Section title={t('settings.household')}>
@@ -233,35 +302,46 @@ function HouseholdSection() {
         </Section>
       ) : null}
 
-      <Section title={others.length > 0 ? t('home.switch') : undefined}>
-        {others.map((h) => (
-          <button
-            key={h.id}
-            type="button"
-            className={`w-full text-left ${rowLink}`}
-            aria-label={t('home.select', { name: h.name })}
-            onClick={() => {
-              haptic('selection');
-              setSelectedHouseholdId(h.id);
-            }}
-          >
-            <Row>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate">{h.name}</span>
-                <span className="block text-[13px] text-ink-muted">
-                  {t(ROLE_KEY[h.myRole])} · <span className="tabular">{t('home.members', { count: h.memberCount })}</span>
-                </span>
+      <SwitchSection others={others} create />
+    </>
+  );
+}
+
+/** Switching to another household (a child does not create one from here: that is a parent's step). */
+function SwitchSection({ others, create }: { others: readonly Household[]; create: boolean }) {
+  const { t } = useT();
+  const { haptic } = useShell();
+  return (
+    <Section title={others.length > 0 ? t('home.switch') : undefined}>
+      {others.map((h) => (
+        <button
+          key={h.id}
+          type="button"
+          className={`w-full text-left ${rowLink}`}
+          aria-label={t('home.select', { name: h.name })}
+          onClick={() => {
+            haptic('selection');
+            setSelectedHouseholdId(h.id);
+          }}
+        >
+          <Row>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{h.name}</span>
+              <span className="block text-[13px] text-ink-muted">
+                {t(ROLE_KEY[h.myRole])} · <span className="tabular">{t('home.members', { count: h.memberCount })}</span>
               </span>
-            </Row>
-          </button>
-        ))}
+            </span>
+          </Row>
+        </button>
+      ))}
+      {create ? (
         <Link to="/households/new" className={rowLink}>
           <Row className="text-link">
             <Plus size={20} aria-hidden="true" />
             <span className="flex-1">{t('home.create')}</span>
           </Row>
         </Link>
-      </Section>
-    </>
+      ) : null}
+    </Section>
   );
 }

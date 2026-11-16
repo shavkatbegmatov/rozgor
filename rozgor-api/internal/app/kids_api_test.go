@@ -412,6 +412,16 @@ func TestChildEveryOperation(t *testing.T) {
 		"confirmPotEntry": {want: 404, prep: func() request {
 			return request{"POST", cx + "/pots/1/entries/1/confirm", map[string]any{"accept": true}}
 		}},
+		"listGaps": {want: 404, prep: func() request { return request{"GET", cx + "/gaps", nil} }},
+		"createGap": {want: 404, prep: func() request {
+			return request{"POST", cx + "/gaps", map[string]any{"title": "Gap", "householdId": w.a, "contributionMinor": 100,
+				"startsOn": "2027-01-05", "queue": []int64{w.a, w.a + 1}}}
+		}},
+		"getGap":    {want: 404, prep: func() request { return request{"GET", cx + "/gaps/1", nil} }},
+		"updateGap": {want: 404, prep: func() request { return request{"PATCH", cx + "/gaps/1", map[string]any{"closed": true}} }},
+		"createGapPayment": {want: 404, prep: func() request {
+			return request{"POST", cx + "/gaps/1/payments", map[string]any{"round": 1, "fromHouseholdId": w.a}}
+		}},
 
 		"listGifts": {want: 403, prep: func() request { return request{"GET", pa + "/gifts", nil} }},
 		"createGift": {want: 403, prep: func() request {

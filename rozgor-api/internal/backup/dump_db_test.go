@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/testdb"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/migrations"
 )
 
 func TestMain(m *testing.M) { os.Exit(testdb.Run(m, "backup")) }
@@ -166,6 +168,19 @@ func fill(t *testing.T, st *store.Store, name string) {
 		hh, acc, kidWallet, awkward[4], member)
 	ex(`INSERT INTO pocket_money_payments (household_id, rule_id, due_on, transaction_id, created_by) VALUES ($1, $2, '2026-11-13', $3, $4)`,
 		hh, pocketRule, firstTx, member)
+	// 0009: a gap of two households; the daughter's household receives round 1.
+	hh2 := ex(`INSERT INTO households (name, created_by) VALUES ('Qiz uyi', $1) RETURNING id`, users[1])
+	ex(`INSERT INTO circle_households (circle_id, household_id, label, is_admin) VALUES ($1, $2, 'Qizlar', false)`, circle, hh2)
+	gap := ex(`INSERT INTO circle_pots (circle_id, kind, title, currency, note, starts_on, created_by_household, created_by)
+		VALUES ($1, 'gap', 'Opa-singillar gapi', 'UZS', $2, '2026-12-05', $3, $4) RETURNING id`, circle, awkward[4], hh, users[0])
+	ex(`INSERT INTO circle_pot_members (pot_id, circle_id, household_id, weight) VALUES ($1, $2, $3, 1), ($1, $2, $4, 1)`, gap, circle, hh, hh2)
+	ex(`INSERT INTO circle_gaps (pot_id, circle_id, contribution_minor, period, remind_days_before)
+		VALUES ($1, $2, 50000000, 'monthly', 3)`, gap, circle)
+	ex(`INSERT INTO circle_gap_rounds (pot_id, circle_id, round_no, household_id, due_on)
+		VALUES ($1, $2, 1, $3, '2026-12-05'), ($1, $2, 2, $4, '2027-01-05')`, gap, circle, hh2, hh)
+	ex(`INSERT INTO circle_pot_entries (pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency,
+		  occurred_on, note, confirm_status, created_by, gap_round)
+		VALUES ($1, $2, 'transfer', $3, $4, 50000000, 'UZS', '2026-12-04', '', 'pending', $5, 1)`, gap, circle, hh, hh2, users[0])
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -341,9 +356,9 @@ func TestDumpRestoreRoundTrip(t *testing.T) {
 	want := snapshot(t, srcName)
 	delete(want, "r:schema_migrations")
 
-	// The script's shape.
+	// The script's shape (the header names every embedded migration, in order).
 	for _, s := range []string{"-- Roʻzgʻor data backup, format 1\n", "-- taken at: 2026-11-16T22:00:00Z\n",
-		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql,", "0011_pocket_money.sql", "\\set ON_ERROR_STOP on\n",
+		"-- app version: testv1\n", migrationsHeader(t), "\\set ON_ERROR_STOP on\n",
 		"SET LOCAL session_replication_role = replica;\n", "TRUNCATE TABLE public.\"accounts\", ", "\nCOMMIT;\n"} {
 		if !strings.Contains(script, s) {
 			t.Fatalf("script lacks %q", s)
@@ -698,4 +713,25 @@ func TestDumpOtherSchema(t *testing.T) {
 	if _, err := Dump(ctx, conn.Conn(), io.Discard, Meta{}); err == nil || !strings.Contains(err.Error(), "zz_extra.notes") {
 		t.Fatalf("other schema: %v", err)
 	}
+}
+
+// migrationsHeader is the header line naming every embedded migration in the
+// order the runner applies them (sorted by name), so the assertion keeps
+// holding as migrations are added.
+func migrationsHeader(t *testing.T) string {
+	t.Helper()
+	entries, err := fs.ReadDir(migrations.FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".sql") {
+			names = append(names, e.Name())
+		}
+	}
+	if len(names) < 8 || names[0] != "0001_init.sql" {
+		t.Fatalf("unexpected embedded migrations: %v", names)
+	}
+	return "-- migrations: " + strings.Join(names, ",") + "\n"
 }

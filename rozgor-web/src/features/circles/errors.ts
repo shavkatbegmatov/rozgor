@@ -2,7 +2,7 @@ import { ApiError } from '../../api/errors';
 import { archivedCause, errorKey, isOutOfRange } from '../../lib/errorMessage';
 import type { CircleKey } from './i18n';
 
-export type CircleAction = 'circle' | 'label' | 'leave' | 'admin' | 'invite' | 'pot' | 'entry' | 'confirm';
+export type CircleAction = 'circle' | 'label' | 'leave' | 'admin' | 'invite' | 'pot' | 'entry' | 'confirm' | 'gap' | 'gapPay';
 
 function fieldNames(error: ApiError): string[] {
   const fields = error.details?.fields;
@@ -28,9 +28,13 @@ export function circleErrorKey(error: unknown, action: CircleAction): CircleKey 
         const reason = error.details?.reason;
         if (reason === 'has_entries') return 'circle.err.hasEntries';
         if (reason === 'custodian') return 'circle.err.custodian';
+        if (reason === 'gap') return 'circle.err.gap';
         return 'circle.err.openPosition';
       }
       if (action === 'confirm') return 'entry.err.changed';
+      // Gaps: reopening one whose household has left; a payment that is already there.
+      if (action === 'gap') return 'gap.err.reopenLeft';
+      if (action === 'gapPay') return 'gap.err.alreadyPaid';
       // Reopening a pot one of whose households has left the circle.
       if (action === 'pot') return 'pot.err.reopenLeft';
     }
@@ -53,22 +57,32 @@ export function circleErrorKey(error: unknown, action: CircleAction): CircleKey 
       const names = fields && typeof fields === 'object' ? Object.keys(fields) : [];
       if (names.includes('circleId')) return 'circle.err.archived';
       if (names.includes('potId')) return 'pot.err.closed';
+      if (names.includes('gapId')) return 'gap.err.closed';
       const cause = archivedCause(error);
       if (cause === 'account') return 'tx.err.accountArchived';
       if (cause === 'category') return 'tx.err.categoryArchived';
       // Unknown: never suggest reopening a pot — the circle may be the archived one.
       return 'pot.err.archivedUnknown';
     }
+    if (action === 'gap' && hasReason(error, 'out_of_range') && fieldNames(error).includes('contributionMinor')) return 'gap.err.total';
     if (isOutOfRange(error)) return action === 'entry' ? 'entry.err.outOfRange' : 'error.out_of_range';
     if (error.code === 'currency_mismatch') return 'entry.err.recordCurrency';
     if (error.code === 'validation_failed') {
       if (hasReason(error, 'has_entries')) return 'pot.err.memberHasEntries';
+      // Gaps (contract: createGap, updateGap, createGapPayment).
+      if (hasReason(error, 'locked')) return 'gap.err.queueLocked';
+      if (hasReason(error, 'day_after_28')) return 'gap.err.day';
+      if (hasReason(error, 'recipient')) return 'gap.err.recipient';
       const names = fieldNames(error).map((n) => n.split(/[.[]/)[0]!);
       if (action === 'circle' && names.includes('name')) return 'circle.err.name';
       if (action === 'label' && names.includes('label')) return 'circle.err.label';
       if (action === 'pot' && names.includes('title')) return 'pot.err.title';
       if (action === 'pot' && names.includes('members')) return 'pot.err.members';
       if (action === 'entry' && names.includes('amountMinor')) return 'entry.err.amount';
+      if (action === 'gap' && names.includes('title')) return 'gap.err.title';
+      if (action === 'gap' && names.includes('queue')) return 'gap.err.queue';
+      if (action === 'gap' && names.includes('contributionMinor')) return 'gap.err.contribution';
+      if (action === 'gap' && names.includes('startsOn')) return 'gap.err.startsOn';
       if (names.includes('record')) return 'entry.err.record';
     }
   }

@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Minus, Plus } from 'lucide-react';
-import type { Circle, PotDetail, PotKind } from '../../api/types';
+import type { Circle, PotCreate, PotDetail } from '../../api/types';
 import { ScreenHeader, StickyActions } from '../../app/layout';
 import { useGoBack } from '../../app/navigation';
 import { dayKey } from '../../lib/dates';
@@ -67,6 +67,7 @@ export function EditPotScreen() {
   if (!valid) return <NotFoundScreen title={t('pot.editTitle')} />;
   if (circle.isPending || pot.isPending) return <LoadingState />;
   if (circle.isError || pot.isError) return <ErrorState error={circle.error ?? pot.error} />;
+  if (pot.data.kind === 'gap') return <Navigate to={`/circles/${id}/gaps/${pid}`} replace />;
   // A stale or shared edit link: say why it cannot be edited.
   if (circle.data.archived) return <ReadOnly title={t('pot.editTitle')} messageKey="circle.err.archived" />;
   if (pot.data.closed) return <ReadOnly title={t('pot.editTitle')} messageKey="pot.err.closed" />;
@@ -157,7 +158,7 @@ function PotForm({ circle, original, initial }: { circle: Circle; original: PotD
       <ScreenHeader title={title} subtitle={circle.name} back />
       <form onSubmit={onSubmit} noValidate aria-label={title} className="flex min-w-0 flex-col gap-5">
         {!original ? (
-          <ChipGroup<PotKind>
+          <ChipGroup<PotCreate['kind']>
             label={t('pot.field.kind')}
             value={state.kind}
             onChange={(kind) => set({ kind })}

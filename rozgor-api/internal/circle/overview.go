@@ -36,7 +36,7 @@ type Overview struct {
 	Positions []Position `json:"positions"`
 }
 
-// Overview answers the Home screen in a fixed number of queries (six,
+// Overview answers the Home screen in a fixed number of queries (seven,
 // whatever the number of circles and pots): the pending transfers the
 // caller can decide (newest first, at most MaxAwaiting) and the caller's
 // positions in open pots of circles that are not archived, per circle and
@@ -70,9 +70,28 @@ func (s *Service) Overview(ctx context.Context, userID int64) (Overview, error) 
 			})
 		}
 
-		pots, err := tx.OverviewPots(ctx)
-		if err != nil || len(pots) == 0 {
+		all, err := tx.OverviewPots(ctx)
+		if err != nil || len(all) == 0 {
 			return err
+		}
+		allIDs := make([]int64, len(all))
+		for i, p := range all {
+			allIDs[i] = p.ID
+		}
+		// A gap's positions (early recipients behind, late ones ahead) are
+		// settled by its later rounds, not owed now: they are left out.
+		gaps, err := gapIDs(ctx, tx, allIDs)
+		if err != nil {
+			return err
+		}
+		pots := all[:0]
+		for _, p := range all {
+			if !gaps[p.ID] {
+				pots = append(pots, p)
+			}
+		}
+		if len(pots) == 0 {
+			return nil
 		}
 		potIDs := make([]int64, len(pots))
 		circleSet := map[int64]bool{}

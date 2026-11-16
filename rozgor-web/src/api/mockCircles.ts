@@ -27,6 +27,19 @@
  * signed-in user (role adult), so one person can act for two households in the same pot.
  * `circle: 'none'` seeds no circle. The gift ledger has gifts given and received with several
  * families in UZS and one in USD.
+ *
+ * Gaps (navbatli jamgʻarma, contract: listGaps … createGapPayment): a pot of kind `gap` with a
+ * contribution, a period, a start date and a queue; round k goes to queue[k-1] and is due k−1
+ * months (weeks) after startsOn; everyone but the recipient pays it. "Today" is Tashkent's date.
+ * A round is `paid` when every payer's payment is confirmed, `current` is the nearest round due
+ * today or later, `overdue` a past one not fully paid; `locked` — due today or earlier, or with a
+ * payment. A household's payment of a round is its non-rejected one, else its latest rejected one;
+ * paying again while one is there answers 200 with it. Gaps are not in listPots and not in the
+ * overview's positions (their transfers are a schedule, not a debt); a gap pot refuses the
+ * generic entry and pot writes (409 `gap`); a household in an open gap's queue cannot leave
+ * (409 `gap`, checked after the other reasons here). Seed: "Opa-singillar gapi", monthly
+ * 1 000 000 soʻm, queue Ota-onam → Akamlar → us; round 1 (25 days ago) paid, round 2 (in a few
+ * days, to Akamlar) with Ota-onam's payment pending and ours not yet made, round 3 ours to receive.
  */
 import { can } from '../features/households/permissions';
 import type { components } from './schema';
@@ -56,7 +69,14 @@ interface CircleRow {
   households: { householdId: number; label: string; isAdmin: boolean; active: boolean }[];
 }
 type PotRow = Omit<S['Pot'], 'totalExpenseMinor' | 'myNetMinor'> & { circleId: number; members: S['PotMember'][] };
-type EntryRow = Omit<S['PotEntry'], 'canEdit' | 'canConfirm'> & { potId: number; clientId: string | null };
+type EntryRow = Omit<S['PotEntry'], 'canEdit' | 'canConfirm'> & { potId: number; clientId: string | null; gapRound?: number };
+interface GapInfo {
+  contributionMinor: number;
+  period: S['Gap']['period'];
+  remindDaysBefore: number;
+  /** queue[k-1] receives round k. */
+  queue: number[];
+}
 type InviteRow = S['CircleInvite'] & { circleId: number; revoked: boolean };
 type GiftRow = S['Gift'] & { clientId?: string | null };
 
@@ -130,6 +150,7 @@ export function createCirclesMock(deps: CirclesMockDeps) {
   const entries: EntryRow[] = [];
   const invites: InviteRow[] = [];
   const gifts = new Map<number, GiftRow[]>();
+  const gapInfo = new Map<number, GapInfo>();
   const nowIso = () => deps.clock().toISOString();
   const today = () => new Date(deps.clock().getTime() + 5 * 3600_000).toISOString().slice(0, 10);
 
@@ -194,11 +215,240 @@ export function createCirclesMock(deps: CirclesMockDeps) {
   }
 
   /** Why a household cannot leave yet (contract: leaveCircle's `details.reason`), or null. */
-  function leaveBlocker(c: CircleRow, hid: number): 'open_position' | 'has_entries' | 'custodian' | null {
+  function leaveBlocker(c: CircleRow, hid: number): 'open_position' | 'has_entries' | 'custodian' | 'gap' | null {
     const open = pots.filter((p) => p.circleId === c.id && !p.closed);
     if (open.some((p) => balancesOf(p).some((b) => b.householdId === hid && b.netMinor !== 0))) return 'open_position';
     if (open.some((p) => entries.some((e) => e.potId === p.id && (e.fromHouseholdId === hid || e.toHouseholdId === hid)))) return 'has_entries';
     if (open.some((p) => p.custodianHouseholdId === hid)) return 'custodian';
+    if (open.some((p) => p.kind === 'gap' && gapInfo.get(p.id)?.queue.includes(hid))) return 'gap';
+    return null;
+  }
+
+  // ── Gaps ─────────────────────────────────────────────────────────────────
+
+  const shiftKey = (key: string, months: number, days: number) => {
+    const [y, m, d] = key.split('-').map(Number) as [number, number, number];
+    return new Date(Date.UTC(y, m - 1 + months, d + days)).toISOString().slice(0, 10);
+  };
+  const dueOf = (pot: PotRow, info: GapInfo, round: number) =>
+    info.period === 'monthly' ? shiftKey(pot.startsOn, round - 1, 0) : shiftKey(pot.startsOn, 0, 7 * (round - 1));
+
+  /** A household's payment of a round: its non-rejected one, else its latest rejected one. */
+  function paymentOf(potId: number, round: number, hid: number): EntryRow | undefined {
+    const theirs = entries.filter((e) => e.potId === potId && e.gapRound === round && e.fromHouseholdId === hid);
+    return theirs.find((e) => e.confirmStatus !== 'rejected') ?? theirs.sort((a, b) => b.id - a.id)[0];
+  }
+
+  function toGapDetail(pot: PotRow): S['GapDetail'] {
+    const info = gapInfo.get(pot.id)!;
+    const circle = circles.find((c) => c.id === pot.circleId)!;
+    const now = today();
+    const n = info.queue.length;
+    const writable = !pot.closed && !circle.archived;
+    const dues = info.queue.map((_, i) => dueOf(pot, info, i + 1));
+    const currentIndex = dues.findIndex((d) => d >= now);
+    const currentRound = currentIndex < 0 ? null : currentIndex + 1;
+    const rounds: S['GapRound'][] = info.queue.map((recipient, i) => {
+      const round = i + 1;
+      const payers = info.queue.filter((h) => h !== recipient);
+      const payments: S['GapPayment'][] = payers.map((hid) => {
+        const e = paymentOf(pot.id, round, hid);
+        const status: S['GapPayment']['status'] = e ? e.confirmStatus : 'none';
+        return {
+          householdId: hid,
+          status,
+          entryId: e?.id ?? null,
+          amountMinor: e?.amountMinor ?? null,
+          occurredOn: e?.occurredOn ?? null,
+          updatedAt: e?.updatedAt ?? null,
+          canPay: writable && canAct(hid) && (status === 'none' || status === 'rejected'),
+          canConfirm: status === 'pending' && !circle.archived && canAct(recipient),
+        };
+      });
+      const confirmedCount = payments.filter((p) => p.status === 'confirmed').length;
+      const pendingCount = payments.filter((p) => p.status === 'pending').length;
+      const due = dues[i]!;
+      const state: S['GapRound']['state'] = confirmedCount === payers.length ? 'paid' : round === currentRound ? 'current' : due < now ? 'overdue' : 'upcoming';
+      return {
+        round,
+        recipientHouseholdId: recipient,
+        dueOn: due,
+        state,
+        payers: payers.length,
+        confirmedCount,
+        pendingCount,
+        expectedMinor: info.contributionMinor * payers.length,
+        confirmedMinor: info.contributionMinor * confirmedCount,
+        locked: due <= now || entries.some((e) => e.potId === pot.id && e.gapRound === round),
+        payments,
+      };
+    });
+    const paidRounds = rounds.filter((r) => r.state === 'paid').length;
+    let current: S['GapRoundSummary'] | null = null;
+    if (currentRound !== null) {
+      const { locked: _l, payments: _p, ...summary } = rounds[currentRound - 1]!;
+      current = summary;
+    }
+    return {
+      id: pot.id,
+      title: pot.title,
+      currency: pot.currency,
+      note: pot.note,
+      contributionMinor: info.contributionMinor,
+      period: info.period,
+      startsOn: pot.startsOn,
+      remindDaysBefore: info.remindDaysBefore,
+      participants: n,
+      potMinor: info.contributionMinor * (n - 1),
+      currentRound,
+      current,
+      paidRounds,
+      finished: paidRounds === n,
+      closed: pot.closed,
+      createdByHouseholdId: pot.createdByHouseholdId,
+      createdAt: pot.createdAt,
+      rounds,
+    };
+  }
+
+  function toGap(pot: PotRow): S['Gap'] {
+    const { rounds: _r, ...gap } = toGapDetail(pot);
+    return gap;
+  }
+
+  const closedGap = () => error(422, 'archived', 'Gap yopilgan', { fields: { gapId: 'archived' } });
+
+  /** `queue`: 2–30 distinct households of the circle (404 for one outside it). */
+  function checkQueue(c: CircleRow, raw: unknown): number[] | Response {
+    if (!Array.isArray(raw) || raw.length < 2 || raw.length > 30) return outOfRange('queue');
+    if (!raw.every(isInt)) return invalid('queue');
+    if (new Set(raw).size !== raw.length) return invalid('queue', 'duplicate');
+    if (!raw.every((h) => inCircle(c, h))) return notFound();
+    return raw;
+  }
+
+  /** /circles/{id}/gaps…; null for any other path. */
+  function gapRoutes(circle: CircleRow, sub: string, method: string, body: Body, url: URL): Response | null {
+    if (sub === '/gaps' && method === 'GET') {
+      const state = url.searchParams.get('state') ?? 'open';
+      const list = pots.filter((p) => p.circleId === circle.id && p.kind === 'gap' && (state === 'all' || (state === 'closed') === p.closed));
+      return json(200, { items: list.sort((a, b) => b.id - a.id).map(toGap) });
+    }
+    if (sub === '/gaps' && method === 'POST') {
+      if (!isInt(body.householdId) || !inCircle(circle, body.householdId)) return notFound();
+      if (!canAct(body.householdId)) return forbidden();
+      if (circle.archived) return archivedCircle();
+      if (!isName(body.title)) return invalid('title');
+      if (body.note !== undefined && (!isStr(body.note) || body.note.length > 300)) return invalid('note');
+      if (body.currency !== undefined && (!isStr(body.currency) || !/^[A-Z]{3}$/.test(body.currency))) return invalid('currency');
+      if (!isAmount(body.contributionMinor)) return invalid('contributionMinor');
+      const period = body.period ?? 'monthly';
+      if (period !== 'monthly' && period !== 'weekly') return invalid('period');
+      if (!isDate(body.startsOn)) return invalid('startsOn', 'required');
+      if (period === 'monthly' && Number(body.startsOn.slice(8)) > 28) return invalid('startsOn', 'day_after_28');
+      const remind = body.remindDaysBefore ?? 3;
+      if (!isInt(remind) || remind < 0 || remind > 14) return outOfRange('remindDaysBefore');
+      const queue = checkQueue(circle, body.queue);
+      if (queue instanceof Response) return queue;
+      if (body.contributionMinor * queue.length * (queue.length - 1) > LIMITS.potTotal) return outOfRange('contributionMinor');
+      if (pots.filter((p) => p.circleId === circle.id && !p.closed).length >= LIMITS.openPots) return limitReached('pots', LIMITS.openPots);
+      const row: PotRow = {
+        id: deps.id(),
+        circleId: circle.id,
+        kind: 'gap',
+        title: body.title.trim(),
+        currency: isStr(body.currency) ? body.currency : myHousehold(body.householdId)!.baseCurrency,
+        note: isStr(body.note) ? body.note.trim() : '',
+        custodianHouseholdId: null,
+        monthlyMinor: null,
+        startsOn: body.startsOn,
+        closed: false,
+        createdByHouseholdId: body.householdId,
+        createdAt: nowIso(),
+        members: queue.map((householdId) => ({ householdId, weight: 1 })),
+      };
+      pots.push(row);
+      gapInfo.set(row.id, { contributionMinor: body.contributionMinor, period, remindDaysBefore: remind, queue });
+      return json(201, toGapDetail(row));
+    }
+    const g = /^\/gaps\/(\d+)(\/payments)?$/.exec(sub);
+    if (!g) return null;
+    const pot = pots.find((x) => x.circleId === circle.id && x.id === Number(g[1]) && x.kind === 'gap');
+    if (!pot) return notFound();
+    const info = gapInfo.get(pot.id)!;
+    if (!g[2] && method === 'GET') return json(200, toGapDetail(pot));
+    if (!g[2] && method === 'PATCH') {
+      if (!(iAmAdmin(circle) || canAct(pot.createdByHouseholdId))) return forbidden();
+      if (Object.keys(body).length === 0) return invalid('body', 'empty');
+      if (body.title !== undefined && !isName(body.title)) return invalid('title');
+      if (body.note !== undefined && (!isStr(body.note) || body.note.length > 300)) return invalid('note');
+      if (body.closed !== undefined && typeof body.closed !== 'boolean') return invalid('closed');
+      if (body.remindDaysBefore !== undefined && (!isInt(body.remindDaysBefore) || body.remindDaysBefore < 0 || body.remindDaysBefore > 14)) return outOfRange('remindDaysBefore');
+      if (pot.closed && (body.closed !== false || Object.keys(body).length > 1)) return closedGap();
+      if (pot.closed && body.closed === false && info.queue.some((h) => !inCircle(circle, h))) return error(409, 'conflict', 'Ishtirokchi doiradan chiqqan', { reason: 'member_left' });
+      let queue: number[] | null = null;
+      if (body.queue !== undefined) {
+        const checked = checkQueue(circle, body.queue);
+        if (checked instanceof Response) return checked;
+        if (checked.length !== info.queue.length || !checked.every((h) => info.queue.includes(h))) return invalid('queue', 'not_member');
+        // Only the rounds still to come move: a locked round keeps its recipient.
+        if (toGapDetail(pot).rounds.some((r, i) => r.locked && checked[i] !== r.recipientHouseholdId)) return invalid('queue', 'locked');
+        queue = checked;
+      }
+      if (isStr(body.title)) pot.title = body.title.trim();
+      if (isStr(body.note)) pot.note = body.note;
+      if (isInt(body.remindDaysBefore)) info.remindDaysBefore = body.remindDaysBefore;
+      if (queue) info.queue = queue;
+      if (typeof body.closed === 'boolean') pot.closed = body.closed;
+      return json(200, toGapDetail(pot));
+    }
+    if (g[2] && method === 'POST') {
+      if (!isInt(body.round) || body.round < 1 || body.round > info.queue.length) return outOfRange('round');
+      if (!isInt(body.fromHouseholdId)) return invalid('fromHouseholdId', 'required');
+      if (!inCircle(circle, body.fromHouseholdId)) return notFound();
+      if (!canAct(body.fromHouseholdId)) return forbidden();
+      if (!info.queue.includes(body.fromHouseholdId)) return invalid('fromHouseholdId', 'not_member');
+      const recipient = info.queue[body.round - 1]!;
+      if (recipient === body.fromHouseholdId) return invalid('fromHouseholdId', 'recipient');
+      if (circle.archived) return archivedCircle();
+      if (pot.closed) return closedGap();
+      // This household's payment of the round is already there: that one, whoever recorded it.
+      const there = paymentOf(pot.id, body.round, body.fromHouseholdId);
+      if (there && there.confirmStatus !== 'rejected') return json(200, toEntry(there));
+      if (isStr(body.clientId)) {
+        const earlier = entries.find((e) => e.clientId === body.clientId);
+        if (earlier) return json(200, toEntry(earlier));
+      }
+      if (body.occurredOn !== undefined && !isDate(body.occurredOn)) return invalid('occurredOn');
+      if (isStr(body.occurredOn) && body.occurredOn > today()) return invalid('occurredOn', 'in_future');
+      if (body.note !== undefined && (!isStr(body.note) || body.note.length > 300)) return invalid('note');
+      if (entries.filter((x) => x.fromHouseholdId === body.fromHouseholdId && x.confirmStatus === 'pending').length >= LIMITS.pendingTransfers)
+        return limitReached('pending_transfers', LIMITS.pendingTransfers);
+      const record = checkRecord(body.fromHouseholdId, body.record, 'expense', pot.currency);
+      if (record instanceof Response) return record;
+      const occurredOn = isStr(body.occurredOn) ? body.occurredOn : today();
+      const note = isStr(body.note) ? body.note : '';
+      if (record) deps.record(body.fromHouseholdId, { type: 'expense', ...record, amountMinor: info.contributionMinor, currency: pot.currency, occurredOn, note: note || pot.title });
+      const row: EntryRow = {
+        id: deps.id(),
+        potId: pot.id,
+        kind: 'transfer',
+        fromHouseholdId: body.fromHouseholdId,
+        toHouseholdId: recipient,
+        amountMinor: info.contributionMinor,
+        currency: pot.currency,
+        occurredOn,
+        note,
+        confirmStatus: 'pending',
+        createdByName: deps.userName(),
+        createdAt: nowIso(),
+        updatedAt: nowIso(),
+        clientId: isStr(body.clientId) ? body.clientId : null,
+        gapRound: body.round,
+      };
+      entries.push(row);
+      return json(201, toEntry(row));
+    }
     return null;
   }
 
@@ -246,7 +496,7 @@ export function createCirclesMock(deps: CirclesMockDeps) {
       for (const c of circles.filter(visible)) {
         const nets = new Map<string, number>();
         for (const p of pots.filter((x) => x.circleId === c.id && !x.closed)) {
-          for (const b of balancesOf(p)) if (canAct(b.householdId)) nets.set(p.currency, (nets.get(p.currency) ?? 0) + b.netMinor);
+          if (p.kind !== 'gap') for (const b of balancesOf(p)) if (canAct(b.householdId)) nets.set(p.currency, (nets.get(p.currency) ?? 0) + b.netMinor);
           for (const e of entries.filter((x) => x.potId === p.id && x.confirmStatus === 'pending' && canAct(x.toHouseholdId))) {
             awaiting.push({ circleId: c.id, circleName: c.name, potId: p.id, potTitle: p.title, fromLabel: c.households.find((h) => h.householdId === e.fromHouseholdId)?.label ?? '', entry: toEntry(e) });
           }
@@ -351,9 +601,12 @@ export function createCirclesMock(deps: CirclesMockDeps) {
       }
     }
 
+    const gapRoute = gapRoutes(circle, sub, method, body, url);
+    if (gapRoute) return gapRoute;
+
     if (sub === '/pots' && method === 'GET') {
       const state = url.searchParams.get('state') ?? 'open';
-      const list = pots.filter((p) => p.circleId === circle.id && (state === 'all' || (state === 'closed') === p.closed));
+      const list = pots.filter((p) => p.circleId === circle.id && p.kind !== 'gap' && (state === 'all' || (state === 'closed') === p.closed));
       return json(200, { items: list.sort((a, b) => b.id - a.id).map(toPot) });
     }
     if (sub === '/pots' && method === 'POST') {
@@ -398,8 +651,11 @@ export function createCirclesMock(deps: CirclesMockDeps) {
     const potSub = p[2] ?? '';
 
     if (potSub === '' && method === 'GET') return json(200, toPotDetail(pot));
+    // A gap is managed through /gaps; its payments through createGapPayment (contract: 409 `gap`).
+    const gapPot = () => error(409, 'conflict', 'Bu gap', { reason: 'gap' });
     if (potSub === '' && method === 'PATCH') {
       if (!(admin || canAct(pot.createdByHouseholdId))) return forbidden();
+      if (pot.kind === 'gap') return gapPot();
       if (Object.keys(body).length === 0) return invalid('body', 'empty');
       if (body.title !== undefined && !isName(body.title)) return invalid('title');
       if (body.note !== undefined && (!isStr(body.note) || body.note.length > 300)) return invalid('note');
@@ -441,6 +697,7 @@ export function createCirclesMock(deps: CirclesMockDeps) {
       return json(200, { items: page.map(toEntry), nextCursor: cursor + limit < list.length ? String(cursor + limit) : null });
     }
     if (potSub === '/entries' && method === 'POST') {
+      if (pot.kind === 'gap') return gapPot();
       if (isStr(body.clientId)) {
         const earlier = entries.find((e) => e.clientId === body.clientId);
         if (earlier) return json(200, toEntry(earlier));
@@ -513,6 +770,9 @@ export function createCirclesMock(deps: CirclesMockDeps) {
       if (!canAct(entry.fromHouseholdId)) return forbidden();
       if (pot.closed) return closedPot();
       if (Object.keys(body).length === 0) return invalid('body', 'empty');
+      // A gap payment: the queue fixes its amount and receiver; only the note and the date change.
+      if (pot.kind === 'gap' && (body.amountMinor !== undefined || body.toHouseholdId !== undefined))
+        return invalid(body.amountMinor !== undefined ? 'amountMinor' : 'toHouseholdId', 'not_allowed');
       if (body.amountMinor !== undefined && !isAmount(body.amountMinor)) return invalid('amountMinor');
       if (body.toHouseholdId !== undefined) {
         if (entry.kind !== 'transfer') return invalid('toHouseholdId', 'transfer_only');
@@ -738,6 +998,18 @@ export function createCirclesMock(deps: CirclesMockDeps) {
     entry(wedding, { kind: 'expense', fromHouseholdId: parents, amountMinor: 900_000_000, note: 'osh', occurredOn: ctx.daysAgo(16), createdByName: 'Otabek' });
     entry(wedding, { kind: 'transfer', fromHouseholdId: parents, toHouseholdId: ours, amountMinor: 50_000_000, confirmStatus: 'rejected', note: 'naqd', occurredOn: ctx.daysAgo(5), createdByName: 'Otabek' });
     entry(wedding, { kind: 'transfer', fromHouseholdId: brother, toHouseholdId: ours, amountMinor: 150_000_000, confirmStatus: 'pending', note: 'kartaga', occurredOn: ctx.daysAgo(1), createdByName: 'Botir' });
+
+    // The gap: monthly, Ota-onam → Akamlar → us. Round 1 (about 25 days ago, its day kept within
+    // 1–28) is paid; round 2 is due in a few days, Ota-onam's payment awaits Akamlar, ours is not
+    // made yet; round 3 is ours to receive. Nothing in it awaits a household of the user.
+    const first = ctx.daysAgo(25);
+    const startsOn = `${first.slice(0, 8)}${String(Math.min(28, Number(first.slice(8)))).padStart(2, '0')}`;
+    const queue = [parents, brother, ours];
+    const gap = pot({ kind: 'gap', title: 'Opa-singillar gapi', startsOn, createdByHouseholdId: ours, members: queue.map((householdId) => ({ householdId, weight: 1 })) });
+    gapInfo.set(gap.id, { contributionMinor: 100_000_000, period: 'monthly', remindDaysBefore: 3, queue });
+    entry(gap, { kind: 'transfer', fromHouseholdId: ours, toHouseholdId: parents, amountMinor: 100_000_000, confirmStatus: 'confirmed', occurredOn: ctx.daysAgo(26), gapRound: 1 });
+    entry(gap, { kind: 'transfer', fromHouseholdId: brother, toHouseholdId: parents, amountMinor: 100_000_000, confirmStatus: 'confirmed', occurredOn: ctx.daysAgo(25), createdByName: 'Botir', gapRound: 1 });
+    entry(gap, { kind: 'transfer', fromHouseholdId: parents, toHouseholdId: brother, amountMinor: 100_000_000, confirmStatus: 'pending', occurredOn: ctx.daysAgo(1), createdByName: 'Otabek', gapRound: 2 });
   }
 
   /** Gifts with families from the household's counterparties (created here when missing). */

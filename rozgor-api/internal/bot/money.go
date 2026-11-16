@@ -251,6 +251,10 @@ func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled 
 		if c.Circles != nil {
 			return c.circlesCommand(ctx, in, locale)
 		}
+	case "gap", "gaplar", "gaps":
+		if c.Circles != nil {
+			return c.gapCommand(ctx, in, locale)
+		}
 	case "toyona", "gifts":
 		if c.Gifts != nil {
 			return c.giftsCommand(ctx, in, locale)

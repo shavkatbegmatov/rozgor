@@ -37,7 +37,7 @@ var childCommands = []string{"hamyon", "bugun", "oy", "yordam"}
 // their own handler runs (the reports refuse a child in reportAs).
 func childRefused(cmd string) bool {
 	switch cmd {
-	case "nusxa", "backup", "doira", "doiralar", "circles", "toyona", "gifts":
+	case "nusxa", "backup", "doira", "doiralar", "circles", "toyona", "gifts", "gap", "gaplar", "gaps":
 		return true
 	}
 	return false

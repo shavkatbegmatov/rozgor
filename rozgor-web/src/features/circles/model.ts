@@ -1,4 +1,4 @@
-import type { Circle, CircleHousehold, Household, Pot, PotCreate, PotDetail, PotEntry, PotEntryCreate, PotEntryPatch, PotKind, PotMember, PotRecord, PotSettlement, PotUpdate } from '../../api/types';
+import type { Circle, CircleHousehold, Household, Pot, PotCreate, PotDetail, PotEntry, PotEntryCreate, PotEntryPatch, PotMember, PotRecord, PotSettlement, PotUpdate } from '../../api/types';
 import { minorToInput, minorToNumber, parseAmount } from '../../lib/amount';
 import { formatMoney, toMinor } from '../../lib/money';
 import type { CT } from './i18n';
@@ -132,7 +132,7 @@ export function settlementQuery(s: PotSettlement): string {
 // ── Pot form ───────────────────────────────────────────────────────────────
 
 export interface PotFormState {
-  kind: PotKind;
+  kind: PotCreate['kind'];
   title: string;
   householdId: number | null;
   currency: string;
@@ -209,7 +209,8 @@ export function potFormFrom(pot: PotDetail): PotFormState {
   const members: Record<number, number> = {};
   for (const m of pot.members) members[m.householdId] = m.weight;
   return {
-    kind: pot.kind,
+    // A gap is never edited here (its own screen); the form knows events and funds only.
+    kind: pot.kind === 'fund' ? 'fund' : 'event',
     title: pot.title,
     householdId: pot.createdByHouseholdId,
     currency: pot.currency,

@@ -1383,6 +1383,8 @@ export interface paths {
          *     (`409 conflict`, `details.reason`), agar ochiq umumiy ishda: holati nol boʻlmasa
          *     (`open_position`), yozuvi boʻlsa (`has_entries` — ulush butun xarajatga qarab hisoblanadi,
          *     shuning uchun avval ish yopiladi) yoki u jamgʻarmani saqlovchi boʻlsa (`custodian`).
+         *     Ochiq gap navbatidagi xonadon ham chiqa olmaydi (`gap`) — avval gap yopiladi; bu sabab
+         *     qolganlaridan keyin tekshiriladi.
          *     Yozuvi yoʻq ochiq ishlardan xonadon oʻzi chiqariladi. Oxirgi admin chiqa olmaydi
          *     (`409 last_owner`).
          */
@@ -1448,7 +1450,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Umumiy ishlar (tadbirlar va jamgʻarmalar) */
+        /**
+         * Umumiy ishlar (tadbirlar va jamgʻarmalar)
+         * @description Gaplar (`kind` = `gap`) bu roʻyxatga kirmaydi — ular `listGaps` da.
+         */
         get: operations["listPots"];
         put?: never;
         /**
@@ -1493,6 +1498,7 @@ export interface paths {
          *     Ishtirokchilaridan biri doiradan chiqib ketgan ishni qayta ochib boʻlmaydi (`409 conflict`,
          *     `details.reason: member_left`).
          *     Arxivlangan doirada yangi ish, yozuv va taklif yaratilmaydi (`422 archived`, `circleId`).
+         *     Gap bu yerda oʻzgartirilmaydi (`409 conflict`, `details.reason: gap`) — `updateGap`.
          */
         patch: operations["updatePot"];
         trace?: never;
@@ -1518,7 +1524,8 @@ export interface paths {
          *     xonadon; ikkala xonadon ham shu ish ishtirokchisi boʻlishi shart. `record` berilsa, xuddi shu
          *     summa soʻrovchining oʻz xonadoni ledgeriga ham xarajat boʻlib yoziladi (shu xonadon hisobi va
          *     toifasi bilan) — bitta tranzaksiyada. `clientId` takror yuborilsa avvalgi yozuv `200` bilan
-         *     qaytadi.
+         *     qaytadi. Gapga yozuv bu yerda qoʻshilmaydi (`409 conflict`, `details.reason: gap`) — toʻlov
+         *     `createGapPayment` bilan yoziladi.
          */
         post: operations["createPotEntry"];
         delete?: never;
@@ -1558,6 +1565,10 @@ export interface paths {
          *     uni qayta `pending` qiladi (qayta soʻraladi). `pending` oʻtkazmaning faqat izohi yoki
          *     sanasi oʻzgarsa — yangi xabar yuborilmaydi. Xarajat tuzatilganda boshqa xonadonlarga
          *     xabar faqat summa oʻzgarganda boradi.
+         *     Gap toʻlovida faqat izoh va sana oʻzgaradi: summa va qabul qiluvchini navbat belgilaydi
+         *     (`422`, `not_allowed`). Rad etilgan toʻlov tuzatilsa qayta soʻraladi; shu navbat uchun
+         *     xonadonning boshqa (rad etilmagan) toʻlovi bor boʻlsa — `409 conflict`
+         *     (`details.reason: already_paid`).
          */
         patch: operations["updatePotEntry"];
         trace?: never;
@@ -1579,9 +1590,102 @@ export interface paths {
          *     tasdiqlansa, shu summa qabul qiluvchi xonadon ledgeriga daromad boʻlib ham yoziladi;
          *     rad etishda `record` berilmaydi (`422`). `updatedAt` — soʻrovchi ekranda koʻrgan holat:
          *     yozuv oʻshandan beri oʻzgargan boʻlsa (masalan summasi) — `409 conflict`, mijoz yozuvni
-         *     qayta oʻqib koʻrsatadi. Mijozlar har doim berishi kerak.
+         *     qayta oʻqib koʻrsatadi. Mijozlar har doim berishi kerak. Gap toʻlovi tasdiqlanib navbat
+         *     toʻliq yigʻilsa, oluvchi xonadonning owner va adult aʼzolariga bot xabari boradi.
          */
         post: operations["confirmPotEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        /** Gaplar (navbatli jamgʻarmalar) */
+        get: operations["listGaps"];
+        put?: never;
+        /**
+         * Gap ochish
+         * @description `householdId` — kim nomidan ochilayotgani (soʻrovchi owner yoki adult boʻlgan, doiradagi
+         *     xonadon; u navbatda boʻlishi shart emas). `queue` — ishtirokchi xonadonlar olish
+         *     tartibida: `queue[k-1]` — `k`-navbatning oluvchisi; har xonadon bir marta, kamida ikkita.
+         *     `startsOn` — 1-navbat muddati; `monthly` — har oy shu kuni (kun 1–28, aks holda `422`
+         *     `startsOn: day_after_28`), `weekly` — har 7 kunda. `contributionMinor` — bir toʻlovchining
+         *     bir navbatdagi badali; gapning jami toʻlovlari (`contributionMinor × n × (n − 1)`)
+         *     9·10^13 dan oshmaydi (`422`, `out_of_range`). Badal, valyuta, davr va boshlanish sanasi
+         *     keyin oʻzgarmaydi. Gap doiradagi ochiq ishlar chegarasiga kiradi (`409 limit_reached`,
+         *     `pots`).
+         */
+        post: operations["createGap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/gaps/{gapId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                /** @description Gap ishining raqami (`potId` bilan bir xil) */
+                gapId: components["parameters"]["GapId"];
+            };
+            cookie?: never;
+        };
+        /** Gap, navbatlar va har navbatda kim toʻlagani */
+        get: operations["getGap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Gapni tahrirlash, navbatni almashtirish, yopish (ochgan xonadon yoki doira admini)
+         * @description `queue` — yangi tartib (oʻsha xonadonlar, har biri bir marta; boshqa toʻplam — `422`
+         *     `queue: not_member`). Navbat oʻzgarishi faqat kelgusi navbatlarga taʼsir qiladi:
+         *     `locked` navbatning (muddati bugun yoki oʻtgan, yoki unga toʻlov yozilgan) oluvchisi
+         *     oʻzgarsa — `422` `queue: locked`. Yopilgan gap faqat oʻqiladi (`422 archived`, `gapId`);
+         *     yagona ruxsat etilgan oʻzgarish — `closed: false` (ishtirokchilardan biri doiradan
+         *     chiqqan boʻlsa — `409 conflict`, `member_left`). Gapni tugashidan oldin ham yopish mumkin;
+         *     yopilgan gap haqida eslatma bormaydi.
+         */
+        patch: operations["updateGap"];
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/gaps/{gapId}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                /** @description Gap ishining raqami (`potId` bilan bir xil) */
+                gapId: components["parameters"]["GapId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Navbat badalini berganini yozish (oʻz xonadoni nomidan)
+         * @description `fromHouseholdId` (soʻrovchi owner yoki adult boʻlgan ishtirokchi xonadon) `round`-navbat
+         *     oluvchisiga `contributionMinor` berganini yozadi: gap ishiga `transfer` yozuvi, qabul
+         *     qiluvchi xonadonga botda tasdiqlash soʻrovi boradi. Oluvchining oʻzi toʻlamaydi (`422`
+         *     `fromHouseholdId: recipient`). Shu navbat uchun xonadonning rad etilmagan toʻlovi bor
+         *     boʻlsa, yangisi yozilmaydi — oʻsha toʻlov `200` bilan qaytadi (kim bosganidan qatʼi nazar).
+         *     Rad etilgan toʻlovdan keyin yangisini yozish mumkin. Kelgusi navbatni oldindan toʻlash
+         *     mumkin. `record` — `createPotEntry` dagidek. Yopilgan gap — `422 archived` (`gapId`).
+         */
+        post: operations["createGapPayment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2839,10 +2943,11 @@ export interface components {
             /** Format: int64 */
             id: number;
             /**
-             * @description event — tadbir; fund — jamgʻarma
+             * @description event — tadbir; fund — jamgʻarma; gap — navbatli jamgʻarma (`getPot` da koʻrinadi,
+             *     `listPots` da emas; mijoz uni gap ekranida ochadi)
              * @enum {string}
              */
-            kind: "event" | "fund";
+            kind: "event" | "fund" | "gap";
             title: string;
             currency: string;
             note: string;
@@ -2985,6 +3090,160 @@ export interface components {
             clientId?: string;
             record?: components["schemas"]["PotRecord"];
         };
+        /**
+         * @description Navbatli jamgʻarma. "Bugun" — `Asia/Tashkent` boʻyicha. Navbat `paid` — hamma toʻlovchining
+         *     toʻlovi tasdiqlangan; `current` — muddati bugun yoki keyin keladigan eng yaqin navbat
+         *     (`currentRound`); `overdue` — muddati oʻtgan, toʻliq yigʻilmagan; `upcoming` — keyingilari.
+         */
+        Gap: {
+            /**
+             * Format: int64
+             * @description Gap ishining raqami (`potId` bilan bir xil)
+             */
+            id: number;
+            title: string;
+            currency: string;
+            note: string;
+            /**
+             * Format: int64
+             * @description Bir toʻlovchining bir navbatdagi badali
+             */
+            contributionMinor: number;
+            /** @enum {string} */
+            period: "monthly" | "weekly";
+            /**
+             * Format: date
+             * @description 1-navbat muddati
+             */
+            startsOn: string;
+            remindDaysBefore: number;
+            /** @description Navbatdagi xonadonlar soni (= navbatlar soni) */
+            participants: number;
+            /**
+             * Format: int64
+             * @description Bir navbatda oluvchiga tushadigan jami — `contributionMinor × (participants − 1)`
+             */
+            potMinor: number;
+            /** @description Muddati bugun yoki keyin keladigan eng yaqin navbat; hamma muddat oʻtgan boʻlsa `null` */
+            currentRound: number | null;
+            /** @description Shu navbatning qisqa holati (`currentRound` boʻlmasa `null`) */
+            current: components["schemas"]["GapRoundSummary"] | null;
+            /** @description Toʻliq yigʻilgan (tasdiqlangan) navbatlar soni */
+            paidRounds: number;
+            /** @description Hamma navbat toʻliq yigʻilgan — gapni yopish mumkin */
+            finished: boolean;
+            closed: boolean;
+            /** Format: int64 */
+            createdByHouseholdId: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        GapRoundSummary: {
+            round: number;
+            /** Format: int64 */
+            recipientHouseholdId: number;
+            /** Format: date */
+            dueOn: string;
+            /** @enum {string} */
+            state: "paid" | "current" | "overdue" | "upcoming";
+            /** @description Toʻlovchilar soni (oluvchidan boshqa hamma) */
+            payers: number;
+            /** @description Toʻlovi tasdiqlangan toʻlovchilar */
+            confirmedCount: number;
+            /** @description Toʻlovi tasdiq kutayotgan toʻlovchilar */
+            pendingCount: number;
+            /**
+             * Format: int64
+             * @description Oluvchiga tushishi kerak boʻlgan jami
+             */
+            expectedMinor: number;
+            /**
+             * Format: int64
+             * @description Shundan tasdiqlangani
+             */
+            confirmedMinor: number;
+        };
+        GapRound: components["schemas"]["GapRoundSummary"] & {
+            /** @description Oluvchi endi oʻzgarmaydi (muddati bugun yoki oʻtgan, yoki toʻlov yozilgan) */
+            locked: boolean;
+            /** @description Har toʻlovchi xonadon boʻyicha bittadan, navbatdagi tartibda */
+            payments: components["schemas"]["GapPayment"][];
+        };
+        GapPayment: {
+            /**
+             * Format: int64
+             * @description Toʻlovchi xonadon
+             */
+            householdId: number;
+            /**
+             * @description none — hali yozilmagan; rejected — oxirgi toʻlovi rad etilgan (qayta yozish mumkin)
+             * @enum {string}
+             */
+            status: "none" | "pending" | "confirmed" | "rejected";
+            /**
+             * Format: int64
+             * @description Toʻlov yozuvi (`PotEntry.id`)
+             */
+            entryId: number | null;
+            /** Format: int64 */
+            amountMinor: number | null;
+            /** Format: date */
+            occurredOn: string | null;
+            /**
+             * Format: date-time
+             * @description Yozuv versiyasi — `confirmPotEntry` ga `updatedAt` boʻlib beriladi
+             */
+            updatedAt: string | null;
+            /** @description Soʻrovchi shu xonadon nomidan hozir toʻlov yoza oladi */
+            canPay: boolean;
+            /** @description Soʻrovchi oluvchi xonadon nomidan shu toʻlovni hal qila oladi */
+            canConfirm: boolean;
+        };
+        GapDetail: components["schemas"]["Gap"] & {
+            /** @description Hamma navbatlar tartib boʻyicha; `rounds[k-1].recipientHouseholdId` — navbat */
+            rounds: components["schemas"]["GapRound"][];
+        };
+        GapCreate: {
+            title: string;
+            /** Format: int64 */
+            householdId: number;
+            /** @description Berilmasa `householdId` xonadonining asosiy valyutasi */
+            currency?: string;
+            note?: string;
+            /** Format: int64 */
+            contributionMinor: number;
+            /**
+             * @default monthly
+             * @enum {string}
+             */
+            period: "monthly" | "weekly";
+            /** Format: date */
+            startsOn: string;
+            /** @default 3 */
+            remindDaysBefore: number;
+            queue: number[];
+        };
+        GapUpdate: {
+            title?: string;
+            note?: string;
+            remindDaysBefore?: number;
+            queue?: number[];
+            closed?: boolean;
+        };
+        GapPaymentCreate: {
+            round: number;
+            /** Format: int64 */
+            fromHouseholdId: number;
+            /**
+             * Format: date
+             * @description Berilmasa bugun; kelajak sanasi — `422`
+             */
+            occurredOn?: string;
+            note?: string;
+            /** Format: uuid */
+            clientId?: string;
+            record?: components["schemas"]["PotRecord"];
+        };
         Gift: {
             /** Format: int64 */
             id: number;
@@ -3097,6 +3356,8 @@ export interface components {
         CircleId: number;
         PotId: number;
         EntryId: number;
+        /** @description Gap ishining raqami (`potId` bilan bir xil) */
+        GapId: number;
     };
     requestBodies: never;
     headers: never;
@@ -5873,6 +6134,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             422: components["responses"]["Error"];
         };
     };
@@ -6037,6 +6299,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             422: components["responses"]["Error"];
         };
     };
@@ -6064,6 +6327,166 @@ export interface operations {
         responses: {
             /** @description Yangilangan yozuv */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotEntry"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listGaps: {
+        parameters: {
+            query?: {
+                state?: "open" | "closed" | "all";
+            };
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Gap"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createGap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GapCreate"];
+            };
+        };
+        responses: {
+            /** @description Ochildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GapDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getGap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                /** @description Gap ishining raqami (`potId` bilan bir xil) */
+                gapId: components["parameters"]["GapId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GapDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateGap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                /** @description Gap ishining raqami (`potId` bilan bir xil) */
+                gapId: components["parameters"]["GapId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GapUpdate"];
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GapDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    createGapPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                /** @description Gap ishining raqami (`potId` bilan bir xil) */
+                gapId: components["parameters"]["GapId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GapPaymentCreate"];
+            };
+        };
+        responses: {
+            /** @description Bu navbat uchun xonadonning toʻlovi allaqachon bor */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotEntry"];
+                };
+            };
+            /** @description Yozildi */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

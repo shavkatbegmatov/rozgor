@@ -217,7 +217,10 @@ func (b *Bot) setup(ctx context.Context) {
 			)
 		}
 		if b.money.Circles != nil {
-			commands = append(commands, models.BotCommand{Command: "doira", Description: T(defaultLocale, msgCommandCircles)})
+			commands = append(commands,
+				models.BotCommand{Command: "doira", Description: T(defaultLocale, msgCommandCircles)},
+				models.BotCommand{Command: "gap", Description: T(defaultLocale, msgCommandGaps)},
+			)
 		}
 		if b.money.Gifts != nil {
 			commands = append(commands, models.BotCommand{Command: "toyona", Description: T(defaultLocale, msgCommandGifts)})

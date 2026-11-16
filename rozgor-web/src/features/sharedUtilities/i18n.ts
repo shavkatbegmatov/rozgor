@@ -9,8 +9,8 @@ export type ST = (key: SharedKey, params?: Params) => string;
 
 const DICTS: Dictionaries<SharedKey> = {
   uz: { ...dictionaries.uz, ...uzShared },
-  'uz-Cyrl': { ...dictionaries['uz-Cyrl'] },
-  ru: { ...dictionaries.ru },
+  'uz-Cyrl': dictionaries['uz-Cyrl'], // live: generated from uz on use
+  ru: dictionaries.ru, // live: the Russian pack (with ruShared) is merged in when it loads
 };
 
 /** `const { t } = useSt(); t('su.title')` — like useT, with the shared utility strings too. */

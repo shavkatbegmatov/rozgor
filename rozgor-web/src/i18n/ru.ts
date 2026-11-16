@@ -14,5 +14,18 @@ import { ruPlan } from '../features/planning/strings.ru';
 import { ruCircle } from '../features/circles/strings.ru';
 import { ruGift } from '../features/gifts/strings.ru';
 import { ruPocket } from '../features/pocket/strings.ru';
+import { ruShared } from '../features/sharedUtilities/strings.ru';
 
-export const ru = { ...ruCore, ...ruMore, ...ruKids, ...ruSmart, ...ruOffline, ...ruUtil, ...ruPlan, ...ruCircle, ...ruGift, ...ruPocket };
+export const ru = {
+  ...ruCore,
+  ...ruMore,
+  ...ruKids,
+  ...ruSmart,
+  ...ruOffline,
+  ...ruUtil,
+  ...ruPlan,
+  ...ruCircle,
+  ...ruGift,
+  ...ruPocket,
+  ...ruShared,
+};

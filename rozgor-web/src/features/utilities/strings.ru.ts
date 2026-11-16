@@ -102,6 +102,7 @@ export const ruUtil: Record<keyof typeof uzUtil, string> = {
 
   'util.thisMonth': 'Этот месяц',
   'util.paidThisMonth': 'Оплачено в этом месяце: {amount}',
+  'util.paidByCircle': 'Из них через круг (оплатила другая семья): {amount}',
   'util.unpaidDue': 'Не оплачено · срок: {date}',
   'util.notPaidThisMonth': 'В этом месяце оплата не записана',
   'util.lastPaid': 'Последняя оплата: {date}',

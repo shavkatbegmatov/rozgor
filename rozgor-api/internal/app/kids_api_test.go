@@ -399,7 +399,7 @@ func TestChildEveryOperation(t *testing.T) {
 		"getGap":    {want: 404, prep: func() request { return request{"GET", cx + "/gaps/1", nil} }},
 		"updateGap": {want: 404, prep: func() request { return request{"PATCH", cx + "/gaps/1", map[string]any{"closed": true}} }},
 		"createGapPayment": {want: 404, prep: func() request {
-			return request{"POST", cx + "/gaps/1/payments", map[string]any{"round": 1, "fromHouseholdId": w.a}}
+			return request{"POST", cx + "/gaps/1/payments", map[string]any{"round": 1, "fromHouseholdId": w.a, "toHouseholdId": w.a + 1}}
 		}},
 
 		"listGifts": {want: 403, prep: func() request { return request{"GET", pa + "/gifts", nil} }},

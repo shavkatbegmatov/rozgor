@@ -397,12 +397,11 @@ export function useCreateGapPayment(circleId: number, gapId: number) {
       const result = await client.POST('/api/v1/circles/{circleId}/gaps/{gapId}/payments', { params: gid(circleId, gapId), body });
       return { entry: unwrap(result), replayed: result.response.status === 200 };
     },
-    onSuccess: ({ entry }, body) => {
-      refreshCircle(queryClient, circleId);
-      if (body.record) refreshLedger(queryClient, entry.fromHouseholdId);
-    },
+    // A gap payment is never written into the household ledger: only the circle refreshes.
+    onSuccess: () => refreshCircle(queryClient, circleId),
     onError: (error) => {
-      if (error instanceof ApiError && error.code === 'archived') refreshCircle(queryClient, circleId);
+      // A closed gap, or a queue that moved since the round was shown: show the gap as it is now.
+      if (error instanceof ApiError && (error.code === 'archived' || error.code === 'conflict')) refreshCircle(queryClient, circleId);
     },
   });
 }

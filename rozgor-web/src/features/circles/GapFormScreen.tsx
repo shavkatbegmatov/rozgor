@@ -15,7 +15,7 @@ import { useCurrentHousehold } from '../households/current';
 import { useCircle, useCreateGap } from './api';
 import { NoCircleAccess } from './CirclesScreen';
 import { circleErrorKey } from './errors';
-import { QUEUE_MAX, REMIND_OPTIONS, buildGapCreate, defaultStart, type GapErrors, type GapFormState } from './gapModel';
+import { QUEUE_MAX, buildGapCreate, remindOptions, defaultStart, type GapErrors, type GapFormState } from './gapModel';
 import { useCt } from './i18n';
 import { NOTE_MAX, TITLE_MAX, activeHouseholds, canUseCircles, defaultActing, isId, myCircleHouseholds } from './model';
 import { NotFoundScreen, PrivacyNote } from './parts';
@@ -158,7 +158,7 @@ function GapForm({ circle, initial }: { circle: Circle; initial: GapFormState })
         <ChipGroup<GapPeriod>
           label={t('gap.field.period')}
           value={state.period}
-          onChange={(period) => set({ period })}
+          onChange={(period) => set({ period, remindDaysBefore: Math.min(state.remindDaysBefore, Math.max(...remindOptions(period))) })}
           options={[
             { value: 'monthly', label: t('gap.period.monthly') },
             { value: 'weekly', label: t('gap.period.weekly') },
@@ -191,7 +191,7 @@ function GapForm({ circle, initial }: { circle: Circle; initial: GapFormState })
         </div>
 
         <SelectField label={t('gap.field.remind')} value={state.remindDaysBefore} onChange={(e) => set({ remindDaysBefore: Number(e.target.value) })}>
-          {REMIND_OPTIONS.map((n) => (
+          {remindOptions(state.period).map((n) => (
             <option key={n} value={n}>
               {n === 0 ? t('gap.remind.zero') : t('gap.remind.option', { count: n })}
             </option>

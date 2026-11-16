@@ -41,6 +41,8 @@ const (
 	msgGapRecordedToast = "gap_recorded_toast"
 	msgGapAlready       = "gap_already"
 	msgGapNotYours      = "gap_not_yours"
+
+	msgGapRecipientChanged = "gap_recipient_changed"
 )
 
 // gapCatalog: texts marked HTML are sent with Telegram's HTML parse mode;
@@ -89,6 +91,8 @@ var gapCatalog = map[string]map[string]string{
 		msgGapRecordedToast: "Yozildi",
 		msgGapAlready:       "Bu navbat uchun toʻlovingiz allaqachon yozilgan.",
 		msgGapNotYours:      "Bu navbatda xonadoningizdan toʻlov kutilmaydi.",
+		msgGapRecipientChanged: "⚠️ Bu navbatning oluvchisi xabar yuborilgandan keyin oʻzgargan — hech narsa yozilmadi. " +
+			"Hozirgi navbatni gapda yoki /gap bilan koʻring.",
 	},
 }
 

@@ -112,6 +112,53 @@ func TestGapCommandAndButtons(t *testing.T) {
 	}
 }
 
+// The queue moves after a "Toʻladim" button went out: pressing it records
+// nothing and says so; /gap then offers the button for the new recipient.
+func TestGapStaleButton(t *testing.T) {
+	f := newCircleFx(t)
+	ctx := context.Background()
+	a, b, c := f.owner("A"), f.owner("B"), f.owner("C")
+	id := f.circle("Katta oila", a, "Oila A", map[string]person{"Oila B": b, "Oila C": c})
+	start := gapStartAfter(time.Now())
+	g, err := f.csvc.CreateGap(ctx, a.user, id, circle.GapCreate{
+		Title: "Gap", HouseholdID: a.hh, Currency: "UZS", ContributionMinor: 1_000_00,
+		StartsOn: start, Queue: []int64{a.hh, b.hh, c.hh},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A's reminder of round 2: "pay B".
+	n := notify.Notification{ID: 1, HouseholdID: a.hh, UserID: a.user, TelegramID: a.tg, Kind: notify.KindCircleGapDue, Locale: "uz",
+		Payload: circlePayload(t, notify.CircleGapDuePayload{
+			CircleID: id, CircleName: "Katta oila", PotID: g.ID, Title: "Gap", Round: 2, Rounds: 3,
+			ToHouseholdID: b.hh, ToLabel: "Oila B", HouseholdID: a.hh, Label: "Oila A", AmountMinor: 1_000_00,
+			Currency: "UZS", DueOn: start.AddDate(0, 1, 0).Format(time.DateOnly), Stage: notify.StageBefore,
+		})}
+	stale := callbackOf(t, f.notice(n).Markup, cbGapPaid+":")
+	if _, err := f.csvc.UpdateGap(ctx, a.user, id, g.ID, circle.GapPatch{Queue: &[]int64{a.hh, c.hh, b.hh}}); err != nil {
+		t.Fatal(err)
+	}
+	if res := f.press(a, stale); res.Outcome != T("uz", msgGapRecipientChanged) {
+		t.Fatalf("stale press: %+v", res)
+	}
+	if n := dbScalar(t, f.st, "SELECT count(*) FROM circle_pot_entries WHERE pot_id = $1", g.ID); n != 0 {
+		t.Fatalf("%d payments after a stale press", n)
+	}
+	// B owes round 1 (to A); round 2 is now C's: B's /gap button names A.
+	r := f.send(b, "/gap")
+	data := callbackOf(t, r.Markup, cbGapPaid+":")
+	if !strings.HasSuffix(data, ":"+b36(a.hh)) {
+		t.Fatalf("B's button %q does not name A", data)
+	}
+	if res := f.press(b, data); !strings.Contains(res.Outcome, "oʻtkazma yozildi") {
+		t.Fatalf("press: %+v", res)
+	}
+	var to int64
+	if err := f.st.Pool.QueryRow(ctx, "SELECT to_household_id FROM circle_pot_entries WHERE pot_id = $1", g.ID).Scan(&to); err != nil || to != a.hh {
+		t.Fatalf("recorded to %d (%v), want A", to, err)
+	}
+}
+
 func TestGapCommandEmpty(t *testing.T) {
 	f := newCircleFx(t)
 	a := f.owner("A")

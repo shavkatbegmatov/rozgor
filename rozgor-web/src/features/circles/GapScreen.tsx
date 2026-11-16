@@ -12,13 +12,11 @@ import { Button } from '../../ui/Button';
 import { ErrorState, LoadingState } from '../../ui/ErrorState';
 import { Row, Section } from '../../ui/Section';
 import { ConfirmDialog, Sheet } from '../../ui/Sheet';
-import { CheckRow } from '../transactions/formParts';
-import { RecordFields } from '../transactions/RecordFields';
 import { useCurrentHousehold } from '../households/current';
 import { useCircle, useCreateGapPayment, useGap, useUpdateGap } from './api';
 import { NoCircleAccess } from './CirclesScreen';
 import { circleErrorKey } from './errors';
-import { canManageGap, canMove, dayOf, focusRound, moveInQueue, movable, queueOf, queuePatch } from './gapModel';
+import { canClose, canManageGap, canMove, dayOf, focusRound, moveInQueue, movable, queueOf, queuePatch } from './gapModel';
 import { useCt, type CT } from './i18n';
 import { canUseCircles, isId, labelOf } from './model';
 import { ArchivedBanner, EntryConfirm, NotFoundScreen } from './parts';
@@ -219,10 +217,12 @@ function GapView({ circle, gap }: { circle: Circle; gap: GapDetail }) {
           <Button variant="secondary" block loading={update.isPending} icon={<LockOpen size={18} aria-hidden="true" />} onClick={() => setClosed(false)}>
             {t('gap.reopen')}
           </Button>
-        ) : (
+        ) : canClose(gap) ? (
           <Button variant="secondary" block icon={<Lock size={18} aria-hidden="true" />} onClick={() => setClosing(true)}>
-            {t('gap.close')}
+            {gap.finished ? t('gap.close') : t('gap.cancel')}
           </Button>
+        ) : (
+          <p className="px-4 text-[13px] text-ink-muted">{t('gap.closeLater')}</p>
         )
       ) : null}
       {update.error && !closing && !queueing ? (
@@ -250,7 +250,7 @@ function GapView({ circle, gap }: { circle: Circle; gap: GapDetail }) {
         open={closing}
         title={t('gap.close.title')}
         body={gap.finished ? t('gap.close.body') : `${t('gap.close.unfinished')} ${t('gap.close.body')}`}
-        confirmLabel={t('gap.close')}
+        confirmLabel={gap.finished ? t('gap.close') : t('gap.cancel')}
         loading={update.isPending}
         error={closing && update.error ? t(circleErrorKey(update.error, 'gap')) : null}
         onCancel={() => {
@@ -317,13 +317,18 @@ function PaymentItem({
           title={`${from} → ${to}`}
           fromLabel={from}
           toLabel={to}
+          noRecord
         />
       ) : null}
     </li>
   );
 }
 
-/** "Toʻladim": the payment of one round on behalf of one of my households, optionally also into its ledger. */
+/**
+ * "Toʻladim": the payment of one round on behalf of one of my households, to the recipient shown
+ * (the server refuses it if the queue moved meanwhile). Not written into the household ledger:
+ * a gap contribution is not an expense (contract: createGapPayment).
+ */
 function PaySheet({
   circle,
   gap,
@@ -343,9 +348,6 @@ function PaySheet({
   const { haptic } = useShell();
   const pay = useCreateGapPayment(circle.id, gap.id);
   const idem = useIdempotencyKey();
-  const [record, setRecord] = useState(false);
-  const [pick, setPick] = useState<{ accountId: number | null; categoryId: number | null }>({ accountId: null, categoryId: null });
-  const [missing, setMissing] = useState(false);
   // One request per tap: `isPending` only updates after a render.
   const busy = useRef(false);
   const from = labelOf(circle, payment.householdId, t);
@@ -353,16 +355,7 @@ function PaySheet({
 
   const submit = () => {
     if (busy.current) return;
-    if (record && (pick.accountId === null || pick.categoryId === null)) {
-      setMissing(true);
-      haptic('error');
-      return;
-    }
-    const request = {
-      round: round.round,
-      fromHouseholdId: payment.householdId,
-      ...(record && pick.accountId !== null && pick.categoryId !== null ? { record: { accountId: pick.accountId, categoryId: pick.categoryId } } : {}),
-    };
+    const request = { round: round.round, fromHouseholdId: payment.householdId, toHouseholdId: round.recipientHouseholdId };
     busy.current = true;
     void pay.mutateAsync({ ...request, clientId: idem.keyFor(request) }).then(
       ({ replayed }) => {
@@ -391,21 +384,7 @@ function PaySheet({
       <div className="flex flex-col gap-4">
         <p className="text-[20px] font-semibold tabular">{formatMoney(gap.contributionMinor, gap.currency)}</p>
         <p className="text-[14px] text-ink-muted">{t('gap.payHint', { to })}</p>
-        <CheckRow checked={record} onChange={setRecord} label={t('entry.record')} hint={t('entry.recordHint', { label: from })} />
-        {record ? (
-          <RecordFields
-            hid={payment.householdId}
-            currency={gap.currency}
-            kind="expense"
-            preferred={['other']}
-            value={pick}
-            onChange={(next) => {
-              setPick(next);
-              setMissing(false);
-            }}
-            error={missing ? t('entry.err.record') : null}
-          />
-        ) : null}
+        <p className="text-[13px] text-ink-muted">{t('gap.payNoLedger')}</p>
         {pay.error ? (
           <p role="alert" className="text-[14px] text-danger">
             {t(circleErrorKey(pay.error, 'gapPay'))}

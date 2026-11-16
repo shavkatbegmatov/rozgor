@@ -22,10 +22,13 @@ import (
 // households still owe; the gap reminder and /gap carry a "Toʻladim" button
 // that records the payment (circle.Service.PayRound) as the pressing user:
 //
-//	"kg:<circle>:<gap>:<round>:<household>"   at most 3+4·13+3 = 58 bytes
+//	"kg:<circle>:<gap>:<round>:<household>:<to>"   at most 2+5+4·13+2 = 61 bytes
 //
-// Like every circle button it works only in the private chat it was sent to
-// and every id is resolved by the circle service as the pressing user.
+// <to> is the round's recipient the button was made for: when the queue moved
+// since, nothing is recorded (circle.ConflictRecipientChanged) and the user
+// is told; a round is at most 30 (two base-36 characters at most). Like every
+// circle button it works only in the private chat it was sent to and every id
+// is resolved by the circle service as the pressing user.
 const cbGapPaid = "kg"
 
 // Sizes of /gap.
@@ -51,9 +54,9 @@ func (c *Money) potRowOf(locale string, circleID, potID int64, kind string) []mo
 	return c.potRow(locale, circleID, potID)
 }
 
-func gapPaidButton(locale string, circleID, gapID int64, round int, householdID int64, label string) []models.InlineKeyboardButton {
-	f := []int64{circleID, gapID, int64(round), householdID}
-	if !validFields(f) {
+func gapPaidButton(locale string, circleID, gapID int64, round int, householdID, toHouseholdID int64, label string) []models.InlineKeyboardButton {
+	f := []int64{circleID, gapID, int64(round), householdID, toHouseholdID}
+	if !validFields(f) || len(circleData(cbGapPaid, f...)) > maxCallbackData {
 		return nil
 	}
 	return []models.InlineKeyboardButton{{
@@ -128,9 +131,9 @@ func (c *Money) gapCommand(ctx context.Context, in Incoming, locale string) (rep
 		lines = append(lines, "", T(locale, msgGapHead, esc(g.Title), esc(g.CircleName)),
 			T(locale, msgGapTerms, esc(money(locale, g.ContributionMinor, g.Currency)), T(locale, period),
 				esc(money(locale, g.PotMinor, g.Currency))))
-		addPay := func(round int, h int64) {
+		addPay := func(r circle.Round, h int64) {
 			if len(pay) < maxGapButtons {
-				if b := gapPaidButton(locale, g.CircleID, g.ID, round, h, label(h)); b != nil {
+				if b := gapPaidButton(locale, g.CircleID, g.ID, r.Round, h, r.RecipientHouseholdID, label(h)); b != nil {
 					pay = append(pay, b)
 				}
 			}
@@ -163,7 +166,7 @@ func (c *Money) gapCommand(ctx context.Context, in Incoming, locale string) (rep
 					lines = append(lines, T(locale, msgGapMineNone, esc(label(h)), esc(money(locale, g.ContributionMinor, g.Currency))))
 				}
 				if p.CanPay {
-					addPay(r.Round, h)
+					addPay(r, h)
 				}
 			}
 		} else if !g.Finished {
@@ -184,7 +187,7 @@ func (c *Money) gapCommand(ctx context.Context, in Incoming, locale string) (rep
 					lines = append(lines, T(locale, msgGapOverdue, r.Round, dateLabel(locale, r.DueOn.Time, now),
 						esc(label(r.RecipientHouseholdID)), esc(label(h))))
 					if p.CanPay {
-						addPay(r.Round, h)
+						addPay(r, h)
 					}
 				}
 			}
@@ -213,18 +216,23 @@ func paymentOf(r circle.Round, householdID int64) (circle.Payment, bool) {
 // ── The "Toʻladim" button ───────────────────────────────────────────────────
 
 // gapPaid records the round payment of the pressed button: once per gap,
-// round and household (a second press, by anyone of the household, finds it).
+// round and household (a second press, by anyone of the household, finds it),
+// and only to the recipient the button named.
 func (c *Money) gapPaid(ctx context.Context, u BotUser, a circleAction, locale string) (circleResult, error) {
-	circleID, gapID, round, householdID := a.fields[0], a.fields[1], a.fields[2], a.fields[3]
+	circleID, gapID, round, householdID, to := a.fields[0], a.fields[1], a.fields[2], a.fields[3], a.fields[4]
 	open := keyboard(c.gapRow(locale, circleID, gapID))
 	if round > circle.MaxGapParticipants {
 		return circleResult{Toast: T(locale, msgStaleButton)}, nil
 	}
 	e, created, err := c.Circles.PayRound(ctx, u.ID, circleID, gapID, circle.GapPay{
-		Round: int(round), FromHouseholdID: householdID, Source: ledger.SourceBot,
+		Round: int(round), FromHouseholdID: householdID, ToHouseholdID: to, Source: ledger.SourceBot,
 	})
 	var ve *access.ValidationError
+	var ce *access.ConflictError
 	switch {
+	case errors.As(err, &ce) && ce.Reason == circle.ConflictRecipientChanged:
+		text := T(locale, msgGapRecipientChanged)
+		return circleResult{Toast: text, Outcome: text, Markup: open}, nil
 	case err == nil && created:
 		return circleResult{
 			Toast:   T(locale, msgGapRecordedToast),
@@ -281,7 +289,7 @@ func (c *Money) gapNotice(n notify.Notification, m Membership, locale string) (r
 			T(locale, msgGapDueHint, esc(p.ToLabel)),
 		}
 		return reply{Text: strings.Join(lines, "\n"), HTML: true, Markup: keyboard(
-			gapPaidButton(locale, p.CircleID, p.PotID, p.Round, p.HouseholdID, p.Label), c.gapRow(locale, p.CircleID, p.PotID))}, nil
+			gapPaidButton(locale, p.CircleID, p.PotID, p.Round, p.HouseholdID, p.ToHouseholdID, p.Label), c.gapRow(locale, p.CircleID, p.PotID))}, nil
 
 	case notify.KindCircleGapPaid:
 		var p notify.CircleGapPaidPayload

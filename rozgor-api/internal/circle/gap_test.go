@@ -45,9 +45,12 @@ func (f *fam) gap(circleID int64, by string, contribution int64, start time.Time
 	return g
 }
 
+// pay records from's payment of round to the recipient the gap shows now.
 func (f *fam) pay(circleID, gapID int64, user int64, from string, round int) (Entry, bool) {
 	f.t.Helper()
-	e, created, err := f.svc.PayRound(context.Background(), user, circleID, gapID, GapPay{Round: round, FromHouseholdID: f.hh[from]})
+	to := f.getGap(circleID, gapID, user).Rounds[round-1].RecipientHouseholdID
+	e, created, err := f.svc.PayRound(context.Background(), user, circleID, gapID,
+		GapPay{Round: round, FromHouseholdID: f.hh[from], ToHouseholdID: to})
 	if err != nil {
 		f.t.Fatalf("%s pays round %d: %v", from, round, err)
 	}
@@ -153,18 +156,29 @@ func TestGapRotation(t *testing.T) {
 	}
 	eC, _ := f.pay(id, g.ID, f.owner["C"], "C", 1)
 
-	_, _, err = f.svc.PayRound(ctx, f.owner["B"], id, g.ID, GapPay{Round: 1, FromHouseholdID: f.hh["B"]})
+	_, _, err = f.svc.PayRound(ctx, f.owner["B"], id, g.ID, GapPay{Round: 1, FromHouseholdID: f.hh["B"], ToHouseholdID: f.hh["B"]})
 	wantField(t, "the recipient pays", err, "fromHouseholdId", ReasonRecipient)
-	_, _, err = f.svc.PayRound(ctx, f.owner["A"], id, g.ID, GapPay{Round: 4, FromHouseholdID: f.hh["A"]})
+	_, _, err = f.svc.PayRound(ctx, f.owner["A"], id, g.ID, GapPay{Round: 4, FromHouseholdID: f.hh["A"], ToHouseholdID: f.hh["B"]})
 	wantField(t, "round 4", err, "round", access.ReasonOutOfRange)
-	_, _, err = f.svc.PayRound(ctx, f.owner["B"], id, g.ID, GapPay{Round: 2, FromHouseholdID: f.hh["A"]})
+	_, _, err = f.svc.PayRound(ctx, f.owner["B"], id, g.ID, GapPay{Round: 2, FromHouseholdID: f.hh["A"], ToHouseholdID: f.hh["A"]})
 	wantErr(t, "B pays for A", err, access.ErrForbidden)
+	_, _, err = f.svc.PayRound(ctx, f.owner["A"], id, g.ID, GapPay{Round: 3, FromHouseholdID: f.hh["A"]})
+	wantField(t, "no recipient named", err, "toHouseholdId", "required")
+	_, _, err = f.svc.PayRound(ctx, f.owner["A"], id, g.ID, GapPay{Round: 3, FromHouseholdID: f.hh["A"], ToHouseholdID: f.hh["B"]})
+	wantReason(t, "another recipient", err, ConflictRecipientChanged)
 	_, _, err = f.svc.CreateEntry(ctx, f.owner["A"], id, g.ID, EntryCreate{Kind: KindExpense, FromHouseholdID: f.hh["A"], AmountMinor: 5})
 	wantReason(t, "an expense in a gap", err, ConflictGap)
 	_, err = f.svc.UpdatePot(ctx, f.owner["A"], id, g.ID, PotPatch{Title: ptr("Boshqa")})
 	wantReason(t, "the gap through UpdatePot", err, ConflictGap)
 	_, err = f.svc.UpdateEntry(ctx, f.owner["A"], id, g.ID, eA.ID, EntryPatch{AmountMinor: ptr(int64(1))})
 	wantField(t, "a gap payment's amount", err, "amountMinor", access.ReasonNotAllowed)
+	_, err = f.svc.UpdateEntry(ctx, f.owner["A"], id, g.ID, eA.ID, EntryPatch{ToHouseholdID: ptr(f.hh["C"])})
+	wantField(t, "a gap payment's recipient", err, "toHouseholdId", access.ReasonNotAllowed)
+	_, err = f.svc.ConfirmEntry(ctx, f.owner["B"], id, g.ID, eA.ID, Decision{Accept: true,
+		Record: &Record{AccountID: cashOf(t, st, f.hh["B"]), CategoryID: categoryOf(t, st, f.hh["B"], "salary")}})
+	wantField(t, "a gap's pot as an income", err, "record", access.ReasonNotAllowed)
+	_, err = f.svc.UpdateGap(ctx, f.owner["A"], id, g.ID, GapPatch{Closed: ptr(true)})
+	wantReason(t, "closing a gap in the middle", err, ConflictUnfinished)
 	if e, err := f.svc.UpdateEntry(ctx, f.owner["A"], id, g.ID, eA.ID, EntryPatch{Note: ptr("naqd")}); err != nil || e.Note != "naqd" ||
 		e.ConfirmStatus != StatusPending {
 		t.Fatalf("note edit: %+v, %v", e, err)
@@ -247,7 +261,7 @@ func TestGapRotation(t *testing.T) {
 	if g, err := f.svc.UpdateGap(ctx, f.owner["A"], id, g.ID, GapPatch{Closed: ptr(true)}); err != nil || !g.Closed {
 		t.Fatalf("close: %+v, %v", g.Gap, err)
 	}
-	_, _, err = f.svc.PayRound(ctx, f.owner["A"], id, g.ID, GapPay{Round: 1, FromHouseholdID: f.hh["A"]})
+	_, _, err = f.svc.PayRound(ctx, f.owner["A"], id, g.ID, GapPay{Round: 1, FromHouseholdID: f.hh["A"], ToHouseholdID: f.hh["B"]})
 	wantErr(t, "paying a closed gap", err, access.ErrArchived)
 	_, err = f.svc.UpdateGap(ctx, f.owner["A"], id, g.ID, GapPatch{Title: ptr("x")})
 	wantErr(t, "editing a closed gap", err, access.ErrArchived)
@@ -377,6 +391,8 @@ func TestGapValidation(t *testing.T) {
 	wantErr(t, "an outsider in the queue", mk(GapCreate{Queue: []int64{f.hh["A"], f.hh["O"]}}), access.ErrNotFound)
 	wantField(t, "too much in all", mk(GapCreate{ContributionMinor: MaxPotSum/2 + 1}), "contributionMinor", access.ReasonOutOfRange)
 	wantField(t, "remind", mk(GapCreate{RemindDaysBefore: ptr(-1)}), "remindDaysBefore", access.ReasonOutOfRange)
+	wantField(t, "weekly, a week ahead", mk(GapCreate{Period: PeriodWeekly, RemindDaysBefore: ptr(7)}), "remindDaysBefore",
+		access.ReasonOutOfRange)
 
 	// Weekly rounds are 7 days apart.
 	g, err := f.svc.CreateGap(ctx, f.owner["A"], id, GapCreate{Title: "Haftalik", HouseholdID: f.hh["A"], ContributionMinor: 500,
@@ -387,6 +403,11 @@ func TestGapValidation(t *testing.T) {
 	if list, err := f.svc.ListGaps(ctx, f.owner["B"], id, ""); err != nil || len(list) != 2 {
 		t.Fatalf("list: %d, %v", len(list), err)
 	}
+	if g, err = f.svc.UpdateGap(ctx, f.owner["A"], id, g.ID, GapPatch{RemindDaysBefore: ptr(6)}); err != nil || g.RemindDaysBefore != 6 {
+		t.Fatalf("weekly remind 6: %v", err)
+	}
+	_, err = f.svc.UpdateGap(ctx, f.owner["A"], id, g.ID, GapPatch{RemindDaysBefore: ptr(7)})
+	wantField(t, "weekly remind 7", err, "remindDaysBefore", access.ReasonOutOfRange)
 }
 
 func TestGapReminders(t *testing.T) {
@@ -452,7 +473,7 @@ func TestGapReminders(t *testing.T) {
 
 	// B pays before the day: no reminder on the day.
 	clk.t = at10(start.AddDate(0, 0, -1))
-	f.pay(id, g.ID, f.owner["B"], "B", 1)
+	b1, _ := f.pay(id, g.ID, f.owner["B"], "B", 1)
 	run(at10(start))
 	if n := len(gapNotices()); n != 1 {
 		t.Fatalf("a paid household reminded on the day: %d", n)
@@ -474,14 +495,16 @@ func TestGapReminders(t *testing.T) {
 	}
 	// A pays meanwhile: the queued reminders are dropped at delivery.
 	clk.t = at10(due2)
-	f.pay(id, g.ID, adultA, "A", 2)
+	a2, _ := f.pay(id, g.ID, adultA, "A", 2)
 	for _, n := range deliver(at10(due2).Add(time.Minute)) {
 		if n.Kind == notify.KindCircleGapDue {
 			t.Fatalf("a reminder of a paid round was sent: %s", n.Payload)
 		}
 	}
 
-	// A closed gap reminds nobody.
+	// A closed (finished) gap reminds nobody.
+	f.decide(id, g.ID, f.owner["A"], b1, true)
+	f.decide(id, g.ID, f.owner["B"], a2, true)
 	if _, err := f.svc.UpdateGap(ctx, f.owner["A"], id, g.ID, GapPatch{Closed: ptr(true)}); err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +530,7 @@ func TestGapPrivacyAndRoles(t *testing.T) {
 	wantErr(t, "outsider get", err, access.ErrNotFound)
 	_, err = f.svc.ListGaps(ctx, f.owner["O"], id, "")
 	wantErr(t, "outsider list", err, access.ErrNotFound)
-	_, _, err = f.svc.PayRound(ctx, f.owner["O"], id, g.ID, GapPay{Round: 1, FromHouseholdID: f.hh["O"]})
+	_, _, err = f.svc.PayRound(ctx, f.owner["O"], id, g.ID, GapPay{Round: 1, FromHouseholdID: f.hh["O"], ToHouseholdID: f.hh["A"]})
 	wantErr(t, "outsider pays", err, access.ErrNotFound)
 	_, err = f.svc.UpdateGap(ctx, f.owner["O"], id, g.ID, GapPatch{Closed: ptr(true)})
 	wantErr(t, "outsider closes", err, access.ErrNotFound)
@@ -520,7 +543,7 @@ func TestGapPrivacyAndRoles(t *testing.T) {
 		addMember(t, st, f.hh["A"], u, role, "A "+role)
 		_, err := f.svc.GetGap(ctx, u, id, g.ID)
 		wantErr(t, role+" get", err, access.ErrNotFound)
-		_, _, err = f.svc.PayRound(ctx, u, id, g.ID, GapPay{Round: 2, FromHouseholdID: f.hh["A"]})
+		_, _, err = f.svc.PayRound(ctx, u, id, g.ID, GapPay{Round: 2, FromHouseholdID: f.hh["A"], ToHouseholdID: f.hh["B"]})
 		wantErr(t, role+" pays", err, access.ErrNotFound)
 		if gs, err := f.svc.OpenGaps(ctx, u); err != nil || len(gs) != 0 {
 			t.Fatalf("%s's open gaps: %d, %v", role, len(gs), err)
@@ -536,10 +559,19 @@ func TestGapPrivacyAndRoles(t *testing.T) {
 		t.Fatalf("B's open gaps: %+v, %v", gs, err)
 	}
 
-	// Nobody of an open gap leaves the circle; after closing it they may.
+	// Nobody of an open gap leaves the circle — that reason first, before an
+	// open position elsewhere; after cancelling the gap (no payments yet) and
+	// settling the rest they may.
+	ev := f.pot(id, "A", KindEvent, map[string]int32{"A": 1, "B": 1})
+	f.expense(id, ev.ID, "B", 100)
 	err = f.svc.Leave(ctx, f.owner["B"], id, f.hh["B"])
-	wantReason(t, "leave with an open gap", err, LeaveGap)
+	wantReason(t, "leave with an open gap and a position", err, LeaveGap)
 	if _, err := f.svc.UpdateGap(ctx, f.owner["A"], id, g.ID, GapPatch{Closed: ptr(true)}); err != nil {
+		t.Fatalf("cancelling a gap without payments: %v", err)
+	}
+	err = f.svc.Leave(ctx, f.owner["B"], id, f.hh["B"])
+	wantReason(t, "leave with a position", err, LeaveOpenPosition)
+	if _, err := f.svc.UpdatePot(ctx, f.owner["A"], id, ev.ID, PotPatch{Closed: ptr(true)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.Leave(ctx, f.owner["B"], id, f.hh["B"]); err != nil {

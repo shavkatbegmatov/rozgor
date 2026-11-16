@@ -64,10 +64,12 @@ type CircleGapPaidPayload struct {
 	DueOn                string `json:"dueOn"`
 }
 
-// GapDueKey is the dedupe key of a gap reminder for a payer household.
-func GapDueKey(potID int64, round int, householdID int64, stage string) string {
+// GapDueKey is the dedupe key of a gap reminder for a payer household and
+// the round's recipient: when the queue moves, the reminder about the old
+// recipient is dropped at delivery and one about the new recipient is sent.
+func GapDueKey(potID int64, round int, householdID, toHouseholdID int64, stage string) string {
 	return KindCircleGapDue + ":" + strconv.FormatInt(potID, 10) + ":" + strconv.Itoa(round) + ":" +
-		strconv.FormatInt(householdID, 10) + ":" + stage
+		strconv.FormatInt(householdID, 10) + ":" + strconv.FormatInt(toHouseholdID, 10) + ":" + stage
 }
 
 // GapPaidKey is the dedupe key of a "round paid" notice.
@@ -161,7 +163,8 @@ func enqueueGapReminders(ctx context.Context, tx *store.Tx, now time.Time, lookb
 		for _, o := range GapOccurrences(r.dueOn, r.remind, location(r.timezone), now, lookback) {
 			p := r.p
 			p.Stage = o.Stage
-			ok, err := Enqueue(ctx, tx, p.HouseholdID, r.user, KindCircleGapDue, p, GapDueKey(p.PotID, p.Round, p.HouseholdID, o.Stage), o.At)
+			ok, err := Enqueue(ctx, tx, p.HouseholdID, r.user, KindCircleGapDue, p,
+				GapDueKey(p.PotID, p.Round, p.HouseholdID, p.ToHouseholdID, o.Stage), o.At)
 			if err != nil {
 				return inserted, fmt.Errorf("enqueue gap reminder for pot %d: %w", p.PotID, err)
 			}
@@ -173,13 +176,13 @@ func enqueueGapReminders(ctx context.Context, tx *store.Tx, now time.Time, lookb
 	return inserted, nil
 }
 
-// gapDueCurrentSQL: the gap ($1) is open, the household ($2) still takes part
-// in it, is not round $3's recipient and has no payment of it that is not
-// rejected.
+// gapDueCurrentSQL: the gap ($1) is open, round $3's recipient is still the
+// one the reminder names ($4, not the household), the household ($2) still
+// takes part in it and has no payment of the round that is not rejected.
 const gapDueCurrentSQL = `
 SELECT EXISTS (
   SELECT 1 FROM circle_pots p
-  JOIN circle_gap_rounds r ON r.pot_id = p.id AND r.round_no = $3 AND r.household_id <> $2
+  JOIN circle_gap_rounds r ON r.pot_id = p.id AND r.round_no = $3 AND r.household_id = $4 AND r.household_id <> $2
   JOIN circle_pot_members pm ON pm.pot_id = p.id AND pm.household_id = $2
   WHERE p.id = $1 AND p.closed_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM circle_pot_entries e
@@ -194,13 +197,14 @@ SELECT EXISTS (SELECT 1 FROM circle_gap_rounds WHERE pot_id = $1 AND round_no = 
         WHERE pot_id = $1 AND gap_round = $2 AND confirm_status = 'confirmed')
        >= (SELECT count(*) - 1 FROM circle_pot_members WHERE pot_id = $1)`
 
-// gapCurrent re-checks a gap notice (after the circle recipient check).
-func gapCurrent(ctx context.Context, tx *store.Tx, kind string, potID int64, round int, household int64) (bool, error) {
+// gapCurrent re-checks a gap notice (after the circle recipient check); to
+// is the round's recipient a reminder names.
+func gapCurrent(ctx context.Context, tx *store.Tx, kind string, potID int64, round int, household, to int64) (bool, error) {
 	var ok bool
 	var err error
 	switch kind {
 	case KindCircleGapDue:
-		err = tx.Raw.QueryRow(ctx, gapDueCurrentSQL, potID, household, round).Scan(&ok)
+		err = tx.Raw.QueryRow(ctx, gapDueCurrentSQL, potID, household, round, to).Scan(&ok)
 	case KindCircleGapPaid:
 		err = tx.Raw.QueryRow(ctx, gapPaidCurrentSQL, potID, round, household).Scan(&ok)
 	}

@@ -391,8 +391,17 @@ export function createPlanningMock(deps: PlanningMockDeps) {
       }
       return json(200, '﻿' + lines.join('\r\n') + '\r\n', 'text/csv; charset=utf-8');
     }
+    if (rest === '/export/transactions.xlsx' && method === 'GET') {
+      // A stand-in, not a workbook: the zip signature and the row count (the server writes the
+      // real file; the UI only names and saves the bytes it gets).
+      const r = range(url);
+      if (r instanceof Response) return r;
+      const n = deps.txs(hid).filter((tx) => Date.parse(tx.occurredAt) >= r.from && Date.parse(tx.occurredAt) < r.to).length;
+      return json(200, `PK\x03\x04 rows=${n}`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    }
     if (rest === '/export/transactions/send' && method === 'POST') {
       // Same range rules as the download; at most 3 requests a minute (the mock has one user).
+      if (body.format !== undefined && body.format !== 'csv' && body.format !== 'xlsx') return invalid('format');
       const q = new URLSearchParams();
       if (isStr(body.from)) q.set('from', body.from);
       if (isStr(body.to)) q.set('to', body.to);

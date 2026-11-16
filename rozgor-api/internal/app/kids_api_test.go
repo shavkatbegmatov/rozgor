@@ -353,6 +353,9 @@ func TestChildEveryOperation(t *testing.T) {
 		"exportTransactionsCsv": {want: 403, prep: func() request {
 			return request{"GET", pa + "/export/transactions.csv?from=" + febFrom + "&to=" + febTo, nil}
 		}},
+		"exportTransactionsXlsx": {want: 403, prep: func() request {
+			return request{"GET", pa + "/export/transactions.xlsx?from=" + febFrom + "&to=" + febTo, nil}
+		}},
 		"sendTransactionsCsv": {want: 403, prep: func() request {
 			return request{"POST", pa + "/export/transactions/send", map[string]any{"from": "2026-02-01T00:00:00Z", "to": "2026-03-01T00:00:00Z"}}
 		}},

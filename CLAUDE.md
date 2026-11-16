@@ -165,6 +165,24 @@ npm run typecheck && npm run lint && npm test && npm run build
   faylni haqiqiy `openssl` bilan ochadi. Bu test yiqilsa — zaxira ishonchsiz: sababi topiladi,
   test chetlab oʻtilmaydi.
 
+## Amallar eksporti: CSV va Excel
+
+- Ikki format bitta yoʻldan: sahifalash (`exportTransactions`) va qator modeli (`exportRow`)
+  `internal/planning/export_csv.go`da; `export_xlsx.go` faqat Excel koʻrinishini yozadi. Ustunlar,
+  oraliq (≤ 400 kun), ruxsat va izolyatsiya ikkalasida bir xil — yangi ustun ikkalasiga birga qoʻshiladi.
+- `.xlsx` faqat stdlib bilan (`archive/zip`, `compress/flate`, qoʻlda yozilgan XML) va oqim bilan:
+  varaq — oxirgi zip yozuvi, qatorlar sahifa-sahifa siqiladi, har sahifadan keyin sync flush.
+  Umumiy matnlar jadvali (`sharedStrings`) ishlatilmaydi — faqat `inlineStr`; butun varaqni xotiraga
+  yigʻadigan yoʻl qoʻshilmaydi.
+- Katakchalar turlangan: sana — Excel seriya kuni (1900 tizimi), vaqt — kun ulushi, ikkalasi xonadon
+  mintaqasida; summa — asosiy birlikdagi son (ikki kasr, `#,##0.00`), valyuta alohida ustunda.
+  Bu faqat koʻrsatish: ledger summalari oʻzgarmaydi.
+- Formula: inline matn hech qachon formula emas (`<f>` yozilmaydi); `=`, `+`, `-`, `@` bilan
+  boshlangan matn qoʻshimcha `quotePrefix` uslubini oladi. XML 1.0 da yoʻq belgilar tashlanadi,
+  Excelning `_xHHHH_` qochirishi qochiriladi.
+- Bot orqali: turi baribir `export_csv`, payloadda `format` (boʻsh — CSV, `xlsx` — Excel); har format
+  uchun alohida pending kalit. Web'da standart — Excel, `?format=csv` — CSV.
+
 ## PWA ikonkalari
 
 - Asl nusxa — SVG (`rozgor-web/public/icon.svg`, `icon-maskable.svg`). PNG'lar undan yasalgan nusxa:

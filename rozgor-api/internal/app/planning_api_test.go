@@ -79,6 +79,9 @@ func TestPlanningRolesAndIsolation(t *testing.T) {
 		{"csv export", permRead, 200, func() request {
 			return request{"GET", w.pa + "/export/transactions.csv?from=" + febFrom + "&to=" + febTo, nil}
 		}},
+		{"xlsx export", permRead, 200, func() request {
+			return request{"GET", w.pa + "/export/transactions.xlsx?from=" + febFrom + "&to=" + febTo, nil}
+		}},
 		{"get chat", permRead, 200, func() request { return request{"GET", w.pa + "/chat", nil} }},
 
 		{"create budget", permManage, 201, func() request {
@@ -245,6 +248,15 @@ func TestPlanningAPIContract(t *testing.T) {
 		t.Fatalf("csv (%s): %d %v %q", when, r.status, r.header, r.raw)
 	}
 	expect(t, "csv without from", o.do("GET", w.pa+"/export/transactions.csv?to="+febTo, nil, nil), 422, httpx.CodeValidationFailed)
+	r = o.do("GET", w.pa+"/export/transactions.xlsx?from=2026-01-01T00:00:00Z&to=2027-01-01T00:00:00Z", nil, nil)
+	if r.status != 200 || r.header.Get("Content-Type") != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+		!strings.HasPrefix(r.header.Get("Content-Disposition"), `attachment; filename=rozgor-amallar-`) ||
+		!strings.HasSuffix(r.header.Get("Content-Disposition"), ".xlsx") || !strings.HasPrefix(r.raw, "PK\x03\x04") {
+		t.Fatalf("xlsx: %d %v %.100q", r.status, r.header, r.raw)
+	}
+	expect(t, "xlsx without from", o.do("GET", w.pa+"/export/transactions.xlsx?to="+febTo, nil, nil), 422, httpx.CodeValidationFailed)
+	expect(t, "xlsx over 400 days", o.do("GET", w.pa+"/export/transactions.xlsx?from=2025-01-01T00:00:00Z&to=2026-03-01T00:00:00Z", nil, nil),
+		422, httpx.CodeValidationFailed)
 	r = o.do("GET", w.pa+"/export/household.json", nil, nil)
 	if r.status != 200 || !strings.HasPrefix(r.header.Get("Content-Type"), "application/json") || r.body["format"] != "rozgor.household" ||
 		!strings.HasSuffix(r.header.Get("Content-Disposition"), ".json") {

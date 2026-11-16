@@ -11,9 +11,20 @@ import { ChipGroup } from '../../ui/controls';
 import { Field } from '../../ui/Field';
 import { Section } from '../../ui/Section';
 import { useCurrentHousehold } from '../households/current';
-import { useFetchCsv, useFetchHouseholdCopy, useSendCsv } from './api';
+import { useFetchHouseholdCopy, useFetchTransactions, useSendTransactions } from './api';
 import { planErrorKey } from './errors';
-import { copyFileName, csvFileName, exportRange, presetDays, PRESETS, type Preset } from './exportModel';
+import {
+  copyFileName,
+  EXPORT_FORMATS,
+  EXPORT_TYPE,
+  exportRange,
+  parseExportFormat,
+  presetDays,
+  PRESETS,
+  transactionsFileName,
+  type ExportFormat,
+  type Preset,
+} from './exportModel';
 import { usePt, type PT, type PlanKey } from './i18n';
 
 /**
@@ -38,14 +49,17 @@ const PRESET_KEY: Record<Preset, PlanKey> = {
   last12: 'export.preset.last12',
 };
 const RANGE_KEY = { range: 'export.err.range', too_long: 'export.err.tooLong', future: 'export.err.future' } as const;
+const FORMAT_KEY: Record<ExportFormat, PlanKey> = { xlsx: 'export.format.xlsx', csv: 'export.format.csv' };
 
 /**
- * Exports. In the browser the app fetches the file itself (the session travels as on every
- * request) and starts a download. Inside Telegram the dependable way is the bot: "Botda olish" asks
- * the server to send the CSV to the chat with the bot; the household copy has no such endpoint, so
- * the owner is told to send /nusxa to the bot. Saving on the device stays available as a second
- * option where the webview can do it (see lib/download.ts).
- * URL: ?from=YYYY-MM-DD&to=YYYY-MM-DD (so "open in the browser" lands on the same period).
+ * Exports. The transactions come as an Excel workbook (default) or CSV. In the browser the app
+ * fetches the file itself (the session travels as on every request) and starts a download. Inside
+ * Telegram the dependable way is the bot: "Botda olish" asks the server to send the same file to
+ * the chat with the bot; the household copy has no such endpoint, so the owner is told to send
+ * /nusxa to the bot. Saving on the device stays available as a second option where the webview can
+ * do it (see lib/download.ts).
+ * URL: ?from=YYYY-MM-DD&to=YYYY-MM-DD&format=xlsx|csv (so "open in the browser" lands on the same
+ * period and file type).
  */
 export function ExportScreen() {
   const { t } = usePt();
@@ -61,8 +75,9 @@ export function ExportScreen() {
   const toParam = params.get('to');
   const [from, setFrom] = useState(fromParam && parseDayKey(fromParam) ? fromParam : initial.from);
   const [to, setTo] = useState(toParam && parseDayKey(toParam) ? toParam : initial.to);
-  const fetchCsv = useFetchCsv(current.household.id);
-  const sendCsv = useSendCsv(current.household.id);
+  const [format, setFormat] = useState<ExportFormat>(() => parseExportFormat(params.get('format')));
+  const fetchTransactions = useFetchTransactions(current.household.id);
+  const sendTransactions = useSendTransactions(current.household.id);
   const fetchCopy = useFetchHouseholdCopy(current.household.id);
   const [busy, setBusy] = useState<'csv' | 'bot' | 'copy' | null>(null);
   const [outcome, setOutcome] = useState<Outcome>(null);
@@ -75,7 +90,7 @@ export function ExportScreen() {
   });
   const inTelegram = shell.kind === 'telegram';
   // Whether this device can save a file at all (decided before fetching anything).
-  const csvMethod = useMemo(() => saveMethod(shell, new File([], 'x.csv', { type: 'text/csv' })), [shell]);
+  const fileMethod = useMemo(() => saveMethod(shell, new File([], `x.${format}`, { type: EXPORT_TYPE[format] })), [shell, format]);
   const copyMethod = useMemo(() => saveMethod(shell, new File([], 'x.json', { type: 'application/json' })), [shell]);
 
   const begin = (kind: 'csv' | 'bot' | 'copy', report: (o: Outcome) => void) => {
@@ -135,14 +150,14 @@ export function ExportScreen() {
       .finally(() => (running.current = false));
   };
 
-  const saveCsv = () => {
+  const saveTransactions = () => {
     if ('error' in range) return;
-    void save('csv', csvFileName(from, to), 'text/csv', () => fetchCsv(range.from, range.to), setOutcome);
+    void save('csv', transactionsFileName(from, to, format), EXPORT_TYPE[format], () => fetchTransactions(range.from, range.to, format), setOutcome);
   };
   const viaBot = async () => {
     if ('error' in range || !begin('bot', setOutcome)) return;
     try {
-      await sendCsv(range.from, range.to);
+      await sendTransactions(range.from, range.to, format);
       shell.haptic('success');
       setOutcome({ kind: 'sent' });
     } catch (err) {
@@ -153,7 +168,7 @@ export function ExportScreen() {
     }
   };
   const saveCopy = () => void save('copy', copyFileName(today), 'application/json', fetchCopy, setCopyOutcome);
-  const csvBrowserUrl = `${window.location.origin}/export?from=${from}&to=${to}`;
+  const csvBrowserUrl = `${window.location.origin}/export?from=${from}&to=${to}&format=${format}`;
   const copyBrowserUrl = `${window.location.origin}/export`;
   const openBot = bot && shell.webApp?.openTelegramLink ? () => shell.webApp?.openTelegramLink?.(`https://t.me/${bot}`) : null;
   const rangeBad = 'error' in range;
@@ -184,6 +199,15 @@ export function ExportScreen() {
               {t(RANGE_KEY[range.error])}
             </p>
           ) : null}
+          <ChipGroup
+            label={t('export.format')}
+            value={format}
+            onChange={(f) => {
+              setFormat(f);
+              setOutcome(null);
+            }}
+            options={EXPORT_FORMATS.map((f) => ({ value: f, label: t(FORMAT_KEY[f]) }))}
+          />
           {inTelegram ? (
             <>
               <div className="flex flex-col gap-1.5">
@@ -192,8 +216,8 @@ export function ExportScreen() {
                 </Button>
                 <p className="px-1 text-[13px] text-ink-muted">{t('export.viaBotHint')}</p>
               </div>
-              {csvMethod !== 'none' ? (
-                <Button variant="secondary" block icon={<Download size={18} aria-hidden="true" />} loading={busy === 'csv'} disabled={rangeBad || busy !== null} onClick={saveCsv}>
+              {fileMethod !== 'none' ? (
+                <Button variant="secondary" block icon={<Download size={18} aria-hidden="true" />} loading={busy === 'csv'} disabled={rangeBad || busy !== null} onClick={saveTransactions}>
                   {t('export.saveHere')}
                 </Button>
               ) : null}
@@ -202,7 +226,7 @@ export function ExportScreen() {
               </Button>
             </>
           ) : (
-            <Button block icon={<Download size={18} aria-hidden="true" />} loading={busy === 'csv'} disabled={rangeBad || busy !== null} onClick={saveCsv}>
+            <Button block icon={<Download size={18} aria-hidden="true" />} loading={busy === 'csv'} disabled={rangeBad || busy !== null} onClick={saveTransactions}>
               {t('export.download')}
             </Button>
           )}

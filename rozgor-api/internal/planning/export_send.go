@@ -20,15 +20,32 @@ const (
 	SendCSVBurst     = 3
 )
 
-// SendTransactionsCSV queues the CSV export of [from, to) for the caller,
-// to be sent to them by the bot as a document (export_csv). The range rules
-// and the role are those of ExportTransactionsCSV (any role that reads the
-// ledger); both are checked now and again when the bot renders the file.
-//
-// At most one export waits per user and household: while one is pending a
-// repeat queues nothing (and still succeeds — the file is on its way); the
-// key is freed once that row is sent, dropped or given up (notify.PendingSuffix).
+// SendTransactionsCSV queues the CSV export of [from, to) for the caller
+// (SendTransactions with FormatCSV).
 func (s *Service) SendTransactionsCSV(ctx context.Context, userID, householdID int64, from, to time.Time) error {
+	return s.SendTransactions(ctx, userID, householdID, from, to, FormatCSV)
+}
+
+// SendTransactions queues the transactions export of [from, to) in format
+// (FormatCSV or FormatXLSX) for the caller, to be sent to them by the bot
+// as a document (export_csv; the payload names the format). The range rules
+// and the role are those of the downloads (any role that reads the ledger);
+// both are checked now and again when the bot renders the file.
+//
+// At most one export of a format waits per user and household: while one is
+// pending a repeat queues nothing (and still succeeds — the file is on its
+// way); the key is freed once that row is sent, dropped or given up
+// (notify.PendingSuffix). The CSV keeps the key it always had.
+func (s *Service) SendTransactions(ctx context.Context, userID, householdID int64, from, to time.Time, format string) error {
+	key := PendingKey(notify.KindExportCSV, householdID)
+	switch format {
+	case FormatCSV:
+		format = "" // the payload of a CSV stays as it was
+	case FormatXLSX:
+		key = PendingKey(notify.KindExportCSV+":"+FormatXLSX, householdID)
+	default:
+		return access.Invalid("format", httpx.ReasonInvalid)
+	}
 	if err := CheckRange(from, to); err != nil {
 		return err
 	}
@@ -36,8 +53,8 @@ func (s *Service) SendTransactionsCSV(ctx context.Context, userID, householdID i
 		if _, err := access.LoadFor(ctx, tx, userID, householdID, permRead); err != nil {
 			return err
 		}
-		p := notify.ExportCSVPayload{HouseholdID: householdID, From: from.UTC(), To: to.UTC()}
-		_, err := notify.Enqueue(ctx, tx, householdID, userID, notify.KindExportCSV, p, PendingKey(notify.KindExportCSV, householdID), s.now())
+		p := notify.ExportCSVPayload{HouseholdID: householdID, From: from.UTC(), To: to.UTC(), Format: format}
+		_, err := notify.Enqueue(ctx, tx, householdID, userID, notify.KindExportCSV, p, key, s.now())
 		return err
 	})
 }
@@ -87,8 +104,9 @@ func (h *Handlers) sendCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		From *string `json:"from"`
-		To   *string `json:"to"`
+		From   *string `json:"from"`
+		To     *string `json:"to"`
+		Format *string `json:"format"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
@@ -107,6 +125,13 @@ func (h *Handlers) sendCSV(w http.ResponseWriter, r *http.Request) {
 		return t
 	}
 	from, to := parse("from", in.From), parse("to", in.To)
+	format := FormatCSV
+	if in.Format != nil {
+		format = *in.Format
+		if format != FormatCSV && format != FormatXLSX {
+			f.Set("format", httpx.ReasonInvalid)
+		}
+	}
 	if err := f.Err(); err != nil {
 		fail(w, r, err)
 		return
@@ -126,7 +151,7 @@ func (h *Handlers) sendCSV(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := h.Service.SendTransactionsCSV(r.Context(), uid, hid, from, to); err != nil {
+	if err := h.Service.SendTransactions(r.Context(), uid, hid, from, to, format); err != nil {
 		fail(w, r, err)
 		return
 	}

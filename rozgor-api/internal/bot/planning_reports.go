@@ -149,18 +149,26 @@ func (c *Money) backupDoc(userID int64, m Membership, locale, captionKey string)
 	}
 }
 
-// csvDoc is the CSV export of [from, to), rendered as userID.
-func (c *Money) csvDoc(userID int64, m Membership, from, to time.Time, locale string) *document {
+// exportDoc is the transactions export of [from, to) in format (CSV or
+// xlsx), rendered as userID. Both have the same caption.
+func (c *Money) exportDoc(userID int64, m Membership, from, to time.Time, format, locale string) *document {
 	loc := location(m.Timezone)
 	now := c.now().In(loc)
 	last := to.Add(-time.Nanosecond).In(loc)
-	return &document{
+	d := &document{
 		Name:    planning.CSVFileName(from, to, m.Timezone),
 		Caption: T(locale, msgCSVCaption, esc(m.HouseholdName), dateLabel(locale, from.In(loc), now), dateLabel(locale, last, now)),
 		Write: func(ctx context.Context, w io.Writer) error {
 			return c.Planning.ExportTransactionsCSV(ctx, userID, m.HouseholdID, from, to, w)
 		},
 	}
+	if format == planning.FormatXLSX {
+		d.Name = planning.XLSXFileName(from, to, m.Timezone)
+		d.Write = func(ctx context.Context, w io.Writer) error {
+			return c.Planning.ExportTransactionsXLSX(ctx, userID, m.HouseholdID, from, to, w)
+		}
+	}
+	return d
 }
 
 // afterExpense returns the short lines shown under a recorded expense when

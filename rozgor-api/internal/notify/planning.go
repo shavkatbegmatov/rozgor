@@ -59,11 +59,13 @@ const (
 	// RequestBackup; at most one pending per owner and household). The
 	// recipient must still be an owner at delivery.
 	KindHouseholdBackup = "household_backup"
-	// KindExportCSV asks the bot to send the requester (UserID) the CSV
-	// export of [From, To) as a document (ExportCSVPayload; planning.Service.
-	// ExportTransactionsCSV as that user). Enqueued on the user path by
-	// POST …/export/transactions/send: files cannot be downloaded inside
-	// Telegram on phones. At most one pending per user and household.
+	// KindExportCSV asks the bot to send the requester (UserID) the
+	// transactions export of [From, To) as a document (ExportCSVPayload;
+	// planning.Service.ExportTransactionsCSV, or ExportTransactionsXLSX when
+	// the payload's format is "xlsx", as that user). Enqueued on the user
+	// path by POST …/export/transactions/send: files cannot be downloaded
+	// inside Telegram on phones. At most one pending per user, household and
+	// format.
 	//
 	// Both document kinds (DocumentKinds) are delivered in their own lane.
 	KindExportCSV = "export_csv"
@@ -134,11 +136,13 @@ type HouseholdBackupPayload struct {
 	Requested   bool   `json:"requested,omitempty"`
 }
 
-// ExportCSVPayload: the transactions of [From, To) (RFC 3339, UTC).
+// ExportCSVPayload: the transactions of [From, To) (RFC 3339, UTC). Format
+// is the file's: "" (CSV, as before formats existed) or "xlsx" (Excel).
 type ExportCSVPayload struct {
 	HouseholdID int64     `json:"householdId"`
 	From        time.Time `json:"from"`
 	To          time.Time `json:"to"`
+	Format      string    `json:"format,omitempty"`
 }
 
 func deref(p *int64) int64 {

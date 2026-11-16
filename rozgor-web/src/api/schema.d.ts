@@ -1090,6 +1090,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/export/transactions.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Amallarni Excel (.xlsx) fayli qilib yuklab olish
+         * @description `exportTransactionsCsv` bilan bir xil amallar, ustunlar, oraliq qoidalari (`to` kirmaydi,
+         *     koʻpi bilan 400 kun) va ruxsatlar — faqat fayl Excel jadvali (Office Open XML, bitta varaq
+         *     "Amallar"). Katakchalar turlangan: sana — haqiqiy Excel sanasi (`yyyy-mm-dd`), vaqt — kun
+         *     ulushi (`hh:mm`), ikkalasi xonadon vaqt mintaqasida; summalar — son, asosiy birlikda, ikki
+         *     kasr bilan (`#,##0.00`), valyuta alohida ustunda; ID — son; qolgani — matn. Matn katakchasi
+         *     hech qachon formula boʻlmaydi (formula faqat alohida `<f>` elementida boʻladi, biz uni
+         *     yozmaymiz); `=`, `+`, `-`, `@` bilan boshlangan matn qoʻshimcha ravishda "matn" belgisi bilan
+         *     yoziladi, shuning uchun Excelda tahrirlanganda ham formulaga aylanmaydi. XML 1.0 da
+         *     ruxsat etilmagan boshqaruv belgilari olib tashlanadi.
+         */
+        get: operations["exportTransactionsXlsx"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/export/transactions/send": {
         parameters: {
             query?: never;
@@ -1100,12 +1128,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Amallar CSV faylini botda oʻzimga yuborish
-         * @description Telefondagi Telegram ichida fayl yuklab boʻlmaydi, shuning uchun xuddi shu CSV soʻrovchining
-         *     oʻziga bot orqali hujjat boʻlib yuboriladi. Oraliq qoidalari `exportTransactionsCsv` bilan
-         *     bir xil. Bot sozlanmagan boʻlsa `503 telegram_not_configured`. Bir foydalanuvchi daqiqasiga
-         *     koʻpi bilan 3 marta soʻray oladi (`429`). Oldingi soʻrov hali yuborilmagan boʻlsa, yangisi
-         *     navbatga qoʻshilmaydi va baribir `202` qaytadi.
+         * Amallar faylini (CSV yoki Excel) botda oʻzimga yuborish
+         * @description Telefondagi Telegram ichida fayl yuklab boʻlmaydi, shuning uchun xuddi shu fayl soʻrovchining
+         *     oʻziga bot orqali hujjat boʻlib yuboriladi: `format: csv` (standart) — `exportTransactionsCsv`,
+         *     `format: xlsx` — `exportTransactionsXlsx`. Oraliq qoidalari ular bilan bir xil. Bot sozlanmagan
+         *     boʻlsa `503 telegram_not_configured`. Bir foydalanuvchi daqiqasiga koʻpi bilan 3 marta soʻray
+         *     oladi (`429`). Shu turdagi oldingi soʻrov hali yuborilmagan boʻlsa, yangisi navbatga
+         *     qoʻshilmaydi va baribir `202` qaytadi.
          */
         post: operations["sendTransactionsCsv"];
         delete?: never;
@@ -4922,6 +4951,35 @@ export interface operations {
             422: components["responses"]["Error"];
         };
     };
+    exportTransactionsXlsx: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Excel fayl */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
     sendTransactionsCsv: {
         parameters: {
             query?: never;
@@ -4938,6 +4996,11 @@ export interface operations {
                     from: string;
                     /** Format: date-time */
                     to: string;
+                    /**
+                     * @default csv
+                     * @enum {string}
+                     */
+                    format?: "csv" | "xlsx";
                 };
             };
         };

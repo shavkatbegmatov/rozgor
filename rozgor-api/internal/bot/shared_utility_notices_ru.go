@@ -20,4 +20,9 @@ var ruSharedUtilityMessages = map[string]string{
 	msgSharedDecided:       "Этот платёж уже рассмотрен.",
 	msgSharedGone:          "Платёж не найден — его удалили или вы больше не в этом круге.",
 	msgSharedArchived:      "Круг в архиве — ничего не изменилось.",
+	msgSharedRemovedTitle:  "🗑 <b>Подтверждённый коммунальный платёж удалён</b>",
+	// payer label, service name, property name, period, amount
+	msgSharedRemovedLead: "Семья «%s» удалила свой платёж за «%s» (%s) за %s: <b>%s</b>.",
+	msgSharedRemovedHint: "Счёт за этот месяц снова считается неоплаченным. Если платёж нужен, поговорите с ними " +
+		"или оплатите сами.",
 }

@@ -61,6 +61,9 @@ func newFetcher(t *testing.T, srv *httptest.Server, path string, o Options) (*Fe
 	logs := &logBuf{}
 	o.Client = srv.Client()
 	o.Log = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if o.AllBurst == 0 { // tests of other limits: the process-wide bucket out of the way
+		o.AllBurst, o.AllPerMinute = 1000, 1000
+	}
 	f, err := New(srv.URL+path, o)
 	if err != nil {
 		t.Fatal(err)
@@ -287,7 +290,9 @@ func TestFetchConcurrency(t *testing.T) {
 		_, _ = io.WriteString(w, answer)
 	}))
 	defer srv.Close()
-	f, _ := newFetcher(t, srv, "/api/payment", Options{MaxConcurrent: 1, Burst: 10, PerMinute: 10})
+	// User 2 has a single token: being refused while the server is busy
+	// must not spend it.
+	f, _ := newFetcher(t, srv, "/api/payment", Options{MaxConcurrent: 1, Burst: 1, PerMinute: 1})
 	done := make(chan error, 1)
 	go func() {
 		_, err := f.Fetch(context.Background(), 1, receipt(t, plain))
@@ -299,9 +304,98 @@ func TestFetchConcurrency(t *testing.T) {
 	if !errors.As(err, &le) {
 		t.Fatalf("second request while one is in flight: %v", err)
 	}
+	if got := f.limit.tokensOf(2); got != 1 {
+		t.Fatalf("the busy refusal spent user 2's token: %v left", got)
+	}
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+	go func() { <-entered }() // the next request enters freely
+	if _, err := f.Fetch(context.Background(), 2, receipt(t, plain)); err != nil {
+		t.Fatalf("user 2 after the busy moment: %v", err)
+	}
+}
+
+// Many accounts together are held by the process-wide bucket; a refusal by
+// it gives the user's token back.
+func TestFetchProcessWideLimit(t *testing.T) {
+	var calls atomic.Int64
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = io.WriteString(w, answer)
+	}))
+	defer srv.Close()
+	now := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	f, _ := newFetcher(t, srv, "/api/payment", Options{Burst: 10, PerMinute: 10, AllBurst: 3, AllPerMinute: 60, Now: clock})
+	ctx := context.Background()
+	for user := int64(1); user <= 3; user++ {
+		if _, err := f.Fetch(ctx, user, receipt(t, plain)); err != nil {
+			t.Fatalf("user %d: %v", user, err)
+		}
+	}
+	_, err := f.Fetch(ctx, 4, receipt(t, plain))
+	var le *LimitError
+	if !errors.As(err, &le) || le.RetryAfter <= 0 || le.RetryAfter > time.Second {
+		t.Fatalf("a fourth account at once: %v", err)
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("%d requests reached the tax system", calls.Load())
+	}
+	if got := f.limit.tokensOf(4); got != 10 {
+		t.Fatalf("the process-wide refusal spent user 4's token: %v left", got)
+	}
+	mu.Lock()
+	now = now.Add(time.Second)
+	mu.Unlock()
+	if _, err := f.Fetch(ctx, 4, receipt(t, plain)); err != nil {
+		t.Fatalf("a second later: %v", err)
+	}
+	// The defaults: one a second on average, five at once.
+	d, err := New("https://new-ofd.soliq.uz/api/payment", Options{})
+	if err != nil || d.all.rate != float64(DefaultAllPerMinute)/60 || d.all.burst != DefaultAllBurst || DefaultAllPerMinute > 120 || DefaultAllBurst > 10 {
+		t.Fatalf("process-wide defaults: %+v %v", d.all, err)
+	}
+}
+
+// The redirect rule itself: only the configured host, only https, at most
+// maxRedirects hops (dropping any of the three checks fails here).
+func TestSameHostRedirect(t *testing.T) {
+	req := func(raw string) *http.Request {
+		r, err := http.NewRequest(http.MethodPost, raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	first := req("https://new-ofd.soliq.uz/api/payment")
+	for _, c := range []struct {
+		name string
+		next string
+		hops int
+		ok   bool
+	}{
+		{"same host, https", "https://new-ofd.soliq.uz/api/v2/payment", 1, true},
+		{"same host, other case", "https://NEW-OFD.soliq.uz/api/payment", 2, true},
+		{"same host over http", "http://new-ofd.soliq.uz/api/payment", 1, false},
+		{"another host", "https://evil.example/api/payment", 1, false},
+		{"a look-alike host", "https://new-ofd.soliq.uz.evil.example/api/payment", 1, false},
+		{"another port", "https://new-ofd.soliq.uz:8443/api/payment", 1, false},
+		{"one hop too many", "https://new-ofd.soliq.uz/api/payment", maxRedirects + 1, false},
+	} {
+		via := make([]*http.Request, c.hops)
+		for i := range via {
+			via[i] = first
+		}
+		err := sameHostRedirect(req(c.next), via)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if err != nil && !errors.Is(err, errRedirect) {
+			t.Errorf("%s: not errRedirect: %v", c.name, err)
+		}
 	}
 }
 

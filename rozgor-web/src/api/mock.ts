@@ -52,6 +52,7 @@ import { createCirclesMock } from './mockCircles';
 import { createPlanningMock } from './mockPlanning';
 import { createUtilitiesMock, periodOf } from './mockUtilities';
 import type { components } from './schema';
+import { receiptLinesFit } from '../lib/receipt';
 import { BANK_SAMPLES, bankClientId, parseBankText, parseReceiptLink, receiptContentOf, receiptItemsOf, receiptSample, receiptUrlOf } from './mockSmart';
 
 type S = components['schemas'];
@@ -1306,6 +1307,7 @@ export function createMockFetch(options: MockOptions = {}) {
         if (body.receiptRef === undefined) return invalid('receiptItems', 'not_allowed');
         items = receiptItemsOf(body.receiptItems);
         if (!items) return invalid('receiptItems');
+        if (!isInt(body.amountMinor) || !receiptLinesFit(body.amountMinor, items)) return invalid('receiptItems', 'lines_total');
       }
       if (body.rememberPhrase !== undefined) {
         if ((body.type !== 'expense' && body.type !== 'income') || !isStr(body.rememberPhrase) || !body.rememberPhrase.trim() || body.rememberPhrase.length > 60) return invalid('rememberPhrase');
@@ -1335,7 +1337,7 @@ export function createMockFetch(options: MockOptions = {}) {
         insertTx(hid, { ...fee, occurredAt: tx.occurredAt, currency: tx.currency, toCurrency: null, categoryId: feeCategory.id, memberId: tx.memberId, note: '', source: 'app', createdBy: h.myMemberId, relatedId: tx.id });
       }
       if (clientId !== null) l.clientIds.set(clientId, tx.id);
-      return json(201, tx);
+      return json(201, tx.receiptRef ? { ...tx, hasReceiptItems: l.receiptItems.has(tx.id) } : tx);
     }
     if ((m = /^\/transactions\/(\d+)\/receipt-items$/.exec(rest)) && method === 'GET') {
       const tx = l.txs.find((x) => x.id === Number(m![1]));
@@ -1355,7 +1357,7 @@ export function createMockFetch(options: MockOptions = {}) {
     if ((m = /^\/transactions\/(\d+)$/.exec(rest))) {
       const tx = l.txs.find((x) => x.id === Number(m![1]));
       if (!tx || !visible(tx)) return notFound();
-      if (method === 'GET') return json(200, shown(tx));
+      if (method === 'GET') return json(200, tx.receiptRef ? { ...shown(tx), hasReceiptItems: l.receiptItems.has(tx.id) } : shown(tx));
       const denied = child
         ? tx.createdBy === h.myMemberId && (tx.type === 'expense' || tx.type === 'income' || tx.type === 'transfer')
           ? null

@@ -8,7 +8,10 @@
 //   - the request carries only the receipt's own parts (terminal, number,
 //     time, fiscal sign), never anything about the user or the household;
 //   - one request is bounded by DefaultTimeout and DefaultMaxBody, each user
-//     by a token bucket, and the whole process by MaxConcurrent requests;
+//     by a token bucket, and the whole process by MaxConcurrent requests in
+//     flight and a token bucket of its own (so many accounts together cannot
+//     drive the tax system from the server's address); a request refused by
+//     a process-wide limit spends none of the user's tokens;
 //   - nothing of the answer, the receipt or the URL's query is logged or
 //     stored: only the parsed fields reach the caller (smartentry), and a
 //     failure is logged as a category ("status 403", "timeout").
@@ -42,6 +45,8 @@ const (
 	DefaultPerMinute     = 1         // after the burst, one receipt a minute per user
 	DefaultBurst         = 10        // a day's receipts entered in one sitting
 	DefaultMaxConcurrent = 4         // requests in flight for the whole process (memory)
+	DefaultAllPerMinute  = 60        // the whole process: one request a second on average…
+	DefaultAllBurst      = 5         // …with at most five at once
 	maxRedirects         = 2
 	maxUsers             = 10000 // users tracked by the limiter (a few hundred KB at most)
 )
@@ -70,6 +75,8 @@ type Options struct {
 	PerMinute     int              // 0: DefaultPerMinute
 	Burst         int              // 0: DefaultBurst
 	MaxConcurrent int              // 0: DefaultMaxConcurrent
+	AllPerMinute  int              // 0: DefaultAllPerMinute (process-wide)
+	AllBurst      int              // 0: DefaultAllBurst (process-wide)
 	Now           func() time.Time // nil: time.Now
 	Log           *slog.Logger     // nil: slog.Default()
 }
@@ -79,7 +86,8 @@ type Fetcher struct {
 	endpoint *url.URL
 	client   *http.Client
 	maxBody  int64
-	limit    *limiter
+	limit    *limiter // per user
+	all      *limiter // the whole process (one key)
 	inFlight chan struct{}
 	log      *slog.Logger
 }
@@ -128,7 +136,15 @@ func New(rawURL string, o Options) (*Fetcher, error) {
 	if conc <= 0 {
 		conc = DefaultMaxConcurrent
 	}
+	allPerMinute, allBurst := o.AllPerMinute, o.AllBurst
+	if allPerMinute <= 0 {
+		allPerMinute = DefaultAllPerMinute
+	}
+	if allBurst <= 0 {
+		allBurst = DefaultAllBurst
+	}
 	f.limit = newLimiter(perMinute, burst, maxUsers, o.Now)
+	f.all = newLimiter(allPerMinute, allBurst, 1, o.Now)
 	f.inFlight = make(chan struct{}, conc)
 	if f.log == nil {
 		f.log = slog.Default()
@@ -172,14 +188,20 @@ func (f *Fetcher) Fetch(ctx context.Context, userID int64, r smartentry.Receipt)
 	if f == nil {
 		return smartentry.ReceiptPage{}, ErrDisabled
 	}
-	if ok, wait := f.limit.allow(userID); !ok {
-		return smartentry.ReceiptPage{}, &LimitError{RetryAfter: wait}
-	}
+	// The process-wide slot first: a request refused for being busy costs
+	// the user nothing.
 	select {
 	case f.inFlight <- struct{}{}:
 		defer func() { <-f.inFlight }()
 	default:
 		return smartentry.ReceiptPage{}, &LimitError{RetryAfter: 5 * time.Second}
+	}
+	if ok, wait := f.limit.allow(userID); !ok {
+		return smartentry.ReceiptPage{}, &LimitError{RetryAfter: wait}
+	}
+	if ok, wait := f.all.allow(0); !ok {
+		f.limit.refund(userID) // refused for everybody's requests, not this user's
+		return smartentry.ReceiptPage{}, &LimitError{RetryAfter: wait}
 	}
 	body, err := f.post(ctx, r)
 	if err != nil {
@@ -268,6 +290,8 @@ func reasonOf(err error) string {
 		return "another receipt"
 	case errors.Is(err, smartentry.ErrPageRefund):
 		return "refund"
+	case errors.Is(err, smartentry.ErrPageNotSale):
+		return "not a sale"
 	}
 	return "unreadable"
 }

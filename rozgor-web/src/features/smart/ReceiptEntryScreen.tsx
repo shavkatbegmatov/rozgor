@@ -11,7 +11,7 @@ import { formatDay } from '../../lib/dateLabels';
 import { dayKey, timeOfDay } from '../../lib/dates';
 import { errorKey } from '../../lib/errorMessage';
 import { formatMoney } from '../../lib/money';
-import { looksLikeReceiptLink, safeReceiptUrl } from '../../lib/receipt';
+import { looksLikeReceiptLink, receiptLinesFit, safeReceiptUrl } from '../../lib/receipt';
 import { useShell } from '../../shell/ShellContext';
 import { Button } from '../../ui/Button';
 import { buttonClass } from '../../ui/buttonClass';
@@ -174,7 +174,11 @@ function Duplicate({ draft, onAnother }: { draft: ReceiptDraft; onAnother: () =>
   );
 }
 
-type FetchState = { kind: 'idle' } | { kind: 'loading' } | { kind: 'done'; content: ReceiptContent } | { kind: 'problem'; key: MessageKey };
+type FetchState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'done'; content: ReceiptContent; prefill: { amount: string; note: string } }
+  | { kind: 'problem'; key: MessageKey };
 
 function DraftForm({ draft }: { draft: ReceiptDraft }) {
   const { t } = useT();
@@ -199,7 +203,8 @@ function DraftForm({ draft }: { draft: ReceiptDraft }) {
     fetchReceipt(draft.receiptRef).then(
       (c) => {
         haptic('success');
-        setFetched({ kind: 'done', content: c });
+        // One prefill object per fetch: the open form merges it in (its total, the shop as an empty note).
+        setFetched({ kind: 'done', content: c, prefill: { amount: minorToInput(c.totalMinor, c.currency), note: c.merchant ?? '' } });
       },
       (error: unknown) => {
         haptic('error');
@@ -223,7 +228,7 @@ function DraftForm({ draft }: { draft: ReceiptDraft }) {
           <ReceiptLines items={content.items} currency={content.currency} />
           {content.items.length > 0 ? (
             <p className="px-1 text-[13px] text-ink-muted">
-              {content.itemsTotalMinor !== content.totalMinor
+              {!receiptLinesFit(content.totalMinor, content.items)
                 ? t('smart.receipt.itemsMismatch', { items: formatMoney(content.itemsTotalMinor, content.currency), total: formatMoney(content.totalMinor, content.currency) })
                 : t('smart.receipt.itemsSaved')}
             </p>
@@ -246,35 +251,28 @@ function DraftForm({ draft }: { draft: ReceiptDraft }) {
       {url ? <ExternalLink href={url}>{t('smart.receipt.open')}</ExternalLink> : null}
     </>
   );
+  // Sent with the expense only while they explain its amount (checked again when saving).
   const receiptItems = content && content.items.length > 0 ? receiptItemInputs(content) : undefined;
-  // The form starts again from the fetched receipt (its total and shop): keyed by what it starts from.
-  const formKey = content ? 'fetched' : 'typed';
+  const prefill = fetched.kind === 'done' ? fetched.prefill : undefined;
   if (isChild) {
     return (
       <ChildEntryLoader
-        key={formKey}
         type="expense"
-        initial={content ? { amount: minorToInput(content.totalMinor, content.currency), note: content.merchant ?? '' } : undefined}
-        draft={{ receiptRef: draft.receiptRef, receiptItems, occurredAt: draft.occurredAt, lockType: true, notices, currency: draft.currency }}
+        draft={{ receiptRef: draft.receiptRef, receiptItems, prefill, occurredAt: draft.occurredAt, lockType: true, notices, currency: draft.currency }}
       />
     );
   }
-  const initial = receiptToForm(
-    draft,
-    {
-      timezone,
-      myMemberId: household.myMemberId,
-      accountId: defaultAccountId(household.id, 'expense', candidates, household.myMemberId),
-    },
-    content,
-  );
+  const initial = receiptToForm(draft, {
+    timezone,
+    myMemberId: household.myMemberId,
+    accountId: defaultAccountId(household.id, 'expense', candidates, household.myMemberId),
+  });
   return (
     <TransactionForm
-      key={formKey}
       original={null}
       initial={initial}
       lookups={lookups}
-      smart={{ receiptRef: draft.receiptRef, receiptItems, occurredAt: draft.occurredAt, currency: draft.currency, lockType: true, notices }}
+      smart={{ receiptRef: draft.receiptRef, receiptItems, prefill, occurredAt: draft.occurredAt, currency: draft.currency, lockType: true, notices }}
     />
   );
 }

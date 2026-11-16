@@ -69,6 +69,15 @@ func (l *limiter) allow(user int64) (bool, time.Duration) {
 	return true, 0
 }
 
+// refund gives back the token allow took for user (capped at the burst).
+func (l *limiter) refund(user int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if b, ok := l.buckets[user]; ok {
+		b.tokens = math.Min(l.burst, b.tokens+1)
+	}
+}
+
 func (l *limiter) sweepLocked(now time.Time) {
 	l.lastSweep = now
 	cutoff := now.Add(-l.idle)

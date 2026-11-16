@@ -589,7 +589,10 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		if err != nil {
 			return receiptFetchFailed(locale, err)
 		}
-		d.fetched, d.amount, d.items = true, content.TotalMinor, content.Inputs()
+		d.fetched, d.amount = true, content.TotalMinor
+		if smartentry.LinesFit(content.TotalMinor, content.ItemsTotalMinor) {
+			d.items = content.Inputs() // lines that do not explain the total are not kept
+		}
 		if content.Merchant != nil {
 			d.shop = *content.Merchant
 		}
@@ -629,7 +632,8 @@ func receiptFetchFailed(locale string, err error) (callbackResult, error) {
 	case errors.Is(err, access.ErrNotFound), errors.Is(err, access.ErrForbidden), errors.As(err, &ve):
 		return callbackResult{Toast: T(locale, msgStaleButton)}, nil
 	case errors.Is(err, receiptfetch.ErrDisabled), errors.Is(err, receiptfetch.ErrUnavailable),
-		errors.Is(err, smartentry.ErrPageUnreadable), errors.Is(err, smartentry.ErrPageMismatch), errors.Is(err, smartentry.ErrPageRefund):
+		errors.Is(err, smartentry.ErrPageUnreadable), errors.Is(err, smartentry.ErrPageMismatch), errors.Is(err, smartentry.ErrPageRefund),
+		errors.Is(err, smartentry.ErrPageNotSale):
 		return callbackResult{Toast: T(locale, msgReceiptFetchFailed)}, nil
 	}
 	return callbackResult{Toast: T(locale, msgInternalError)}, err

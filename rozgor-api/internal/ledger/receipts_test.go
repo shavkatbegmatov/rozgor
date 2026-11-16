@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -302,6 +303,7 @@ func TestFetchReceipt(t *testing.T) {
 		Items: []smartentry.ReceiptLine{
 			{Name: "Ichimlik", Quantity: 1000, TotalMinor: 599_000, Unit: "dona", ProductCode: "02202002001010003"},
 			{Name: "Pishloq", Quantity: 290, TotalMinor: 2_348_709, DiscountMinor: 1},
+			{Name: "Tagliklar", Quantity: 1000, TotalMinor: 18_658_991, DiscountMinor: 3_280_009},
 		}}}
 	f.svc.Receipts = src
 	d, err = f.svc.DraftReceipt(ctx, f.user, f.hh, "https://ofd.soliq.uz/check?t=ZZ000000000001&r=123&c=20261114121540&s=100200300400")
@@ -313,13 +315,13 @@ func TestFetchReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.ReceiptRef != itemsRef || c.TotalMinor != 21_606_700 || c.Currency != "UZS" || !c.OccurredAt.Equal(at) || *c.Merchant != "SINOV SAVDO" ||
-		*c.VATMinor != 64_179 || c.ItemsTotalMinor != 2_947_709 || len(c.Items) != 2 || c.Items[1].Position != 2 || c.Items[1].UnitPriceMinor != 8_098_997 {
+		*c.VATMinor != 64_179 || c.ItemsTotalMinor != 21_606_700 || len(c.Items) != 3 || c.Items[1].Position != 2 || c.Items[1].UnitPriceMinor != 8_098_997 {
 		t.Fatalf("content %+v", c)
 	}
 	// What the draft brings back saves as the transaction's lines.
 	tr := f.create(ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: c.TotalMinor, AccountID: f.cash, CategoryID: f.cats["food"],
 		ReceiptRef: c.ReceiptRef, ReceiptItems: c.Inputs()})
-	if l, err := f.svc.ListReceiptItems(ctx, f.user, f.hh, tr.ID); err != nil || len(l.Items) != 2 || l.Items[0].ProductCode == nil || *l.Items[0].ProductCode != "02202002001010003" {
+	if l, err := f.svc.ListReceiptItems(ctx, f.user, f.hh, tr.ID); err != nil || len(l.Items) != 3 || l.Items[0].ProductCode == nil || *l.Items[0].ProductCode != "02202002001010003" {
 		t.Fatalf("saved: %+v %v", l, err)
 	}
 
@@ -361,5 +363,117 @@ func TestFetchReceipt(t *testing.T) {
 	}
 	if src.calls.Load() != calls {
 		t.Fatalf("refused callers reached the source: %d calls", src.calls.Load()-calls)
+	}
+}
+
+// The lines must explain the amount (within 1%, at least one soʻm) and stay
+// within the text limit; checked at creation only.
+func TestReceiptItemsTotalsAndText(t *testing.T) {
+	f := newFixture(t, "UZS")
+	ctx := context.Background()
+	reason := func(in ledger.NewTransaction) string {
+		t.Helper()
+		_, _, err := f.svc.CreateTransaction(ctx, f.user, f.hh, in)
+		if err == nil {
+			return ""
+		}
+		var ve *access.ValidationError
+		if !errors.As(err, &ve) {
+			t.Fatalf("want a validation error, got %v", err)
+		}
+		return ve.Fields["receiptItems"]
+	}
+	in := ledger.NewTransaction{Type: ledger.TypeExpense, AccountID: f.cash, CategoryID: f.cats["food"], ReceiptItems: sampleLines()}
+	// sampleLines add up to 21 807 700; 1% of the amount is the tolerance.
+	for i, c := range []struct {
+		amount int64
+		want   string
+	}{
+		{21_807_700 + 300_000, ledger.ReasonLinesTotal}, {21_807_700 - 300_000, ledger.ReasonLinesTotal}, {500, ledger.ReasonLinesTotal},
+		{21_807_700 + 200_000, ""}, {21_807_700 - 200_000, ""},
+	} {
+		in.AmountMinor, in.ReceiptRef = c.amount, "ZZ000000000001:"+strconv.Itoa(200+i)+":20261114121540:100200300400"
+		if got := reason(in); got != c.want {
+			t.Errorf("amount %d: %q, want %q", c.amount, got, c.want)
+		}
+	}
+	// 400 lines of 200 Cyrillic letters: about 160 KB of text.
+	wordy := make([]ledger.ReceiptItemInput, 400)
+	for i := range wordy {
+		wordy[i] = ledger.ReceiptItemInput{Name: strings.Repeat("ш", smartentry.MaxItemNameRunes), Quantity: q(1000), TotalMinor: i64(100)}
+	}
+	in.ReceiptItems, in.AmountMinor, in.ReceiptRef = wordy, 40_000, "ZZ000000000001:300:20261114121540:100200300400"
+	if got := reason(in); got != "too_long" {
+		t.Fatalf("too much text: %q", got)
+	}
+	if n := scalar(t, f.st, "SELECT count(*) FROM receipt_items WHERE household_id = $1", f.hh); n != 6 {
+		t.Fatalf("%d lines stored, want the two accepted receipts' 6", n)
+	}
+}
+
+// Lines are in the receipt's currency (UZS): never on an account in another
+// one, and their transaction cannot be moved to one; what is listed is the
+// stored currency.
+func TestReceiptItemsCurrency(t *testing.T) {
+	f := newFixture(t, "UZS")
+	ctx := context.Background()
+	usd := f.account("Dollar", "cash", "USD", 0)
+	card := f.account("Karta", "card", "UZS", 0)
+	_, _, err := f.svc.CreateTransaction(ctx, f.user, f.hh, ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: 21_807_700,
+		AccountID: usd.ID, CategoryID: f.cats["food"], ReceiptRef: itemsRef, ReceiptItems: sampleLines()})
+	var ve *access.ValidationError
+	if !errors.As(err, &ve) || ve.Fields["receiptItems"] != ledger.ReasonReceiptCurrency {
+		t.Fatalf("lines on a USD account: %v", err)
+	}
+	tr := f.receiptExpense(itemsRef, sampleLines())
+	_, err = f.svc.UpdateTransaction(ctx, f.user, f.hh, tr.ID, ledger.TransactionPatch{AccountID: &usd.ID, AmountMinor: i64(1_000)})
+	if !errors.As(err, &ve) || ve.Fields["accountId"] != ledger.ReasonReceiptCurrency {
+		t.Fatalf("moving a receipt with lines to USD: %v", err)
+	}
+	// Another account in the same currency is fine.
+	if moved := f.update(tr.ID, ledger.TransactionPatch{AccountID: &card.ID}); moved.Currency != "UZS" {
+		t.Fatalf("moved: %+v", moved)
+	}
+	// A receipt without lines may still move (nothing to reinterpret).
+	bare := f.create(ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: 100, AccountID: f.cash, CategoryID: f.cats["food"],
+		ReceiptRef: "ZZ000000000001:400:20261114121540:100200300400"})
+	if moved := f.update(bare.ID, ledger.TransactionPatch{AccountID: &usd.ID, AmountMinor: i64(1)}); moved.Currency != "USD" {
+		t.Fatalf("bare receipt: %+v", moved)
+	}
+	// The list reports the lines' own currency, not the transaction's.
+	if _, err := f.st.Pool.Exec(ctx, "UPDATE receipt_items SET currency = 'EUR' WHERE transaction_id = $1", tr.ID); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := f.svc.ListReceiptItems(ctx, f.user, f.hh, tr.ID); err != nil || l.Currency != "EUR" {
+		t.Fatalf("currency: %+v %v", l, err)
+	}
+	if l, err := f.svc.ListReceiptItems(ctx, f.user, f.hh, bare.ID); err != nil || l.Currency != "USD" || len(l.Items) != 0 {
+		t.Fatalf("no lines: the transaction's currency: %+v %v", l, err)
+	}
+}
+
+// hasReceiptItems tells the client whether listReceiptItems is worth calling.
+func TestHasReceiptItems(t *testing.T) {
+	f := newFixture(t, "UZS")
+	ctx := context.Background()
+	with := f.receiptExpense(itemsRef, sampleLines())
+	if with.HasReceiptItems == nil || !*with.HasReceiptItems {
+		t.Fatalf("create: %v", with.HasReceiptItems)
+	}
+	bare := f.create(ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: 100, AccountID: f.cash, CategoryID: f.cats["food"],
+		ReceiptRef: "ZZ000000000001:401:20261114121540:100200300400"})
+	plain := f.create(ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: 100, AccountID: f.cash, CategoryID: f.cats["food"]})
+	for id, want := range map[int64]*bool{with.ID: ptr(true), bare.ID: ptr(false), plain.ID: nil} {
+		got, err := f.svc.GetTransaction(ctx, f.user, f.hh, id)
+		if err != nil || (got.HasReceiptItems == nil) != (want == nil) || (want != nil && *got.HasReceiptItems != *want) {
+			t.Fatalf("get %d: %v %v", id, got.HasReceiptItems, err)
+		}
+	}
+	if u := f.update(with.ID, ledger.TransactionPatch{Note: str("x")}); u.HasReceiptItems == nil || !*u.HasReceiptItems {
+		t.Fatalf("update: %v", u.HasReceiptItems)
+	}
+	raw, _ := json.Marshal(plain)
+	if strings.Contains(string(raw), "hasReceiptItems") {
+		t.Fatalf("a plain transaction carries the flag: %s", raw)
 	}
 }

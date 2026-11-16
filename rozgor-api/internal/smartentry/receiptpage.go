@@ -41,7 +41,31 @@ const (
 	MaxReceiptItems  = 500 // lines of one receipt (draft and stored)
 	MaxItemNameRunes = 200
 	MaxItemUnitRunes = 80
+	// MaxReceiptTextBytes bounds the text of one receipt's lines together
+	// (names, units, codes; LinesTextBytes): about 500 ordinary lines.
+	MaxReceiptTextBytes = 64 << 10
 )
+
+// LinesTextBytes is the text of the lines that counts against MaxReceiptTextBytes.
+func LinesTextBytes(lines []ReceiptLine) int {
+	n := 0
+	for _, l := range lines {
+		n += len(l.Name) + len(l.Unit) + len(l.ProductCode) + len(l.Barcode)
+	}
+	return n
+}
+
+// LinesFit reports whether lines adding up to linesTotalMinor describe an
+// amount of amountMinor: they may differ by at most 1% of the amount, and
+// at least by one soʻm (100 minor units) for rounding — so lines are never
+// stored with an amount they do not explain.
+func LinesFit(amountMinor, linesTotalMinor int64) bool {
+	diff := amountMinor - linesTotalMinor
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff <= max(amountMinor/100, 100)
+}
 
 // Errors of ParseReceiptPayment. None of them carries the answer's text.
 var (
@@ -51,8 +75,13 @@ var (
 	// ErrPageMismatch: the answer is about another receipt (terminal or
 	// number differ from the request).
 	ErrPageMismatch = errors.New("smartentry: receipt answer is another receipt's")
-	// ErrPageRefund: a refund ("Qaytarish") receipt — not an expense.
+	// ErrPageRefund: a refund ("Qaytarish") receipt — not an expense
+	// (isRefund set, or a refund payment id present).
 	ErrPageRefund = errors.New("smartentry: refund receipt")
+	// ErrPageNotSale: an advance ("Avans cheki", receiptType 1), credit
+	// ("Kredit cheki", 2) or unknown kind of receipt — only plain sales
+	// (receiptType 0 or absent) are drafted.
+	ErrPageNotSale = errors.New("smartentry: not a sale receipt")
 )
 
 // ReceiptPage is what a receipt's answer gives a draft.
@@ -120,10 +149,48 @@ type paymentData struct {
 	CardTotal   json.RawMessage `json:"cardTotal"`
 	VATTotal    json.RawMessage `json:"vatTotal"`
 	IsRefund    json.RawMessage `json:"isRefund"`
+	ReceiptType json.RawMessage `json:"receiptType"`
+	RefundID    json.RawMessage `json:"refundPaymentId"`
 	Details     []paymentLine   `json:"paymentDetails"`
 	ExtraInfo   *struct {
 		CompanyName json.RawMessage `json:"companyName"`
+		RefundID    json.RawMessage `json:"refundPaymentId"`
 	} `json:"extraInfo"`
+}
+
+// refund reports whether the answer says the receipt is a refund: isRefund
+// true / non-zero (any other value than false, 0, "0" or absent), or a
+// refund payment id that is not empty and not all zeros.
+func (d *paymentData) refund() bool {
+	switch s := strings.TrimSpace(string(d.IsRefund)); s {
+	case "", "null", "false", "0", `"0"`, `"false"`, `""`:
+	default:
+		if v, ok := rawInt(d.IsRefund); !ok || v != 0 {
+			return true
+		}
+	}
+	ids := []json.RawMessage{d.RefundID}
+	if d.ExtraInfo != nil {
+		ids = append(ids, d.ExtraInfo.RefundID)
+	}
+	for _, raw := range ids {
+		if present(raw) && strings.Trim(rawText(raw), "0") != "" {
+			return true
+		}
+		if s := strings.TrimSpace(string(raw)); present(raw) && rawText(raw) == "" && s != `""` {
+			return true // a value that is neither text nor a number (true, an object)
+		}
+	}
+	return false
+}
+
+// sale reports whether receiptType is a plain sale: absent, null or 0.
+func (d *paymentData) sale() bool {
+	if !present(d.ReceiptType) {
+		return true
+	}
+	v, ok := rawInt(d.ReceiptType)
+	return ok && v == 0
 }
 
 type paymentLine struct {
@@ -158,8 +225,11 @@ func ParseReceiptPayment(body []byte, r Receipt) (ReceiptPage, error) {
 	if n := rawText(d.PaymentNo); n != "" && strings.TrimLeft(n, "0") != strings.TrimLeft(r.Number, "0") {
 		return ReceiptPage{}, ErrPageMismatch
 	}
-	if v, ok := rawInt(d.IsRefund); ok && v == 1 {
+	if d.refund() {
 		return ReceiptPage{}, ErrPageRefund
+	}
+	if !d.sale() {
+		return ReceiptPage{}, ErrPageNotSale
 	}
 	cash, ok1 := optMinor(d.CashTotal)
 	card, ok2 := optMinor(d.CardTotal)
@@ -187,6 +257,9 @@ func ParseReceiptPayment(body []byte, r Receipt) (ReceiptPage, error) {
 		}
 		out.Items = append(out.Items, l)
 	}
+	if LinesTextBytes(out.Items) > MaxReceiptTextBytes {
+		return ReceiptPage{}, ErrPageUnreadable
+	}
 	return out, nil
 }
 
@@ -208,11 +281,11 @@ func paymentItem(pl paymentLine) (ReceiptLine, bool) {
 	}
 	discount, ok1 := optMinor(pl.Discount)
 	other, ok2 := optMinor(pl.Other)
-	if !ok1 || !ok2 {
+	if !ok1 || !ok2 || discount < 0 || other < 0 {
 		return ReceiptLine{}, false
 	}
 	off := discount + other
-	if off < 0 || off > price {
+	if off > price {
 		return ReceiptLine{}, false
 	}
 	l := ReceiptLine{
@@ -243,8 +316,9 @@ func ValidProductCode(s string) bool { return allASCII(s, 1, 20, isDigitByte) }
 // ValidBarcode reports whether s is a barcode: 1–40 letters and digits.
 func ValidBarcode(s string) bool { return allASCII(s, 1, 40, isAlnumByte) }
 
-// CleanText trims s, turns every run of whitespace and control characters
-// into one space and cuts it to max runes; invalid UTF-8 gives "".
+// CleanText trims s, drops Unicode format characters (category Cf), turns
+// every run of whitespace and control characters into one space and cuts it
+// to max runes; invalid UTF-8 gives "".
 func CleanText(s string, max int) string {
 	if !utf8.ValidString(s) {
 		return ""
@@ -252,7 +326,13 @@ func CleanText(s string, max int) string {
 	var b strings.Builder
 	space := false
 	for _, r := range s {
-		if unicode.IsSpace(r) || unicode.IsControl(r) || r == 0x200b || r == 0xfeff { // zero-width space, byte order mark
+		if unicode.Is(unicode.Cf, r) {
+			// Format characters are dropped: zero-width spaces and joiners,
+			// the byte order mark, bidi controls (U+202E would reverse the
+			// text shown around a name), the soft hyphen.
+			continue
+		}
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
 			space = b.Len() > 0
 			continue
 		}

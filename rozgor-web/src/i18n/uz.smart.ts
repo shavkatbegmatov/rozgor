@@ -46,8 +46,8 @@ export const uzSmart = {
   'smart.receipt.fetchFailed': 'Chek maʼlumotini soliq tizimidan olib boʻlmadi. Summani chekdan qarab oʻzingiz kiriting.',
   'smart.receipt.fetchBusy': 'Soʻrovlar juda koʻp. Birozdan keyin urinib koʻring yoki summani oʻzingiz kiriting.',
   'smart.receipt.items': 'Chekdagi mahsulotlar ({count})',
-  'smart.receipt.itemsSaved': 'Mahsulotlar amal bilan birga saqlanadi.',
-  'smart.receipt.itemsMismatch': 'Mahsulotlar yigʻindisi ({items}) chekdagi jami summadan ({total}) farq qiladi.',
+  'smart.receipt.itemsSaved': 'Mahsulotlar amal bilan birga saqlanadi (summa chekdagidan 1% dan koʻp oʻzgartirilmasa).',
+  'smart.receipt.itemsMismatch': 'Mahsulotlar yigʻindisi ({items}) chekdagi jami summadan ({total}) farq qiladi — ular saqlanmaydi, faqat summa yoziladi.',
   'smart.receipt.itemPrice': '{quantity} × {price}',
   'smart.receipt.itemDiscount': 'chegirma {amount}',
 

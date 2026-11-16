@@ -107,6 +107,25 @@ func TestBotReceiptFetch(t *testing.T) {
 	if n := dbScalar(t, s.st, "SELECT count(*) FROM entry_aliases WHERE household_id = $1 AND phrase ILIKE '%sinov%'", s.hh); n != 0 {
 		t.Fatalf("%d phrases learned", n)
 	}
+
+	// Lines that do not explain the receipt's total are not kept: the total is.
+	src.page.Items[1].TotalMinor = 1_000_000
+	d = s.say(s.tg, strings.Replace(link, "r=123", "r=125", 1), false)
+	r = s.press(s.tg, d.data(cbDraftFetch + ":")[0])
+	mustContain(t, r.text, "➖ Chiqim: <b>216 067 soʻm</b>")
+	if strings.Contains(r.text, "🛒") {
+		t.Fatalf("lines offered although they do not add up: %q", r.text)
+	}
+	for _, b := range r.data("sb:") {
+		if strings.HasSuffix(b, ":"+id64(s.cash)) {
+			r = s.press(s.tg, b)
+		}
+	}
+	r = s.press(s.tg, r.data("ss:")[0])
+	mustContain(t, r.text, "✅ Xarajat yozildi")
+	if n := dbScalar(t, s.st, "SELECT count(*) FROM receipt_items WHERE transaction_id = $1", s.lastTx()); n != 0 {
+		t.Fatalf("%d lines stored for a receipt whose lines do not add up", n)
+	}
 	// Nothing of the receipt reached the log.
 	for _, secret := range []string{"ZZ000000000001", "100200300400", "SINOV"} {
 		if strings.Contains(s.logText(), secret) {

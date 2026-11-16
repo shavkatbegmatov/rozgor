@@ -950,10 +950,14 @@ paths:
           toʻlganda eng uzoq vaqt ishlatilmagani oʻrnini yangisi egallaydi.
         - `receiptItems` (faqat `receiptRef` bilan): chek qatorlari (`fetchReceipt` bergani,
           foydalanuvchi koʻrgani) amal bilan bitta tranzaksiyada yoziladi; koʻpi bilan 500 ta.
-          Qatorlar pul emas: balansga taʼsir qilmaydi va ularning yigʻindisi `amountMinor`ga teng
-          boʻlishi shart emas. `unitPriceMinor`ni server oʻzi hisoblaydi (qator summasi ÷ miqdor,
-          yarimdan yuqoriga yaxlitlab). Xato qatorda — `422` (`receiptItems.<n>.<maydon>`).
-          `clientId` takrorida qatorlar qayta yozilmaydi.
+          Qatorlar pul emas: balansga taʼsir qilmaydi. Lekin ular summani tushuntirishi kerak:
+          qatorlar `totalMinor` yigʻindisi `amountMinor`dan koʻpi bilan 1% (kamida 1 soʻm = 100
+          minor birlik) farq qiladi, aks holda `422` (`receiptItems: lines_total`); bu faqat
+          yaratishda tekshiriladi. Qatorlar matni (nom, birlik, kodlar) birgalikda ≤ 64 KB
+          (`receiptItems: too_long`). Qatorlar chek valyutasida (UZS): hisob boshqa valyutada
+          boʻlsa — `422` (`receiptItems: receipt_currency`). `unitPriceMinor`ni server oʻzi
+          hisoblaydi (qator summasi ÷ miqdor, yarimdan yuqoriga yaxlitlab). Xato qatorda — `422`
+          (`receiptItems.<n>.<maydon>`). `clientId` takrorida qatorlar qayta yozilmaydi.
         - Bola (`child`) uchun cheklovlar — sarlavhadagi "Bolalar rejimi" boʻlimida.
       requestBody:
         required: true
@@ -1009,8 +1013,10 @@ paths:
         (oʻtkazmada kerak boʻlsa `toAmountMinor`) ham berilishi shart, aks holda
         `422 currency_mismatch`. Oʻtkazmaning manba hisobi oʻzgarsa, komissiyasi ham shu hisobga
         koʻchadi; yangi hisob boshqa valyutada boʻlsa — `422 validation_failed`
-        (`accountId: fee_currency`): avval komissiya oʻchiriladi. Eski va yangi holat audit
-        jurnaliga yoziladi.
+        (`accountId: fee_currency`): avval komissiya oʻchiriladi. Chek qatorlari yozilgan amalni
+        boshqa valyutadagi hisobga koʻchirib boʻlmaydi — `422 validation_failed`
+        (`accountId: receipt_currency`); qatorlar tahrirda oʻzgarmaydi va oʻzi oʻchirilmaydi.
+        Eski va yangi holat audit jurnaliga yoziladi.
       requestBody:
         required: true
         content:
@@ -2860,25 +2866,32 @@ paths:
         `receiptRef`, `receiptItems`) bilan yozadi. Chek allaqachon yozilganini bu soʻrov
         tekshirmaydi (`parseReceipt` aytadi).
         - `totalMinor` — chekdagi "Jami toʻlov" (naqd + karta). `itemsTotalMinor` — qatorlar
-          summalari yigʻindisi; farq qilsa mijoz buni koʻrsatadi (chekda hisobga olinmagan
-          chegirma va hokazo).
+          summalari yigʻindisi; u summadan 1% dan (kamida 1 soʻmdan) koʻp farq qilsa, qatorlar
+          `createTransaction` da qabul qilinmaydi (`lines_total`) — mijoz ularni yubormaydi va
+          buni aytadi.
         - Qator `totalMinor` — qator uchun toʻlangan summa (narx − chegirma − boshqa);
-          `discountMinor` — chegirma va boshqa ayirmalar yigʻindisi.
+          `discountMinor` — chegirma va boshqa ayirmalar yigʻindisi (har biri manfiy boʻlmasligi
+          shart, aks holda javob oʻqilmagan hisoblanadi). Matnlardan formatlash belgilari (Unicode
+          Cf: nol kenglikdagi belgilar, yoʻnalish boshqaruvi) olib tashlanadi.
         - Ruxsat va izolyatsiya — `parseReceipt` bilan bir xil: viewer `403`, begona xonadon
-          `404`. Har foydalanuvchiga chegara: ketma-ket 10 ta, keyin daqiqasiga 1 ta
-          (`429 rate_limited`, `Retry-After`); server bir vaqtda koʻpi bilan 4 ta soʻrov yuboradi.
+          `404`. Har foydalanuvchiga chegara: ketma-ket 10 ta, keyin daqiqasiga 1 ta; butun
+          server boʻyicha: bir vaqtda koʻpi bilan 4 ta soʻrov va oʻrtacha soniyasiga 1 ta (bir
+          zumda 5 tagacha) — `429 rate_limited`, `Retry-After`. Server band yoki umumiy chegara
+          toʻlgani uchun rad etilgan soʻrov foydalanuvchining ulushini sarflamaydi.
         - Sozlanmagan (`RECEIPT_FETCH_URL` boʻsh): `503 receipt_fetch_disabled`. Manba javob
-          bermasa, 10 soniyadan oshsa, 512 KB dan katta boʻlsa, boshqa hostga yoʻnaltirsa
-          (`details.reason: unavailable`), javobni oʻqib boʻlmasa yoki u boshqa chekniki boʻlsa
-          (`unreadable`), chek qaytarish (refund) cheki boʻlsa (`refund`) —
-          `502 receipt_fetch_failed`. Har holda mijoz eski yoʻlga qaytadi: summani foydalanuvchi
-          kiritadi.
+          bermasa, 10 soniyadan oshsa, 512 KB dan katta boʻlsa, boshqa hostga yoki http'ga
+          yoʻnaltirsa (`details.reason: unavailable`), javobni oʻqib boʻlmasa yoki u boshqa
+          chekniki boʻlsa (`unreadable`), qaytarish cheki boʻlsa — `isRefund` rost/noldan farqli
+          yoki `refundPaymentId` boʻsh va nol emas (`refund`), avans yoki kredit cheki
+          (`receiptType` ≠ 0, `not_sale`) — `502 receipt_fetch_failed`. Har holda mijoz eski
+          yoʻlga qaytadi: summani foydalanuvchi kiritadi.
 
         TEKSHIRILMAGAN: soliq tizimining rasmiy API'si yoʻq. 2026-yil noyabrida `ofd.soliq.uz/check`
         sahifasi faqat JavaScript ilovasi; maʼlumotni u `POST https://new-ofd.soliq.uz/api/payment`
         dan JSON koʻrinishida oladi (javob tuzilishi ochiq manbalardan va rasmiy mijoz kodidan
-        aniqlangan). Rasmiy mijoz soʻrovni imzolaydi; server imzo qoʻymaydi, shuning uchun manba
-        soʻrovni rad etishi mumkin — u holda `502` va eski yoʻl.
+        aniqlangan) va haqiqiy chek bilan hech qachon sinalmagan. Rasmiy mijoz soʻrovni imzolaydi;
+        server imzo qoʻymaydi, shuning uchun manba imzosiz soʻrovni katta ehtimol bilan rad etadi —
+        u holda `502` va eski yoʻl. Egasi haqiqiy chek bilan tekshirmaguncha funksiya oʻchiq.
       parameters:
         - $ref: '#/components/parameters/HouseholdId'
       requestBody:
@@ -2988,7 +3001,7 @@ components:
                 `limit_reached` (409), `currency_mismatch` (422), `archived` (422);
                 6-bosqichdan: `duplicate_receipt` (409); chekdagi mahsulotlar:
                 `receipt_fetch_disabled` (503), `receipt_fetch_failed` (502,
-                `details.reason`: `unavailable`, `unreadable`, `refund`).
+                `details.reason`: `unavailable`, `unreadable`, `refund`, `not_sale`).
             message:
               type: string
               description: Odam oʻqiydigan qisqa izoh (oʻzbekcha)
@@ -3353,6 +3366,12 @@ components:
             Chekni soliq saytida ochish uchun havola (`receiptRef`dan server tuzadi; har doim
             `https://ofd.soliq.uz/` bilan boshlanadi); cheksiz amalda `null`. Mijoz havolani oʻzi
             tuzmaydi.
+        hasReceiptItems:
+          type: boolean
+          description: |
+            Faqat chekli amalda va faqat `getTransaction`, `createTransaction`, `updateTransaction`
+            javoblarida (roʻyxatlarda yoʻq): amalga chek qatorlari yozilganmi. `true` boʻlsagina
+            `listReceiptItems`ni chaqirish mantiqli.
         utilityServiceId:
           type: [integer, 'null']
           format: int64
@@ -4518,7 +4537,7 @@ components:
       required: [transactionId, currency, items]
       properties:
         transactionId: {type: integer, format: int64}
-        currency: {type: string, description: Amal valyutasi — qatorlar summalari shunda}
+        currency: {type: string, description: 'Qatorlar saqlangan valyuta (chek valyutasi; qatorlar boʻlmasa — amal valyutasi)'}
         items:
           type: array
           items: {$ref: '#/components/schemas/ReceiptItem'}

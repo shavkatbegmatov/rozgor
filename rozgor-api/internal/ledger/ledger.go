@@ -192,6 +192,10 @@ type Transaction struct {
 	// ReceiptURL is the receipt's link on the tax site, built by the server
 	// from ReceiptRef on the fixed host; nil without a receipt.
 	ReceiptURL *string `json:"receiptUrl"`
+	// HasReceiptItems (receipts only, in the answers of getTransaction,
+	// createTransaction and updateTransaction): lines are stored with it, so
+	// listReceiptItems is worth calling. Absent elsewhere (lists).
+	HasReceiptItems *bool `json:"hasReceiptItems,omitempty"`
 }
 
 // Account returns the account id, 0 for a debt_charge or debt_opening (which have none).

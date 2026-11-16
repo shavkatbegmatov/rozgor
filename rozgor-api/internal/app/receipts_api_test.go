@@ -54,7 +54,9 @@ func fakeTaxSystem(t *testing.T) *httptest.Server {
 			_, _ = io.WriteString(w, head+`"cashTotal":5000.0,"cardTotal":0.0,"isRefund":0,"paymentDetails":[`+
 				`{"name":"Muzqaymoq SINOV","price":5000,"amount":1}],"extraInfo":{"companyName":"SINOV DOʻKON"}},"success":true}`)
 		case "ZZREFUND":
-			_, _ = io.WriteString(w, head+`"cashTotal":5000.0,"cardTotal":0.0,"isRefund":1,"paymentDetails":[]},"success":true}`)
+			_, _ = io.WriteString(w, head+`"cashTotal":5000.0,"cardTotal":0.0,"isRefund":true,"paymentDetails":[]},"success":true}`)
+		case "ZZADVANCE":
+			_, _ = io.WriteString(w, head+`"cashTotal":5000.0,"cardTotal":0.0,"isRefund":0,"receiptType":1,"paymentDetails":[]},"success":true}`)
 		case "ZZNONE":
 			_, _ = io.WriteString(w, `{"data":null,"message":"Chek topilmadi","success":false}`)
 		default:
@@ -87,6 +89,7 @@ func newTestFetcher(t *testing.T, tax *httptest.Server, o receiptfetch.Options) 
 	logs := &syncBuf{}
 	o.Client = tax.Client()
 	o.Log = slog.New(slog.NewTextHandler(logs, nil))
+	o.AllBurst, o.AllPerMinute = 1000, 1000 // the process-wide bucket is tested in receiptfetch
 	f, err := receiptfetch.New(tax.URL+"/api/payment", o)
 	if err != nil {
 		t.Fatal(err)
@@ -163,6 +166,18 @@ func TestReceiptFetchAPI(t *testing.T) {
 	created := o.do("POST", w.pa+"/transactions", body, nil)
 	expect(t, "save", created, 201, "")
 	tx := num(created, "id")
+	if created.body["hasReceiptItems"] != true {
+		t.Fatalf("created: %s", created.raw)
+	}
+	if r = o.do("GET", w.pa+"/transactions/"+s(tx), nil, nil); r.body["hasReceiptItems"] != true {
+		t.Fatalf("get: %s", r.raw)
+	}
+	// Lines that do not explain the amount are refused.
+	r = o.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 1_000_000, "accountId": w.parentCard,
+		"categoryId": w.foodA, "receiptRef": "ZZ000000000001:125:20261114121540:100200300400", "receiptItems": inputs(fetched)}, nil)
+	if r.status != 422 || fieldReason(r, "receiptItems") != "lines_total" {
+		t.Fatalf("lines over the amount: %s", r.raw)
+	}
 	r = o.do("GET", w.pa+"/transactions/"+s(tx)+"/receipt-items", nil, nil)
 	expect(t, "list", r, 200, "")
 	if num(r, "transactionId") != tx || r.body["currency"] != "UZS" || len(r.body["items"].([]any)) != 3 {
@@ -224,9 +239,10 @@ func TestReceiptFetchAPI(t *testing.T) {
 		return s
 	}
 	for ref, want := range map[string]string{
-		"ZZDOWN:1:20261114121540:1":   "unavailable",
-		"ZZNONE:1:20261114121540:1":   "unreadable",
-		"ZZREFUND:1:20261114121540:1": "refund",
+		"ZZDOWN:1:20261114121540:1":    "unavailable",
+		"ZZNONE:1:20261114121540:1":    "unreadable",
+		"ZZREFUND:1:20261114121540:1":  "refund",
+		"ZZADVANCE:1:20261114121540:1": "not_sale",
 	} {
 		r = o.do("POST", w.pa+"/receipts/fetch", map[string]any{"receiptRef": ref}, nil)
 		if r.status != 502 || r.errCode() != httpx.CodeReceiptFetchFailed || reason(r) != want {

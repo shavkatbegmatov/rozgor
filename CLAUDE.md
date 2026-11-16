@@ -167,34 +167,47 @@ npm run typecheck && npm run lint && npm test && npm run build
 
 ## Chekdagi mahsulotlar (summa va qatorlar soliq tizimidan)
 
-- Model `rozgor-api/migrations/0013_receipt_items.sql` boshida. **TEKSHIRILMAGAN, standart holda
-  oʻchiq** (`RECEIPT_FETCH_URL` boʻsh): rasmiy API yoʻq. 2026-11 da chek sahifasi
-  (`ofd.soliq.uz/check`) — maʼlumotsiz JavaScript ilovasi; maʼlumotni u
-  `POST https://new-ofd.soliq.uz/api/payment` dan JSON koʻrinishida oladi. Javob tuzilishi ochiq
-  manbalar va rasmiy mijoz kodidan aniqlangan; haqiqiy javob bilan hali sinalmagan. Rasmiy mijoz
-  soʻrovni mijoz ichiga tikilgan kalit bilan imzolaydi — biz **imzo qoʻymaymiz** va buni chetlab
-  oʻtmaymiz: manba rad etsa, eski yoʻl (summani foydalanuvchi kiritadi).
+- Model `rozgor-api/migrations/0013_receipt_items.sql` boshida.
+- **Ochiq aytilgan holat:** parser (`smartentry.ParseReceiptPayment`) faqat ochiq manbalar (rasmiy
+  sahifaning ochiq JS kodi, ochiq loyihalardagi namunalar) asosida yozilgan va **haqiqiy chek bilan
+  hech qachon sinalmagan**. Rasmiy sahifa (`ofd.soliq.uz/check` — maʼlumotsiz JavaScript ilovasi)
+  maʼlumotni `POST https://new-ofd.soliq.uz/api/payment` dan oladi va bu soʻrovni oʻz kodiga
+  tikilgan kalit bilan **imzolaydi**; biz imzo qoʻymaymiz va uni chetlab oʻtmaymiz, shuning uchun
+  imzosiz soʻrovimizni manba **katta ehtimol bilan rad etadi**. Funksiya standart holda **oʻchiq**
+  (`RECEIPT_FETCH_URL` boʻsh) va egasi haqiqiy chek bilan tekshirmaguncha oʻchiq qoladi. Rad
+  etilsa — eski yoʻl: summani foydalanuvchi kiritadi.
 - Bu ilovaning foydalanuvchi nomidan tashqi xizmatga yagona murojaati (`internal/receiptfetch`):
   faqat foydalanuvchi qoralamada tugmani bosganda (hech qachon fonda emas), faqat sozlangan bitta
-  https manzilga, boshqa hostga yoki http'ga yoʻnaltirish rad etiladi, 10 s, javob ≤ 512 KB,
-  har foydalanuvchiga 10 ta ketma-ket va keyin daqiqasiga 1 ta, butun jarayonda bir vaqtda ≤ 4 ta.
-  Soʻrovda faqat chekning oʻz qismlari (terminal, raqam, vaqt, fiskal belgi). Javob matni, havola
-  parametrlari va chek maʼlumoti logga yozilmaydi va saqlanmaydi — logda faqat xato turi
-  ("status 403", "timeout").
-- Natija yana **qoralama**: summa va doʻkon formaga tushadi, qatorlar koʻrsatiladi, foydalanuvchi
-  tekshirib saqlaydi. Javobni tahlil qilish — sof funksiya (`smartentry.ParseReceiptPayment`),
-  testlari sintetik namunalar bilan; haqiqiy javob kelganda (shaxsiy maʼlumotsiz) qoʻshiladi.
+  https manzilga, boshqa hostga yoki http'ga yoʻnaltirish rad etiladi, 10 s, javob ≤ 512 KB.
+  Chegaralar: har foydalanuvchiga 10 ta ketma-ket va keyin daqiqasiga 1 ta; butun server boʻyicha
+  bir vaqtda ≤ 4 ta va oʻrtacha soniyasiga 1 ta (bir zumda ≤ 5) — koʻp hisob birgalikda ham soliq
+  tizimini server IP'sidan "bosib" yubora olmaydi. Server band yoki umumiy chegara toʻlgani uchun
+  rad etilgan soʻrov foydalanuvchi ulushini sarflamaydi. Soʻrovda faqat chekning oʻz qismlari
+  (terminal, raqam, vaqt, fiskal belgi). Javob matni, havola parametrlari va chek maʼlumoti logga
+  yozilmaydi va saqlanmaydi — logda faqat xato turi ("status 403", "timeout").
+- Natija yana **qoralama**: summa ochiq formaga qoʻshiladi (tanlangan toifa va hisob saqlanadi,
+  boʻsh izohga doʻkon nomi), qatorlar koʻrsatiladi, foydalanuvchi tekshirib saqlaydi. Qaytarish
+  cheki (`isRefund` rost yoki `refundPaymentId` bor) va avans/kredit cheki (`receiptType` ≠ 0) —
+  qoralama emas. Matnlardan Unicode formatlash belgilari (Cf) olib tashlanadi. Testlar sintetik
+  namunalar bilan; haqiqiy javob kelganda (shaxsiy maʼlumotsiz) qoʻshiladi.
 - Qatorlar (`receipt_items`) amal bilan bitta tranzaksiyada `createTransaction.receiptItems`
-  orqali, faqat `ledger` paketi yozadi. Ular pul emas: `postings`ga tegmaydi, yigʻindisi amal
-  summasiga teng boʻlishi shart emas. Birlik narxini server hisoblaydi (summa ÷ miqdor, yarimdan
-  yuqoriga). Qatorlar amal bilan birga oʻchadi (audit nusxasida qoladi), tahrirda tegilmaydi.
+  orqali, faqat `ledger` paketi yozadi. Ular pul emas: `postings`ga tegmaydi. Lekin yaratishda
+  summani tushuntirishi shart: yigʻindisi summadan ≤ 1% (kamida 1 soʻm) farq qiladi
+  (`lines_total`); matni birgalikda ≤ 64 KB; hisob chek valyutasida (UZS, `receipt_currency`).
+  Mijozlar (web, bot) mos kelmagan qatorlarni yubormaydi — faqat summa yoziladi. Birlik narxini
+  server hisoblaydi (summa ÷ miqdor, yarimdan yuqoriga). Qatorlar amal bilan birga oʻchadi (audit
+  nusxasida qoladi), tahrirda tegilmaydi; qatorli amalni boshqa valyutadagi hisobga koʻchirib
+  boʻlmaydi (`accountId: receipt_currency`) — qatorlar jim tashlab yuborilmaydi.
+  `listReceiptItems` qatorlar saqlangan valyutani qaytaradi; mijoz uni faqat
+  `Transaction.hasReceiptItems` rost boʻlsa chaqiradi.
 - RLS: oʻqish — ledgerni oʻqiydiganlar, yozish — amal yozuvchilar; bola faqat oʻz hamyonidagi amal
   qatorlarini koʻradi va faqat oʻzi yozgan amalga qoʻshadi. Toʻgʻridan-toʻgʻri oʻzgartirish va
   oʻchirish huquqi yoʻq.
 - Bot: `RECEIPT_FETCH_URL` berilgan boʻlsa summa soʻralgan xabarda "📥 Summani chekdan olish"
   tugmasi; doʻkon nomi izoh boʻladi, lekin ibora sifatida oʻrganilmaydi.
 - Hali yoʻq: shaxsiy inflyatsiya hisobi (qatorlar — uning asosi; MXIK kodi va shtrix kod
-  saqlanadi), qatorlarni tahrirlash, qaytarish (refund) cheklari, imzoli soʻrov.
+  saqlanadi), qatorlarni tahrirlash, qaytarish va avans/kredit cheklari, imzoli soʻrov (egasining
+  qarori bilan, rasmiy kirish orqali).
 
 ## Resurs byudjeti
 

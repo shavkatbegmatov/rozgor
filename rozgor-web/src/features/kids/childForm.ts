@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import type { Account, TransactionCreate } from '../../api/types';
 import type { MessageKey } from '../../i18n';
 import { minorToNumber, parseAmount } from '../../lib/amount';
+import { receiptLinesFit } from '../../lib/receipt';
 
 export type ChildType = 'expense' | 'income' | 'transfer';
 
@@ -25,6 +26,8 @@ export interface ChildDraft {
   receiptRef?: string;
   /** The receipt's lines fetched from the tax system (with receiptRef). */
   receiptItems?: TransactionCreate['receiptItems'];
+  /** A receipt's content fetched after the form opened: merged in (see transactions/SmartDraft). */
+  prefill?: { amount: string; note: string };
   occurredAt?: string | null;
   lockType?: boolean;
   notices?: ReactNode;
@@ -70,7 +73,7 @@ export function buildChildBody(state: ChildFormState, amountMinor: number, clien
   if (note) body.note = note;
   if (draft?.receiptRef && state.type === 'expense') {
     body.receiptRef = draft.receiptRef;
-    if (draft.receiptItems?.length) body.receiptItems = draft.receiptItems;
+    if (draft.receiptItems?.length && receiptLinesFit(amountMinor, draft.receiptItems)) body.receiptItems = draft.receiptItems;
   }
   return body;
 }

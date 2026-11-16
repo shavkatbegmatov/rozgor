@@ -231,6 +231,12 @@ func TestParseReceiptPaymentRejects(t *testing.T) {
 	for i := range many {
 		many[i] = `{"name":"N","amount":1,"price":1}`
 	}
+	// 400 lines of 200 Cyrillic letters: ~160 KB of text, over MaxReceiptTextBytes.
+	wordy := make([]string, 400)
+	for i := range wordy {
+		wordy[i] = `{"name":"` + strings.Repeat("ш", MaxItemNameRunes) + `","amount":1,"price":1}`
+	}
+	refund := func(from, to string) string { return strings.Replace(payment("4000"), from, to, 1) }
 	for _, c := range []struct {
 		name string
 		body string
@@ -240,7 +246,20 @@ func TestParseReceiptPaymentRejects(t *testing.T) {
 		{"empty", ``, ErrPageUnreadable},
 		{"not found", `{"data":null,"message":"Chek topilmadi","status":404,"success":false}`, ErrPageUnreadable},
 		{"success false with data", strings.Replace(payment("4000"), `"success":true`, `"success":false`, 1), ErrPageUnreadable},
-		{"refund", strings.Replace(payment("4000"), `"isRefund":0`, `"isRefund":1`, 1), ErrPageRefund},
+		{"refund", refund(`"isRefund":0`, `"isRefund":1`), ErrPageRefund},
+		{"refund as a boolean", refund(`"isRefund":0`, `"isRefund":true`), ErrPageRefund},
+		{"refund as a string", refund(`"isRefund":0`, `"isRefund":"1"`), ErrPageRefund},
+		{"refund of another kind of value", refund(`"isRefund":0`, `"isRefund":2`), ErrPageRefund},
+		{"refund payment id", refund(`"isRefund":0`, `"isRefund":0,"refundPaymentId":"ZZ0000000000010000000000000099"`), ErrPageRefund},
+		{"numeric refund payment id", refund(`"isRefund":0`, `"isRefund":0,"refundPaymentId":12`), ErrPageRefund},
+		{"refund payment id in extraInfo", refund(`"companyName":"SINOV"`, `"companyName":"SINOV","refundPaymentId":"77"`), ErrPageRefund},
+		{"refund payment id not text", refund(`"isRefund":0`, `"isRefund":0,"refundPaymentId":true`), ErrPageRefund},
+		{"advance receipt", refund(`"isRefund":0`, `"isRefund":0,"receiptType":1`), ErrPageNotSale},
+		{"credit receipt", refund(`"isRefund":0`, `"isRefund":0,"receiptType":2`), ErrPageNotSale},
+		{"unknown receipt type", refund(`"isRefund":0`, `"isRefund":0,"receiptType":"x"`), ErrPageNotSale},
+		{"negative other, positive discount", payment("4000", `{"name":"Non","amount":1,"price":4000,"discount":2,"other":-1}`), ErrPageUnreadable},
+		{"negative discount, positive other", payment("4000", `{"name":"Non","amount":1,"price":4000,"discount":-1,"other":2}`), ErrPageUnreadable},
+		{"lines' text over the limit", payment("4000", wordy...), ErrPageUnreadable},
 		{"another terminal", strings.Replace(payment("4000"), "ZZ000000000001", "ZZ000000000002", 1), ErrPageMismatch},
 		{"another number", strings.Replace(payment("4000"), `"123"`, `"124"`, 1), ErrPageMismatch},
 		{"zero total", payment("0.0"), ErrPageUnreadable},
@@ -278,9 +297,44 @@ func TestUnitPrice(t *testing.T) {
 	}
 }
 
+// Values that still mean "a plain sale, not a refund".
+func TestParseReceiptPaymentSaleMarkers(t *testing.T) {
+	for name, body := range map[string]string{
+		"isRefund false":              strings.Replace(payment("4000"), `"isRefund":0`, `"isRefund":false`, 1),
+		"isRefund 0.0":                strings.Replace(payment("4000"), `"isRefund":0`, `"isRefund":0.0`, 1),
+		"no isRefund":                 strings.Replace(payment("4000"), `"isRefund":0,`, ``, 1),
+		"refund payment id zeros":     strings.Replace(payment("4000"), `"isRefund":0`, `"isRefund":0,"refundPaymentId":"000"`, 1),
+		"refund payment id null":      strings.Replace(payment("4000"), `"isRefund":0`, `"isRefund":0,"refundPaymentId":null`, 1),
+		"refund payment id empty":     strings.Replace(payment("4000"), `"isRefund":0`, `"isRefund":0,"refundPaymentId":""`, 1),
+		"receiptType 0, null in info": strings.Replace(payment("4000"), `"companyName":"SINOV"`, `"companyName":"SINOV","refundPaymentId":null,"receiptType":null`, 1),
+		"receiptType null":            strings.Replace(payment("4000"), `"isRefund":0`, `"isRefund":0,"receiptType":null`, 1),
+	} {
+		if _, err := ParseReceiptPayment([]byte(body), syntheticRef); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestLinesFit(t *testing.T) {
+	for _, c := range []struct {
+		amount, lines int64
+		want          bool
+	}{
+		{21_606_700, 21_606_700, true}, {21_606_700, 21_606_700 - 216_067, true}, {21_606_700, 21_606_700 + 216_067, true},
+		{21_606_700, 21_606_700 - 216_068, false}, {21_606_700, 21_606_700 + 216_068, false},
+		{5_000, 5_100, true}, {5_000, 5_101, false}, {5_000, 0, false}, {100, 0, true},
+	} {
+		if got := LinesFit(c.amount, c.lines); got != c.want {
+			t.Errorf("LinesFit(%d, %d) = %v", c.amount, c.lines, got)
+		}
+	}
+}
+
 func TestCleanText(t *testing.T) {
+	rlo, zwj, shy := string(rune(0x202e)), string(rune(0x200d)), string(rune(0x00ad))
 	for in, want := range map[string]string{
 		"  a \t b\n\nc  ": "a b c", "\u0000x\u0007": "x", "": "", "\xff\xfe": "", "oʻgʻil": "oʻgʻil",
+		"abc" + rlo + "fed": "abcfed", "a" + zwj + "b" + shy + "c": "abc", rlo + " x " + rlo: "x",
 	} {
 		if got := CleanText(in, 10); got != want {
 			t.Errorf("CleanText(%q) = %q, want %q", in, got, want)

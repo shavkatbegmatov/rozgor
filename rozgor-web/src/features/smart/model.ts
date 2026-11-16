@@ -54,25 +54,21 @@ export function bankToForm(draft: BankDraft, ctx: { accounts: readonly Account[]
 
 /**
  * A receipt is an expense on its date. The QR code holds no amount (contract): the user types it,
- * reading it from the receipt (or the tax site's page) — unless they asked for the receipt's content
- * (fetchReceipt): then its total and shop start the form. The account is the usual default.
+ * reading it from the receipt (or the tax site's page) — or asks for the receipt's content
+ * (fetchReceipt), which is then merged into the open form (SmartDraft.prefill). The account is the
+ * usual default.
  */
-export function receiptToForm(
-  draft: ReceiptDraft,
-  ctx: { timezone: string; myMemberId: number; accountId: number | null },
-  content?: ReceiptContent | null,
-): TxFormState {
-  const amount = content ? minorToInput(content.totalMinor, content.currency) : draft.amountMinor !== null ? minorToInput(draft.amountMinor, draft.currency) : '';
+export function receiptToForm(draft: ReceiptDraft, ctx: { timezone: string; myMemberId: number; accountId: number | null }): TxFormState {
   return {
     type: 'expense',
-    amount,
+    amount: draft.amountMinor !== null ? minorToInput(draft.amountMinor, draft.currency) : '',
     toAmount: '',
     categoryId: null,
     accountId: ctx.accountId,
     toAccountId: null,
     day: dayKey(draft.occurredAt, ctx.timezone),
     memberId: ctx.myMemberId,
-    note: content?.merchant ?? '',
+    note: '',
     purpose: null,
     fee: '',
     expenseLoan: false,

@@ -337,6 +337,9 @@ func (s *Service) CreateTransaction(ctx context.Context, userID, householdID int
 			out = forMember(m, transactionFrom(row))
 		}
 		created = isNew
+		if err == nil {
+			err = markReceiptItems(ctx, tx, householdID, &out)
+		}
 		return err
 	})
 	switch {
@@ -520,7 +523,7 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	case len(in.ReceiptItems) > smartentry.MaxReceiptItems:
 		f.Set("receiptItems", access.ReasonOutOfRange)
 	default:
-		lines = receiptLines(f, in.ReceiptItems)
+		lines = receiptLines(f, in.ReceiptItems, in.AmountMinor)
 	}
 	var phrase string
 	switch {
@@ -579,6 +582,12 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 		return db.Transaction{}, false, access.Archived("toAccountId")
 	case cat.ArchivedAt != nil:
 		return db.Transaction{}, false, access.Archived("categoryId")
+	}
+	if len(lines) > 0 {
+		// The lines are in the receipt's currency; so must the expense be.
+		if r, _ := smartentry.ParseRef(*receipt); acc.Currency != r.Currency {
+			return db.Transaction{}, false, access.Invalid("receiptItems", ReasonReceiptCurrency)
+		}
 	}
 
 	// 3-bosqich: the recurring rule paid and the utility service linked.
@@ -773,8 +782,11 @@ func (s *Service) GetTransaction(ctx context.Context, userID, householdID, id in
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !w.touches(row)) {
 			return access.ErrNotFound
 		}
+		if err != nil {
+			return err
+		}
 		out = forMember(m, transactionFrom(row))
-		return err
+		return markReceiptItems(ctx, tx, householdID, &out)
 	})
 	return out, err
 }
@@ -957,6 +969,12 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 			}
 			if acc, err = walletRef(ctx, tx, m, w, accountID, "accountId"); err != nil {
 				return err
+			}
+			if old.ReceiptRef != nil && acc.Currency != old.Currency {
+				// Receipt lines stay in their currency: no move to another one.
+				if err := keepReceiptCurrency(ctx, tx, householdID, id, acc.Currency); err != nil {
+					return err
+				}
 			}
 			if acc.Currency != old.Currency && p.AmountMinor == nil {
 				return access.ErrCurrencyMismatch // the old amount is in the old currency
@@ -1227,7 +1245,7 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 			return err
 		}
 		out = forMember(m, out)
-		return nil
+		return markReceiptItems(ctx, tx, householdID, &out)
 	})
 	return out, err
 }

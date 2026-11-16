@@ -8,6 +8,10 @@ import type {
   CircleHouseholdPatch,
   CircleInviteCreated,
   CirclePatch,
+  GapCreate,
+  GapDetail,
+  GapPaymentCreate,
+  GapUpdate,
   PotCreate,
   PotDetail,
   PotEntry,
@@ -34,6 +38,8 @@ export const circleKeys = {
   pot: (id: number, potId: number) => ['circles', id, 'pot', potId] as const,
   entries: (id: number, potId: number) => ['circles', id, 'pot', potId, 'entries'] as const,
   entry: (id: number, potId: number, entryId: number) => ['circles', id, 'pot', potId, 'entry', entryId] as const,
+  gaps: (id: number, state: PotListState) => ['circles', id, 'gaps', state] as const,
+  gap: (id: number, gapId: number) => ['circles', id, 'gap', gapId] as const,
 };
 
 const cid = (circleId: number) => ({ path: { circleId } });
@@ -326,6 +332,77 @@ export function useConfirmPotEntry(circleId: number, potId: number) {
     // 409: decided elsewhere (another device, the bot, another adult of that household): refetch.
     onError: (error) => {
       if (error instanceof ApiError && (error.code === 'conflict' || error.code === 'archived')) refreshCircle(queryClient, circleId);
+    },
+  });
+}
+
+// ── Gaps (navbatli jamgʻarma) ──────────────────────────────────────────────
+
+const gid = (circleId: number, gapId: number) => ({ path: { circleId, gapId } });
+
+export function useGaps(circleId: number, state: PotListState, enabled = true) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: circleKeys.gaps(circleId, state),
+    queryFn: async () => unwrap(await client.GET('/api/v1/circles/{circleId}/gaps', { params: { ...cid(circleId), query: { state } } })).items,
+    staleTime: 15_000,
+    enabled,
+  });
+}
+
+export function useGap(circleId: number, gapId: number) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: circleKeys.gap(circleId, gapId),
+    queryFn: async () => unwrap(await client.GET('/api/v1/circles/{circleId}/gaps/{gapId}', { params: gid(circleId, gapId) })),
+    staleTime: 10_000,
+    enabled: Number.isSafeInteger(gapId) && gapId > 0,
+  });
+}
+
+export function useCreateGap(circleId: number) {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: GapCreate): Promise<GapDetail> => unwrap(await client.POST('/api/v1/circles/{circleId}/gaps', { params: cid(circleId), body })),
+    onSuccess: (gap) => {
+      queryClient.setQueryData(circleKeys.gap(circleId, gap.id), gap);
+      refreshCircle(queryClient, circleId);
+    },
+  });
+}
+
+export function useUpdateGap(circleId: number, gapId: number) {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: GapUpdate): Promise<GapDetail> => unwrap(await client.PATCH('/api/v1/circles/{circleId}/gaps/{gapId}', { params: gid(circleId, gapId), body })),
+    onSuccess: (gap) => {
+      queryClient.setQueryData(circleKeys.gap(circleId, gapId), gap);
+      refreshCircle(queryClient, circleId);
+    },
+    onError: (error) => {
+      // A round locked meanwhile, a closed gap, a household that left: show the gap as it is now.
+      if (error instanceof ApiError && (error.code === 'archived' || error.code === 'conflict' || error.code === 'validation_failed')) refreshCircle(queryClient, circleId);
+    },
+  });
+}
+
+/** "Toʻladim": a transfer to the round's recipient. 200 — this household's payment was already there. */
+export function useCreateGapPayment(circleId: number, gapId: number) {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: GapPaymentCreate): Promise<{ entry: PotEntry; replayed: boolean }> => {
+      const result = await client.POST('/api/v1/circles/{circleId}/gaps/{gapId}/payments', { params: gid(circleId, gapId), body });
+      return { entry: unwrap(result), replayed: result.response.status === 200 };
+    },
+    onSuccess: ({ entry }, body) => {
+      refreshCircle(queryClient, circleId);
+      if (body.record) refreshLedger(queryClient, entry.fromHouseholdId);
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === 'archived') refreshCircle(queryClient, circleId);
     },
   });
 }

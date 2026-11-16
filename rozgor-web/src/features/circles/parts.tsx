@@ -147,7 +147,8 @@ export function EntryConfirm({
 }: {
   circleId: number;
   potId: number;
-  entry: PotEntry;
+  /** The transfer as shown (a gap's payment row carries just these). */
+  entry: Pick<PotEntry, 'id' | 'updatedAt' | 'amountMinor' | 'currency' | 'toHouseholdId'>;
   /** What the entry is called on screen ("Akamlar → Biz"), for the buttons' names. */
   title: string;
   fromLabel: string;

@@ -302,10 +302,12 @@ const (
 	LeaveOpenPosition = "open_position" // a non-zero position
 	LeaveHasEntries   = "has_entries"   // entries: shares are computed over the whole expense
 	LeaveCustodian    = "custodian"     // it keeps a fund's money
+	LeaveGap          = ConflictGap     // it is in the queue of an open gap
 )
 
 // canLeave: a household cannot leave while, in any open pot of the circle,
-// its position is not zero, it has entries, or it is the fund's custodian.
+// its position is not zero, it has entries, or it is the fund's custodian;
+// nor while it is in the queue of an open gap (checked last).
 // The pots are locked first (ascending ids), so an entry written meanwhile
 // is either seen here or waits for the leave.
 func canLeave(ctx context.Context, tx *store.Tx, circleID, householdID int64, pots []int64) error {
@@ -343,6 +345,15 @@ func canLeave(ctx context.Context, tx *store.Tx, circleID, householdID int64, po
 	}
 	if custodian {
 		return access.Conflict(LeaveCustodian)
+	}
+	// A gap's queue holds every participant: it would lose a payer and a
+	// recipient (0009_gap.sql). The gap is closed first.
+	inGap, err := gapMember(ctx, tx, circleID, householdID)
+	if err != nil {
+		return err
+	}
+	if inGap {
+		return access.Conflict(LeaveGap)
 	}
 	return nil
 }

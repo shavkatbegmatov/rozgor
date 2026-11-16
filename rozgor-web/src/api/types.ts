@@ -109,6 +109,16 @@ export type PotEntry = Schemas['PotEntry'];
 export type PotEntryCreate = Schemas['PotEntryCreate'];
 export type PotEntryPatch = NonNullable<operations['updatePotEntry']['requestBody']>['content']['application/json'];
 export type PotListState = NonNullable<NonNullable<operations['listPots']['parameters']['query']>['state']>;
+// Gap (navbatli jamgʻarma): a pot of kind `gap`; payments are its transfers.
+export type Gap = Schemas['Gap'];
+export type GapDetail = Schemas['GapDetail'];
+export type GapRound = Schemas['GapRound'];
+export type GapRoundSummary = Schemas['GapRoundSummary'];
+export type GapPayment = Schemas['GapPayment'];
+export type GapCreate = Schemas['GapCreate'];
+export type GapUpdate = Schemas['GapUpdate'];
+export type GapPaymentCreate = Schemas['GapPaymentCreate'];
+export type GapPeriod = Gap['period'];
 export type Gift = Schemas['Gift'];
 export type GiftInput = Schemas['GiftInput'];
 export type GiftDirection = Gift['direction'];

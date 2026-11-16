@@ -155,7 +155,12 @@ func detailOut(p db.CirclePot, st *potState, sc *scope) PotDetail {
 	if members == nil {
 		members = []Member{}
 	}
-	return PotDetail{Pot: potOut(p, st, sc), Members: members, Balances: st.balances, Settlements: Settle(st.balances)}
+	settlements := Settle(st.balances)
+	if p.Kind == KindGap {
+		// A gap settles through its later rounds, not by direct transfers.
+		settlements = []Settlement{}
+	}
+	return PotDetail{Pot: potOut(p, st, sc), Members: members, Balances: st.balances, Settlements: settlements}
 }
 
 func getPot(ctx context.Context, tx *store.Tx, circleID, potID int64) (db.CirclePot, error) {
@@ -189,9 +194,15 @@ func (s *Service) ListPots(ctx context.Context, userID, circleID int64, state st
 		if err != nil {
 			return err
 		}
-		pots, err := tx.ListPots(ctx, db.ListPotsParams{CircleID: circleID, State: state})
+		all, err := tx.ListPots(ctx, db.ListPotsParams{CircleID: circleID, State: state})
 		if err != nil {
 			return err
+		}
+		pots := all[:0]
+		for _, p := range all {
+			if p.Kind != KindGap { // gaps are listed by ListGaps
+				pots = append(pots, p)
+			}
 		}
 		ids := make([]int64, len(pots))
 		for i, p := range pots {
@@ -401,6 +412,9 @@ func (s *Service) UpdatePot(ctx context.Context, userID, circleID, potID int64, 
 		pot, err := getPot(ctx, tx, circleID, potID)
 		if err != nil {
 			return err
+		}
+		if pot.Kind == KindGap {
+			return access.Conflict(ConflictGap) // UpdateGap
 		}
 		if !sc.circle.IAmAdmin && !sc.mine(pot.CreatedByHousehold) {
 			return access.ErrForbidden

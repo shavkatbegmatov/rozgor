@@ -633,6 +633,11 @@ func (s *Scheduler) EnqueueReminders(ctx context.Context) (int, error) {
 		}
 		n, err = enqueueCircleReminders(ctx, tx, now, lookback)
 		inserted += n
+		if err != nil {
+			return err
+		}
+		n, err = enqueueGapReminders(ctx, tx, now, lookback)
+		inserted += n
 		return err
 	})
 	return inserted, err

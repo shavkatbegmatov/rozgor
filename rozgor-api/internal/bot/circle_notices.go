@@ -22,7 +22,7 @@ func isCircleKind(kind string) bool {
 		notify.KindCircleTransferRemoved:
 		return true
 	}
-	return false
+	return isGapKind(kind)
 }
 
 // circleNotice renders a circle notification from its payload alone: the
@@ -34,6 +34,9 @@ func isCircleKind(kind string) bool {
 func (c *Money) circleNotice(n notify.Notification, m Membership, locale string) (reply, error) {
 	bad := func(err error) error {
 		return fmt.Errorf("bot: %s payload: %v: %w", n.Kind, err, notify.ErrPermanent)
+	}
+	if isGapKind(n.Kind) {
+		return c.gapNotice(n, m, locale)
 	}
 	now := c.now().In(location(m.Timezone))
 	if n.Kind == notify.KindCircleFundDue {
@@ -70,7 +73,7 @@ func (c *Money) circleNotice(n notify.Notification, m Membership, locale string)
 		}
 		return out
 	}
-	pot := c.potRow(locale, p.CircleID, p.PotID)
+	pot := c.potRowOf(locale, p.CircleID, p.PotID, p.PotKind)
 	var lines []string
 	var markup *models.InlineKeyboardMarkup
 	switch n.Kind {

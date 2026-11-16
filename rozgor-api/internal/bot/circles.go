@@ -26,6 +26,8 @@ type Circles interface {
 	Overview(ctx context.Context, userID int64) (circle.Overview, error)
 	ConfirmEntry(ctx context.Context, userID, circleID, potID, id int64, d circle.Decision) (circle.Entry, error)
 	ContributeDue(ctx context.Context, userID, circleID, potID, householdID int64, dueOn time.Time, source string) (circle.Entry, bool, error)
+	OpenGaps(ctx context.Context, userID int64) ([]circle.GapDetail, error)
+	PayRound(ctx context.Context, userID, circleID, gapID int64, in circle.GapPay) (circle.Entry, bool, error)
 }
 
 // Callback data of the circle buttons. The numbers are base 36 (an int64 is
@@ -36,6 +38,7 @@ type Circles interface {
 //	"ka:<circle>:<pot>:<entry>:<version>"    confirm a transfer (circle_transfer_request)
 //	"kr:<circle>:<pot>:<entry>:<version>"    reject it
 //	"kf:<circle>:<pot>:<household>:<date>"   "Berdim": record the fund contribution due on date (YYYYMMDD)
+//	"kg:<circle>:<gap>:<round>:<household>"  "Toʻladim": record the gap round's payment (gap.go)
 //
 // <token> is the invite's 32-character base64url token (kj is then at most
 // 3+32+1+13 = 49 bytes; ka/kr/kf at most 3+4·13+3 = 58). <version> is the
@@ -75,7 +78,7 @@ type circleAction struct {
 
 func isCircleOp(op string) bool {
 	switch op {
-	case cbCircleJoin, cbCircleDecline, cbCircleAccept, cbCircleReject, cbCirclePaid:
+	case cbCircleJoin, cbCircleDecline, cbCircleAccept, cbCircleReject, cbCirclePaid, cbGapPaid:
 		return true
 	}
 	return false
@@ -211,6 +214,8 @@ func (c *Money) CircleCallback(ctx context.Context, from auth.TelegramUser, chat
 		res, err = c.circleDecide(ctx, u, a, locale)
 	case cbCirclePaid:
 		res, err = c.circlePaid(ctx, u, a, locale)
+	case cbGapPaid:
+		res, err = c.gapPaid(ctx, u, a, locale)
 	}
 	return res, true, err
 }

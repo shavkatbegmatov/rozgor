@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, Navigate, useParams } from 'react-router';
 import { ArrowLeftRight, ArrowRight, Lock, LockOpen, Pencil, Receipt } from 'lucide-react';
 import type { Circle, PotDetail } from '../../api/types';
 import { ScreenHeader, StickyActions } from '../../app/layout';
@@ -42,6 +42,8 @@ export function PotScreen() {
       </>
     );
   }
+  // A gap is a pot too (home's "awaiting" items and bot buttons link its payments by potId): it has its own screen.
+  if (pot.data.kind === 'gap') return <Navigate to={`/circles/${cid}/gaps/${pid}`} replace />;
   return <PotView circle={circle.data} pot={pot.data} />;
 }
 

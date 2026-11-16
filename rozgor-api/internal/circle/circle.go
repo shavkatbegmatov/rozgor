@@ -17,6 +17,10 @@
 // entry the caller may not act for is 403; anything outside the caller's
 // circles is 404.
 //
+// A gap (rotating savings, migrations/0009_gap.sql, gap.go) is a pot of kind
+// "gap" with its own settings and queue; its payments are ordinary transfer
+// entries of the pot, confirmed through ConfirmEntry.
+//
 // Every user-facing method runs in one store.WithUser transaction. Creating a
 // circle and joining one run on the system path (store.WithSystem) with
 // explicit checks: the application role has no INSERT on circles and
@@ -82,6 +86,7 @@ const (
 const (
 	KindEvent    = "event"
 	KindFund     = "fund"
+	KindGap      = "gap" // 0009: a rotating savings pot (gap.go)
 	KindExpense  = "expense"
 	KindTransfer = "transfer"
 

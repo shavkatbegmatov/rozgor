@@ -466,6 +466,7 @@ var catalog = map[string]map[string]string{
 			"/maqsad — jamgʻarma maqsadlari\n" +
 			"/nusxa — xonadon nusxasi (boshliq uchun)\n" +
 			"/doira — oila doiralari: kim kimga qancha berishi kerak\n" +
+			"/gap — gaplar: navbat kimda, kim toʻladi\n" +
 			"/toyona — kim bilan qancha toʻyona oldi-berdi boʻlgan\n" +
 			"/yordam — misollar\n\n" +
 			"Oila guruhiga meni qoʻshib, u yerda /ulash yozsangiz, haftalik xulosa va oylik hisobot guruhga keladi.",
@@ -497,6 +498,7 @@ var catalog = map[string]map[string]string{
 			"/maqsad — jamgʻarma maqsadlari va oyiga qancha kerakligi\n" +
 			"/nusxa — xonadonning toʻliq nusxasi fayl boʻlib (boshliq uchun)\n" +
 			"/doira — oila doiralari: umumiy ishlarda kim kimga qancha berishi kerak\n" +
+			"/gap — gaplar: joriy navbat, kim toʻladi, sizdan nima kutilmoqda\n" +
 			"/toyona Akmal — toʻyga borishdan oldin: Akmal bilan qancha toʻyona oldi-berdi boʻlgan\n" +
 			"/xonadon — xonadonni almashtirish\n" +
 			"/bekor — ochiq savolni bekor qilish\n" +
@@ -517,7 +519,7 @@ var catalog = map[string]map[string]string{
 			"<b>Oila doirasi va toʻyona</b>\n" +
 			"Bir nechta xonadon (aka-uka oilalari, ota-ona) toʻy yoki jamgʻarma kabi umumiy ishlarni doirada yuritadi. " +
 			"Doirada faqat umumiy ishlar koʻrinadi — hisob va xarajatlaringiz koʻrinmaydi. Boshqa xonadon sizga pul " +
-			"berganini yozsa, tasdiqlashni soʻrayman; jamgʻarma badali kunini eslataman. Toʻy yoki sovgʻa xarajatidan " +
+			"berganini yozsa, tasdiqlashni soʻrayman; jamgʻarma va gap badali kunini eslataman. Toʻy yoki sovgʻa xarajatidan " +
 			"keyin uni toʻyona daftariga yozish tugmasi chiqadi.",
 		msgCommandBalance:   "Hisoblar qoldigʻi",
 		msgCommandToday:     "Bugungi yozuvlar",

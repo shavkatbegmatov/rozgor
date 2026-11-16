@@ -31,6 +31,7 @@ var texts = map[string]map[string]string{
 		"type.debt_in":      "Qarz: pul olindi",
 		"type.debt_charge":  "Qarz: hisobsiz",
 		"type.debt_opening": "Qarz: boshlangʻich qoldiq",
+		"xlsx.sheet":        "Amallar", // the xlsx export's sheet (≤ 31 characters, none of []:*?/\)
 		"file.transactions": "rozgor-amallar",
 		"file.household":    "rozgor-nusxa",
 	},

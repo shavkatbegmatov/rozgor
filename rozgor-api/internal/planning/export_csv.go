@@ -15,7 +15,8 @@ import (
 
 // The CSV export (Excel opens it directly): UTF-8 with a BOM, ';' between
 // fields, CRLF line ends, one header row of Uzbek column names, then one row
-// per transaction, oldest first. Columns (csvColumns):
+// per transaction, oldest first. Columns (exportColumns; the xlsx export has
+// the same ones, typed):
 //
 //	Sana                  date, YYYY-MM-DD in the household's time zone
 //	Vaqt                  time, HH:MM in the household's time zone
@@ -38,11 +39,18 @@ import (
 // Formula injection: a text cell starting with '=', '+', '-', '@', a tab or
 // a carriage return gets a leading "'" (numbers and dates are ours and never
 // do). Quoting of ';', '"' and line breaks is encoding/csv's.
-var csvColumns = []string{
+var exportColumns = []string{
 	"csv.date", "csv.time", "csv.type", "csv.amount", "csv.currency", "csv.account", "csv.toAccount",
 	"csv.toAmount", "csv.toCurrency", "csv.category", "csv.member", "csv.counterparty", "csv.service",
 	"csv.note", "csv.createdBy", "csv.id",
 }
+
+// Export formats of the transactions (the "send it through the bot" request
+// and the bot's export_csv payload name them; empty means CSV).
+const (
+	FormatCSV  = "csv"
+	FormatXLSX = "xlsx"
+)
 
 // Flusher is a writer that can push what it buffered to the client (the
 // HTTP handler's writer); the exports flush after every page.
@@ -50,12 +58,25 @@ type Flusher interface {
 	Flush() error
 }
 
+func flushOut(w io.Writer) error {
+	if f, ok := w.(Flusher); ok {
+		return f.Flush()
+	}
+	return nil
+}
+
 // utf8BOM makes Excel read the file as UTF-8.
 const utf8BOM = "\xef\xbb\xbf"
 
-// cell neutralises spreadsheet formulas in a text cell.
+// formulaStart reports a text that a spreadsheet would read as a formula
+// when it is typed (or imported from CSV).
+func formulaStart(s string) bool {
+	return s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0]))
+}
+
+// cell neutralises spreadsheet formulas in a CSV text cell.
 func cell(s string) string {
-	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+	if formulaStart(s) {
 		return "'" + s
 	}
 	return s
@@ -64,16 +85,19 @@ func cell(s string) string {
 // Major renders minor units as major units with a decimal comma and two
 // decimals ("150000,00", "-0,05"). Every currency here has two decimals.
 func Major(minor int64) string {
-	neg := minor < 0
+	return string(appendMajor(nil, minor, ','))
+}
+
+// appendMajor appends minor units as major units with two decimals and the
+// decimal separator sep.
+func appendMajor(dst []byte, minor int64, sep byte) []byte {
 	u := uint64(minor)
-	if neg {
+	if minor < 0 {
+		dst = append(dst, '-')
 		u = -u
 	}
-	s := strconv.FormatUint(u/100, 10) + "," + strconv.FormatUint(u%100/10, 10) + strconv.FormatUint(u%10, 10)
-	if neg {
-		return "-" + s
-	}
-	return s
+	dst = strconv.AppendUint(dst, u/100, 10)
+	return append(dst, sep, byte('0'+u%100/10), byte('0'+u%10))
 }
 
 func str(p *string) string {
@@ -83,8 +107,21 @@ func str(p *string) string {
 	return *p
 }
 
-func csvRecord(r db.ExportTransactionsPageRow, loc *time.Location) []string {
-	t := r.OccurredAt.In(loc)
+// exportRow is one transaction of the transactions export, resolved for
+// people (names, labels, the household's time zone); each format renders it.
+type exportRow struct {
+	At                                              time.Time // in the household's time zone
+	Type                                            string    // label (Xarajat, …)
+	AmountMinor                                     int64
+	Currency                                        string
+	Account, ToAccount                              string
+	ToAmountMinor                                   *int64
+	ToCurrency                                      string
+	Category, Member, Party, Service, Note, Creator string
+	ID                                              int64
+}
+
+func newExportRow(r db.ExportTransactionsPageRow, loc *time.Location) exportRow {
 	category := str(r.CategoryName)
 	if r.ParentCategoryName != nil && category != "" {
 		category = *r.ParentCategoryName + " / " + category
@@ -103,27 +140,47 @@ func csvRecord(r db.ExportTransactionsPageRow, loc *time.Location) []string {
 	if service != "" && r.PropertyName != nil {
 		service += " (" + *r.PropertyName + ")"
 	}
-	toAmount := ""
-	if r.ToAmountMinor != nil {
-		toAmount = Major(*r.ToAmountMinor)
-	}
-	return []string{
-		t.Format(time.DateOnly), t.Format("15:04"), text("type." + r.Type), Major(r.AmountMinor), r.Currency,
-		cell(str(r.AccountName)), cell(str(r.ToAccountName)), toAmount, str(r.ToCurrency), cell(category),
-		cell(r.MemberName), cell(party), cell(service), cell(r.Note), cell(r.CreatedByName), strconv.FormatInt(r.ID, 10),
+	return exportRow{
+		At: r.OccurredAt.In(loc), Type: text("type." + r.Type), AmountMinor: r.AmountMinor, Currency: r.Currency,
+		Account: str(r.AccountName), ToAccount: str(r.ToAccountName), ToAmountMinor: r.ToAmountMinor, ToCurrency: str(r.ToCurrency),
+		Category: category, Member: r.MemberName, Party: party, Service: service, Note: r.Note, Creator: r.CreatedByName, ID: r.ID,
 	}
 }
 
-// ExportTransactionsCSV writes the household's transactions in [from, to)
-// (at most MaxRangeDays) to w as CSV (any role that reads the ledger).
+func (e exportRow) csv() []string {
+	toAmount := ""
+	if e.ToAmountMinor != nil {
+		toAmount = Major(*e.ToAmountMinor)
+	}
+	return []string{
+		e.At.Format(time.DateOnly), e.At.Format("15:04"), e.Type, Major(e.AmountMinor), e.Currency,
+		cell(e.Account), cell(e.ToAccount), toAmount, e.ToCurrency, cell(e.Category),
+		cell(e.Member), cell(e.Party), cell(e.Service), cell(e.Note), cell(e.Creator), strconv.FormatInt(e.ID, 10),
+	}
+}
+
+// rowWriter renders the transactions export in one format.
+type rowWriter interface {
+	// begin is called once, after the first page was read and before any
+	// row: the file's head.
+	begin() error
+	row(exportRow) error
+	// flush ends a page: what was rendered goes on to the client.
+	flush() error
+	// end follows the last page's flush: the file's tail.
+	end() error
+}
+
+// exportTransactions renders the household's transactions in [from, to)
+// (at most MaxRangeDays; any role that reads the ledger) into out.
 //
 // It streams: rows are read in pages of Service.Page, each page in its own
 // short database transaction (the role is re-checked, no connection is held
-// while the client reads), written and flushed before the next page is
+// while the client reads), rendered and flushed before the next page is
 // read, so memory stays bounded by one page whatever the export's size.
 // Nothing is written before the first page was read: an error returned
 // while nothing was written can still become an ordinary error response.
-func (s *Service) ExportTransactionsCSV(ctx context.Context, userID, householdID int64, from, to time.Time, w io.Writer) error {
+func (s *Service) exportTransactions(ctx context.Context, userID, householdID int64, from, to time.Time, out rowWriter) error {
 	if err := CheckRange(from, to); err != nil {
 		return err
 	}
@@ -133,9 +190,6 @@ func (s *Service) ExportTransactionsCSV(ctx context.Context, userID, householdID
 		loc      *time.Location
 		started  bool
 	)
-	cw := csv.NewWriter(w)
-	cw.Comma = ';'
-	cw.UseCRLF = true
 	page := s.page()
 	for {
 		var rows []db.ExportTransactionsPageRow
@@ -156,34 +210,21 @@ func (s *Service) ExportTransactionsCSV(ctx context.Context, userID, householdID
 			return err
 		}
 		if !started {
-			if _, err := io.WriteString(w, utf8BOM); err != nil {
-				return err
-			}
-			header := make([]string, len(csvColumns))
-			for i, k := range csvColumns {
-				header[i] = text(k)
-			}
-			if err := cw.Write(header); err != nil {
+			if err := out.begin(); err != nil {
 				return err
 			}
 			started = true
 		}
 		for _, r := range rows {
-			if err := cw.Write(csvRecord(r, loc)); err != nil {
+			if err := out.row(newExportRow(r, loc)); err != nil {
 				return err
 			}
 		}
-		cw.Flush()
-		if err := cw.Error(); err != nil {
+		if err := out.flush(); err != nil {
 			return err
 		}
-		if f, ok := w.(Flusher); ok {
-			if err := f.Flush(); err != nil {
-				return err
-			}
-		}
 		if len(rows) < page {
-			return nil
+			return out.end()
 		}
 		last := rows[len(rows)-1]
 		at := last.OccurredAt
@@ -191,9 +232,51 @@ func (s *Service) ExportTransactionsCSV(ctx context.Context, userID, householdID
 	}
 }
 
-// CSVFileName is the download name of a CSV export of [from, to) in loc.
+// ExportTransactionsCSV writes the household's transactions in [from, to)
+// (at most MaxRangeDays) to w as CSV (any role that reads the ledger),
+// streamed page by page (exportTransactions).
+func (s *Service) ExportTransactionsCSV(ctx context.Context, userID, householdID int64, from, to time.Time, w io.Writer) error {
+	cw := csv.NewWriter(w)
+	cw.Comma = ';'
+	cw.UseCRLF = true
+	return s.exportTransactions(ctx, userID, householdID, from, to, &csvRows{w: w, cw: cw})
+}
+
+type csvRows struct {
+	w  io.Writer
+	cw *csv.Writer
+}
+
+func (c *csvRows) begin() error {
+	if _, err := io.WriteString(c.w, utf8BOM); err != nil {
+		return err
+	}
+	header := make([]string, len(exportColumns))
+	for i, k := range exportColumns {
+		header[i] = text(k)
+	}
+	return c.cw.Write(header)
+}
+
+func (c *csvRows) row(e exportRow) error { return c.cw.Write(e.csv()) }
+
+func (c *csvRows) flush() error {
+	c.cw.Flush()
+	if err := c.cw.Error(); err != nil {
+		return err
+	}
+	return flushOut(c.w)
+}
+
+func (c *csvRows) end() error { return nil }
+
+// CSVFileName is the download name of a CSV export of [from, to) in tz.
 func CSVFileName(from, to time.Time, tz string) string {
+	return exportFileName(from, to, tz, ".csv")
+}
+
+func exportFileName(from, to time.Time, tz, ext string) string {
 	loc := location(tz)
 	last := to.Add(-time.Nanosecond)
-	return text("file.transactions") + "-" + from.In(loc).Format("20060102") + "-" + last.In(loc).Format("20060102") + ".csv"
+	return text("file.transactions") + "-" + from.In(loc).Format("20060102") + "-" + last.In(loc).Format("20060102") + ext
 }

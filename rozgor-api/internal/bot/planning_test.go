@@ -680,6 +680,19 @@ func TestDocumentNotices(t *testing.T) {
 	if _, err := e.notice(notify.KindExportCSV, notify.ExportCSVPayload{From: to, To: from}, false); !errors.Is(err, notify.ErrPermanent) {
 		t.Fatalf("bad range: %v", err)
 	}
+	// The same export as an Excel workbook: its own name, the same caption.
+	csvCaption := r.Doc.Caption
+	r, err = e.notice(notify.KindExportCSV, notify.ExportCSVPayload{HouseholdID: e.hh, From: from, To: to, Format: "xlsx"}, false)
+	if err != nil || r.Doc == nil || r.Doc.Name != "rozgor-amallar-20261101-20261115.xlsx" || r.Doc.Caption != csvCaption {
+		t.Fatalf("xlsx: %+v %v", r.Doc, err)
+	}
+	b.Reset()
+	if err := r.Doc.Write(context.Background(), &b); err != nil || b.String() != "xlsx:"+pw.csv[e.hh] {
+		t.Fatalf("xlsx bytes %q %v", b.String(), err)
+	}
+	if _, err := e.notice(notify.KindExportCSV, notify.ExportCSVPayload{HouseholdID: e.hh, From: from, To: to, Format: "pdf"}, false); !errors.Is(err, notify.ErrPermanent) {
+		t.Fatalf("unknown format: %v", err)
+	}
 	// No longer an owner: no backup.
 	e.w.members[e.user][0].Role = "adult"
 	if _, err := e.notice(notify.KindHouseholdBackup, notify.HouseholdBackupPayload{}, false); !errors.Is(err, errNoticeSkip) {

@@ -97,10 +97,13 @@ func (c *Money) planningNotice(ctx context.Context, n notify.Notification, userI
 		if err := planning.CheckRange(p.From, p.To); err != nil {
 			return reply{}, bad(err)
 		}
+		if p.Format != "" && p.Format != planning.FormatCSV && p.Format != planning.FormatXLSX {
+			return reply{}, bad(fmt.Errorf("format %q", p.Format))
+		}
 		if !(access.Membership{Role: m.Role}).Can(access.ReadLedger) {
 			return reply{}, errNoticeSkip
 		}
-		return reply{Doc: c.csvDoc(userID, m, p.From, p.To, locale)}, nil
+		return reply{Doc: c.exportDoc(userID, m, p.From, p.To, p.Format, locale)}, nil
 	}
 	if errors.Is(err, access.ErrNotFound) || errors.Is(err, access.ErrForbidden) {
 		return reply{}, errNoticeSkip

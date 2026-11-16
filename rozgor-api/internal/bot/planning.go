@@ -27,6 +27,7 @@ type Planning interface {
 	Digest(ctx context.Context, userID, householdID int64, from, to time.Time) (planning.Digest, error)
 	ExportHouseholdJSON(ctx context.Context, userID, householdID int64, w io.Writer) error
 	ExportTransactionsCSV(ctx context.Context, userID, householdID int64, from, to time.Time, w io.Writer) error
+	ExportTransactionsXLSX(ctx context.Context, userID, householdID int64, from, to time.Time, w io.Writer) error
 	// RequestBackup queues the household's JSON copy for the caller (/nusxa);
 	// queued is false when one is pending already.
 	RequestBackup(ctx context.Context, userID, householdID int64) (queued bool, err error)

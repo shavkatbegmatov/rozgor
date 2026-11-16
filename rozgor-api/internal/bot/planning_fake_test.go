@@ -122,6 +122,18 @@ func (p fakePlanning) ExportTransactionsCSV(_ context.Context, userID, hh int64,
 	return err
 }
 
+// ExportTransactionsXLSX writes "xlsx:" and the household's CSV (the bot
+// only passes the bytes on).
+func (p fakePlanning) ExportTransactionsXLSX(ctx context.Context, userID, hh int64, from, to time.Time, w io.Writer) error {
+	if err := planning.CheckRange(from, to); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(w, "xlsx:"); err != nil {
+		return err
+	}
+	return p.ExportTransactionsCSV(ctx, userID, hh, from, to, w)
+}
+
 func (p fakePlanning) RequestBackup(_ context.Context, userID, hh int64) (bool, error) {
 	if _, err := p.w.load(userID, hh, access.ManageHousehold); err != nil {
 		return false, err

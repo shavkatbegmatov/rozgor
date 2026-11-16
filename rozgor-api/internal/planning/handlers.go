@@ -49,6 +49,7 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	route("GET "+base+"/analytics/monthly", h.monthly)
 	route("GET "+base+"/analytics/breakdown", h.breakdown)
 	route("GET "+base+"/export/transactions.csv", h.exportCSV)
+	route("GET "+base+"/export/transactions.xlsx", h.exportXLSX)
 	route("POST "+base+"/export/transactions/send", h.sendCSV)
 	route("GET "+base+"/export/household.json", h.exportJSON)
 	route("GET "+base+"/chat", h.getChat)
@@ -370,6 +371,15 @@ func (s *streamWriter) finish(w http.ResponseWriter, r *http.Request, err error)
 }
 
 func (h *Handlers) exportCSV(w http.ResponseWriter, r *http.Request) {
+	h.exportTransactions(w, r, FormatCSV)
+}
+
+func (h *Handlers) exportXLSX(w http.ResponseWriter, r *http.Request) {
+	h.exportTransactions(w, r, FormatXLSX)
+}
+
+// exportTransactions serves the transactions export of ?from&to as format.
+func (h *Handlers) exportTransactions(w http.ResponseWriter, r *http.Request, format string) {
 	uid, hid, _, err := ids(r, "")
 	if err != nil {
 		fail(w, r, err)
@@ -379,6 +389,11 @@ func (h *Handlers) exportCSV(w http.ResponseWriter, r *http.Request) {
 	from, to := queryTime(q, "from", f), queryTime(q, "to", f)
 	if err := f.Err(); err != nil {
 		fail(w, r, err)
+		return
+	}
+	if format == FormatXLSX {
+		sw := newStreamWriter(w, XLSXContentType, XLSXFileName(from, to, ""))
+		sw.finish(w, r, h.Service.ExportTransactionsXLSX(r.Context(), uid, hid, from, to, sw))
 		return
 	}
 	sw := newStreamWriter(w, "text/csv; charset=utf-8", CSVFileName(from, to, ""))

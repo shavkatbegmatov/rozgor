@@ -4,6 +4,7 @@ import { unwrap } from '../../api/errors';
 import { ledgerKeys } from '../../api/ledger';
 import { planKeys } from '../../api/planning';
 import type { BreakdownBy, Budget, BudgetInput, BudgetPatch, Goal, GoalCreate, GoalUpdate, HouseholdChat, HouseholdChatPatch } from '../../api/types';
+import type { ExportFormat } from './exportModel';
 
 /**
  * Planning reads and writes used only by the lazily loaded planning screens. As everywhere else,
@@ -139,26 +140,29 @@ export function useUnlinkHouseholdChat(hid: number) {
 
 // ── Exports ────────────────────────────────────────────────────────────────
 
-/** The transactions CSV for `[from, to)` as a Blob (the session travels as usual: cookie or Bearer). */
-export function useFetchCsv(hid: number) {
+/** The transactions of `[from, to)` as an Excel or CSV Blob (the session travels as usual: cookie or Bearer). */
+export function useFetchTransactions(hid: number) {
   const { client } = useApi();
-  return async (from: string, to: string): Promise<Blob> =>
-    unwrap(
-      await client.GET('/api/v1/households/{householdId}/export/transactions.csv', {
-        params: { ...hidPath(hid), query: { from, to } },
-        parseAs: 'blob',
-      }),
+  return async (from: string, to: string, format: ExportFormat): Promise<Blob> => {
+    const params = { ...hidPath(hid), query: { from, to } };
+    return unwrap(
+      format === 'xlsx'
+        ? await client.GET('/api/v1/households/{householdId}/export/transactions.xlsx', { params, parseAs: 'blob' })
+        : await client.GET('/api/v1/households/{householdId}/export/transactions.csv', { params, parseAs: 'blob' }),
     );
+  };
 }
 
 /**
- * Asks the bot to send the same CSV to the user as a document (202: queued; 503: the bot is not
+ * Asks the bot to send the same file to the user as a document (202: queued; 503: the bot is not
  * configured; 429: asked too often). The answer has no body worth reading.
  */
-export function useSendCsv(hid: number) {
+export function useSendTransactions(hid: number) {
   const { client } = useApi();
-  return async (from: string, to: string): Promise<void> => {
-    unwrap(await client.POST('/api/v1/households/{householdId}/export/transactions/send', { params: hidPath(hid), body: { from, to }, parseAs: 'text' }));
+  return async (from: string, to: string, format: ExportFormat): Promise<void> => {
+    unwrap(
+      await client.POST('/api/v1/households/{householdId}/export/transactions/send', { params: hidPath(hid), body: { from, to, format }, parseAs: 'text' }),
+    );
   };
 }
 

@@ -47,5 +47,15 @@ export function presetDays(preset: Preset, today: string, timeZone: string, now:
   }
 }
 
-export const csvFileName = (from: string, to: string) => `rozgor-amallar-${from}_${to}.csv`;
+/** The transactions file: an Excel workbook (the default: typed cells, opens right on a phone) or CSV. */
+export type ExportFormat = 'xlsx' | 'csv';
+export const EXPORT_FORMATS: readonly ExportFormat[] = ['xlsx', 'csv'];
+export const EXPORT_TYPE: Record<ExportFormat, string> = {
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  csv: 'text/csv',
+};
+/** `?format=` of the export page; anything but `csv` is the default, Excel. */
+export const parseExportFormat = (value: string | null): ExportFormat => (value === 'csv' ? 'csv' : 'xlsx');
+
+export const transactionsFileName = (from: string, to: string, format: ExportFormat) => `rozgor-amallar-${from}_${to}.${format}`;
 export const copyFileName = (today: string) => `rozgor-nusxa-${today}.json`;

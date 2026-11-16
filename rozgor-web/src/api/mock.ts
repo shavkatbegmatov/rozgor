@@ -77,6 +77,8 @@ export interface MockOptions {
    */
   smartSeed?: boolean;
   signedIn?: boolean;
+  /** The signed-in user's language (users.locale). */
+  locale?: S['Locale'];
   now?: () => Date;
   /** Phase 4: `none` — the server has no Central Bank rates yet (also `?mock-rates=none`). */
   rates?: 'seeded' | 'none';
@@ -232,7 +234,7 @@ export function createMockFetch(options: MockOptions = {}) {
       lastName: 'Karimova',
       username: 'dilnoza',
       photoUrl: null,
-      locale: 'uz',
+      locale: options.locale ?? 'uz',
       timezone: 'Asia/Tashkent',
       defaultHouseholdId: null,
     } as S['User'],

@@ -20,6 +20,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/household"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 )
 
 // Config is what the bot needs from the process configuration.
@@ -191,54 +192,28 @@ func (b *Bot) setup(ctx context.Context) {
 			b.log.Error("telegram setWebhook failed", "error", err)
 		}
 	}
-	commands := []models.BotCommand{{Command: "start", Description: T(defaultLocale, msgCommandStart)}}
-	if b.money != nil {
-		commands = append(commands,
-			models.BotCommand{Command: "hamyon", Description: T(defaultLocale, msgCommandWallet)},
-			models.BotCommand{Command: "balans", Description: T(defaultLocale, msgCommandBalance)},
-			models.BotCommand{Command: "bugun", Description: T(defaultLocale, msgCommandToday)},
-			models.BotCommand{Command: "oy", Description: T(defaultLocale, msgCommandMonth)},
-			models.BotCommand{Command: "qarz", Description: T(defaultLocale, msgCommandDebts)},
-		)
-		if b.money.Utilities != nil {
-			commands = append(commands,
-				models.BotCommand{Command: "kommunal", Description: T(defaultLocale, msgCommandUtilities)},
-				models.BotCommand{Command: "tolovlar", Description: T(defaultLocale, msgCommandPayments)},
-			)
+	// Command hints: Uzbek by default, Russian for Telegram apps in Russian
+	// (Telegram picks the list by the app's language, not by users.locale).
+	for _, lang := range []struct{ code, locale string }{{"", defaultLocale}, {"ru", i18n.RU}} {
+		if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{
+			Commands: b.commandList(lang.locale), LanguageCode: lang.code,
+		}); err != nil {
+			b.log.Warn("telegram setMyCommands failed", "error", err, "language", lang.code)
 		}
-		if b.money.Planning != nil {
-			commands = append(commands,
-				models.BotCommand{Command: "byudjet", Description: T(defaultLocale, msgCommandBudget)},
-				models.BotCommand{Command: "maqsad", Description: T(defaultLocale, msgCommandGoals)},
-				models.BotCommand{Command: "nusxa", Description: T(defaultLocale, msgCommandBackup)},
-			)
+		if b.money == nil || b.money.Planning == nil {
+			continue
 		}
-		if b.money.Circles != nil {
-			commands = append(commands, models.BotCommand{Command: "doira", Description: T(defaultLocale, msgCommandCircles)})
-		}
-		if b.money.Gifts != nil {
-			commands = append(commands, models.BotCommand{Command: "toyona", Description: T(defaultLocale, msgCommandGifts)})
-		}
-		commands = append(commands,
-			models.BotCommand{Command: "xonadon", Description: T(defaultLocale, msgCommandHousehold)},
-			models.BotCommand{Command: "yordam", Description: T(defaultLocale, msgCommandHelp)},
-		)
-	}
-	if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{Commands: commands}); err != nil {
-		b.log.Warn("telegram setMyCommands failed", "error", err)
-	}
-	if b.money != nil && b.money.Planning != nil {
 		group := []models.BotCommand{
-			{Command: "hisobot", Description: T(defaultLocale, msgCommandReport)},
-			{Command: "byudjet", Description: T(defaultLocale, msgCommandBudget)},
-			{Command: "ulash", Description: T(defaultLocale, msgCommandLink)},
-			{Command: "uzish", Description: T(defaultLocale, msgCommandUnlink)},
-			{Command: "yordam", Description: T(defaultLocale, msgCommandHelp)},
+			{Command: "hisobot", Description: T(lang.locale, msgCommandReport)},
+			{Command: "byudjet", Description: T(lang.locale, msgCommandBudget)},
+			{Command: "ulash", Description: T(lang.locale, msgCommandLink)},
+			{Command: "uzish", Description: T(lang.locale, msgCommandUnlink)},
+			{Command: "yordam", Description: T(lang.locale, msgCommandHelp)},
 		}
 		if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{
-			Commands: group, Scope: &models.BotCommandScopeAllGroupChats{},
+			Commands: group, Scope: &models.BotCommandScopeAllGroupChats{}, LanguageCode: lang.code,
 		}); err != nil {
-			b.log.Warn("telegram setMyCommands (groups) failed", "error", err)
+			b.log.Warn("telegram setMyCommands (groups) failed", "error", err, "language", lang.code)
 		}
 	}
 	var menu models.InputMenuButton = &models.MenuButtonCommands{Type: models.MenuButtonTypeCommands}
@@ -252,6 +227,32 @@ func (b *Bot) setup(ctx context.Context) {
 	if _, err := b.api.SetChatMenuButton(ctx, &tgbot.SetChatMenuButtonParams{MenuButton: menu}); err != nil {
 		b.log.Warn("telegram setChatMenuButton failed", "error", err)
 	}
+}
+
+// commandList is the private chats' command hints in locale.
+func (b *Bot) commandList(locale string) []models.BotCommand {
+	cmd := func(name, key string) models.BotCommand {
+		return models.BotCommand{Command: name, Description: T(locale, key)}
+	}
+	commands := []models.BotCommand{cmd("start", msgCommandStart)}
+	if b.money == nil {
+		return commands
+	}
+	commands = append(commands, cmd("hamyon", msgCommandWallet), cmd("balans", msgCommandBalance),
+		cmd("bugun", msgCommandToday), cmd("oy", msgCommandMonth), cmd("qarz", msgCommandDebts))
+	if b.money.Utilities != nil {
+		commands = append(commands, cmd("kommunal", msgCommandUtilities), cmd("tolovlar", msgCommandPayments))
+	}
+	if b.money.Planning != nil {
+		commands = append(commands, cmd("byudjet", msgCommandBudget), cmd("maqsad", msgCommandGoals), cmd("nusxa", msgCommandBackup))
+	}
+	if b.money.Circles != nil {
+		commands = append(commands, cmd("doira", msgCommandCircles))
+	}
+	if b.money.Gifts != nil {
+		commands = append(commands, cmd("toyona", msgCommandGifts))
+	}
+	return append(commands, cmd("xonadon", msgCommandHousehold), cmd("til", msgCommandLanguage), cmd("yordam", msgCommandHelp))
 }
 
 // WebhookHandler serves POST /tg/webhook. The secret header is compared in
@@ -368,7 +369,7 @@ func incoming(m *models.Message) Incoming {
 }
 
 func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
-	locale := localeFor(m.From.LanguageCode)
+	ctx, locale := b.senderLocale(ctx, m.From)
 	payload, isStart := parseStart(m.Text)
 	if isStart && b.money != nil {
 		b.money.Dialogs.Clear(m.From.ID) // a command closes an open question
@@ -411,7 +412,7 @@ func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
 	// Documents are never sent inline (an update's time is short): /nusxa
 	// queues its file in the outbox.
 	b.send(ctx, m.Chat.ID, rep)
-	b.applyScope(ctx, m.Chat.ID, rep.Scope, isStart)
+	b.applyScope(ctx, m.Chat.ID, rep.Scope, isStart, locale)
 }
 
 // Chat-scoped command hints (6-bosqich): a child's private chat lists only
@@ -420,7 +421,7 @@ func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
 // of anyone else always resets it (after a restart nothing is remembered).
 const maxChildChats = 5000
 
-func (b *Bot) applyScope(ctx context.Context, chatID int64, s cmdScope, always bool) {
+func (b *Bot) applyScope(ctx context.Context, chatID int64, s cmdScope, always bool, locale string) {
 	if s == scopeKeep {
 		return
 	}
@@ -443,8 +444,10 @@ func (b *Bot) applyScope(ctx context.Context, chatID int64, s cmdScope, always b
 	if s == scopeChild {
 		var cmds []models.BotCommand
 		for _, name := range childCommands {
-			key := map[string]string{"hamyon": msgCommandWallet, "bugun": msgCommandToday, "yordam": msgCommandHelp}[name]
-			cmds = append(cmds, models.BotCommand{Command: name, Description: T(defaultLocale, key)})
+			key := map[string]string{
+				"hamyon": msgCommandWallet, "bugun": msgCommandToday, "oy": msgCommandMonth, "til": msgCommandLanguage, "yordam": msgCommandHelp,
+			}[name]
+			cmds = append(cmds, models.BotCommand{Command: name, Description: T(locale, key)})
 		}
 		if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{Commands: cmds, Scope: scope}); err != nil {
 			b.log.Warn("telegram setMyCommands (child) failed", "error", err)
@@ -480,7 +483,7 @@ func (b *Bot) onCallback(ctx context.Context, cq *models.CallbackQuery) {
 		b.onGroupCallback(ctx, cq, msg)
 		return
 	}
-	locale := localeFor(cq.From.LanguageCode)
+	ctx, locale := b.senderLocale(ctx, &cq.From)
 	text, ok, err := decideLogin(ctx, b.svc.Logins, locale, cq.Data, telegramUser(&cq.From))
 	if err != nil {
 		b.log.Error("bot login decision failed", "error", err)
@@ -491,7 +494,7 @@ func (b *Bot) onCallback(ctx context.Context, cq *models.CallbackQuery) {
 			b.log.Error("bot invite acceptance failed", "error", err)
 		}
 		if role == access.RoleChild && b.money != nil {
-			b.applyScope(ctx, cq.From.ID, scopeChild, false)
+			b.applyScope(ctx, cq.From.ID, scopeChild, false, locale)
 		}
 	}
 	if !ok && b.money != nil {

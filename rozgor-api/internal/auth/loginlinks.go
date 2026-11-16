@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
 )
@@ -265,19 +266,30 @@ func (l *LoginLinks) Poll(ctx context.Context, pollToken, userAgent string, ip n
 }
 
 // UpsertTelegramUser creates or refreshes a user from a Telegram identity.
+// A new user starts in the language of their Telegram app (Russian or
+// Uzbek); later the language is only what the user chooses (settings, /til).
 func UpsertTelegramUser(ctx context.Context, tx *store.Tx, tg TelegramUser) (db.User, error) {
 	clean := func(s string, n int) string { return truncate(httpx.StripControl(s), n) }
 	first := clean(tg.FirstName, 256)
 	if first == "" {
 		first = clean(tg.Username, 64)
 	}
-	return tx.UpsertTelegramUser(ctx, db.UpsertTelegramUserParams{
+	_, err := tx.GetUserIDByTelegramID(ctx, tg.ID)
+	isNew := errors.Is(err, pgx.ErrNoRows)
+	if err != nil && !isNew {
+		return db.User{}, err
+	}
+	u, err := tx.UpsertTelegramUser(ctx, db.UpsertTelegramUserParams{
 		TelegramID: tg.ID,
 		FirstName:  first,
 		LastName:   optString(clean(tg.LastName, 256)),
 		Username:   optString(clean(tg.Username, 64)),
 		PhotoUrl:   optString(clean(tg.PhotoURL, 1024)),
 	})
+	if locale := i18n.FromTelegram(tg.LanguageCode); err == nil && isNew && locale != u.Locale {
+		u, err = tx.UpdateMyPreferences(ctx, db.UpdateMyPreferencesParams{Locale: &locale, ID: u.ID})
+	}
+	return u, err
 }
 
 // plausibleCode rejects obviously malformed codes before touching the database.

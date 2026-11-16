@@ -187,7 +187,7 @@ func (c *Money) CircleCallback(ctx context.Context, from auth.TelegramUser, chat
 	if !known {
 		return res, false, nil
 	}
-	locale := localeFor(from.LanguageCode)
+	ctx, locale := c.sender(ctx, from)
 	switch {
 	case chatID != from.ID:
 		// Only the user the message was sent to (their private chat) decides.
@@ -249,11 +249,11 @@ func circleInviteText(locale string, err error) (string, bool) {
 // app to register and create a household first (a circle is joined by a
 // household's owner), after the invite itself has been checked.
 func (c *Money) StartCircle(ctx context.Context, from auth.TelegramUser, token string) (reply, error) {
-	locale := localeFor(from.LanguageCode)
+	ctx, locale := c.sender(ctx, from)
 	if !plausibleInviteToken(token) || len(circleData(cbCircleJoin)+":"+token+":")+maxBase36 > maxCallbackData {
 		return reply{Text: T(locale, msgCircleInviteNotFound)}, nil
 	}
-	u, err := c.Data.User(ctx, from.ID)
+	u, err := c.lookupUser(ctx, from.ID)
 	switch {
 	case errors.Is(err, ErrUnknownUser):
 		// The invite's own state first: a dead link is said so at once.

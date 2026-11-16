@@ -9,6 +9,7 @@ import (
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 )
 
@@ -71,7 +72,8 @@ func (b *Bot) onMyChatMember(ctx context.Context, u *models.ChatMemberUpdated) {
 	case gone(u.NewChatMember.Type):
 		b.forgetChat(ctx, u.Chat.ID)
 	case gone(u.OldChatMember.Type):
-		b.sendGroup(ctx, u.Chat.ID, groupWelcome())
+		_, locale := b.senderLocale(ctx, &u.From) // in the language of whoever added the bot
+		b.sendGroup(ctx, u.Chat.ID, groupWelcome(locale))
 	}
 }
 
@@ -155,7 +157,7 @@ func (b *Bot) onGroupCallback(ctx context.Context, cq *models.CallbackQuery, msg
 			b.log.Error("bot group callback failed", "error", err)
 		}
 	} else {
-		res.Toast = T(defaultLocale, msgStaleButton)
+		res.Toast = T(i18n.FromTelegram(cq.From.LanguageCode), msgStaleButton)
 	}
 	if _, err := b.api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{CallbackQueryID: cq.ID, Text: clip(res.Toast, 200)}); err != nil {
 		b.log.Warn("telegram answerCallbackQuery failed", "error", err)

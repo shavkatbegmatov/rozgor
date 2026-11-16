@@ -117,7 +117,12 @@ func (b *Bot) notifyChat(ctx context.Context, n notify.Notification) error {
 		b.log.Debug("group notification skipped: no owner", "id", n.ID)
 		return nil
 	}
-	rep, err := b.money.GroupNotice(ctx, n, owner)
+	// The group reads it in the language of the owner whose view it is.
+	locale, err := b.svc.Chats.UserLocale(ctx, owner)
+	if err != nil {
+		return err
+	}
+	rep, err := b.money.GroupNotice(ctx, n, owner, locale)
 	if errors.Is(err, errNoticeSkip) {
 		b.log.Debug("notification skipped", "id", n.ID, "kind", n.Kind)
 		return nil

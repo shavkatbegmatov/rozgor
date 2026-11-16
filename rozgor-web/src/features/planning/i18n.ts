@@ -12,8 +12,8 @@ export type PT = (key: PlanKey, params?: Params) => string;
 
 const DICTS: Dictionaries<PlanKey> = {
   uz: { ...dictionaries.uz, ...uzPlan },
-  'uz-Cyrl': { ...dictionaries['uz-Cyrl'] },
-  ru: { ...dictionaries.ru },
+  'uz-Cyrl': dictionaries['uz-Cyrl'], // live: generated from uz on use
+  ru: dictionaries.ru, // live: the Russian pack is merged in when it loads
 };
 
 export function translatePlan(locale: Parameters<typeof translate>[0], key: PlanKey, params?: Params): string {

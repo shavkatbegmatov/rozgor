@@ -223,16 +223,4 @@ var circleCatalog = map[string]map[string]string{
 	},
 }
 
-func init() {
-	for locale, msgs := range circleCatalog {
-		if catalog[locale] == nil {
-			catalog[locale] = map[string]string{}
-		}
-		for k, v := range msgs {
-			if _, dup := catalog[locale][k]; dup {
-				panic("bot: duplicate message key " + k)
-			}
-			catalog[locale][k] = v
-		}
-	}
-}
+func init() { mergeCatalog(circleCatalog[defaultLocale], ruCircleMessages) }

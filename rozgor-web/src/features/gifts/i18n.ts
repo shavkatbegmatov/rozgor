@@ -9,8 +9,8 @@ export type GT = (key: GiftKey, params?: Params) => string;
 
 const DICTS: Dictionaries<GiftKey> = {
   uz: { ...dictionaries.uz, ...uzGift },
-  'uz-Cyrl': { ...dictionaries['uz-Cyrl'] },
-  ru: { ...dictionaries.ru },
+  'uz-Cyrl': dictionaries['uz-Cyrl'], // live: generated from uz on use
+  ru: dictionaries.ru, // live: the Russian pack is merged in when it loads
 };
 
 export function translateGift(locale: Parameters<typeof translate>[0], key: GiftKey, params?: Params): string {

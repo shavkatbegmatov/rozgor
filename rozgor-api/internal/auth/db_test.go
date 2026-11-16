@@ -33,6 +33,40 @@ func newUser(t *testing.T, st *store.Store) db.User {
 	return u
 }
 
+// A new user starts in their Telegram app's language; later logins never
+// change it (the choice is the user's: settings, /til).
+func TestNewUserLanguage(t *testing.T) {
+	st := testdb.Store(t)
+	upsert := func(tg TelegramUser) db.User {
+		t.Helper()
+		var u db.User
+		if err := st.WithSystem(context.Background(), func(tx *store.Tx) error {
+			var err error
+			u, err = UpsertTelegramUser(context.Background(), tx, tg)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	ru := TelegramUser{ID: 7_000_000 + tgSeq.Add(1), FirstName: "Ivan", LanguageCode: "ru"}
+	if u := upsert(ru); u.Locale != "ru" {
+		t.Fatalf("new ru user: %q", u.Locale)
+	}
+	for code, want := range map[string]string{"uz": "uz", "en": "uz", "": "uz"} {
+		if u := upsert(TelegramUser{ID: 7_000_000 + tgSeq.Add(1), FirstName: "A", LanguageCode: code}); u.Locale != want {
+			t.Fatalf("new %q user: %q", code, u.Locale)
+		}
+	}
+	// The user chose Uzbek Cyrillic; logging in again from a Russian Telegram keeps it.
+	if _, err := st.Pool.Exec(context.Background(), "UPDATE users SET locale = 'uz-Cyrl' WHERE telegram_id = $1", ru.ID); err != nil {
+		t.Fatal(err)
+	}
+	if u := upsert(ru); u.Locale != "uz-Cyrl" {
+		t.Fatalf("returning user: %q", u.Locale)
+	}
+}
+
 func createSession(t *testing.T, st *store.Store, s *Sessions, userID int64) string {
 	t.Helper()
 	var token string

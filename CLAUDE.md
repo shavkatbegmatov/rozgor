@@ -165,6 +165,32 @@ npm run typecheck && npm run lint && npm test && npm run build
   faylni haqiqiy `openssl` bilan ochadi. Bu test yiqilsa — zaxira ishonchsiz: sababi topiladi,
   test chetlab oʻtilmaydi.
 
+## Tillar
+
+- Uch til: `uz` (lotin) — manba, `ru` — qoʻlda tarjima, `uz-Cyrl` — **hech qayerda yozilmaydi**:
+  `uz` dan transliteratsiya bilan hosil qilinadi (Go: `internal/i18n`, web: `src/i18n/translit.ts`).
+  Yangi matn **`uz` va `ru` da** qoʻshiladi; kirillchasi oʻzi chiqadi. `ru` da boʻlmagan matn `uz` ga
+  qaytadi, lekin testlar `ru` da har bir `uz` kaliti va bir xil oʻrin toʻldiruvchilar boʻlishini talab
+  qiladi (web: `i18n/locales.test.ts`, bot: `catalog_ru_test.go`, eksport: `texts_internal_test.go`).
+- Transliteratsiya xato chiqargan soʻz (ruscha oʻzlashma: `sentabr` → `сентябрь`, `obyekt` →
+  `объект`; qisqartma: `QR`) **istisnolar jadvaliga** qoʻshiladi: `rozgor-api/internal/i18n/translit.json`
+  va `src/i18n/translit.ts` dagi `EXCEPTIONS` — ikkalasi bir xil (testlar tekshiradi), shu fayldagi
+  vektorlarga misol ham qoʻshiladi. Go va TS bitta qoidani bajaradi, vektorlarni ikkala test toʻplami oʻqiydi.
+- Oʻrin toʻldiruvchilar, `%s`, HTML, URL/domen, `/buyruq`, `@nom` transliteratsiya qilinmaydi;
+  foydalanuvchi kiritgan nom va matnlar hech qachon oʻgirilmaydi.
+- Ruscha koʻplik: web `{count:запись|записи|записей}`, bot `{{N:день|дня|дней}}` (N — argument tartibi).
+  Kun bilan oy: web `{month|gen}`, bot `monthAfterDay`/`dayMonth` ("15 ноября"). Ruschada odam
+  nomi turlanmaydi: gap nom bosh kelishikda qoladigan qilib tuziladi (`{name|dat}` oʻrniga `{name}`).
+- Til — foydalanuvchiniki (`users.locale`): ilova sozlamalari va botdagi `/til` bir maydonni yozadi.
+  Yangi foydalanuvchi Telegram ilovasi tilida boshlaydi (ruscha → `ru`, boshqasi → `uz`); bot hali
+  tanimagan odamga Telegram tilida javob beradi. Xabarnoma oluvchining tilida chiziladi.
+- Guruhda: buyruqqa javob — yozgan odamning tilida; bot oʻzi yuboradigan xabar (xulosa, hisobot,
+  byudjet ogohlantirishi) — xonadonning amaldagi boshligʻi (`ActingOwner`) tilida; guruhga qoʻshilgandagi
+  salom — qoʻshgan odamning tilida. Operatorga ketadigan tungi zaxira xabari — `uz`.
+- Web: boshlangʻich bundle'da faqat `uz`. `ru` paketi (`i18n/ru.ts`) va transliterator — tanlanganda
+  yuklanadigan lazy chunk'lar; paket kelguncha splash turadi. Til nomlari har doim oʻz tilida
+  ("Oʻzbekcha", "Ўзбекча", "Русский"). Soʻm nomi (`soʻm`/`сўм`/`сум`) `i18n/active.ts` orqali.
+
 ## Resurs byudjeti
 
 | Narsa | Chegara |

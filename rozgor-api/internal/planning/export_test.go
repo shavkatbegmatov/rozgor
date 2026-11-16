@@ -61,6 +61,23 @@ func TestCSVExactBytes(t *testing.T) {
 	if err := f.svc.ExportTransactionsCSV(ctx, f.ownerUser, f.hh, at(2025, 1, 1, 0, 0, 0), at(2026, 3, 1, 0, 0, 0), &buf); !errors.As(err, &ve) {
 		t.Fatalf("over 400 days: %v", err)
 	}
+
+	// Headers and types are in the exporting user's language (users.locale);
+	// the data itself is never translated.
+	for locale, want := range map[string]string{
+		"ru":      "\xef\xbb\xbfДата;Время;Тип;Сумма;Валюта;Счёт;",
+		"uz-Cyrl": "\xef\xbb\xbfСана;Вақт;Тури;Сумма;Валюта;Ҳисоб;",
+	} {
+		exec(t, f.st, "UPDATE users SET locale = $1 WHERE id = $2", locale, f.viewerUser)
+		buf.Reset()
+		if err := f.svc.ExportTransactionsCSV(ctx, f.viewerUser, f.hh, at(2026, 11, 1, 0, 0, 0), at(2026, 11, 2, 0, 0, 0), &buf); err != nil {
+			t.Fatal(err)
+		}
+		row := map[string]string{"ru": ";Расход;150000,00;UZS;Naqd pul;", "uz-Cyrl": ";Харажат;150000,00;UZS;Naqd pul;"}[locale]
+		if got := buf.String(); !strings.HasPrefix(got, want) || !strings.Contains(got, row) {
+			t.Fatalf("%s CSV:\n%q", locale, got)
+		}
+	}
 }
 
 func TestMajor(t *testing.T) {

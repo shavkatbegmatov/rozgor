@@ -478,8 +478,9 @@ func TestParseErrorsRecordNothing(t *testing.T) {
 		}
 	}
 	mustContain(t, T("uz", msgNoAmount), "<i>150 ming bozor</i>")
-	if e.w.creates != 0 || e.w.dataCalls != 0 || e.w.ledgerCalls != 0 {
-		t.Fatalf("parse errors must not touch storage: %d %d %d", e.w.creates, e.w.dataCalls, e.w.ledgerCalls)
+	// Only the sender is read, once per message (the language to answer in).
+	if e.w.creates != 0 || e.w.dataCalls != 0 || e.w.ledgerCalls != 0 || e.w.userCalls > 6 {
+		t.Fatalf("parse errors must not touch storage: %d %d %d %d", e.w.creates, e.w.dataCalls, e.w.ledgerCalls, e.w.userCalls)
 	}
 }
 

@@ -2917,6 +2917,11 @@ components:
     Locale:
       type: string
       enum: [uz, uz-Cyrl, ru]
+      description: |
+        Foydalanuvchi tili (`users.locale`): ilova ham, bot ham shu tilda gapiradi (botda `/til`
+        bilan ham oʻzgartiriladi). uz — oʻzbek (lotin), uz-Cyrl — oʻzbek (kirill, lotinchadan
+        avtomatik hosil qilinadi), ru — rus. Yangi foydalanuvchi Telegram ilovasining tilida
+        boshlaydi (ruscha boʻlsa `ru`, aks holda `uz`).
 
     Role:
       type: string

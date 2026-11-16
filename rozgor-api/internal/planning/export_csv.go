@@ -83,7 +83,7 @@ func str(p *string) string {
 	return *p
 }
 
-func csvRecord(r db.ExportTransactionsPageRow, loc *time.Location) []string {
+func csvRecord(r db.ExportTransactionsPageRow, loc *time.Location, locale string) []string {
 	t := r.OccurredAt.In(loc)
 	category := str(r.CategoryName)
 	if r.ParentCategoryName != nil && category != "" {
@@ -108,7 +108,7 @@ func csvRecord(r db.ExportTransactionsPageRow, loc *time.Location) []string {
 		toAmount = Major(*r.ToAmountMinor)
 	}
 	return []string{
-		t.Format(time.DateOnly), t.Format("15:04"), text("type." + r.Type), Major(r.AmountMinor), r.Currency,
+		t.Format(time.DateOnly), t.Format("15:04"), text(locale, "type."+r.Type), Major(r.AmountMinor), r.Currency,
 		cell(str(r.AccountName)), cell(str(r.ToAccountName)), toAmount, str(r.ToCurrency), cell(category),
 		cell(r.MemberName), cell(party), cell(service), cell(r.Note), cell(r.CreatedByName), strconv.FormatInt(r.ID, 10),
 	}
@@ -131,6 +131,7 @@ func (s *Service) ExportTransactionsCSV(ctx context.Context, userID, householdID
 		cursorAt *time.Time
 		cursorID int64
 		loc      *time.Location
+		locale   string // the exporting user's: headers and types in their language
 		started  bool
 	)
 	cw := csv.NewWriter(w)
@@ -146,6 +147,9 @@ func (s *Service) ExportTransactionsCSV(ctx context.Context, userID, householdID
 			}
 			if loc == nil {
 				loc = location(m.Timezone)
+				if err := tx.Raw.QueryRow(ctx, "SELECT locale FROM users WHERE id = $1", userID).Scan(&locale); err != nil {
+					return err
+				}
 			}
 			rows, err = tx.ExportTransactionsPage(ctx, db.ExportTransactionsPageParams{
 				HouseholdID: householdID, FromAt: from, ToAt: to, CursorAt: cursorAt, CursorID: cursorID, Lim: int32(page),
@@ -161,7 +165,7 @@ func (s *Service) ExportTransactionsCSV(ctx context.Context, userID, householdID
 			}
 			header := make([]string, len(csvColumns))
 			for i, k := range csvColumns {
-				header[i] = text(k)
+				header[i] = text(locale, k)
 			}
 			if err := cw.Write(header); err != nil {
 				return err
@@ -169,7 +173,7 @@ func (s *Service) ExportTransactionsCSV(ctx context.Context, userID, householdID
 			started = true
 		}
 		for _, r := range rows {
-			if err := cw.Write(csvRecord(r, loc)); err != nil {
+			if err := cw.Write(csvRecord(r, loc, locale)); err != nil {
 				return err
 			}
 		}
@@ -195,5 +199,5 @@ func (s *Service) ExportTransactionsCSV(ctx context.Context, userID, householdID
 func CSVFileName(from, to time.Time, tz string) string {
 	loc := location(tz)
 	last := to.Add(-time.Nanosecond)
-	return text("file.transactions") + "-" + from.In(loc).Format("20060102") + "-" + last.In(loc).Format("20060102") + ".csv"
+	return fileTransactions + "-" + from.In(loc).Format("20060102") + "-" + last.In(loc).Format("20060102") + ".csv"
 }

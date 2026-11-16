@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/planning"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/rates"
 )
@@ -213,6 +214,15 @@ func (c fakeChats) MoveChat(_ context.Context, oldID, newID int64) (bool, error)
 func (c fakeChats) ActingOwner(_ context.Context, hh int64) (int64, bool, error) {
 	u, ok := c.w.plan().owners[hh]
 	return u, ok, nil
+}
+
+func (c fakeChats) UserLocale(_ context.Context, userID int64) (string, error) {
+	for _, u := range c.w.users {
+		if u.ID == userID {
+			return i18n.Normalize(u.Locale), nil
+		}
+	}
+	return i18n.Default, nil
 }
 
 func (c fakeChats) LinkedHousehold(_ context.Context, chat int64) (int64, bool, error) {

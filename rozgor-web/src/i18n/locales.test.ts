@@ -12,6 +12,7 @@ import { uzUtil } from '../features/utilities/strings';
 import { uzPlan } from '../features/planning/strings';
 import { uzCircle } from '../features/circles/strings';
 import { uzGift } from '../features/gifts/strings';
+import { uzPocket } from '../features/pocket/strings';
 import { ruCore } from './ru.core';
 import { ruMore } from './ru.more';
 import { ruKids } from './ru.kids';
@@ -21,6 +22,7 @@ import { ruUtil } from '../features/utilities/strings.ru';
 import { ruPlan } from '../features/planning/strings.ru';
 import { ruCircle } from '../features/circles/strings.ru';
 import { ruGift } from '../features/gifts/strings.ru';
+import { ruPocket } from '../features/pocket/strings.ru';
 import { ru } from './ru';
 import { translit } from './translit';
 import { translateUtil } from '../features/utilities/i18n';
@@ -36,6 +38,7 @@ const parts: [string, Record<string, string>, Record<string, string>][] = [
   ['planning', uzPlan, ruPlan],
   ['circles', uzCircle, ruCircle],
   ['gifts', uzGift, ruGift],
+  ['pocket', uzPocket, ruPocket],
 ];
 
 /** Placeholder names of a template ({name}, {name|dat}, {count:a|b|c} all name their parameter). */

@@ -14,8 +14,8 @@ export type PocketT = (key: PocketKey, params?: Params) => string;
 
 const DICTS: Dictionaries<PocketKey> = {
   uz: { ...dictionaries.uz, ...uzUtil, ...uzPocket },
-  'uz-Cyrl': { ...dictionaries['uz-Cyrl'] },
-  ru: { ...dictionaries.ru },
+  'uz-Cyrl': dictionaries['uz-Cyrl'], // live: generated from uz on use
+  ru: dictionaries.ru, // live: the Russian pack (with ruPocket) is merged in when it loads
 };
 
 export function translatePocket(locale: Parameters<typeof translate>[0], key: PocketKey, params?: Params): string {

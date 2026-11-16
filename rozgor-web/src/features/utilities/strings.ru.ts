@@ -317,4 +317,6 @@ export const ruUtil: Record<keyof typeof uzUtil, string> = {
   'rec.service': 'Привязать к коммунальной услуге (необязательно)',
   'rec.serviceNone': 'Не привязывать',
   'rec.serviceArchived': '{name} · {property} (в архиве)',
+  'rec.pocketLink': 'Карманные деньги',
+  'rec.pocketHint': 'Детям каждую неделю или каждый месяц: отдельный график',
 };

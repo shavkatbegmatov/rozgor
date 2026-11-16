@@ -104,4 +104,7 @@ export const ruKids: Record<keyof typeof uzKids, string> = {
   'kids.parents.makeChild': 'Перевести в детский режим',
   'kids.parents.makeChildLabel': '{name}: перевести в детский режим',
   'kids.parents.makeChildTitle': '{name}: перевести в детский режим?',
+  'kids.parents.pocketSchedule': 'График карманных денег',
+  'kids.parents.pocketAll': 'Правила карманных денег',
+  'kids.parents.pocketHint': 'Каждую неделю или каждый месяц: в назначенный день бот напомнит, перевод — одним нажатием.',
 };

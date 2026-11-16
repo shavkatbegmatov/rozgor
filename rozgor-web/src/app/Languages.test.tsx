@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import type { Locale } from '../api/types';
 import { App } from './App';
+import { createMockFetch } from '../api/mock';
+import { saveSnapshot } from '../offline/snapshot';
 import { recordingMock, renderWithApp } from '../test/render';
 
 /**
@@ -41,6 +43,33 @@ const expected: Record<Locale, { balance: string; month: string; nav: string[]; 
     days: ['Сегодня', 'Вчера', '13 ноября, пятница', '9 ноября, понедельник'],
   },
 };
+
+describe('signed out', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+  // The login screen's main button, in the language it renders in.
+  const login = (name: string) => {
+    renderWithApp(<App />, createMockFetch({ latencyMs: 0 }));
+    return screen.findByRole('button', { name });
+  };
+
+  it('a device nobody signed in on: Uzbek, or Russian for a Russian device', async () => {
+    expect(await login('Telegram orqali kirish')).toBeInTheDocument();
+    cleanup();
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue('ru-RU');
+    expect(await login('Войти через Telegram')).toBeInTheDocument();
+  });
+
+  it('the last signed-in user’s language wins over the device’s', async () => {
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue('ru-RU');
+    saveSnapshot({
+      v: 1, userId: 1, firstName: 'D', locale: 'uz-Cyrl', householdId: 7, householdName: 'Uy', role: 'owner', memberId: 3,
+      baseCurrency: 'UZS', timezone: 'Asia/Tashkent', accounts: [], categories: [],
+    });
+    expect(await login('Телеграм орқали кириш')).toBeInTheDocument();
+  });
+});
 
 describe.each(Object.entries(expected) as [Locale, (typeof expected)[Locale]][])('the app in %s', (locale, want) => {
   it('home: labels, the month and amounts', async () => {

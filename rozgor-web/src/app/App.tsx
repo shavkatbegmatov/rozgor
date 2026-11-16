@@ -8,7 +8,7 @@ import { EntryOr, OnlineOr } from '../offline/OnlineOr';
 import { useKeepSnapshot, useOutboxReplay } from '../offline/session';
 import { useOfflineEditing } from '../offline/editing';
 import { useOutbox } from '../offline/outbox';
-import { clearSessionMarker, dropSnapshot, readSnapshot, sessionMarker } from '../offline/snapshot';
+import { clearSessionMarker, dropSnapshot, readSnapshot, sessionMarker, snapshotLocale } from '../offline/snapshot';
 import type { Household, Locale, Role } from '../api/types';
 import type { CurrentHousehold } from '../features/households/current';
 import type { MeResponse } from '../api/types';
@@ -128,9 +128,8 @@ export function App() {
     );
   }
   if (!me.data) {
-    // Before signing in there is no chosen language: the device's (Russian or Uzbek), as the bot does.
     return (
-      <I18nProvider locale={deviceLocale()}>
+      <I18nProvider locale={signedOutLocale()}>
         {kind === 'telegram' ? (
           <TelegramAuthFailed onRetry={() => void me.refetch()} />
         ) : (
@@ -303,7 +302,14 @@ function OfflineStart({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-function deviceLocale(): Locale {
+/**
+ * Signed out (login, a failed Telegram sign-in): the language of the user last signed in here (their
+ * offline snapshot keeps it); a device nobody signed in on yet: Russian for a Russian device, else
+ * Uzbek — as the bot answers someone it does not know.
+ */
+function signedOutLocale(): Locale {
+  const last = snapshotLocale();
+  if (last) return last;
   return typeof navigator !== 'undefined' && /^ru\b/i.test(navigator.language) ? 'ru' : 'uz';
 }
 

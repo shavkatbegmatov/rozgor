@@ -11,7 +11,6 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
-	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/planning"
 )
 
@@ -327,12 +326,12 @@ func parseGroupLink(data string) (int64, bool) {
 // /ulash. Anything else is answered as stale and changes nothing (ledger
 // buttons are never shown in groups). ok is always true for a group press.
 func (c *Money) GroupCallback(ctx context.Context, cb GroupCallback) (callbackResult, error) {
-	hh, valid := parseGroupLink(cb.Data)
-	if !valid || c.Planning == nil {
-		return callbackResult{Toast: T(i18n.FromTelegram(cb.From.LanguageCode), msgStaleButton)}, nil
-	}
 	u, err := c.lookupUser(ctx, cb.From.ID)
 	locale := userLocale(u, err, cb.From)
+	hh, valid := parseGroupLink(cb.Data)
+	if !valid || c.Planning == nil {
+		return callbackResult{Toast: T(locale, msgStaleButton)}, nil
+	}
 	switch {
 	case errors.Is(err, ErrUnknownUser):
 		return callbackResult{Toast: T(locale, msgGroupNotOwner)}, nil

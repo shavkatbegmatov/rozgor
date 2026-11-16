@@ -144,6 +144,10 @@ type callbackResult struct {
 	Toast string
 	Edit  *reply
 	Send  *reply
+	// Scope sets the presser's private chat command hints in ScopeLocale
+	// (a new language chosen with /til).
+	Scope       cmdScope
+	ScopeLocale string
 }
 
 // Callback handles a ledger button. ok is false when data is not a ledger button.

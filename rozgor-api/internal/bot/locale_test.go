@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -183,23 +184,114 @@ func TestGroupLanguage(t *testing.T) {
 	}
 }
 
-// The command hints are registered in Uzbek and, for Telegram apps in
-// Russian, in Russian; /til is among them.
-func TestCommandHintsPerLanguage(t *testing.T) {
-	b, _, api := planBot(t)
-	b.setup(context.Background())
-	var uz, ru string
-	for _, c := range api.take("setMyCommands") {
-		if strings.Contains(c.fields["scope"], "all_group_chats") {
-			continue
-		}
-		switch c.fields["language_code"] {
-		case "":
-			uz = c.fields["commands"]
-		case "ru":
-			ru = c.fields["commands"]
+// Document captions stay within Telegram's caption limit in every language,
+// with the longest household name (the app allows 100 characters, escaped).
+func TestCaptionsFitInEveryLanguage(t *testing.T) {
+	name := esc(strings.Repeat("&🏦", 50))
+	for _, locale := range i18n.Locales {
+		date := fullDate(locale, time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC))
+		for key, text := range map[string]string{
+			msgBackupCaption:        T(locale, msgBackupCaption, name, date),
+			msgBackupMonthlyCaption: T(locale, msgBackupMonthlyCaption, name, date),
+			msgCSVCaption:           T(locale, msgCSVCaption, name, date, date),
+			msgDBBackupCaption:      T(locale, msgDBBackupCaption, date+", 03:00"),
+		} {
+			if n := utf16Len(text); n > maxCaptionUnits || strings.Contains(text, "%!") {
+				t.Errorf("%s %s: %d units: %q", locale, key, n, text)
+			}
 		}
 	}
-	mustContain(t, uz, `"til"`, T("uz", msgCommandLanguage), T("uz", msgCommandToday))
-	mustContain(t, ru, `"til"`, T("ru", msgCommandLanguage), T("ru", msgCommandToday))
+}
+
+// The command hints: one global list in Uzbek (never one per Telegram app
+// language: a Russian Telegram app must not turn an Uzbek user's menu
+// Russian); a user whose own language is not Uzbek gets their private chat's
+// list in it on /start and /til, a child its short list in its language.
+func TestCommandHintsFollowTheUsersLanguage(t *testing.T) {
+	b, e, api := planBot(t)
+	b.setup(context.Background())
+	var global []string
+	for _, c := range api.take("setMyCommands") {
+		if c.fields["language_code"] != "" {
+			t.Fatalf("a per-app-language list: %+v", c.fields)
+		}
+		global = append(global, c.fields["commands"])
+	}
+	if len(global) != 2 {
+		t.Fatalf("global lists: %v", global)
+	}
+	mustContain(t, global[0], `"til"`, T("uz", msgCommandLanguage), T("uz", msgCommandToday))
+
+	update := 0
+	say := func(tg int64, text string) {
+		t.Helper()
+		update++
+		b.webhook(t, fmt.Sprintf(`{"update_id":%d,"message":{"message_id":%d,"date":1,"chat":{"id":%d,"type":"private"},`+
+			`"from":{"id":%d,"is_bot":false,"first_name":"A","language_code":"ru"},"text":%q}}`, update, update, tg, tg, text))
+	}
+	press := func(tg int64, data string) {
+		t.Helper()
+		update++
+		b.webhook(t, fmt.Sprintf(`{"update_id":%d,"callback_query":{"id":"q%d","chat_instance":"c","data":%q,`+
+			`"from":{"id":%d,"is_bot":false,"first_name":"A","language_code":"ru"},`+
+			`"message":{"message_id":7,"date":1,"chat":{"id":%d,"type":"private"},"text":"x"}}}`, update, update, data, tg, tg))
+	}
+	// hints is what the update did to the chat's list: "set <commands>", "default" or "".
+	hints := func(tg int64) string {
+		t.Helper()
+		chat := fmt.Sprintf(`"chat_id":%d`, tg)
+		api.mu.Lock()
+		calls := api.calls
+		api.calls = nil
+		api.mu.Unlock()
+		out := ""
+		for _, c := range calls {
+			switch {
+			case !strings.Contains(c.fields["scope"], chat):
+			case c.method == "setMyCommands":
+				out = "set " + c.fields["commands"]
+			case c.method == "deleteMyCommands":
+				out = "default"
+			}
+		}
+		return out
+	}
+
+	// An Uzbek user with a Russian Telegram app: the default (Uzbek) list, as before.
+	say(e.tg, "/start")
+	if got := hints(e.tg); got != "default" {
+		t.Fatalf("uz /start: %s", got)
+	}
+	say(e.tg, "/til")
+	if got := hints(e.tg); got != "default" {
+		t.Fatalf("uz /til: %s", got)
+	}
+	// Russian chosen: the chat's own list in Russian; back to Uzbek: the default again.
+	press(e.tg, "lg:ru")
+	if got := hints(e.tg); !strings.HasPrefix(got, "set ") || !strings.Contains(got, T("ru", msgCommandToday)) || !strings.Contains(got, `"balans"`) {
+		t.Fatalf("lg:ru: %s", got)
+	}
+	say(e.tg, "/start")
+	if got := hints(e.tg); !strings.Contains(got, T("ru", msgCommandLanguage)) {
+		t.Fatalf("ru /start: %s", got)
+	}
+	say(e.tg, "150 ming bozor") // an ordinary message changes nothing
+	if got := hints(e.tg); got != "" {
+		t.Fatalf("message: %s", got)
+	}
+	press(e.tg, "lg:uz")
+	if got := hints(e.tg); got != "default" {
+		t.Fatalf("lg:uz: %s", got)
+	}
+
+	// A child: its short list, refreshed in the new language after /til.
+	e.another(700, e.hh, "child")
+	say(700, "/til")
+	if got := hints(700); !strings.Contains(got, T("uz", msgCommandWallet)) || strings.Contains(got, `"balans"`) {
+		t.Fatalf("child /til: %s", got)
+	}
+	press(700, "lg:uz-Cyrl")
+	if got := hints(700); !strings.Contains(got, T("uz-Cyrl", msgCommandWallet)) || strings.Contains(got, `"balans"`) {
+		t.Fatalf("child lg:uz-Cyrl: %s", got)
+	}
 }

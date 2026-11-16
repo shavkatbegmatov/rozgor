@@ -87,7 +87,7 @@ func (w *world) cat(hh int64, key string) int64 {
 // user adds a Telegram user; it returns the user id.
 func (w *world) user(tgID int64) int64 {
 	id := w.id()
-	w.users[tgID] = &BotUser{ID: id}
+	w.users[tgID] = &BotUser{ID: id, Locale: "uz"} // users.locale defaults to uz
 	return id
 }
 

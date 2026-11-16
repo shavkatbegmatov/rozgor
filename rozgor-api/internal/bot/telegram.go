@@ -20,7 +20,6 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/household"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
-	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 )
 
 // Config is what the bot needs from the process configuration.
@@ -192,28 +191,25 @@ func (b *Bot) setup(ctx context.Context) {
 			b.log.Error("telegram setWebhook failed", "error", err)
 		}
 	}
-	// Command hints: Uzbek by default, Russian for Telegram apps in Russian
-	// (Telegram picks the list by the app's language, not by users.locale).
-	for _, lang := range []struct{ code, locale string }{{"", defaultLocale}, {"ru", i18n.RU}} {
-		if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{
-			Commands: b.commandList(lang.locale), LanguageCode: lang.code,
-		}); err != nil {
-			b.log.Warn("telegram setMyCommands failed", "error", err, "language", lang.code)
-		}
-		if b.money == nil || b.money.Planning == nil {
-			continue
-		}
+	// Command hints: one global list, in Uzbek. A user who chose another
+	// language gets their private chat's own list in it (applyScope, on
+	// /start and /til); Telegram's per-app-language lists are not used, so a
+	// Russian Telegram app never turns an Uzbek user's menu Russian.
+	if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{Commands: b.commandList(defaultLocale)}); err != nil {
+		b.log.Warn("telegram setMyCommands failed", "error", err)
+	}
+	if b.money != nil && b.money.Planning != nil {
 		group := []models.BotCommand{
-			{Command: "hisobot", Description: T(lang.locale, msgCommandReport)},
-			{Command: "byudjet", Description: T(lang.locale, msgCommandBudget)},
-			{Command: "ulash", Description: T(lang.locale, msgCommandLink)},
-			{Command: "uzish", Description: T(lang.locale, msgCommandUnlink)},
-			{Command: "yordam", Description: T(lang.locale, msgCommandHelp)},
+			{Command: "hisobot", Description: T(defaultLocale, msgCommandReport)},
+			{Command: "byudjet", Description: T(defaultLocale, msgCommandBudget)},
+			{Command: "ulash", Description: T(defaultLocale, msgCommandLink)},
+			{Command: "uzish", Description: T(defaultLocale, msgCommandUnlink)},
+			{Command: "yordam", Description: T(defaultLocale, msgCommandHelp)},
 		}
 		if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{
-			Commands: group, Scope: &models.BotCommandScopeAllGroupChats{}, LanguageCode: lang.code,
+			Commands: group, Scope: &models.BotCommandScopeAllGroupChats{},
 		}); err != nil {
-			b.log.Warn("telegram setMyCommands (groups) failed", "error", err, "language", lang.code)
+			b.log.Warn("telegram setMyCommands (groups) failed", "error", err)
 		}
 	}
 	var menu models.InputMenuButton = &models.MenuButtonCommands{Type: models.MenuButtonTypeCommands}
@@ -412,15 +408,19 @@ func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
 	// Documents are never sent inline (an update's time is short): /nusxa
 	// queues its file in the outbox.
 	b.send(ctx, m.Chat.ID, rep)
-	b.applyScope(ctx, m.Chat.ID, rep.Scope, isStart, locale)
+	b.applyScope(ctx, m.Chat.ID, rep.Scope, isStart || rep.ScopeNow, locale)
 }
 
 // Chat-scoped command hints (6-bosqich): a child's private chat lists only
-// the child's commands. childChats remembers (bounded, in memory) the chats
-// given that list, so it is taken back without a call per message; /start
-// of anyone else always resets it (after a restart nothing is remembered).
+// the child's commands; a user whose language is not Uzbek gets the whole
+// list in their language; everyone else keeps the global (Uzbek) list.
+// childChats remembers (bounded, in memory) the chats given the child's
+// list, so it is taken back without a call per message; /start and /til set
+// the chat's list anew (after a restart nothing is remembered).
 const maxChildChats = 5000
 
+// applyScope sets the chat's hints for s in locale; always: even when they
+// look set already (/start, /til).
 func (b *Bot) applyScope(ctx context.Context, chatID int64, s cmdScope, always bool, locale string) {
 	if s == scopeKeep {
 		return
@@ -433,9 +433,9 @@ func (b *Bot) applyScope(ctx context.Context, chatID int64, s cmdScope, always b
 	switch {
 	case s == scopeChild && !had && len(b.childChats) < maxChildChats:
 		b.childChats[chatID] = true
-	case s == scopeChild:
+	case s == scopeChild && !always:
 		b.scopeMu.Unlock()
-		return // already set (or too many remembered: set on /start only)
+		return // already set (or too many remembered: set on /start and /til only)
 	case s == scopeAdult:
 		delete(b.childChats, chatID)
 	}
@@ -455,6 +455,12 @@ func (b *Bot) applyScope(ctx context.Context, chatID int64, s cmdScope, always b
 		return
 	}
 	if !had && !always {
+		return
+	}
+	if locale != defaultLocale {
+		if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{Commands: b.commandList(locale), Scope: scope}); err != nil {
+			b.log.Warn("telegram setMyCommands (chat) failed", "error", err)
+		}
 		return
 	}
 	if _, err := b.api.DeleteMyCommands(ctx, &tgbot.DeleteMyCommandsParams{Scope: scope}); err != nil {
@@ -599,6 +605,8 @@ func (b *Bot) onLedgerCallback(ctx context.Context, cq *models.CallbackQuery) bo
 	}); aerr != nil {
 		b.log.Warn("telegram answerCallbackQuery failed", "error", aerr)
 	}
+	// A new language (/til): the private chat's hints follow it.
+	b.applyScope(ctx, cq.From.ID, res.Scope, true, res.ScopeLocale)
 	if msg == nil {
 		return true
 	}

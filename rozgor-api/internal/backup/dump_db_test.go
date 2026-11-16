@@ -200,11 +200,11 @@ func fill(t *testing.T, st *store.Store, name string) {
 	pprop := ex(`INSERT INTO properties (household_id, name, kind) VALUES ($1, 'Hovli', 'house') RETURNING id`, parents)
 	psvc := ex(`INSERT INTO utility_services (household_id, property_id, kind, name, account_number, unit, has_meter, currency, billing_day)
 		VALUES ($1, $2, 'gas', 'Gaz', '7700 1234', 'm3', true, 'UZS', 5) RETURNING id`, parents, pprop)
-	share := ex(`INSERT INTO circle_shared_services (circle_id, household_id, service_id, shared_by) VALUES ($1, $2, $3, $4) RETURNING id`,
+	share := ex(`INSERT INTO circle_shared_services (circle_id, household_id, service_id, show_amount, shared_by) VALUES ($1, $2, $3, false, $4) RETURNING id`,
 		circle, parents, psvc, users[1])
-	ex(`INSERT INTO circle_utility_payments (share_id, circle_id, service_household_id, service_id, payer_household_id, period, paid_on,
-		amount_minor, currency, note, transaction_id, confirm_status, confirm_decided_at, client_id, created_by)
-		VALUES ($1, $2, $3, $4, $5, '2026-11-01', '2026-11-15', 1500000, 'UZS', $6, $7, 'confirmed', '2026-11-16T08:00:00Z',
+	ex(`INSERT INTO circle_utility_payments (share_id, circle_id, service_household_id, service_id, service_kind, service_name, property_name,
+		payer_household_id, period, paid_on, amount_minor, currency, note, transaction_id, confirm_status, confirm_decided_at, client_id, created_by)
+		VALUES ($1, $2, $3, $4, 'gas', 'Gaz', 'Hovli', $5, '2026-11-01', '2026-11-15', 1500000, 'UZS', $6, $7, 'confirmed', '2026-11-16T08:00:00Z',
 		'0b6f7c1e-2d3a-4b5c-8d9e-1f2a3b4c5d6e', $8)`, share, circle, parents, psvc, hh, awkward[4], txid, users[0])
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)

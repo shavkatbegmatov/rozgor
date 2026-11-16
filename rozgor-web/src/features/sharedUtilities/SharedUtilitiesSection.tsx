@@ -18,21 +18,34 @@ import { PaymentItem, type Here } from './parts';
 export function SharedUtilitiesSection({ circle, here }: { circle: Circle; here: Here }) {
   const { t } = useSt();
   const list = useSharedUtilities(circle.id);
+  const other = list.data?.myOtherPending ?? [];
   return (
-    <Section title={t('su.title')} footer={t('su.footer')}>
-      {list.isPending ? <LoadingState /> : null}
-      {list.isError ? <ErrorState error={list.error} onRetry={() => void list.refetch()} /> : null}
-      {list.isSuccess && list.data.length === 0 ? (
-        <Row>
-          <span className="text-[14px] text-ink-muted">{t('su.empty')}</span>
-        </Row>
+    <>
+      <Section title={t('su.title')} footer={t('su.footer')}>
+        {list.isPending ? <LoadingState /> : null}
+        {list.isError ? <ErrorState error={list.error} onRetry={() => void list.refetch()} /> : null}
+        {list.isSuccess && list.data.items.length === 0 ? (
+          <Row>
+            <span className="text-[14px] text-ink-muted">{t('su.empty')}</span>
+          </Row>
+        ) : null}
+        <ul aria-label={t('su.title')}>
+          {(list.data?.items ?? []).map((item) => (
+            <SharedItem key={item.id} circle={circle} item={item} here={here} />
+          ))}
+        </ul>
+      </Section>
+      {other.length > 0 ? (
+        // My pending payments of services no longer shown: still mine to see and to take back.
+        <Section title={t('su.otherPending')} footer={t('su.otherPendingHint')}>
+          <ul aria-label={t('su.otherPending')}>
+            {other.map((p) => (
+              <PaymentItem key={p.id} payment={p} here={here} showService />
+            ))}
+          </ul>
+        </Section>
       ) : null}
-      <ul aria-label={t('su.title')}>
-        {(list.data ?? []).map((item) => (
-          <SharedItem key={item.id} circle={circle} item={item} here={here} />
-        ))}
-      </ul>
-    </Section>
+    </>
   );
 }
 

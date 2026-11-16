@@ -168,6 +168,19 @@ func TestSharedUtilityAPI(t *testing.T) {
 		t.Fatalf("B's view after confirming: %s", r.raw)
 	}
 
+	// Withdrawing a pending payment: the payer's owner/adult only.
+	body["clientId"] = "3b2c3d4e-5f60-4718-8a9b-0c1d2e3f4a5b"
+	r = w.b.do("POST", pay, body, nil)
+	expect(t, "B pays again", r, 201, "")
+	withdraw := w.px() + "/utility-payments/" + id(num(r, "id"))
+	for who, a := range map[string]actor{"C": w.c, "proxy": w.roles["proxy"], "viewer": w.roles["viewer"], "child": w.roles["child"], "leaver": w.leaver} {
+		expect(t, who+" withdraws", a.do("DELETE", withdraw, nil, nil), 404, httpx.CodeNotFound)
+	}
+	expect(t, "A withdraws B's payment", w.a.do("DELETE", withdraw, nil, nil), 403, httpx.CodeForbidden)
+	expect(t, "B withdraws a confirmed one", w.b.do("DELETE", w.px()+"/utility-payments/"+id(payment), nil, nil), 409, httpx.CodeConflict)
+	expect(t, "B withdraws", w.b.do("DELETE", withdraw, nil, nil), 204, "")
+	expect(t, "B withdraws twice", w.b.do("DELETE", withdraw, nil, nil), 404, httpx.CodeNotFound)
+
 	// Unsharing hides it from B at once.
 	expect(t, "A unshares", w.a.do("DELETE", share, nil, nil), 204, "")
 	r = w.b.do("GET", list, nil, nil)

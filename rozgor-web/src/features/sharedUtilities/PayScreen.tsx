@@ -19,7 +19,7 @@ import { useCurrentHousehold } from '../households/current';
 import { pickCategory } from '../transactions/recordDefaults';
 import { usePaySharedUtility, useSharedUtilities } from './api';
 import { useSt } from './i18n';
-import { NOTE_MAX, buildPayBody, periodLabel, previousPeriod, sharedErrorKey, type PayFormState } from './model';
+import { NOTE_MAX, buildPayBody, earliestPaidOn, periodLabel, previousPeriod, sharedErrorKey, type PayFormState } from './model';
 
 const isId = (v: number) => Number.isSafeInteger(v) && v > 0;
 
@@ -44,7 +44,7 @@ export function PayScreen() {
       </>
     );
   }
-  const item = list.data.find((s) => s.id === sid);
+  const item = list.data.items.find((s) => s.id === sid);
   if (!item) return <Message text={t('su.pay.notFound')} />;
   const payers = circle.data.households.filter((h) => h.active && h.isMine && h.householdId !== item.householdId);
   if (payers.length === 0 || circle.data.archived) return <Message text={t(circle.data.archived ? 'su.err.archived' : 'su.pay.nobody')} />;
@@ -189,7 +189,15 @@ function PayForm({ circle, item, payers }: { circle: Circle; item: SharedUtility
           </>
         ) : null}
 
-        <Field label={t('su.pay.paidOn')} type="date" value={state.paidOn} max={today} onChange={(e) => set({ paidOn: e.target.value })} error={shown.paidOn ? t('su.err.future') : null} />
+        <Field
+          label={t('su.pay.paidOn')}
+          type="date"
+          value={state.paidOn}
+          min={earliestPaidOn(state.period)}
+          max={today}
+          onChange={(e) => set({ paidOn: e.target.value })}
+          error={shown.paidOn ? t('su.err.paidOn') : null}
+        />
         <Field
           label={t('su.pay.note')}
           placeholder={t('su.pay.notePlaceholder')}

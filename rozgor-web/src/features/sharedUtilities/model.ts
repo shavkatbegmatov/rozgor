@@ -18,6 +18,11 @@ export function previousPeriod(period: string): string {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
 }
 
+/** The earliest day a month's bill may be paid on: the first of the month before it (as the server checks). */
+export function earliestPaidOn(period: string): string {
+  return `${previousPeriod(period)}-01`;
+}
+
 /** "Noyabr" (with the year when it is not this year's) for a YYYY-MM period. */
 export function periodLabel(t: ST, period: string, todayKey: string): string {
   const year = Number(period.slice(0, 4));
@@ -53,7 +58,7 @@ export function buildPayBody(state: PayFormState, currency: string, today: strin
   if (!amount.ok || amount.minor <= 0n) errors.amount = true;
   if (state.accountId === null) errors.account = true;
   if (state.note.length > NOTE_MAX) errors.note = true;
-  if (!parseDayKey(state.paidOn) || state.paidOn > today) errors.paidOn = true;
+  if (!parseDayKey(state.paidOn) || state.paidOn > today || state.paidOn < earliestPaidOn(state.period)) errors.paidOn = true;
   if (Object.keys(errors).length > 0 || !amount.ok) return { body: null, errors };
   const body: Omit<SharedUtilityPaymentCreate, 'clientId'> = {
     fromHouseholdId: state.fromId!,
@@ -89,7 +94,7 @@ export function sharedErrorKey(error: unknown): SharedKey {
     case 'validation_failed':
       if (fields.amountMinor) return 'su.err.amount';
       if (fields.accountId) return 'su.err.account';
-      if (fields.paidOn) return 'su.err.future';
+      if (fields.paidOn) return fields.paidOn === 'in_future' ? 'su.err.future' : 'su.err.paidOn';
       if (fields.period) return 'su.err.period';
       return 'su.err.generic';
   }

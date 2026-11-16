@@ -48,6 +48,9 @@ const (
 	MaxPendingUtilityPayments = 5
 	// maxSharePayments: the payments listed per share (newest first).
 	maxSharePayments = 20
+	// PaidOnMonthsBefore: a payment's day is at most this many months before
+	// the first day of the month it pays (paying ahead), never in the future.
+	PaidOnMonthsBefore = 1
 
 	LimitSharedUtilities        = "shared_utilities"
 	LimitUtilityPaymentsPending = "utility_payments_pending"
@@ -76,6 +79,8 @@ type UtilityPayment struct {
 	ShareID            int64     `json:"shareId"`
 	CircleID           int64     `json:"circleId"`
 	ServiceHouseholdID int64     `json:"serviceHouseholdId"`
+	ServiceName        string    `json:"serviceName"`  // as when paid
+	PropertyName       string    `json:"propertyName"` // as when paid
 	PayerHouseholdID   int64     `json:"payerHouseholdId"`
 	PayerLabel         string    `json:"payerLabel"`
 	Period             string    `json:"period"`
@@ -115,6 +120,15 @@ type SharedUtility struct {
 	Payments          []UtilityPayment `json:"payments"`
 }
 
+// SharedUtilities is the circle's list (the contract's listSharedUtilities):
+// the shared services, and the caller's own pending payments of shares that
+// are no longer shown (stopped, or their household left) — still theirs to
+// see and to withdraw.
+type SharedUtilities struct {
+	Items          []SharedUtility  `json:"items"`
+	MyOtherPending []UtilityPayment `json:"myOtherPending"`
+}
+
 // ServiceShare is the contract's ServiceCircleShare: one circle of the
 // service's household and whether the service is shared with it.
 type ServiceShare struct {
@@ -123,6 +137,7 @@ type ServiceShare struct {
 	CircleArchived bool             `json:"circleArchived"`
 	Label          string           `json:"label"`
 	Shared         bool             `json:"shared"`
+	ShowAmount     bool             `json:"showAmount"`
 	ShareID        *int64           `json:"shareId"`
 	Payments       []UtilityPayment `json:"payments"`
 }
@@ -151,6 +166,7 @@ type UtilityDecision struct {
 
 type paymentRow struct {
 	ID, ShareID, CircleID, ServiceHouseholdID, ServiceID, PayerHouseholdID int64
+	ServiceKind, ServiceName, PropertyName                                 string
 	Period, PaidOn                                                         time.Time
 	AmountMinor                                                            int64
 	Currency, Note                                                         string
@@ -161,14 +177,15 @@ type paymentRow struct {
 	CreatedAt, UpdatedAt                                                   time.Time
 }
 
-const paymentColumns = `id, share_id, circle_id, service_household_id, service_id, payer_household_id, period, paid_on,
-  amount_minor, currency, note, transaction_id, confirm_status, client_id, created_by, created_at, updated_at`
+const paymentColumns = `id, share_id, circle_id, service_household_id, service_id, service_kind, service_name,
+  property_name, payer_household_id, period, paid_on, amount_minor, currency, note, transaction_id, confirm_status,
+  client_id, created_by, created_at, updated_at`
 
 func scanPayment(row pgx.Row) (paymentRow, error) {
 	var p paymentRow
-	err := row.Scan(&p.ID, &p.ShareID, &p.CircleID, &p.ServiceHouseholdID, &p.ServiceID, &p.PayerHouseholdID,
-		&p.Period, &p.PaidOn, &p.AmountMinor, &p.Currency, &p.Note, &p.TransactionID, &p.ConfirmStatus,
-		&p.ClientID, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt)
+	err := row.Scan(&p.ID, &p.ShareID, &p.CircleID, &p.ServiceHouseholdID, &p.ServiceID, &p.ServiceKind,
+		&p.ServiceName, &p.PropertyName, &p.PayerHouseholdID, &p.Period, &p.PaidOn, &p.AmountMinor, &p.Currency,
+		&p.Note, &p.TransactionID, &p.ConfirmStatus, &p.ClientID, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt)
 	return p, err
 }
 
@@ -214,17 +231,17 @@ type shareDetail struct {
 	Currency                         string
 	BillingDay                       *int32
 	Period                           time.Time // the current month in the owner household's time zone
-	Expected                         *int64
+	Expected                         *int64    // nil also when the owner does not show the amount
 	Paid                             bool
 }
 
 // sharedDetailsSQL (system step): the shown fields of the shares $1 — only
 // shares of circles the caller sees, still active, of an active service of an
 // active property of a household that is not archived. The tariff stays in
-// the step (it only feeds the expected amount).
+// the step (it only feeds the expected amount, and only when show_amount).
 const sharedDetailsSQL = `
 SELECT s.id, s.household_id, s.service_id, us.kind, us.name, p.name, us.account_number, us.currency,
-       us.billing_day, us.tariff, h.timezone
+       us.billing_day, us.tariff, h.timezone, s.show_amount
 FROM circle_shared_services s
 JOIN circle_households ch ON ch.circle_id = s.circle_id AND ch.household_id = s.household_id AND ch.left_at IS NULL
 JOIN utility_services us ON us.id = s.service_id AND us.household_id = s.household_id AND us.archived_at IS NULL
@@ -275,13 +292,16 @@ func (s *Service) sharedDetails(ctx context.Context, tx *store.Tx, shares []shar
 			var d shareDetail
 			var tariff []byte
 			var tz string
+			var show bool
 			if err := rows.Scan(&d.ShareID, &d.HouseholdID, &d.ServiceID, &d.Kind, &d.Name, &d.PropertyName, &d.Number,
-				&d.Currency, &d.BillingDay, &tariff, &tz); err != nil {
+				&d.Currency, &d.BillingDay, &tariff, &tz, &show); err != nil {
 				rows.Close()
 				return err
 			}
 			d.Period = ledger.PeriodOf(civil(s.now(), location(tz)))
-			tariffs[d.ServiceID] = meter.ParseTariff(tariff)
+			if show { // the owner may keep the amount (and so the consumption) to itself
+				tariffs[d.ServiceID] = meter.ParseTariff(tariff)
+			}
 			out[d.ShareID] = d
 			svcIDs = append(svcIDs, d.ServiceID)
 			periods = append(periods, d.Period)
@@ -327,9 +347,10 @@ func (s *Service) sharedDetails(ctx context.Context, tx *store.Tx, shares []shar
 			return err
 		}
 		for k, d := range out {
-			if rs := readings[d.ServiceID]; len(rs) == 2 {
+			if t, shown := tariffs[d.ServiceID]; shown && len(readings[d.ServiceID]) == 2 {
+				rs := readings[d.ServiceID]
 				p := meter.Between(rs[1], rs[0])
-				if c, ok := tariffs[d.ServiceID].CostMinor(p.Consumption, p.Days); ok {
+				if c, ok := t.CostMinor(p.Consumption, p.Days); ok {
 					d.Expected = &c
 				}
 			}
@@ -342,7 +363,8 @@ func (s *Service) sharedDetails(ctx context.Context, tx *store.Tx, shares []shar
 }
 
 // last4 is the masked account number: its last four characters (spaces and
-// dashes left out), nil when there is none.
+// dashes left out). A number of four characters or fewer would be shown
+// whole, so it is not shown at all (nil), like a missing one.
 func last4(number string) *string {
 	n := strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || r == '-' {
@@ -350,13 +372,11 @@ func last4(number string) *string {
 		}
 		return r
 	}, number)
-	if n == "" {
+	if utf8.RuneCountInString(n) <= 4 {
 		return nil
 	}
-	if utf8.RuneCountInString(n) > 4 {
-		r := []rune(n)
-		n = string(r[len(r)-4:])
-	}
+	r := []rune(n)
+	n = string(r[len(r)-4:])
 	return &n
 }
 
@@ -470,6 +490,7 @@ func paymentsOut(ctx context.Context, tx *store.Tx, ps []paymentRow, archived ma
 	for _, p := range ps {
 		o := UtilityPayment{
 			ID: p.ID, ShareID: p.ShareID, CircleID: p.CircleID, ServiceHouseholdID: p.ServiceHouseholdID,
+			ServiceName: p.ServiceName, PropertyName: p.PropertyName,
 			PayerHouseholdID: p.PayerHouseholdID, PayerLabel: labels[[2]int64{p.CircleID, p.PayerHouseholdID}],
 			Period: ledger.FormatPeriod(p.Period), PaidOn: Date{p.PaidOn}, AmountMinor: p.AmountMinor,
 			Currency: p.Currency, Note: p.Note, ConfirmStatus: p.ConfirmStatus, CreatedByName: names[p.ID],
@@ -509,9 +530,11 @@ func activeHouseholds(ctx context.Context, tx *store.Tx, circleIDs []int64) (map
 
 // ListSharedUtilities returns the services shared with the circle (the
 // caller's own households' too, isMine), each with the payments of its
-// current and previous month.
-func (s *Service) ListSharedUtilities(ctx context.Context, userID, circleID int64) ([]SharedUtility, error) {
-	out := []SharedUtility{}
+// current and previous month and every pending payment of the caller's own
+// households (whatever the month: they count towards the pending limit), and
+// the caller's own pending payments of shares no longer shown.
+func (s *Service) ListSharedUtilities(ctx context.Context, userID, circleID int64) (SharedUtilities, error) {
+	out := SharedUtilities{Items: []SharedUtility{}, MyOtherPending: []UtilityPayment{}}
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
 		sc, err := loadScope(ctx, tx, circleID)
 		if err != nil {
@@ -521,7 +544,31 @@ func (s *Service) ListSharedUtilities(ctx context.Context, userID, circleID int6
 		if err != nil {
 			return err
 		}
-		out, err = s.sharedOut(ctx, tx, sc, shares)
+		if out.Items, err = s.sharedOut(ctx, tx, sc, shares); err != nil {
+			return err
+		}
+		shown := make([]int64, 0, len(out.Items))
+		for _, it := range out.Items {
+			shown = append(shown, it.ID)
+		}
+		var mine []int64
+		for _, h := range sc.households {
+			if h.IsMine {
+				mine = append(mine, h.HouseholdID)
+			}
+		}
+		if len(mine) == 0 {
+			return nil
+		}
+		rows, err := queryPayments(ctx, tx, `SELECT `+paymentColumns+` FROM circle_utility_payments
+			WHERE circle_id = $1 AND confirm_status = 'pending' AND payer_household_id = ANY($2::bigint[])
+			  AND share_id <> ALL($3::bigint[])
+			ORDER BY period DESC, id DESC
+			LIMIT 100`, circleID, mine, shown)
+		if err != nil {
+			return err
+		}
+		out.MyOtherPending, err = paymentsOut(ctx, tx, rows, map[int64]bool{circleID: sc.circle.ArchivedAt != nil})
 		return err
 	})
 	return out, err
@@ -545,8 +592,10 @@ func (s *Service) sharedOut(ctx context.Context, tx *store.Tx, sc *scope, shares
 			earliest = prev
 		}
 	}
+	// Pending ones of any month: a household has at most
+	// MaxPendingUtilityPayments per share, so this stays small.
 	rows, err := queryPayments(ctx, tx, `SELECT `+paymentColumns+` FROM circle_utility_payments
-		WHERE circle_id = $1 AND share_id = ANY($2::bigint[]) AND period >= $3::date
+		WHERE circle_id = $1 AND share_id = ANY($2::bigint[]) AND (period >= $3::date OR confirm_status = 'pending')
 		ORDER BY period DESC, id DESC`, sc.circle.ID, ids, earliest)
 	if err != nil {
 		return nil, err
@@ -555,7 +604,9 @@ func (s *Service) sharedOut(ctx context.Context, tx *store.Tx, sc *scope, shares
 	var shown []paymentRow
 	for _, p := range rows {
 		d := details[p.ShareID]
-		if (p.Period.Equal(d.Period) || p.Period.Equal(d.Period.AddDate(0, -1, 0))) && len(byShare[p.ShareID]) < maxSharePayments {
+		recent := p.Period.Equal(d.Period) || p.Period.Equal(d.Period.AddDate(0, -1, 0))
+		myPending := p.ConfirmStatus == StatusPending && sc.mine(p.PayerHouseholdID)
+		if (recent || myPending) && len(byShare[p.ShareID]) < maxSharePayments {
 			byShare[p.ShareID] = append(byShare[p.ShareID], p)
 			shown = append(shown, p)
 		}
@@ -590,8 +641,60 @@ func (s *Service) sharedOut(ctx context.Context, tx *store.Tx, sc *scope, shares
 
 // ── Paying ──────────────────────────────────────────────────────────────────
 
-func samePayment(in UtilityPaymentCreate, p paymentRow) bool {
-	return in.FromHouseholdID == p.PayerHouseholdID && in.AmountMinor == p.AmountMinor
+// samePayment reports whether a stored payment is what in asks for: the
+// payer, amount, note, the month and day when given, and the expense's
+// account (and category when given) in the payer's ledger.
+func samePayment(ctx context.Context, tx *store.Tx, in UtilityPaymentCreate, p paymentRow) (bool, error) {
+	if in.FromHouseholdID != p.PayerHouseholdID || in.AmountMinor != p.AmountMinor {
+		return false, nil
+	}
+	if in.Period != nil && !ledger.PeriodOf(*in.Period).Equal(p.Period) {
+		return false, nil
+	}
+	if in.PaidOn != nil && !in.PaidOn.Equal(p.PaidOn) {
+		return false, nil
+	}
+	if note, reason := ledger.CleanNote(in.Note, MaxNoteRunes); reason != "" || note != p.Note {
+		return false, nil
+	}
+	var account, category *int64
+	err := tx.Raw.QueryRow(ctx, `SELECT account_id, category_id FROM transactions WHERE id = $1 AND household_id = $2`,
+		p.TransactionID, p.PayerHouseholdID).Scan(&account, &category)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if account == nil || *account != in.AccountID {
+		return false, nil
+	}
+	return in.CategoryID == nil || (category != nil && *category == *in.CategoryID), nil
+}
+
+// storedPayment is the payment the caller already made with clientID for the
+// share (any state of the share), or found false.
+func storedPayment(ctx context.Context, tx *store.Tx, sc *scope, shareID, userID int64, clientID pgtype.UUID, in UtilityPaymentCreate) (UtilityPayment, bool, error) {
+	p, err := scanPayment(tx.Raw.QueryRow(ctx, `SELECT `+paymentColumns+` FROM circle_utility_payments
+		WHERE circle_id = $1 AND share_id = $2 AND created_by = $3 AND client_id = $4`, sc.circle.ID, shareID, userID, clientID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return UtilityPayment{}, false, nil
+	}
+	if err != nil {
+		return UtilityPayment{}, false, err
+	}
+	same, err := samePayment(ctx, tx, in, p)
+	if err != nil {
+		return UtilityPayment{}, false, err
+	}
+	if !same {
+		return UtilityPayment{}, false, access.ErrConflict
+	}
+	o, err := paymentsOut(ctx, tx, []paymentRow{p}, map[int64]bool{sc.circle.ID: sc.circle.ArchivedAt != nil})
+	if err != nil {
+		return UtilityPayment{}, false, err
+	}
+	return o[0], true, nil
 }
 
 // paymentCategory resolves the expense category of a payment: the requested
@@ -654,6 +757,28 @@ func (s *Service) PaySharedUtility(ctx context.Context, userID, circleID, shareI
 		if err != nil {
 			return err
 		}
+		var clientID pgtype.UUID
+		if in.ClientID != "" {
+			var ok bool
+			if clientID, ok = parseUUID(in.ClientID); !ok {
+				return access.Invalid("clientId", httpx.ReasonInvalid)
+			}
+		}
+		// A retry of a payment already made is answered with it — even when the
+		// share was stopped since: it is the caller's own record.
+		replay := func() (bool, error) {
+			if !clientID.Valid {
+				return false, nil
+			}
+			p, found, err := storedPayment(ctx, tx, sc, shareID, userID, clientID, in)
+			if found {
+				out = p
+			}
+			return found, err
+		}
+		if done, err := replay(); done || err != nil {
+			return err
+		}
 		shares, err := activeShares(ctx, tx, circleID, shareID)
 		if err != nil {
 			return err
@@ -668,13 +793,6 @@ func (s *Service) PaySharedUtility(ctx context.Context, userID, circleID, shareI
 		if in.FromHouseholdID == share.HouseholdID {
 			return access.Invalid("fromHouseholdId", ReasonSame)
 		}
-		var clientID pgtype.UUID
-		if in.ClientID != "" {
-			var ok bool
-			if clientID, ok = parseUUID(in.ClientID); !ok {
-				return access.Invalid("clientId", httpx.ReasonInvalid)
-			}
-		}
 		details, err := s.sharedDetails(ctx, tx, shares)
 		if err != nil {
 			return err
@@ -686,22 +804,9 @@ func (s *Service) PaySharedUtility(ctx context.Context, userID, circleID, shareI
 		if err := access.XactLock(ctx, tx, lockClassShare, share.ID); err != nil {
 			return err
 		}
-		if clientID.Valid {
-			p, err := scanPayment(tx.Raw.QueryRow(ctx, `SELECT `+paymentColumns+` FROM circle_utility_payments
-				WHERE share_id = $1 AND created_by = $2 AND client_id = $3`, share.ID, userID, clientID))
-			if err == nil {
-				if !samePayment(in, p) {
-					return access.ErrConflict
-				}
-				o, err := paymentsOut(ctx, tx, []paymentRow{p}, map[int64]bool{circleID: sc.circle.ArchivedAt != nil})
-				if err == nil {
-					out = o[0]
-				}
-				return err
-			}
-			if !errors.Is(err, pgx.ErrNoRows) {
-				return err
-			}
+		// The same key committed concurrently by the same author.
+		if done, err := replay(); done || err != nil {
+			return err
 		}
 		if sc.circle.ArchivedAt != nil {
 			return access.Archived("circleId")
@@ -732,10 +837,12 @@ func (s *Service) PaySharedUtility(ctx context.Context, userID, circleID, shareI
 		if in.PaidOn != nil {
 			paidOn = *in.PaidOn
 			switch {
-			case !validDate(paidOn):
-				f.Set("paidOn", access.ReasonOutOfRange)
 			case paidOn.After(today):
 				f.Set("paidOn", ReasonInFuture)
+			case paidOn.Before(period.AddDate(0, -PaidOnMonthsBefore, 0)):
+				// A bill is paid in its month, a little late or a little early —
+				// not long before its month.
+				f.Set("paidOn", access.ReasonOutOfRange)
 			}
 		}
 		note := cleanNote(f, "note", in.Note)
@@ -786,13 +893,15 @@ func (s *Service) PaySharedUtility(ctx context.Context, userID, circleID, shareI
 		if err != nil {
 			return err
 		}
+		// The service's names are kept as they are now: every later notice
+		// shows this snapshot, never what the owner renames them to.
 		p, err := scanPayment(tx.Raw.QueryRow(ctx, `INSERT INTO circle_utility_payments
-			(share_id, circle_id, service_household_id, service_id, payer_household_id, period, paid_on,
-			 amount_minor, currency, note, transaction_id, client_id, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			(share_id, circle_id, service_household_id, service_id, service_kind, service_name, property_name,
+			 payer_household_id, period, paid_on, amount_minor, currency, note, transaction_id, client_id, created_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 			RETURNING `+paymentColumns,
-			share.ID, circleID, share.HouseholdID, share.ServiceID, in.FromHouseholdID, period, paidOn,
-			in.AmountMinor, d.Currency, note, t.ID, clientID, userID))
+			share.ID, circleID, share.HouseholdID, share.ServiceID, d.Kind, d.Name, d.PropertyName, in.FromHouseholdID,
+			period, paidOn, in.AmountMinor, d.Currency, note, t.ID, clientID, userID))
 		if err != nil {
 			return err
 		}
@@ -878,6 +987,44 @@ func (s *Service) ConfirmUtilityPayment(ctx context.Context, userID, circleID, p
 	return out, err
 }
 
+// WithdrawUtilityPayment withdraws a pending payment made on behalf of a
+// household the caller is an owner or adult of (else access.ErrForbidden;
+// outside the circle access.ErrNotFound). Only the circle's record goes: the
+// expense stays in that household's ledger (deleting it there removes the
+// record too). Decided already: access.ErrConflict. The service's household
+// keeps a trace in its journal (the database trigger).
+func (s *Service) WithdrawUtilityPayment(ctx context.Context, userID, circleID, paymentID int64) error {
+	return s.withUser(ctx, userID, func(tx *store.Tx) error {
+		sc, err := loadScope(ctx, tx, circleID)
+		if err != nil {
+			return err
+		}
+		p, err := scanPayment(tx.Raw.QueryRow(ctx, `SELECT `+paymentColumns+` FROM circle_utility_payments
+			WHERE id = $1 AND circle_id = $2`, paymentID, circleID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return access.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := sc.actFor(p.PayerHouseholdID); err != nil {
+			return err
+		}
+		if p.ConfirmStatus != StatusPending {
+			return access.ErrConflict
+		}
+		tag, err := tx.Raw.Exec(ctx, `DELETE FROM circle_utility_payments
+			WHERE id = $1 AND circle_id = $2 AND confirm_status = 'pending'`, paymentID, circleID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 { // decided meanwhile
+			return access.ErrConflict
+		}
+		return nil
+	})
+}
+
 // ── The service household's side ────────────────────────────────────────────
 
 // myCircle is one circle of the service's household.
@@ -934,9 +1081,10 @@ func serviceShares(ctx context.Context, tx *store.Tx, householdID, serviceID, ci
 		id       int64
 		sharedAt time.Time
 		unshared bool
+		show     bool
 	}
 	shares := map[int64]share{}
-	rows, err := tx.Raw.Query(ctx, `SELECT id, circle_id, shared_at, unshared_at IS NOT NULL FROM circle_shared_services
+	rows, err := tx.Raw.Query(ctx, `SELECT id, circle_id, shared_at, unshared_at IS NOT NULL, show_amount FROM circle_shared_services
 		WHERE household_id = $1 AND service_id = $2 AND circle_id = ANY($3::bigint[])`, householdID, serviceID, ids)
 	if err != nil {
 		return nil, err
@@ -944,7 +1092,7 @@ func serviceShares(ctx context.Context, tx *store.Tx, householdID, serviceID, ci
 	for rows.Next() {
 		var sh share
 		var c int64
-		if err := rows.Scan(&sh.id, &c, &sh.sharedAt, &sh.unshared); err != nil {
+		if err := rows.Scan(&sh.id, &c, &sh.sharedAt, &sh.unshared, &sh.show); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -982,11 +1130,13 @@ func serviceShares(ctx context.Context, tx *store.Tx, householdID, serviceID, ci
 		if circleID != 0 && c.ID != circleID {
 			continue
 		}
-		ss := ServiceShare{CircleID: c.ID, CircleName: c.Name, CircleArchived: c.Archived, Label: c.Label, Payments: []UtilityPayment{}}
+		ss := ServiceShare{CircleID: c.ID, CircleName: c.Name, CircleArchived: c.Archived, Label: c.Label,
+			ShowAmount: true, Payments: []UtilityPayment{}}
 		if sh, ok := shares[c.ID]; ok {
 			id := sh.id
 			ss.ShareID = &id
 			ss.Shared = !sh.unshared && !sh.sharedAt.Before(c.JoinedAt)
+			ss.ShowAmount = sh.show
 		}
 		for _, p := range rendered {
 			if p.CircleID == c.ID {
@@ -1019,9 +1169,10 @@ func (s *Service) ListServiceShares(ctx context.Context, userID, householdID, se
 
 // ShareService shares the service with the circle (an owner or adult of the
 // household, which must be active in the circle). Sharing again changes
-// nothing. An archived service or property: 422 archived (serviceId); an
-// archived circle: 422 archived (circleId).
-func (s *Service) ShareService(ctx context.Context, userID, householdID, serviceID, circleID int64) (ServiceShare, error) {
+// nothing but showAmount when given: whether the circle sees the expected
+// amount (default: it does). An archived service or property: 422 archived
+// (serviceId); an archived circle: 422 archived (circleId).
+func (s *Service) ShareService(ctx context.Context, userID, householdID, serviceID, circleID int64, showAmount *bool) (ServiceShare, error) {
 	var out ServiceShare
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
 		m, err := access.LoadFor(ctx, tx, userID, householdID, access.ManageLedger)
@@ -1075,18 +1226,30 @@ func (s *Service) ShareService(ctx context.Context, userID, householdID, service
 				return &access.LimitError{Kind: LimitSharedUtilities, Max: MaxSharedPerCircle}
 			}
 			if existing != nil {
-				_, err = tx.Raw.Exec(ctx, `UPDATE circle_shared_services SET unshared_at = NULL, shared_at = now(), shared_by = $2
-					WHERE id = $1`, *existing, userID)
+				_, err = tx.Raw.Exec(ctx, `UPDATE circle_shared_services SET unshared_at = NULL, shared_at = now(), shared_by = $2,
+					show_amount = COALESCE($3, show_amount) WHERE id = $1`, *existing, userID, showAmount)
 			} else {
-				_, err = tx.Raw.Exec(ctx, `INSERT INTO circle_shared_services (circle_id, household_id, service_id, shared_by)
-					VALUES ($1, $2, $3, $4)`, circleID, householdID, serviceID, userID)
+				_, err = tx.Raw.Exec(ctx, `INSERT INTO circle_shared_services (circle_id, household_id, service_id, show_amount, shared_by)
+					VALUES ($1, $2, $3, COALESCE($4, true), $5)`, circleID, householdID, serviceID, showAmount, userID)
 			}
 			if err != nil {
 				return err
 			}
 			if err := ledger.Audit(ctx, tx, householdID, m.ID, "utility_service.share", serviceID, nil,
-				map[string]int64{"circleId": circleID}); err != nil {
+				map[string]any{"circleId": circleID, "showAmount": showAmount}); err != nil {
 				return err
+			}
+		} else if showAmount != nil {
+			tag, err := tx.Raw.Exec(ctx, `UPDATE circle_shared_services SET show_amount = $2
+				WHERE id = $1 AND show_amount <> $2`, *existing, *showAmount)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() > 0 {
+				if err := ledger.Audit(ctx, tx, householdID, m.ID, "utility_service.share", serviceID, nil,
+					map[string]any{"circleId": circleID, "showAmount": *showAmount}); err != nil {
+					return err
+				}
 			}
 		}
 		ss, err := serviceShares(ctx, tx, householdID, serviceID, circleID, s.now(), m.Timezone)

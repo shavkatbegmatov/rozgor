@@ -1224,7 +1224,7 @@ export function createMockFetch(options: MockOptions = {}) {
       return json(200, content);
     }
 
-    const sharedRoutes = sharedUtil.householdRoutes(h, rest, method);
+    const sharedRoutes = sharedUtil.householdRoutes(h, rest, method, body);
     if (sharedRoutes) return sharedRoutes;
     const giftRoutes = circles.giftRoutes(h, rest, method, body, url);
     if (giftRoutes) return giftRoutes;

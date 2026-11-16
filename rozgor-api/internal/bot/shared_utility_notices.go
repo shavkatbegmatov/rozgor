@@ -44,6 +44,9 @@ const (
 	msgSharedDecided       = "shared_decided"
 	msgSharedGone          = "shared_gone"
 	msgSharedArchived      = "shared_archived"
+	msgSharedRemovedTitle  = "shared_removed_title"
+	msgSharedRemovedLead   = "shared_removed_lead"
+	msgSharedRemovedHint   = "shared_removed_hint"
 )
 
 // sharedUtilityCatalog: texts marked HTML are sent with Telegram's HTML parse
@@ -67,13 +70,22 @@ var sharedUtilityCatalog = map[string]map[string]string{
 		msgSharedDecided:       "Bu toʻlov allaqachon koʻrib chiqilgan.",
 		msgSharedGone:          "Bu toʻlov topilmadi — u oʻchirilgan yoki siz endi bu doirada emassiz.",
 		msgSharedArchived:      "Doira arxivda — hech narsa oʻzgarmadi.",
+		msgSharedRemovedTitle:  "🗑 <b>Tasdiqlangan kommunal toʻlovi olib tashlandi</b>",
+		// payer label, service name, property name, period, amount
+		msgSharedRemovedLead: "«%s» xonadoni «%s» (%s) uchun %s hisobiga yozgan <b>%s</b> toʻlovini oʻchirdi.", // HTML
+		msgSharedRemovedHint: "Bu oy hisobi yana toʻlanmagan hisoblanadi. Toʻlov kerak boʻlsa, ular bilan gaplashing " +
+			"yoki oʻzingiz toʻlang.",
 	},
 }
 
 func init() { mergeCatalog(sharedUtilityCatalog[defaultLocale], ruSharedUtilityMessages) }
 
 func isSharedUtilityKind(kind string) bool {
-	return kind == notify.KindCircleUtilityPayment || kind == notify.KindCircleUtilityPaymentRejected
+	switch kind {
+	case notify.KindCircleUtilityPayment, notify.KindCircleUtilityPaymentRejected, notify.KindCircleUtilityPaymentRemoved:
+		return true
+	}
+	return false
 }
 
 // billMonthLabel is "noyabr" (with the year when it is not now's year) for a
@@ -139,6 +151,11 @@ func (c *Money) sharedUtilityNotice(n notify.Notification, m Membership, locale 
 			}
 		}
 		markup = keyboard(decide, open)
+	case notify.KindCircleUtilityPaymentRemoved:
+		lines = append([]string{T(locale, msgSharedRemovedTitle), head, "",
+			T(locale, msgSharedRemovedLead, esc(p.PayerLabel), esc(p.ServiceName), esc(p.PropertyName), period, amount)}, details...)
+		lines = append(lines, "", T(locale, msgSharedRemovedHint))
+		markup = keyboard(open)
 	default:
 		lines = append([]string{T(locale, msgSharedRejectedTitle), head, "",
 			T(locale, msgSharedRejectedLead, esc(p.ServiceLabel), esc(p.ServiceName), esc(p.PropertyName), period, amount)}, details...)

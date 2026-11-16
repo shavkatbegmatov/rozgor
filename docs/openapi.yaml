@@ -158,20 +158,25 @@ info:
 
     Xonadonlararo kommunal (ota-onaning kommunalini farzand toʻlaydi): xonadon (owner, adult) oʻz
     kommunal xizmatlaridan birini oʻzi aʼzo boʻlgan doiraga ulashadi. Doirada shu xizmatning faqat
-    turi, nomi, obyekt nomi, hisob raqamining oxirgi 4 belgisi, toʻlov kuni, joriy oy, kutilgan summa
-    va shu oy toʻlangan-toʻlanmagani koʻrinadi — koʻrsatkichlar, rasmlar, tarif, boshqa xizmatlar,
-    ledger va aʼzolar hech qachon. Doiradagi boshqa xonadon (owner, adult) shu oyni (yoki oʻtgan
-    oyni) toʻlaydi: oʻz ledgeriga oddiy xarajat yoziladi (standart toifa — "Ota-onaga yordam",
-    birinchi toʻlovda ochiladi) va
-    doirada toʻlov yozuvi paydo boʻladi. Xizmat egasi uni tasdiqlaydi yoki rad etadi; tasdiqlangan
-    toʻlov uning holatida (`sharedPaidThisMonthMinor`) va eslatmalarida oy hisobini yopadi. Xizmat
-    egasining ledgeriga hech narsa yozilmaydi. Ulashish toʻxtatilsa, xizmat doiradan darhol
-    yashiriladi (`404`). Toʻlovchi xarajatini tarixdan oʻchirsa, doiradagi toʻlov ham oʻchadi;
-    xarajat summasi keyin tuzatilsa, toʻlov yozuvi oʻzgarmaydi. Proxy, viewer va child uchun bu
-    imkoniyat yoʻq: doira `404`, xizmatning ulashish sozlamasi `403`. Bitta xizmat uchun bir
-    xonadondan koʻpi bilan 5 ta tasdiq kutayotgan toʻlov (`409 limit_reached`,
-    `utility_payments_pending`); xonadon bitta doiraga koʻpi bilan 20 ta xizmat ulasha oladi
-    (`shared_utilities`).
+    turi, nomi, obyekt nomi, hisob raqamining oxirgi 4 belgisi (raqam 4 belgidan uzun boʻlsa),
+    toʻlov kuni, joriy oy, kutilgan summa (egasi `showAmount` bilan yashirmagan boʻlsa) va shu oy
+    toʻlangan-toʻlanmagani koʻrinadi — koʻrsatkichlar, rasmlar, tarif, boshqa xizmatlar, ledger va
+    aʼzolar hech qachon. Doiradagi boshqa xonadon (owner, adult) shu oyni (yoki oʻtgan oyni)
+    toʻlaydi: oʻz ledgeriga oddiy xarajat yoziladi (standart toifa — "Ota-onaga yordam", birinchi
+    toʻlovda ochiladi) va doirada toʻlov yozuvi paydo boʻladi (xizmat nomlari shu paytdagidek
+    nusxalanadi). Xizmat egasi uni tasdiqlaydi yoki rad etadi; tasdiqlangan toʻlov uning holatida
+    (`sharedPaidThisMonthMinor`) va eslatmalarida oy hisobini yopadi. Xizmat egasining ledgeriga
+    hech narsa yozilmaydi. Ulashish toʻxtatilsa, xizmat doiradan darhol yashiriladi (`404`).
+    Toʻlovchi tasdiq kutayotgan toʻlovini qaytarib oladi (`withdrawSharedUtilityPayment`, xarajat
+    qoladi) yoki xarajatini tarixdan oʻchiradi (doiradagi toʻlov ham oʻchadi; tasdiqlangan boʻlsa,
+    xizmat egasiga botda xabar boradi va uning jurnalida iz qoladi). Doira toʻlovi yozilgan
+    xarajatni faqat toʻlovchi xonadonning owner/adult aʼzosi tahrirlaydi va oʻchiradi (proxy —
+    `403`); summa keyin tuzatilsa, toʻlov yozuvi oʻzgarmaydi. Proxy, viewer va child uchun bu
+    imkoniyat yoʻq: doira `404`, xizmatning ulashish sozlamasi `403`; xizmat egasining viewer va
+    proxy aʼzolari faqat holatdagi summani koʻradi. Bitta xizmat uchun bir xonadondan koʻpi bilan
+    5 ta tasdiq kutayotgan toʻlov (`409 limit_reached`, `utility_payments_pending`; ularning
+    hammasi toʻlovchiga roʻyxatda koʻrinadi); xonadon bitta doiraga koʻpi bilan 20 ta xizmat ulasha
+    oladi (`shared_utilities`).
 
     Rejalashtirish va tahlil (4-bosqichdan): byudjet, maqsad, tahlil va amallar eksportini (CSV, Excel) oʻqish —
     hisoblar kabi (owner, adult, proxy, viewer); byudjet va maqsadlarni boshqarish — owner, adult;
@@ -1734,10 +1739,20 @@ paths:
       operationId: shareServiceWithCircle
       summary: Xizmatni doiraga ulashish (owner, adult)
       description: |
-        Takror chaqirilsa hech narsa oʻzgarmaydi. Arxivlangan xizmat yoki obyekt — `422 archived`
-        (`serviceId`); arxivlangan doira — `422 archived` (`circleId`); xonadon doirada boʻlmasa —
-        `404`. Xonadon bitta doiraga koʻpi bilan 20 ta xizmat ulashadi (`409 limit_reached`,
-        `shared_utilities`).
+        Takror chaqirilsa faqat `showAmount` (berilgan boʻlsa) oʻzgaradi. `showAmount` — doiraga
+        kutilgan summa koʻrinadimi (standart `true`); summa sarfni (summa ÷ tarif) va koʻrsatkich
+        yozilganini bildirishi mumkin, shuning uchun egasi uni yashira oladi. Arxivlangan xizmat yoki
+        obyekt — `422 archived` (`serviceId`); arxivlangan doira — `422 archived` (`circleId`);
+        xonadon doirada boʻlmasa — `404`. Xonadon bitta doiraga koʻpi bilan 20 ta xizmat ulashadi
+        (`409 limit_reached`, `shared_utilities`).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                showAmount: {type: boolean}
       responses:
         '200':
           description: Ulashildi
@@ -3162,8 +3177,11 @@ paths:
       summary: Doiraga ulashilgan kommunal xizmatlar
       description: |
         Doiradagi xonadonlar ulashgan xizmatlar (soʻrovchining oʻz xonadonlariniki ham — `isMine`).
-        Har biri bilan joriy va oʻtgan oy uchun doiradan kelgan toʻlovlar. Arxivlangan xizmat va
-        doiradan chiqqan xonadonning xizmati koʻrinmaydi.
+        Har biri bilan joriy va oʻtgan oy uchun doiradan kelgan toʻlovlar hamda soʻrovchi
+        xonadonlarining istalgan oy uchun tasdiq kutayotgan toʻlovlari. Arxivlangan xizmat va
+        doiradan chiqqan xonadonning xizmati koʻrinmaydi; soʻrovchining shunday (endi koʻrinmaydigan)
+        xizmatlarga qilgan, tasdiq kutayotgan toʻlovlari `myOtherPending`da — ularni qaytarib olish
+        mumkin.
       responses:
         '200':
           description: OK
@@ -3171,11 +3189,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, myOtherPending]
                 properties:
                   items:
                     type: array
                     items: {$ref: '#/components/schemas/SharedUtility'}
+                  myOtherPending:
+                    type: array
+                    items: {$ref: '#/components/schemas/SharedUtilityPayment'}
         '401': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
 
@@ -3195,7 +3216,10 @@ paths:
         boʻlsa shu birinchi toʻlovda ochiladi (`systemKey: parents_help`), arxivlangan boʻlsa
         "Kommunal toʻlovlar") va doirada `pending` toʻlov yozuvi; xizmat egasiga botda tasdiqlash soʻrovi
         boradi. `period` — joriy yoki oʻtgan oy (xizmat egasining vaqt mintaqasida), aks holda
-        `422 out_of_range`. `clientId` takror yuborilsa avvalgi toʻlov `200` bilan qaytadi.
+        `422 out_of_range`. `paidOn` — kelajak emas (`in_future`) va `period` oyidan bir oy
+        oldingidan erta emas (`out_of_range`). `clientId` takror yuborilsa avvalgi toʻlov `200` bilan
+        qaytadi (ulashish toʻxtatilgan boʻlsa ham); soʻrovning summasi, oyi, sanasi, izohi yoki hisobi
+        boshqacha boʻlsa — `409 conflict`.
       requestBody:
         required: true
         content:
@@ -3252,6 +3276,25 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/{circleId}/utility-payments/{paymentId}:
+    parameters:
+      - $ref: '#/components/parameters/CircleId'
+      - $ref: '#/components/parameters/PaymentId'
+    delete:
+      tags: [circles]
+      operationId: withdrawSharedUtilityPayment
+      summary: Oʻz tasdiq kutayotgan toʻlovini qaytarib olish
+      description: |
+        Faqat toʻlovchi xonadonning owner yoki adult aʼzosi (boshqasi — `403`) va faqat `pending`
+        holatida (aks holda `409 conflict`). Faqat doiradagi yozuv oʻchadi — toʻlovchi ledgeridagi
+        xarajat qoladi (uni tarixdan alohida oʻchirish mumkin). Xizmat egasining jurnalida iz qoladi.
+      responses:
+        '204': {description: Qaytarib olindi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
 
   /api/v1/households/{householdId}/gifts:
     parameters:
@@ -5311,6 +5354,8 @@ components:
         - shareId
         - circleId
         - serviceHouseholdId
+        - serviceName
+        - propertyName
         - payerHouseholdId
         - payerLabel
         - period
@@ -5330,6 +5375,8 @@ components:
         shareId: {type: integer, format: int64}
         circleId: {type: integer, format: int64}
         serviceHouseholdId: {type: integer, format: int64, description: Xizmat egasi xonadon}
+        serviceName: {type: string, description: Xizmat nomi — toʻlov paytidagidek (keyin oʻzgarsa ham)}
+        propertyName: {type: string, description: Obyekt nomi — toʻlov paytidagidek}
         payerHouseholdId: {type: integer, format: int64}
         payerLabel: {type: string, description: Toʻlagan xonadonning doiradagi nomi}
         period: {type: string, pattern: '^\d{4}-\d{2}$', description: Qaysi oy hisobi (YYYY-MM)}
@@ -5377,31 +5424,38 @@ components:
         propertyName: {type: string}
         accountLast4:
           type: [string, 'null']
-          description: Shaxsiy hisob raqamining oxirgi 4 belgisi (raqam yoʻq boʻlsa `null`)
+          description: |
+            Shaxsiy hisob raqamining oxirgi 4 belgisi; raqam yoʻq yoki 4 belgidan uzun boʻlmasa `null`
+            (aks holda butun raqam koʻrinib qolardi)
         currency: {type: string}
         billingDay: {type: [integer, 'null'], minimum: 1, maximum: 28}
         period: {type: string, pattern: '^\d{4}-\d{2}$', description: Joriy oy (xizmat egasining vaqt mintaqasida)}
         expectedCostMinor:
           type: [integer, 'null']
           format: int64
-          description: Xizmat egasi ilovasi hisoblagan taxminiy summa (oxirgi davr sarfi boʻyicha); boʻlmasa `null`
+          description: |
+            Xizmat egasi ilovasi hisoblagan taxminiy summa (oxirgi davr sarfi boʻyicha); boʻlmasa yoki
+            egasi summani koʻrsatmaslikni tanlagan boʻlsa (`showAmount: false`) — `null`
         periodPaid:
           type: boolean
           description: Joriy oy toʻlangan — egasi oʻzi toʻlagan yoki doiradan tasdiqlangan toʻlov bor
         payments:
           type: array
-          description: Joriy va oʻtgan oy uchun doiradan kelgan toʻlovlar, yangilari avval
+          description: |
+            Joriy va oʻtgan oy uchun doiradan kelgan toʻlovlar va soʻrovchi xonadonlarining istalgan oy
+            uchun tasdiq kutayotgan toʻlovlari, yangilari avval
           items: {$ref: '#/components/schemas/SharedUtilityPayment'}
 
     ServiceCircleShare:
       type: object
-      required: [circleId, circleName, circleArchived, label, shared, shareId, payments]
+      required: [circleId, circleName, circleArchived, label, shared, showAmount, shareId, payments]
       properties:
         circleId: {type: integer, format: int64}
         circleName: {type: string}
         circleArchived: {type: boolean}
         label: {type: string, description: Xonadonning shu doiradagi nomi}
         shared: {type: boolean}
+        showAmount: {type: boolean, description: Doiraga kutilgan summa koʻrinadimi (standart `true`)}
         shareId: {type: [integer, 'null'], format: int64}
         payments:
           type: array
@@ -5424,7 +5478,10 @@ components:
           type: string
           pattern: '^\d{4}-\d{2}$'
           description: Joriy (standart) yoki oʻtgan oy
-        paidOn: {type: string, format: date, description: Berilmasa bugun; kelajak sana boʻlmaydi}
+        paidOn:
+          type: string
+          format: date
+          description: Berilmasa bugun; kelajak sana va `period` oyidan bir oy oldingidan erta sana boʻlmaydi
         note: {type: string, maxLength: 300}
         clientId: {type: string, format: uuid}
 

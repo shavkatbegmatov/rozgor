@@ -21,6 +21,7 @@ func (h *Handlers) registerUtilities(route func(pattern string, fn http.HandlerF
 	route("GET "+c+"/shared-utilities", h.listSharedUtilities)
 	route("POST "+c+"/shared-utilities/{shareId}/payments", h.paySharedUtility)
 	route("POST "+c+"/utility-payments/{paymentId}/confirm", h.confirmUtilityPayment)
+	route("DELETE "+c+"/utility-payments/{paymentId}", h.withdrawUtilityPayment)
 }
 
 func (h *Handlers) listServiceShares(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +44,14 @@ func (h *Handlers) shareService(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	out, err := h.Service.ShareService(r.Context(), userOf(r), ids[0], ids[1], ids[2])
+	var in struct {
+		ShowAmount *bool `json:"showAmount"`
+	}
+	if err := decodeOptional(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	out, err := h.Service.ShareService(r.Context(), userOf(r), ids[0], ids[1], ids[2], in.ShowAmount)
 	if err != nil {
 		fail(w, r, err)
 		return
@@ -75,7 +83,20 @@ func (h *Handlers) listSharedUtilities(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, items[SharedUtility]{out})
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handlers) withdrawUtilityPayment(w http.ResponseWriter, r *http.Request) {
+	ids, err := pathIDs(r, "circleId", "paymentId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	if err := h.Service.WithdrawUtilityPayment(r.Context(), userOf(r), ids[0], ids[1]); err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handlers) paySharedUtility(w http.ResponseWriter, r *http.Request) {

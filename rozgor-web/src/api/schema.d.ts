@@ -904,6 +904,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/pocket-money": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /** Choʻntak puli qoidalari (yaqin muddatlisi avval; owner, adult, proxy, viewer) */
+        get: operations["listPocketMoneyRules"];
+        put?: never;
+        /**
+         * Choʻntak puli qoidasi qoʻshish (owner, adult)
+         * @description `accountId` — ota-onaning hisobi (xonadonniki yoki kattalardan biriniki; bolaning hamyoni
+         *     emas), `toAccountId` — bola aʼzoning hamyoni (aks holda `422`, `toAccountId: not_child`).
+         *     Ikkala hisob bir valyutada boʻladi (`422 currency_mismatch`); `amountMinor` — shu valyutada.
+         *     `frequency`: `weekly` — `weekday` (1 = dushanba), `monthly` — `dayOfMonth` (1–28).
+         *     `startsOn` berilmasa — bugun; birinchi muddat `startsOn` va bugundan keyingi birinchi mos
+         *     sana (oʻtgan davrlar uchun pul soʻralmaydi). `endsOn` berilsa, undan keyingi muddatlar
+         *     boʻlmaydi (`ended: true`).
+         */
+        post: operations["createPocketMoneyRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/pocket-money/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Choʻntak puli qoidasini tahrirlash, toʻxtatib turish yoki arxivlash (owner, adult)
+         * @description Valyuta oʻzgarmaydi: yangi hisob qoida valyutasida boʻlishi kerak (`422 currency_mismatch`).
+         *     Jadval oʻzgarsa muddat shu davr ichida suriladi (oʻsha chastotada) yoki bugundan keyingi
+         *     birinchi mos sanaga oʻtadi (boshqa chastota). Toʻxtatib turilgan qoida qayta yoqilganda muddati
+         *     oʻtib ketgan boʻlsa, bugundan keyingi birinchi mos sanaga oʻtadi: toʻxtab turgan davrlar uchun
+         *     pul soʻralmaydi.
+         */
+        patch: operations["updatePocketMoneyRule"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/pocket-money/{ruleId}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Muddatning choʻntak pulini oʻtkazish (owner, adult)
+         * @description `dueOn` — mijoz koʻrsatgan muddat (eslatma yoki ekran). Qoida shu muddatda turgan boʻlsa,
+         *     `purpose: allowance` bilan bitta `transfer` yoziladi (`confirmStatus: none`, amal kim bossa
+         *     oʻsha aʼzo nomidan) va muddat keyingi davrga suriladi; bolaga «Choʻntak puli keldi» xabari
+         *     navbatga qoʻyiladi. Shu muddat allaqachon oʻtkazilgan boʻlsa hech narsa yozilmaydi: `200` va
+         *     oʻsha oʻtkazma (`created: false`) — ikki marta bosish ikki marta pul oʻtkazmaydi.
+         *     `409 conflict` `details.reason` bilan: `moved` (muddat toʻlovsiz surilgan — oʻtkazib
+         *     yuborilgan yoki qoida tahrirlangan), `paused`, `archived`, `ended`. Hamyon endi bolaniki
+         *     boʻlmasa — `422`, `toAccountId: not_child`.
+         */
+        post: operations["payPocketMoney"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/pocket-money/{ruleId}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Muddatni oʻtkazmasiz oʻtkazib yuborish (owner, adult)
+         * @description Qoida hali `dueOn` muddatida turgan boʻlsa, muddat bir davr oldinga suriladi, pul
+         *     oʻtkazilmaydi. Allaqachon surilgan boʻlsa hech narsa oʻzgarmaydi va joriy holat qaytadi.
+         *     Arxivlangan qoida — `409` (`details.reason: archived`).
+         */
+        post: operations["skipPocketMoney"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rates": {
         parameters: {
             query?: never;
@@ -2409,6 +2511,79 @@ export interface components {
             remindDaysBefore?: number;
             /** Format: int64 */
             utilityServiceId?: number | null;
+        };
+        PocketMoneyRule: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Ota-onaning hisobi (manba)
+             */
+            accountId: number;
+            /**
+             * Format: int64
+             * @description Bolaning hamyoni
+             */
+            toAccountId: number;
+            /**
+             * Format: int64
+             * @description Hamyon egasi — bola aʼzo; hamyon endi bolaniki boʻlmasa `null` (oʻtkazib boʻlmaydi)
+             */
+            childMemberId: number | null;
+            /** Format: int64 */
+            amountMinor: number;
+            currency: string;
+            /** @enum {string} */
+            frequency: "weekly" | "monthly";
+            weekday: number | null;
+            dayOfMonth: number | null;
+            /** Format: date */
+            startsOn: string;
+            /** Format: date */
+            endsOn: string | null;
+            /**
+             * Format: date
+             * @description Navbatdagi (hali oʻtkazilmagan) muddat
+             */
+            nextDueOn: string;
+            note: string;
+            paused: boolean;
+            archived: boolean;
+            /** @description `nextDueOn` `endsOn` dan keyin — qoida tugagan */
+            ended: boolean;
+            /**
+             * Format: date
+             * @description Oxirgi oʻtkazilgan muddat
+             */
+            lastPaidOn: string | null;
+            /**
+             * Format: int64
+             * @description Qoidani yaratgan aʼzo (eslatma unga boradi)
+             */
+            createdBy: number;
+        };
+        PocketMoneyRuleInput: {
+            /** Format: int64 */
+            accountId?: number;
+            /** Format: int64 */
+            toAccountId?: number;
+            /** Format: int64 */
+            amountMinor?: number;
+            /** @enum {string} */
+            frequency?: "weekly" | "monthly";
+            weekday?: number | null;
+            dayOfMonth?: number | null;
+            /** Format: date */
+            startsOn?: string;
+            /** Format: date */
+            endsOn?: string | null;
+            note?: string;
+        };
+        PocketMoneyPayment: {
+            rule: components["schemas"]["PocketMoneyRule"];
+            transaction: components["schemas"]["Transaction"];
+            /** @description `false` — bu muddat oldin oʻtkazilgan, oʻsha oʻtkazma qaytdi */
+            created: boolean;
         };
         Rates: {
             /**
@@ -4597,6 +4772,178 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    listPocketMoneyRules: {
+        parameters: {
+            query?: {
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["PocketMoneyRule"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createPocketMoneyRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PocketMoneyRuleInput"];
+            };
+        };
+        responses: {
+            /** @description Qoʻshildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PocketMoneyRule"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    updatePocketMoneyRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PocketMoneyRuleInput"] & {
+                    paused?: boolean;
+                    archived?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PocketMoneyRule"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    payPocketMoney: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date */
+                    dueOn: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Bu muddat allaqachon oʻtkazilgan (oʻsha oʻtkazma) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PocketMoneyPayment"];
+                };
+            };
+            /** @description Oʻtkazildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PocketMoneyPayment"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    skipPocketMoney: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date */
+                    dueOn: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilangan qoida */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PocketMoneyRule"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     getRates: {

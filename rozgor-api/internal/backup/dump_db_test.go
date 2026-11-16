@@ -48,7 +48,7 @@ func fill(t *testing.T, st *store.Store, name string) {
 	t.Helper()
 	ctx := context.Background()
 	var users []int64
-	var hh, member, acc, cat int64
+	var hh, member, acc, cat, firstTx int64
 	err := st.WithSystem(ctx, func(tx *store.Tx) error {
 		ex := func(sql string, args ...any) int64 {
 			t.Helper()
@@ -89,6 +89,7 @@ func fill(t *testing.T, st *store.Store, name string) {
 			VALUES ($1, 'expense', '2026-11-15T10:00:00.5+05', 1500000, 'UZS', $2, $3, $4, $5, $4) RETURNING id`, hh, acc, cat, member, awkward[3])
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, account_id, amount_minor, currency) VALUES ($1, $2, 'account', $3, -1500000, 'UZS')`, hh, txid, acc)
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, category_id, amount_minor, currency) VALUES ($1, $2, 'category', $3, 1500000, 'UZS')`, hh, txid, cat)
+		firstTx = txid
 		ex(`INSERT INTO audit_log (household_id, actor_member_id, action, entity_id, before, after)
 			VALUES ($1, $2, 'transaction.delete', 7, NULL, $3::jsonb)`, hh, member,
 			`{"note": "a\tb\nc \\ \"q\" oʻ", "n": 1.50, "nested": {"x": [null, true, false]}}`)
@@ -158,6 +159,13 @@ func fill(t *testing.T, st *store.Store, name string) {
 	ex(`INSERT INTO circle_pot_members (pot_id, circle_id, household_id, weight) VALUES ($1, $2, $3, 2)`, pot, circle, hh)
 	ex(`INSERT INTO circle_pot_entries (pot_id, circle_id, kind, from_household_id, amount_minor, currency, occurred_on, note, confirm_status, created_by)
 		VALUES ($1, $2, 'expense', $3, 300000, 'UZS', '2026-11-10', $4, 'none', $5)`, pot, circle, hh, awkward[2], users[0])
+	kidWallet := ex(`INSERT INTO accounts (household_id, name, type, currency) VALUES ($1, 'Choʻntak', 'cash', 'UZS') RETURNING id`, hh)
+	pocketRule := ex(`INSERT INTO pocket_money_rules (household_id, account_id, to_account_id, amount_minor, currency, frequency, weekday,
+			starts_on, ends_on, next_due_on, note, paused_at, created_by)
+		VALUES ($1, $2, $3, 5000000, 'UZS', 'weekly', 5, '2026-11-01', '2027-06-30', '2026-11-20', $4, NULL, $5) RETURNING id`,
+		hh, acc, kidWallet, awkward[4], member)
+	ex(`INSERT INTO pocket_money_payments (household_id, rule_id, due_on, transaction_id, created_by) VALUES ($1, $2, '2026-11-13', $3, $4)`,
+		hh, pocketRule, firstTx, member)
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +343,7 @@ func TestDumpRestoreRoundTrip(t *testing.T) {
 
 	// The script's shape.
 	for _, s := range []string{"-- Roʻzgʻor data backup, format 1\n", "-- taken at: 2026-11-16T22:00:00Z\n",
-		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql\n", "\\set ON_ERROR_STOP on\n",
+		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql,", "0011_pocket_money.sql", "\\set ON_ERROR_STOP on\n",
 		"SET LOCAL session_replication_role = replica;\n", "TRUNCATE TABLE public.\"accounts\", ", "\nCOMMIT;\n"} {
 		if !strings.Contains(script, s) {
 			t.Fatalf("script lacks %q", s)

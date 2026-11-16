@@ -316,4 +316,6 @@ export const uzUtil = {
   'rec.service': 'Kommunal xizmatga bogʻlash (ixtiyoriy)',
   'rec.serviceNone': 'Bogʻlamaslik',
   'rec.serviceArchived': '{name} · {property} (arxivlangan)',
+  'rec.pocketLink': 'Choʻntak puli',
+  'rec.pocketHint': 'Bolalarga har hafta yoki har oy: alohida jadval',
 } as const;

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Archive, Check, ChevronRight, Info, Pause, Pencil, Play, Plus, Repeat, SkipForward } from 'lucide-react';
+import { Archive, Check, ChevronRight, Gift, Info, Pause, Pencil, Play, Plus, Repeat, SkipForward } from 'lucide-react';
 import { ApiError } from '../../api/errors';
 import { useProperties, useRecurringRules, useUtilityServices } from '../../api/utilities';
 import type { RecurringRule } from '../../api/types';
@@ -155,6 +155,21 @@ export function RecurringScreen() {
           })}
         </Section>
       )}
+
+      <Section>
+        <Link to="/pocket-money" className={rowLink}>
+          <Row>
+            <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-muted text-ink-muted">
+              <Gift size={18} aria-hidden="true" />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate font-medium">{t('rec.pocketLink')}</span>
+              <span className="truncate text-[13px] text-ink-muted">{t('rec.pocketHint')}</span>
+            </span>
+            <ChevronRight size={18} className="shrink-0 text-ink-muted" aria-hidden="true" />
+          </Row>
+        </Link>
+      </Section>
 
       {openRule ? (
         <RuleSheet

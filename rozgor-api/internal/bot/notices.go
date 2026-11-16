@@ -52,6 +52,9 @@ func (c *Money) notice(ctx context.Context, n notify.Notification, userID int64,
 	if group {
 		return reply{}, fmt.Errorf("bot: %s is not for a group: %w", n.Kind, notify.ErrPermanent)
 	}
+	if isPocketKind(n.Kind) {
+		return c.pocketNotice(ctx, n, m, locale)
+	}
 	if isUtilityKind(n.Kind) {
 		return c.utilityNotice(ctx, n, m, locale)
 	}

@@ -332,6 +332,24 @@ func TestChildEveryOperation(t *testing.T) {
 		"skipRecurringRule": {want: 403, prep: func() request { return request{"POST", pa + "/recurring/" + id(w.freshRule()) + "/skip", nil} }},
 		"getRates":          {want: 200, prep: func() request { return request{"GET", "/api/v1/rates", nil} }},
 
+		// Pocket money: the rule names the source account, so none of it is a child's.
+		"listPocketMoneyRules": {want: 403, prep: func() request { return request{"GET", pa + "/pocket-money?includeArchived=true", nil} }},
+		"createPocketMoneyRule": {want: 403, prep: func() request {
+			return request{"POST", pa + "/pocket-money", w.pocketBody(w.kidCash)}
+		}},
+		"updatePocketMoneyRule": {want: 403, prep: func() request {
+			rule, _ := w.freshPocket()
+			return request{"PATCH", pa + "/pocket-money/" + id(rule), map[string]any{"paused": true}}
+		}},
+		"payPocketMoney": {want: 403, prep: func() request {
+			rule, due := w.freshPocket()
+			return request{"POST", pa + "/pocket-money/" + id(rule) + "/pay", map[string]any{"dueOn": due}}
+		}},
+		"skipPocketMoney": {want: 403, prep: func() request {
+			rule, due := w.freshPocket()
+			return request{"POST", pa + "/pocket-money/" + id(rule) + "/skip", map[string]any{"dueOn": due}}
+		}},
+
 		"listBudgets": {want: 403, prep: func() request { return request{"GET", pa + "/budgets", nil} }},
 		"createBudget": {want: 403, prep: func() request {
 			return request{"POST", pa + "/budgets", map[string]any{"categoryId": w.salaryA, "amountMinor": 100}}

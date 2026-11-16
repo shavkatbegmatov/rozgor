@@ -50,6 +50,8 @@ type Services struct {
 	// Circles and Gifts (5-bosqich, optional): family circles and the gift ledger.
 	Circles Circles
 	Gifts   Gifts
+	// Pocket (optional): the recurring pocket money rules.
+	Pocket Pocket
 }
 
 // Bot is the Telegram I/O layer.
@@ -105,6 +107,7 @@ func New(cfg Config, svc Services, log *slog.Logger) (*Bot, error) {
 		}
 		b.money.Circles = svc.Circles
 		b.money.Gifts = svc.Gifts
+		b.money.Pocket = svc.Pocket
 		// 6-bosqich: smart entry, when the ledger reads drafts (ledger.Service does).
 		if s, ok := svc.Ledger.(Smart); ok {
 			b.money.Smart = s
@@ -218,6 +221,9 @@ func (b *Bot) setup(ctx context.Context) {
 		}
 		if b.money.Gifts != nil {
 			commands = append(commands, models.BotCommand{Command: "toyona", Description: T(defaultLocale, msgCommandGifts)})
+		}
+		if b.money.Pocket != nil {
+			commands = append(commands, models.BotCommand{Command: "chontak", Description: T(defaultLocale, msgCommandPocket)})
 		}
 		commands = append(commands,
 			models.BotCommand{Command: "xonadon", Description: T(defaultLocale, msgCommandHousehold)},

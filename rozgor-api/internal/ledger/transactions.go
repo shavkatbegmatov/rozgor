@@ -80,6 +80,10 @@ type NewTransaction struct {
 	// message's merchant) is learned for the transaction's category, so the
 	// bot and smart entry suggest it next time. Ignored for a child.
 	RememberPhrase string
+	// noConfirm (pocket money, PayPocketMoney only): the transfer into a
+	// child's wallet is recorded without a confirmation request — the child
+	// gets a "pocket money arrived" notice instead.
+	noConfirm bool
 }
 
 // TransactionPatch changes fields of an existing transaction; nil = unchanged.
@@ -632,9 +636,11 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 			return db.Transaction{}, false, err
 		}
 	}
-	confirm, err := confirmTarget(ctx, tx, householdID, m.ID, h, toAcc)
-	if err != nil {
-		return db.Transaction{}, false, err
+	var confirm *int64
+	if !in.noConfirm {
+		if confirm, err = confirmTarget(ctx, tx, householdID, m.ID, h, toAcc); err != nil {
+			return db.Transaction{}, false, err
+		}
 	}
 
 	if receipt != nil {

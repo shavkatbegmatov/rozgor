@@ -27,6 +27,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/planning"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/rates"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/receiptfetch"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/migrations"
@@ -124,12 +125,24 @@ func run(cfg config.Config, log *slog.Logger) error {
 	sessions := auth.NewSessions(st, cfg.SessionTTL)
 	links := auth.NewLoginLinks(st, sessions)
 	utilities := &utility.Service{Store: st}
+	// One fetcher for the API and the bot: the per-user limit is shared.
+	fetcher, err := receiptfetch.New(cfg.ReceiptFetchURL, receiptfetch.Options{Log: log})
+	if err != nil {
+		return err
+	}
+	var receipts ledger.ReceiptSource // a nil *Fetcher must stay a nil interface
+	if fetcher != nil {
+		receipts = fetcher
+		log.Info("receipt fetch enabled", "host", fetcher.Host())
+	} else {
+		log.Info("receipt fetch disabled (RECEIPT_FETCH_URL is empty)")
+	}
 	tg, err := bot.New(bot.Config{
 		Token: cfg.TelegramBotToken, Mode: cfg.TelegramMode,
 		WebhookSecret: cfg.TelegramWebhookSecret, PublicBaseURL: cfg.PublicBaseURL,
 	}, bot.Services{
 		Logins: links, Invites: &household.Service{Store: st},
-		Ledger: &ledger.Service{Store: st}, Data: &bot.DBData{Store: st},
+		Ledger: &ledger.Service{Store: st, Receipts: receipts}, Data: &bot.DBData{Store: st},
 		Utilities: utilities,
 		Planning:  &planning.Service{Store: st}, Chats: &bot.DBChats{Store: st}, Rates: &rates.Service{Store: st},
 		Circles: &circle.Service{Store: st}, Gifts: &gift.Service{Store: st},
@@ -144,6 +157,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		Sessions: sessions, LoginLinks: links,
 		// Without the bot the outbox fills (reminders, confirmations) and waits.
 		Notifier: notify.Disabled{},
+		Receipts: receipts,
 	}
 	if tg != nil {
 		deps.Bot = tg

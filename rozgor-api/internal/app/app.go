@@ -41,6 +41,9 @@ type Deps struct {
 	LoginLinks *auth.LoginLinks
 	// Backup sends the nightly database backup; nil when not configured.
 	Backup *backup.Job
+	// Receipts fetches a receipt's content on the user's request
+	// (receiptfetch.Fetcher, shared with the bot); nil: off.
+	Receipts ledger.ReceiptSource
 }
 
 // App is the assembled HTTP application.
@@ -122,7 +125,7 @@ func New(d Deps) *App {
 		Other:      lim.Other.Middleware,
 	}, require)
 	(&household.Handlers{Service: &household.Service{Store: d.Store}, Bot: botInfo}).Register(api, require)
-	(&ledger.Handlers{Service: &ledger.Service{Store: d.Store}}).Register(api, require)
+	(&ledger.Handlers{Service: &ledger.Service{Store: d.Store, Receipts: d.Receipts}}).Register(api, require)
 	(&utility.Handlers{Service: &utility.Service{
 		Store: d.Store, BotEnabled: func() bool { return botInfo.Username() != "" },
 	}}).Register(api, require)

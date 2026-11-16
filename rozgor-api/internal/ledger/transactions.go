@@ -11,6 +11,7 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/smartentry"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
 )
@@ -76,6 +77,10 @@ type NewTransaction struct {
 	// recorded from (ValidReceiptRef). A receipt is recorded once per
 	// household: a second time is access.ErrDuplicateReceipt.
 	ReceiptRef string
+	// ReceiptItems (with ReceiptRef only): the receipt's lines the user saw
+	// (FetchReceipt), stored in receipt_items with the transaction. Not money:
+	// their sum need not equal AmountMinor. At most smartentry.MaxReceiptItems.
+	ReceiptItems []ReceiptItemInput
 	// RememberPhrase (6-bosqich, expense or income): the phrase (e.g. a bank
 	// message's merchant) is learned for the transaction's category, so the
 	// bot and smart entry suggest it next time. Ignored for a child.
@@ -229,6 +234,7 @@ type rowMeta struct {
 	RecurringRuleID  *int64
 	RecurringDueOn   *time.Time
 	ReceiptRef       *string
+	ReceiptItems     []smartentry.ReceiptLine // written with the row (receipt_items)
 }
 
 // record inserts a header and its postings and writes the audit row. created
@@ -271,7 +277,14 @@ func (s *Service) record(ctx context.Context, tx *store.Tx, m access.Membership,
 	if err := writePostings(ctx, tx, m.HouseholdID, row.ID, ps); err != nil {
 		return row, false, err
 	}
-	err = Audit(ctx, tx, m.HouseholdID, m.ID, "transaction.create", row.ID, nil, snapshot{transactionFrom(row), ps})
+	var after any = snapshot{transactionFrom(row), ps}
+	if len(meta.ReceiptItems) > 0 {
+		if err := insertReceiptItems(ctx, tx, m.HouseholdID, row.ID, row.Currency, meta.ReceiptItems); err != nil {
+			return row, false, err
+		}
+		after = receiptSnapshot{snapshot{transactionFrom(row), ps}, linesSnapshot(meta.ReceiptItems)}
+	}
+	err = Audit(ctx, tx, m.HouseholdID, m.ID, "transaction.create", row.ID, nil, after)
 	return row, true, err
 }
 
@@ -499,6 +512,16 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	default:
 		receipt = &in.ReceiptRef
 	}
+	var lines []smartentry.ReceiptLine
+	switch {
+	case len(in.ReceiptItems) == 0:
+	case in.ReceiptRef == "":
+		f.Set("receiptItems", access.ReasonNotAllowed)
+	case len(in.ReceiptItems) > smartentry.MaxReceiptItems:
+		f.Set("receiptItems", access.ReasonOutOfRange)
+	default:
+		lines = receiptLines(f, in.ReceiptItems)
+	}
 	var phrase string
 	switch {
 	case in.RememberPhrase == "" || m.IsChild(): // a child's phrase is ignored
@@ -649,7 +672,7 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	meta := rowMeta{
 		OccurredAt: occurredAt, MemberID: memberID, Note: note, Source: source, ClientID: clientID,
 		Purpose: purpose, ConfirmMemberID: confirm, UtilityServiceID: serviceID, UtilityPeriod: period,
-		ReceiptRef: receipt,
+		ReceiptRef: receipt, ReceiptItems: lines,
 	}
 	if pay.rule.ID != 0 {
 		meta.RecurringRuleID, meta.RecurringDueOn = &pay.rule.ID, &pay.due
@@ -1327,7 +1350,11 @@ func (s *Service) DeleteTransaction(ctx context.Context, userID, householdID, id
 				return err
 			}
 		}
-		before, err := loadSnapshot(ctx, tx, old)
+		snap, err := loadSnapshot(ctx, tx, old)
+		if err != nil {
+			return err
+		}
+		before, err := withReceiptItems(ctx, tx, old, snap)
 		if err != nil {
 			return err
 		}

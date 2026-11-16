@@ -2,12 +2,15 @@ import '../../i18n/more';
 import '../../i18n/smart';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { Camera, CheckCheck, Info, Link2, ReceiptText, ScanLine } from 'lucide-react';
+import { Camera, CheckCheck, Download, Info, Link2, ReceiptText, ScanLine } from 'lucide-react';
 import { ScreenHeader } from '../../app/layout';
+import type { MessageKey } from '../../i18n';
 import { useT } from '../../i18n/context';
+import { minorToInput } from '../../lib/amount';
 import { formatDay } from '../../lib/dateLabels';
 import { dayKey, timeOfDay } from '../../lib/dates';
 import { errorKey } from '../../lib/errorMessage';
+import { formatMoney } from '../../lib/money';
 import { looksLikeReceiptLink, safeReceiptUrl } from '../../lib/receipt';
 import { useShell } from '../../shell/ShellContext';
 import { Button } from '../../ui/Button';
@@ -22,10 +25,11 @@ import { defaultAccountId } from '../transactions/accountMemory';
 import { Notice } from '../transactions/formParts';
 import { useLookups } from '../transactions/lookups';
 import { TransactionForm } from '../transactions/TransactionFormScreen';
-import { useParsers, type ReceiptDraft } from './api';
+import { useParsers, type ReceiptContent, type ReceiptDraft } from './api';
 import { NoAccountInCurrency } from './NoAccountInCurrency';
-import { RECEIPT_TEXT_MAX, accountsInCurrency, isUnrecognized, receiptToForm } from './model';
+import { RECEIPT_TEXT_MAX, accountsInCurrency, isUnrecognized, receiptFetchProblem, receiptItemInputs, receiptToForm } from './model';
 import { QrCamera } from './QrCamera';
+import { ReceiptLines } from './ReceiptLines';
 import { scannerKind } from './scanner';
 
 type Phase = { kind: 'choose' } | { kind: 'camera' } | { kind: 'parsing' } | { kind: 'draft'; draft: ReceiptDraft } | { kind: 'unrecognized' } | { kind: 'error'; error: unknown };
@@ -170,10 +174,15 @@ function Duplicate({ draft, onAnother }: { draft: ReceiptDraft; onAnother: () =>
   );
 }
 
+type FetchState = { kind: 'idle' } | { kind: 'loading' } | { kind: 'done'; content: ReceiptContent } | { kind: 'problem'; key: MessageKey };
+
 function DraftForm({ draft }: { draft: ReceiptDraft }) {
   const { t } = useT();
+  const { haptic } = useShell();
   const { household, timezone } = useCurrentHousehold();
+  const { fetchReceipt } = useParsers(household.id);
   const lookups = useLookups();
+  const [fetched, setFetched] = useState<FetchState>({ kind: 'idle' });
   if (lookups.error) return <ErrorState error={lookups.error} />;
   if (lookups.isPending) return <LoadingState />;
   const isChild = household.myRole === 'child';
@@ -181,33 +190,91 @@ function DraftForm({ draft }: { draft: ReceiptDraft }) {
   if (candidates.length === 0) return <NoAccountInCurrency title={t('smart.receipt.title')} currency={draft.currency} />;
   const today = dayKey(new Date(), timezone);
   const url = safeReceiptUrl(draft.url);
+  const content = fetched.kind === 'done' ? fetched.content : null;
+  const when = (at: string) => `${formatDay(t, dayKey(at, timezone), today)} ${timeOfDay(at, timezone)}`;
+
+  // Only on the user's press: the server asks the tax system for this receipt (contract: fetchReceipt).
+  const fetchNow = () => {
+    setFetched({ kind: 'loading' });
+    fetchReceipt(draft.receiptRef).then(
+      (c) => {
+        haptic('success');
+        setFetched({ kind: 'done', content: c });
+      },
+      (error: unknown) => {
+        haptic('error');
+        const problem = receiptFetchProblem(error);
+        setFetched({ kind: 'problem', key: problem === 'busy' ? 'smart.receipt.fetchBusy' : problem === 'failed' ? 'smart.receipt.fetchFailed' : errorKey(error) });
+      },
+    );
+  };
+
   const notices = (
     <>
       <Notice key="receipt" icon={<ReceiptText size={18} aria-hidden="true" />}>
-        {t('smart.receipt.found', { date: `${formatDay(t, dayKey(draft.occurredAt, timezone), today)} ${timeOfDay(draft.occurredAt, timezone)}` })}
+        {content
+          ? content.merchant
+            ? t('smart.receipt.fetched', { date: when(content.occurredAt), shop: content.merchant })
+            : t('smart.receipt.fetchedNoShop', { date: when(content.occurredAt) })
+          : t('smart.receipt.found', { date: when(draft.occurredAt) })}
       </Notice>
+      {content ? (
+        <>
+          <ReceiptLines items={content.items} currency={content.currency} />
+          {content.items.length > 0 ? (
+            <p className="px-1 text-[13px] text-ink-muted">
+              {content.itemsTotalMinor !== content.totalMinor
+                ? t('smart.receipt.itemsMismatch', { items: formatMoney(content.itemsTotalMinor, content.currency), total: formatMoney(content.totalMinor, content.currency) })
+                : t('smart.receipt.itemsSaved')}
+            </p>
+          ) : null}
+        </>
+      ) : draft.fetchAvailable ? (
+        <>
+          <Button variant="secondary" block loading={fetched.kind === 'loading'} icon={<Download size={18} aria-hidden="true" />} onClick={fetchNow}>
+            {t('smart.receipt.fetch')}
+          </Button>
+          {fetched.kind === 'problem' ? (
+            <Notice icon={<Info size={18} aria-hidden="true" />} tone="danger">
+              {t(fetched.key)}
+            </Notice>
+          ) : (
+            <p className="px-1 text-[13px] text-ink-muted">{t('smart.receipt.fetchHint')}</p>
+          )}
+        </>
+      ) : null}
       {url ? <ExternalLink href={url}>{t('smart.receipt.open')}</ExternalLink> : null}
     </>
   );
+  const receiptItems = content && content.items.length > 0 ? receiptItemInputs(content) : undefined;
+  // The form starts again from the fetched receipt (its total and shop): keyed by what it starts from.
+  const formKey = content ? 'fetched' : 'typed';
   if (isChild) {
     return (
       <ChildEntryLoader
+        key={formKey}
         type="expense"
-        draft={{ receiptRef: draft.receiptRef, occurredAt: draft.occurredAt, lockType: true, notices, currency: draft.currency }}
+        initial={content ? { amount: minorToInput(content.totalMinor, content.currency), note: content.merchant ?? '' } : undefined}
+        draft={{ receiptRef: draft.receiptRef, receiptItems, occurredAt: draft.occurredAt, lockType: true, notices, currency: draft.currency }}
       />
     );
   }
-  const initial = receiptToForm(draft, {
-    timezone,
-    myMemberId: household.myMemberId,
-    accountId: defaultAccountId(household.id, 'expense', candidates, household.myMemberId),
-  });
+  const initial = receiptToForm(
+    draft,
+    {
+      timezone,
+      myMemberId: household.myMemberId,
+      accountId: defaultAccountId(household.id, 'expense', candidates, household.myMemberId),
+    },
+    content,
+  );
   return (
     <TransactionForm
+      key={formKey}
       original={null}
       initial={initial}
       lookups={lookups}
-      smart={{ receiptRef: draft.receiptRef, occurredAt: draft.occurredAt, currency: draft.currency, lockType: true, notices }}
+      smart={{ receiptRef: draft.receiptRef, receiptItems, occurredAt: draft.occurredAt, currency: draft.currency, lockType: true, notices }}
     />
   );
 }

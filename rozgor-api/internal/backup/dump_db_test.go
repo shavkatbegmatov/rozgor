@@ -89,6 +89,10 @@ func fill(t *testing.T, st *store.Store, name string) {
 			VALUES ($1, 'expense', '2026-11-15T10:00:00.5+05', 1500000, 'UZS', $2, $3, $4, $5, $4) RETURNING id`, hh, acc, cat, member, awkward[3])
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, account_id, amount_minor, currency) VALUES ($1, $2, 'account', $3, -1500000, 'UZS')`, hh, txid, acc)
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, category_id, amount_minor, currency) VALUES ($1, $2, 'category', $3, 1500000, 'UZS')`, hh, txid, cat)
+		// Chekdagi mahsulotlar: a weighed line with a fractional quantity, NULLs and an awkward name.
+		ex(`INSERT INTO receipt_items (household_id, transaction_id, position, name, quantity, unit, unit_price_minor, total_minor,
+			discount_minor, vat_minor, vat_percent, currency, product_code, barcode)
+			VALUES ($1, $2, 1, $3, 0.290, 'килограмм', 8098997, 2348709, 1, NULL, 12, 'UZS', '04060001001000000', NULL)`, hh, txid, awkward[2])
 		ex(`INSERT INTO audit_log (household_id, actor_member_id, action, entity_id, before, after)
 			VALUES ($1, $2, 'transaction.delete', 7, NULL, $3::jsonb)`, hh, member,
 			`{"note": "a\tb\nc \\ \"q\" oʻ", "n": 1.50, "nested": {"x": [null, true, false]}}`)
@@ -335,7 +339,7 @@ func TestDumpRestoreRoundTrip(t *testing.T) {
 
 	// The script's shape.
 	for _, s := range []string{"-- Roʻzgʻor data backup, format 1\n", "-- taken at: 2026-11-16T22:00:00Z\n",
-		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql\n", "\\set ON_ERROR_STOP on\n",
+		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql", "0013_receipt_items.sql", "\\set ON_ERROR_STOP on\n",
 		"SET LOCAL session_replication_role = replica;\n", "TRUNCATE TABLE public.\"accounts\", ", "\nCOMMIT;\n"} {
 		if !strings.Contains(script, s) {
 			t.Fatalf("script lacks %q", s)

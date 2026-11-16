@@ -52,7 +52,7 @@ import { createCirclesMock } from './mockCircles';
 import { createPlanningMock } from './mockPlanning';
 import { createUtilitiesMock, periodOf } from './mockUtilities';
 import type { components } from './schema';
-import { BANK_SAMPLES, bankClientId, parseBankText, parseReceiptLink, receiptSample, receiptUrlOf } from './mockSmart';
+import { BANK_SAMPLES, bankClientId, parseBankText, parseReceiptLink, receiptContentOf, receiptItemsOf, receiptSample, receiptUrlOf } from './mockSmart';
 
 type S = components['schemas'];
 type Role = S['Role'];
@@ -103,6 +103,8 @@ interface Ledger {
   internalModes: Map<number, InternalMode>;
   /** rememberPhrase: merchant (lower case) → category. */
   phrases: Map<string, number>;
+  /** receiptItems stored with a transaction (contract: listReceiptItems). */
+  receiptItems: Map<number, S['ReceiptItem'][]>;
 }
 
 type InternalMode = 'lend' | 'repay';
@@ -248,7 +250,7 @@ export function createMockFetch(options: MockOptions = {}) {
   function ledgerOf(hid: number): Ledger {
     let l = state.ledgers.get(hid);
     if (!l) {
-      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map() };
+      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map(), receiptItems: new Map() };
       state.ledgers.set(hid, l);
     }
     return l;
@@ -1031,9 +1033,9 @@ export function createMockFetch(options: MockOptions = {}) {
       const open =
         ((rest === '/accounts' || rest === '/categories' || rest === '/summary') && method === 'GET') ||
         rest === '/transactions' ||
-        /^\/transactions\/\d+(\/confirm)?$/.test(rest) ||
+        /^\/transactions\/\d+(\/confirm|\/receipt-items)?$/.test(rest) ||
         /^\/goals(\/\d+)?$/.test(rest) ||
-        ((rest === '/bank-messages/parse' || rest === '/receipts/parse') && method === 'POST');
+        ((rest === '/bank-messages/parse' || rest === '/receipts/parse' || rest === '/receipts/fetch') && method === 'POST');
       if (!open) return forbidden();
     } else {
       const read = need('ledger.read');
@@ -1074,7 +1076,17 @@ export function createMockFetch(options: MockOptions = {}) {
       const p = parseReceiptLink(body.text);
       if (!p) return invalid('text', 'unrecognized');
       const dup = l.txs.find((x) => x.receiptRef === p.receiptRef);
-      return json(200, { ...p, currency: 'UZS', duplicate: !!dup, existingTransactionId: dup && visible(dup) ? dup.id : null });
+      return json(200, { ...p, currency: 'UZS', duplicate: !!dup, existingTransactionId: dup && visible(dup) ? dup.id : null, fetchAvailable: true });
+    }
+    // Chekdagi mahsulotlar: a synthetic receipt for any reference (the /epi sample: the tax system
+    // gives no usable answer). Nothing is written.
+    if (rest === '/receipts/fetch' && method === 'POST') {
+      const denied = need('smart.entry');
+      if (denied) return denied;
+      if (!isStr(body.receiptRef) || !/^[A-Za-z0-9]{1,40}:[0-9]{1,20}:[0-9]{14}:[0-9]{1,20}(:epi)?$/.test(body.receiptRef)) return invalid('receiptRef');
+      const content = receiptContentOf(body.receiptRef);
+      if (!content) return error(502, 'receipt_fetch_failed', 'Chek maʼlumotini olib boʻlmadi', { reason: 'unavailable' });
+      return json(200, content);
     }
 
     const giftRoutes = circles.giftRoutes(h, rest, method, body, url);
@@ -1289,6 +1301,12 @@ export function createMockFetch(options: MockOptions = {}) {
         const dup = l.txs.find((x) => x.receiptRef === body.receiptRef);
         if (dup) return error(409, 'duplicate_receipt', 'Chek allaqachon yozilgan', visible(dup) ? { transactionId: dup.id } : undefined);
       }
+      let items: S['ReceiptItem'][] | null = null;
+      if (body.receiptItems !== undefined) {
+        if (body.receiptRef === undefined) return invalid('receiptItems', 'not_allowed');
+        items = receiptItemsOf(body.receiptItems);
+        if (!items) return invalid('receiptItems');
+      }
       if (body.rememberPhrase !== undefined) {
         if ((body.type !== 'expense' && body.type !== 'income') || !isStr(body.rememberPhrase) || !body.rememberPhrase.trim() || body.rememberPhrase.length > 60) return invalid('rememberPhrase');
       }
@@ -1309,6 +1327,7 @@ export function createMockFetch(options: MockOptions = {}) {
         receiptRef: isStr(body.receiptRef) ? body.receiptRef : null,
       });
       if (isStr(body.rememberPhrase) && !child && tx.categoryId !== null) l.phrases.set(body.rememberPhrase.trim().toLowerCase(), tx.categoryId);
+      if (items && items.length > 0) l.receiptItems.set(tx.id, items);
       util.afterCreate(h, linked.rule, tx, linked.due);
       if (internalMode) l.internalModes.set(tx.id, internalMode);
       if (fee) {
@@ -1317,6 +1336,11 @@ export function createMockFetch(options: MockOptions = {}) {
       }
       if (clientId !== null) l.clientIds.set(clientId, tx.id);
       return json(201, tx);
+    }
+    if ((m = /^\/transactions\/(\d+)\/receipt-items$/.exec(rest)) && method === 'GET') {
+      const tx = l.txs.find((x) => x.id === Number(m![1]));
+      if (!tx || !visible(tx)) return notFound();
+      return json(200, { transactionId: tx.id, currency: tx.currency, items: l.receiptItems.get(tx.id) ?? [] });
     }
     if ((m = /^\/transactions\/(\d+)\/confirm$/.exec(rest)) && method === 'POST') {
       const tx = l.txs.find((x) => x.id === Number(m![1]));

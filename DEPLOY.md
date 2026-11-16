@@ -105,6 +105,7 @@ shu manzil orqali HTTPS'da yuradi. Quyidagi qadamlar Coolify 4.7.5 boʻyicha (20
 | `LOG_LEVEL` | `info` | ixtiyoriy |
 | `IMAGE_TAG` | `latest` | ixtiyoriy, faqat rollback uchun (pastda) |
 | `BACKUP_CHAT_ID` / `BACKUP_PASSPHRASE` | Telegram ID / `openssl rand -base64 32` | tungi zaxira; boʻsh boʻlsa oʻchiq. Haqiqiy maʼlumot kiritilishidan oldin yoqing — "Zaxira nusxa" boʻlimi |
+| `RECEIPT_FETCH_URL` | boʻsh (yoqish: `https://new-ofd.soliq.uz/api/payment`) | ixtiyoriy, **TEKSHIRILMAGAN**: chek summasi va mahsulotlarini soliq tizimidan olish (foydalanuvchi tugmani bosgandagina). Boʻsh — oʻchiq, summani foydalanuvchi kiritadi. Yoqilgach bitta haqiqiy chek bilan sinang: manba rad etsa, ilovada "olib boʻlmadi" chiqadi va logda `receipt fetch failed` (`reason=status …`) — CLAUDE.md, "Chekdagi mahsulotlar" |
 
    Compose'da qatʼiy yozilganlar (UI'da berish shart emas, bersangiz ham oʻzgarmaydi):
    `APP_ENV=production`, `TELEGRAM_MODE=webhook`, `TRUST_PROXY_HEADERS=true`, `AUTH_DEV_LOGIN=false`,

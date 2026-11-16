@@ -9,7 +9,7 @@ import { minorToInput } from '../../lib/amount';
 import { dayKey } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 import type { TxFormState } from '../transactions/form';
-import type { BankDraft, ReceiptDraft } from './api';
+import type { BankDraft, ReceiptContent, ReceiptDraft, ReceiptItemInput } from './api';
 
 export const BANK_TEXT_MAX = 2000;
 export const RECEIPT_TEXT_MAX = 600;
@@ -54,25 +54,58 @@ export function bankToForm(draft: BankDraft, ctx: { accounts: readonly Account[]
 
 /**
  * A receipt is an expense on its date. The QR code holds no amount (contract): the user types it,
- * reading it from the receipt (or the tax site's page). The account is the usual default.
+ * reading it from the receipt (or the tax site's page) — unless they asked for the receipt's content
+ * (fetchReceipt): then its total and shop start the form. The account is the usual default.
  */
-export function receiptToForm(draft: ReceiptDraft, ctx: { timezone: string; myMemberId: number; accountId: number | null }): TxFormState {
+export function receiptToForm(
+  draft: ReceiptDraft,
+  ctx: { timezone: string; myMemberId: number; accountId: number | null },
+  content?: ReceiptContent | null,
+): TxFormState {
+  const amount = content ? minorToInput(content.totalMinor, content.currency) : draft.amountMinor !== null ? minorToInput(draft.amountMinor, draft.currency) : '';
   return {
     type: 'expense',
-    amount: draft.amountMinor !== null ? minorToInput(draft.amountMinor, draft.currency) : '',
+    amount,
     toAmount: '',
     categoryId: null,
     accountId: ctx.accountId,
     toAccountId: null,
     day: dayKey(draft.occurredAt, ctx.timezone),
     memberId: ctx.myMemberId,
-    note: '',
+    note: content?.merchant ?? '',
     purpose: null,
     fee: '',
     expenseLoan: false,
     utilityServiceId: null,
     utilityPeriod: null,
   };
+}
+
+/** The fetched lines as createTransaction's receiptItems (the server owns position and unit price). */
+export function receiptItemInputs(content: ReceiptContent): ReceiptItemInput[] {
+  return content.items.map((i) => ({
+    name: i.name,
+    quantity: i.quantity,
+    unit: i.unit,
+    totalMinor: i.totalMinor,
+    discountMinor: i.discountMinor,
+    vatMinor: i.vatMinor,
+    vatPercent: i.vatPercent,
+    productCode: i.productCode,
+    barcode: i.barcode,
+  }));
+}
+
+/** Why "Chekdan olish" did not work: too many requests now, or no usable answer (then: type it). */
+export function receiptFetchProblem(error: unknown): 'busy' | 'failed' | 'other' {
+  if (!(error instanceof ApiError)) return 'other';
+  if (error.code === 'rate_limited') return 'busy';
+  return error.code === 'receipt_fetch_failed' || error.code === 'receipt_fetch_disabled' ? 'failed' : 'other';
+}
+
+/** A quantity as people write it: up to three decimals, no trailing zeros ("2", "0.29"). */
+export function formatQuantity(q: number): string {
+  return String(Math.round(q * 1000) / 1000);
 }
 
 /**

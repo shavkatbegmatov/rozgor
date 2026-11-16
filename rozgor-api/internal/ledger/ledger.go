@@ -112,6 +112,9 @@ const MaxNoteRunes = 500
 type Service struct {
 	Store *store.Store
 	Now   func() time.Time // nil: time.Now
+	// Receipts fetches a receipt's content on the user's request (nil: off,
+	// the user types the amount). See receipts.go.
+	Receipts ReceiptSource
 }
 
 func (s *Service) now() time.Time {

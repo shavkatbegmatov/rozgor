@@ -42,6 +42,7 @@ func newServer(t *testing.T, env map[string]string, bot auth.BotInfo) (*httptest
 	a := New(Deps{
 		Config: cfg, Store: st, Version: "test",
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Bot: bot,
+		Receipts: testReceipts,
 	})
 	srv := httptest.NewServer(a.Handler)
 	t.Cleanup(srv.Close)

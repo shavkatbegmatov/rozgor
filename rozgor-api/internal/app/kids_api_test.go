@@ -406,6 +406,11 @@ func TestChildEveryOperation(t *testing.T) {
 		"parseReceipt": {want: 200, prep: func() request {
 			return request{"POST", pa + "/receipts/parse", map[string]any{"text": "https://ofd.soliq.uz/check?t=UZ1&r=1&c=20261115143205&s=100"}}
 		}},
+		// Allowed for a child; this world has no RECEIPT_FETCH_URL (503 past the role check).
+		"fetchReceipt": {want: 503, prep: func() request {
+			return request{"POST", pa + "/receipts/fetch", map[string]any{"receiptRef": "UZ1:1:20261115143205:100"}}
+		}},
+		"listReceiptItems": {want: 200, prep: func() request { return request{"GET", pa + "/transactions/" + id(w.txKid) + "/receipt-items", nil} }},
 	}
 	contract := contractOperations(t)
 	for _, op := range contract {

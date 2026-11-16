@@ -8,6 +8,8 @@
  * a message already recorded, and an unrecognised text. `BANK_SAMPLES` / `receiptSample` give tests
  * and `npm run dev:mock` texts to paste.
  */
+import type { components } from './schema';
+
 const TASHKENT_OFFSET_MS = 5 * 3600_000;
 
 export interface ParsedBank {
@@ -149,6 +151,60 @@ export function receiptUrlOf(ref: string | null): string | null {
   const m = ref ? /^([A-Za-z0-9]{1,40}):(\d{1,20}):(\d{14}):(\d{1,20})(:epi)?$/.exec(ref) : null;
   if (!m) return null;
   return `https://ofd.soliq.uz/${m[5] ? 'epi' : 'check'}?t=${m[1]}&r=${m[2]}&c=${m[3]}&s=${m[4]}`;
+}
+
+type ReceiptItem = components['schemas']['ReceiptItem'];
+type ReceiptContent = components['schemas']['ReceiptContent'];
+
+/** Unit price as the server computes it: total ÷ quantity, half up. */
+const unitPrice = (totalMinor: number, quantity: number) => (quantity > 0 ? Math.round(totalMinor / quantity) : 0);
+
+/**
+ * fetchReceipt's answer for a reference: a SYNTHETIC three-line receipt (a piece, a weighed line, a
+ * discounted line) dated by the QR code. The `/epi` sample (3) stands for a receipt the tax system
+ * gives no usable answer for (null → `502 receipt_fetch_failed`).
+ */
+export function receiptContentOf(ref: string): ReceiptContent | null {
+  const link = receiptUrlOf(ref);
+  const parsed = link ? parseReceiptLink(link) : null;
+  if (!parsed || ref.endsWith(':epi')) return null;
+  const lines: Omit<ReceiptItem, 'position' | 'unitPriceMinor'>[] = [
+    { name: 'Non (namuna)', quantity: 2, unit: 'dona', totalMinor: 800_000, discountMinor: 0, vatMinor: 85_714, vatPercent: 12, productCode: '01905001001000000', barcode: '4780000000001' },
+    { name: 'Pishloq 45% (namuna)', quantity: 0.29, unit: 'kg', totalMinor: 2_348_709, discountMinor: 1, vatMinor: null, vatPercent: null, productCode: null, barcode: null },
+    { name: 'Sut 1 l (namuna)', quantity: 1, unit: null, totalMinor: 1_150_000, discountMinor: 100_000, vatMinor: null, vatPercent: null, productCode: null, barcode: null },
+  ];
+  const items = lines.map((l, i) => ({ ...l, position: i + 1, unitPriceMinor: unitPrice(l.totalMinor, l.quantity) }));
+  const total = items.reduce((s, i) => s + i.totalMinor, 0);
+  return { receiptRef: ref, totalMinor: total, currency: 'UZS', occurredAt: parsed.occurredAt, merchant: 'Namuna doʻkoni', vatMinor: 85_714, itemsTotalMinor: total, items };
+}
+
+/** createTransaction's receiptItems checked like the server (shape only); null when invalid. */
+export function receiptItemsOf(value: unknown): ReceiptItem[] | null {
+  if (!Array.isArray(value) || value.length > 500) return null;
+  const out: ReceiptItem[] = [];
+  for (const raw of value as Record<string, unknown>[]) {
+    const keys = ['name', 'quantity', 'unit', 'totalMinor', 'discountMinor', 'vatMinor', 'vatPercent', 'productCode', 'barcode'];
+    if (!raw || typeof raw !== 'object' || Object.keys(raw).some((k) => !keys.includes(k))) return null;
+    const { name, quantity, totalMinor } = raw;
+    if (typeof name !== 'string' || !name.trim() || name.length > 200) return null;
+    if (typeof quantity !== 'number' || !(quantity > 0)) return null;
+    if (typeof totalMinor !== 'number' || !Number.isInteger(totalMinor) || totalMinor < 0) return null;
+    const opt = <T,>(v: unknown): T | null => (v === undefined ? null : (v as T));
+    out.push({
+      position: out.length + 1,
+      name: name.trim(),
+      quantity,
+      unit: opt<string>(raw.unit),
+      unitPriceMinor: unitPrice(totalMinor, quantity),
+      totalMinor,
+      discountMinor: typeof raw.discountMinor === 'number' ? raw.discountMinor : 0,
+      vatMinor: opt<number>(raw.vatMinor),
+      vatPercent: opt<number>(raw.vatPercent),
+      productCode: opt<string>(raw.productCode),
+      barcode: opt<string>(raw.barcode),
+    });
+  }
+  return out;
 }
 
 /**

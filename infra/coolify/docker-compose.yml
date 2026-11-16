@@ -90,6 +90,9 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Markaziy bank kurslari (kuniga bir marta olinadi). Boʻsh qoldirilsa kurslar olinmaydi.
       RATES_URL: ${RATES_URL:-https://cbu.uz/uz/arkhiv-kursov-valyut/json/}
+      # Chek summasi va mahsulotlarini soliq tizimidan olish (faqat foydalanuvchi soʻraganda).
+      # TEKSHIRILMAGAN, standart holda oʻchiq; yoqish: https://new-ofd.soliq.uz/api/payment (CLAUDE.md).
+      RECEIPT_FETCH_URL: ${RECEIPT_FETCH_URL:-}
       # Tungi zaxira (DEPLOY.md, "Zaxira nusxa"): butun bazaning shifrlangan nusxasi har tun shu
       # Telegram foydalanuvchisiga yuboriladi. Ikkalasi birga beriladi; boʻsh — zaxira oʻchiq.
       BACKUP_CHAT_ID: ${BACKUP_CHAT_ID:-}

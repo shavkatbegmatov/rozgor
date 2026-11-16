@@ -22,6 +22,8 @@ var messages = map[string]map[string]string{
 		CodeArchived:              "Arxivlangan hisob, toifa yoki kontragent, yopilgan qarz bilan amal yozib boʻlmaydi",
 		CodeLimitReached:          "Xonadon chegarasiga yetildi",
 		CodeDuplicateReceipt:      "Bu chek allaqachon yozilgan",
+		CodeReceiptFetchDisabled:  "Chekni soliq tizimidan olish yoqilmagan — summani qoʻlda kiriting",
+		CodeReceiptFetchFailed:    "Chek maʼlumotini soliq tizimidan olib boʻlmadi — summani qoʻlda kiriting",
 		"method_not_allowed":      "Bu HTTP usuli qoʻllab-quvvatlanmaydi",
 		"database_unavailable":    "Maʼlumotlar bazasi bilan aloqa yoʻq",
 

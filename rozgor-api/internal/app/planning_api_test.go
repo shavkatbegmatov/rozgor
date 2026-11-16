@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
 )
@@ -230,7 +231,14 @@ func TestPlanningAPIContract(t *testing.T) {
 	tx := o.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 12345, "accountId": w.cashA, "categoryId": w.foodA, "note": "=1+1"}, nil)
 	expect(t, "tx", tx, 201, "")
 	when := tx.body["occurredAt"].(string)
-	r = o.do("GET", w.pa+"/export/transactions.csv?from=2026-01-01T00:00:00Z&to=2027-01-01T00:00:00Z", nil, nil)
+	// The range is taken around the transaction itself: it is dated now, so a
+	// fixed year would leave it out once the calendar moves on.
+	txAt, perr := time.Parse(time.RFC3339Nano, when)
+	if perr != nil {
+		t.Fatalf("occurredAt %q: %v", when, perr)
+	}
+	csvRange := "from=" + txAt.Add(-24*time.Hour).UTC().Format(time.RFC3339) + "&to=" + txAt.Add(24*time.Hour).UTC().Format(time.RFC3339)
+	r = o.do("GET", w.pa+"/export/transactions.csv?"+csvRange, nil, nil)
 	if r.status != 200 || r.header.Get("Content-Type") != "text/csv; charset=utf-8" ||
 		!strings.HasPrefix(r.header.Get("Content-Disposition"), `attachment; filename=rozgor-amallar-`) ||
 		!strings.HasPrefix(r.raw, "\xef\xbb\xbfSana;Vaqt;Turi;") || !strings.Contains(r.raw, ";123,45;UZS;") || !strings.Contains(r.raw, ";'=1+1;") {

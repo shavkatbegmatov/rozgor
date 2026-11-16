@@ -21,13 +21,16 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
 - **Tungi zaxira prod'da ishlayapti** (PR #16, 2026-11-17, versiya `6eb9816`): ilova har tun 03:00 da
   butun bazaning shifrlangan nusxasini egasining Telegram'iga yuboradi (`internal/backup`, migratsiya
   0008). `BACKUP_CHAT_ID` va `BACKUP_PASSPHRASE` Coolify'ga kiritildi va birinchi fayl egasiga yetib
-  keldi (2026-11-17). Fayl hali ochib va tiklab koʻrilmagan — DEPLOY.md, "Zaxira nusxa".
+  keldi (2026-11-17). Shu fayl parol bilan ochildi va lokal PostgreSQL 17 dagi boʻsh bazaga (sxema —
+  ilovaning oʻsha versiyasidan) `psql` bilan toʻliq tiklandi: 31 jadval, har birida qatorlar soni fayl
+  bilan bir xil; ikki yoqlama yozuv, 89 tashqi kalit va 27 ketma-ketlik toʻgʻri; hisob balanslari
+  ilovada koʻringanlari bilan bir xil. Vaqtinchalik baza va ochiq fayl oʻchirildi.
 - **Real ishlatish boshlandi** (2026-11-16 kechqurundan): egasi brauzerdan bot orqali kirdi, xonadon
   ochdi, hisoblar va amallar kiritdi. Bazada endi haqiqiy maʼlumot bor.
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
-  Telegram'ga yetib borishi. Hali sinalmagani: Mini App, guruhlar, bank xabarlari, soliq cheki,
-  telefondagi PWA, zaxira faylini ochish va undan tiklash — pastdagi jadval.
+  Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
+  xabarlari, soliq cheki, telefondagi PWA — pastdagi jadval.
 
 ## Prod
 
@@ -68,17 +71,14 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
-1. **Zaxira faylini bir marta ochib, lokal bazaga tiklab koʻrish** (DEPLOY.md, "Zaxira nusxa" → "Faylni
-   ochish", "Tiklash"): zaxira yoqilgan va birinchi fayl kelgan, lekin u parol bilan ochilishi va
-   tiklanishi haqiqiy faylda hali sinalmagan. Parol faqat egasida (parol menejerida) — usiz nusxalar
-   ochilmaydi. Keyin har ertalab botdan yangi fayl kelayotganiga qarab turish.
+1. **Zaxira parolini almashtirish:** 2026-11-17 da u ekran rasmida koʻrinib qolgan (DEPLOY.md, "Zaxira
+   nusxa" → "Parolni almashtirish"). Yangi parol faqat egasining parol menejerida turadi — usiz nusxalar
+   ochilmaydi. Har ertalab botdan yangi fayl kelayotganiga qarab turish.
 2. Mini App'ni (botdagi menyu tugmasi) sinash; brauzerdan bot orqali kirish 2026-11-17 da ishladi.
 3. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
    ishlatadi" mezoni.
 4. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich).
-5. Backend testlarini ham sanaga bogʻliqlikka tekshirish: web testlarida shunday xatolar topildi
-   (pastda, "Testlar haqida"), backend testlari bu jihatdan hali koʻrilmagan.
-6. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
+5. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
    manzilini yopish (avval boshqa loyihalarning GitHub App webhook'i va CI secret'larini
    `https://coolify.noesis.uz` ga oʻtkazib).
 
@@ -91,7 +91,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |
 | API p95 va yuklama ostidagi RAM | RAM boʻsh holatda oʻlchangan (yuqorida) | real ishlatishda |
-| Tungi zaxira: haqiqiy faylni parol bilan ochish, undan tiklash (lokalda va serverda), nusxa olinayotgandagi RAM, Telegram'ning aniq hajm chegarasi, 03:00 dagi navbatdagi nusxa | prod'da yoqilgan, birinchi fayl egasiga keldi (2026-11-17); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham oʻtdi); lokal PostgreSQL 17 da DEPLOY.md'dagi buyruqlar sinov maʼlumoti bilan qoʻlda oʻtkazilgan | egasi faylni ochib koʻrganda; keyingi ertalablar |
+| Tungi zaxira: serverning oʻzida tiklash, nusxa olinayotgandagi RAM, Telegram'ning aniq hajm chegarasi | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham) | kerak boʻlganda; RAM — keyingi oʻlchovda |
 
 ## Rejada bor, lekin yozilmagan
 
@@ -202,6 +202,20 @@ chegarasiga uriladi:
   hammasi — cheklangan rol bilan.
 - Zaxira testi har jadvalda kamida bitta qator boʻlishini talab qiladi: yangi migratsiya jadval qoʻshsa,
   `dump_db_test.go` dagi `fill` ga shu jadval uchun qator qoʻshiladi — aks holda test yiqiladi.
+- **Backend testlari sanaga tekshirildi** (2026-11-17). Go'ning devor soati `go test -overlay` bilan
+  surildi: GOROOT'dagi `time/time.go` ning nusxasida `Now()` `FAKE_NOW_UNIX` muhit oʻzgaruvchisidagi
+  vaqtdan boshlanadi, monoton soat (taymerlar, `time.Since`) oʻzgarmaydi; nusxa repozitoriyga kirmaydi.
+  Butun toʻplam 16 ta xatarli vaqtda yurgizildi (19-sana, oy oxiri/boshi, Toshkent yarim tuni — UTC'da
+  hali kecha, yil almashishi, 29-fevral, yakshanba kechqurun, 03:00 va 09:00 oldi, +1 va +2 yil) va
+  tuzatishdan keyin 2027–2033 yillarda. Topilgan va tuzatilgan toʻrtta "vaqt bombasi" — qoʻlda yozilgan
+  sana bugungi sana bilan solishtirilgan: `TestPlanningAPIContract` (eksport oraligʻi 2026-yil —
+  2027-01-01 dan yiqilardi), `TestDebtBorrowFlow` (qarz muddati 2027-06-01 — ochilish sanasi bugun),
+  `TestDebtAPIContract` va `TestRolesAndIsolationEveryEndpoint` (muddat 2030-yil). Qoida — CLAUDE.md.
+- Bu usul PostgreSQL'ning `now()` ini surmaydi, shuning uchun Go va baza soatlari ajralganda yetti test
+  faqat shu farqdan yiqiladi va kalendar boʻyicha tekshirilmay qoladi: `TestSessionLifecycle`,
+  `TestSessionExpiryAndSliding` (auth), `TestNotices`, `TestTransferRemovedAndEditNotices` (circle),
+  `TestDocumentsDoNotDelayMessages`, `TestCleanup`, `TestExportCSVOnePending` (notify). Prod'da ilova va
+  baza bir xil soatda, bu xato emas.
 - Kutishni "qandaydir soʻrov keldi" bilan emas, natija bilan qiling (masalan, roʻyxatda qator
   paydo boʻldi yoki yoʻqoldi): bir ekran bir xil yoʻlga bir nechta soʻrov yuborishi mumkin.
 
@@ -222,8 +236,8 @@ chegarasiga uriladi:
 
 ## Repozitoriy holati
 
-- PR #1–#16 birlashtirilgan (PR #16 — tungi zaxira, 2026-11-17), ochiq PR yoʻq (shu faylni yangilagan
-  PR'dan tashqari).
+- PR #1–#17 birlashtirilgan (PR #16 — tungi zaxira, #17 — uning hujjatlari, 2026-11-17). Ochiq PR'lar
+  `gh pr list` da.
 - Birlashtirilgan tarmoqlar oʻchiriladi: 2026-11-16 da hammasi oʻchirildi, GitHub'da faqat `master`
   turadi (kerak boʻlsa, PR sahifasidagi "Restore branch" bilan qaytariladi). Uy kompyuteridagi eski
   lokal tarmoqlar ham oʻchirilgan (2026-11-17).

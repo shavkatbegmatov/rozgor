@@ -181,9 +181,12 @@ func TestDebtBorrowFlow(t *testing.T) {
 	if err != nil || shop.Name != "Doʻkon" || shop.Kind != "shop" || *shop.Phone != "+998901234567" {
 		t.Fatalf("counterparty: %+v %v", shop, err)
 	}
+	// A due date that stays in the future: it may not be before the opening
+	// day (today), so a fixed date would fail once the calendar passes it.
+	due := time.Date(time.Now().Year()+1, time.June, 1, 0, 0, 0, 0, time.UTC)
 	d := f.newDebt(ledger.DebtCreate{Direction: ledger.DebtBorrowed, CounterpartyID: shop.ID, PlanAmountMinor: i64(50_000), PlanDay: i64(5),
-		DueOn: at("2027-06-01T00:00:00Z"), Initial: &ledger.DebtInitial{AmountMinor: 500_000, AccountID: f.cash}})
-	if *d.PlanDay != 5 || *d.PlanAmountMinor != 50_000 || *d.DueOn != "2027-06-01" || d.BalanceMinor != 500_000 {
+		DueOn: &due, Initial: &ledger.DebtInitial{AmountMinor: 500_000, AccountID: f.cash}})
+	if *d.PlanDay != 5 || *d.PlanAmountMinor != 50_000 || *d.DueOn != due.Format(time.DateOnly) || d.BalanceMinor != 500_000 {
 		t.Fatalf("debt: %+v", d)
 	}
 	f.expectBalances("borrowed", map[int64]int64{f.cash: 500_000})

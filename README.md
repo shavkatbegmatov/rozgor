@@ -31,6 +31,7 @@ cd rozgor-web && npm run typecheck && npm run lint && npm test && npm run build
 
 ## Hujjatlar
 
+- [docs/HOLAT.md](docs/HOLAT.md) — hozirgi holat, sinalmagan joylar, navbatdagi ish
 - [docs/PLAN.md](docs/PLAN.md) — reja va bosqichlar
 - [docs/openapi.yaml](docs/openapi.yaml) — API shartnomasi
 - [DEPLOY.md](DEPLOY.md) — Coolify'ga deploy

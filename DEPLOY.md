@@ -223,4 +223,8 @@ bunday holatda ehtiyot boʻling.
 
 ## Zaxira nusxa (backup)
 
-Avtomatik backup keyingi bosqichda qoʻshiladi (docs/PLAN.md); hozircha u **yoʻq**.
+Butun bazaning avtomatik nusxasi (`pg_dump`) hozircha **yoʻq** — qolgan ishlar roʻyxatida
+([docs/HOLAT.md](docs/HOLAT.md)).
+
+Bori: bot har oyning 1-kuni boshliqlarga xonadon nusxasini (JSON) fayl qilib yuboradi, `/nusxa`
+buyrugʻi bilan istalgan payt olinadi. Bu xonadon maʼlumotining nusxasi — bazani tiklash vositasi emas.

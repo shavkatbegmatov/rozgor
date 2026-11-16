@@ -1,6 +1,7 @@
 # Roʻzgʻor — oilaviy moliya tizimi rejasi
 
 Tasdiqlangan: 2026-11-14. Qoidalar va buyruqlar: [CLAUDE.md](../CLAUDE.md). API shartnomasi: [openapi.yaml](openapi.yaml).
+Joriy holat va qolgan ishlar: [HOLAT.md](HOLAT.md).
 
 ## 1. Stek qarorlari
 
@@ -102,13 +103,19 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 
 | # | Bosqich | Tayyor mezoni | Holat |
 |---|---|---|---|
-| 0 | Poydevor: repo, sxema, OpenAPI, CI/CD, Telegram orqali kirish | VPS'da boʻsh ilova ochiladi, RAM oʻlchangan | kod `master`da, CI yashil (lokalda 17 MB); VPS deployi kutilmoqda |
-| 1 | MVP: xonadon, aʼzolar, hisoblar, kirim/chiqim/oʻtkazma, bot orqali kiritish, tarix | Oila bir hafta real ishlatadi | `master`da, CI yashil; real sinov uchun deploy va bot tokeni kerak |
-| 2 | Oldi-berdi va qarzlar, tasdiqlash, eslatmalar | Qarz balansi ikki tomonda bir xil | kod tayyor va review'dan oʻtgan (`bosqich-2-qarzlar`, PR ochiq) |
-| 3 | Kommunal va takrorlanuvchi toʻlovlar | Bir oylik toʻlov sikli botda oʻtadi | kod tayyor va review'dan oʻtgan (`bosqich-3-kommunal`, PR ochiq); haqiqiy Telegram'da sinalmagan |
-| 4 | Byudjet, maqsadlar, tahlil, valyuta, eksport | Oylik hisobot guruhga keladi | kod tayyor va review'dan oʻtgan (`bosqich-4-byudjet`, PR ochiq); haqiqiy Telegram'da sinalmagan |
-| 5 | Oila doirasi: jamgʻarma, tadbirlar, toʻyona, gap, vakil | Uch xonadon birga hisob-kitob qiladi | kod tayyor va review'dan oʻtgan (`bosqich-5-doira`, PR ochiq); haqiqiy Telegram'da sinalmagan; "gap" (navbatli jamgʻarma) keyinga qoldirilgan |
-| 6 | Aqlli kiritish (bank xabari, QR chek), bolalar rejimi, PWA oflayn | Namunalarda tekshirilgan | kod tayyor va review'dan oʻtgan (`bosqich-6-aqlli`, PR ochiq); bank xabari va chek formatlari **haqiqiy namunalarda tekshirilmagan** (oʻylab topilgan namunalar bilan sinalgan); chekdagi mahsulotlar roʻyxati keyinga qoldirilgan |
+| 0 | Poydevor: repo, sxema, OpenAPI, CI/CD, Telegram orqali kirish | VPS'da boʻsh ilova ochiladi, RAM oʻlchangan | `master`da, CI yashil (lokalda 17 MB); **VPS'ga deploy qilinmagan**, RAM u yerda oʻlchanmagan |
+| 1 | MVP: xonadon, aʼzolar, hisoblar, kirim/chiqim/oʻtkazma, bot orqali kiritish, tarix | Oila bir hafta real ishlatadi | `master`da (PR #1); real ishlatish uchun deploy va bot tokeni kerak |
+| 2 | Oldi-berdi va qarzlar, tasdiqlash, eslatmalar | Qarz balansi ikki tomonda bir xil | `master`da (PR #2); mezon testlarda tekshirilgan; haqiqiy Telegram'da sinalmagan |
+| 3 | Kommunal va takrorlanuvchi toʻlovlar | Bir oylik toʻlov sikli botda oʻtadi | `master`da (PR #3); haqiqiy Telegram'da sinalmagan |
+| 4 | Byudjet, maqsadlar, tahlil, valyuta, eksport | Oylik hisobot guruhga keladi | `master`da (PR #4); haqiqiy Telegram'da sinalmagan |
+| 5 | Oila doirasi: jamgʻarma, tadbirlar, toʻyona, gap, vakil | Uch xonadon birga hisob-kitob qiladi | `master`da (PR #5); lokal backendda uch xonadon bilan sinalgan, haqiqiy Telegram'da sinalmagan; "gap" (navbatli jamgʻarma) keyinga qoldirilgan |
+| 6 | Aqlli kiritish (bank xabari, QR chek), bolalar rejimi, PWA oflayn | Namunalarda tekshirilgan | `master`da (PR #6); bank xabari va chek formatlari **haqiqiy namunalarda tekshirilmagan** (oʻylab topilgan namunalar bilan sinalgan); chekdagi mahsulotlar roʻyxati keyinga qoldirilgan |
+
+2026-11-15 da 0–6 bosqichlar kodi `master`ga birlashtirildi; shundan keyin ilova bazada superuser
+bilan ishlamaydigan qilindi (PR #7, cheklangan egalik roli). Kod tayyor va CI yashil, lekin "tayyor
+mezoni" ustunidagi shartlarning koʻpi (VPS'da ochilishi, oilaning real ishlatishi, haqiqiy namunalar)
+deploy va real ishlatishni talab qiladi — ular hali tekshirilmagan. Sinalmagan joylar, rejada bor,
+lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 
 ## 6. Ish tartibi
 
@@ -118,7 +125,9 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 
 ## 7. Egasidan kerak boʻladiganlar
 
-1. **Bot tokeni** @BotFather'dan (0-bosqich deployi uchun).
-2. **Domen yoki subdomen** va Coolify'da yangi resurs (birinchi deploy paytida).
-3. **GitHub repozitoriy** `shavkatbegmatov/rozgor` (CI/CD uchun).
+1. **Bot tokeni** @BotFather'dan — birinchi deploy uchun; toʻgʻridan-toʻgʻri Coolify'ga kiritiladi (kutilmoqda).
+2. **Domen yoki subdomen** va Coolify'da yangi resurs, ikkita baza paroli bilan (kutilmoqda; [DEPLOY.md](../DEPLOY.md)).
+3. **GitHub repozitoriy** `shavkatbegmatov/rozgor` — bor, CI ishlayapti; deploy uchun undagi Coolify sirlari va
+   `DEPLOY_ENABLED` kutilmoqda.
 4. **Doira:** boshida yopiq, faqat taklif havolasi bilan; arxitektura koʻp oilali.
+5. **Haqiqiy namunalar:** bank xabarlari matni va soliq cheki — 6-bosqichni tekshirish uchun.

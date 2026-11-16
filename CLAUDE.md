@@ -2,6 +2,8 @@
 
 Oilaviy moliya tizimi: kundalik xarajatlar, oila aʼzolari oʻrtasidagi oldi-berdi, kommunal
 toʻlovlar, bir nechta xonadon va oila doirasi. Toʻliq reja va bosqichlar: [docs/PLAN.md](docs/PLAN.md).
+Hozirgi holat, sinalmagan joylar va navbatdagi ish: [docs/HOLAT.md](docs/HOLAT.md) — ishni
+davom ettirishdan oldin oʻqiladi.
 
 Asosiy cheklov: **eskiz.uz VPS'da RAM va CPU tejash.** Har bir texnik qaror shunga boʻysunadi.
 
@@ -16,7 +18,7 @@ rozgor-api/     Go backend: REST API + Telegram bot + rejalashtirgich + embed qi
   migrations/           NNNN_nom.sql — faqat oldinga, binarga embed qilinadi
 rozgor-web/     React 19 + Vite + TS + Tailwind: bitta SPA, ikki qobiq (Telegram Mini App va brauzer/PWA)
 infra/coolify/  prod docker-compose (Coolify)
-docs/           PLAN.md, openapi.yaml (API shartnomasi)
+docs/           PLAN.md, HOLAT.md (joriy holat), openapi.yaml (API shartnomasi)
 Dockerfile      web build → go build (embed) → distroless
 ```
 
@@ -206,3 +208,5 @@ GitHub Actions (test + image) → `ghcr.io/shavkatbegmatov/rozgor` → Coolify w
   faqat oʻz papkasida ishlaydi (`rozgor-api`, `rozgor-web`, infra fayllari).
 - Har bosqich alohida tarmoqda (`bosqich-N-...`). Commit va push faqat egasi soʻraganda.
 - Bajarilgan deb aytishdan oldin: `go vet`, `go test`, `npm run typecheck/lint/test/build` oʻtgan boʻlsin.
+- Holat oʻzgarganda (ish tugadi, deploy boʻldi, biror narsa haqiqiy muhitda sinaldi yoki keyinga
+  qoldirildi) `docs/HOLAT.md` va PLAN.md'dagi holat ustuni shu oʻzgarish bilan birga yangilanadi.

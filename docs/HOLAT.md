@@ -9,47 +9,64 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
 ## Qisqacha
 
 - 0–6 bosqichlar va baza uchun cheklangan rol `master`da (PR #1–#7, hammasi birlashtirilgan).
-  Keyin faqat hujjatlar va testlar: PR #8, #10 — shu fayl; PR #9, #11, #12 — beqaror va sanaga
+  Keyin faqat hujjatlar va testlar: PR #8, #10, #13 — shu fayl; PR #9, #11, #12 — beqaror va sanaga
   bogʻliq testlar tuzatildi (qoidalar — CLAUDE.md va pastdagi "Testlar haqida").
 - CI: backend testlari PostgreSQL 16 da, web testlari; `master`ga har push image'ni
   `ghcr.io/shavkatbegmatov/rozgor` ga yuklaydi (`latest` va `<commit sha>`). `master` CI'si yashil
-  (oxirgi tekshiruv: `855ab10`, PR #10 dan keyin).
-- **Deploy qilinmagan.** GitHub'da `DEPLOY_ENABLED` va Coolify sirlari yoʻq, shuning uchun `master`ga
-  har push faqat image yigʻadi, serverga hech narsa bormaydi.
-- **Haqiqiy muhitda hech narsa sinalmagan:** Coolify, Telegram bot, bank xabarlari, soliq cheki,
-  telefondagi PWA. Kod lokal testlar va lokal backendda qoʻlda sinov bilan tekshirilgan.
+  (oxirgi tekshiruv: `d360720`, PR #13 dan keyin).
+- **Prod'da ishlayapti** (2026-11-16 dan): https://rozgor.noesis.uz, bot **@rozgor_oila_bot**.
+  `master`ga har push: testlar → image → Coolify deploy, toʻliq avtomatik (pastda, "Prod").
+- Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
+  RAM va image hajmi. Hali sinalmagani: Mini App, brauzerdan kirish, guruhlar, bank xabarlari,
+  soliq cheki, telefondagi PWA — pastdagi jadval.
 
-## Navbatdagi ish: birinchi deploy
+## Prod
 
-Toʻliq qoʻllanma — [DEPLOY.md](../DEPLOY.md). Egasidan kerak:
+Toʻliq qoʻllanma — [DEPLOY.md](../DEPLOY.md).
 
-1. Coolify'da Docker Compose resursi (`infra/coolify/docker-compose.yml`) va domen
-   (`rozgor-app` servisi, port 8080).
-2. Coolify muhit oʻzgaruvchilari: `PUBLIC_BASE_URL`, `DB_ADMIN_PASSWORD`, `DB_PASSWORD` (ikkisi har
-   xil boʻlsin), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`.
-3. Serverda bir marta `docker login ghcr.io` (image yopiq).
-4. GitHub → Settings → Secrets and variables → Actions: `COOLIFY_WEBHOOK_URL`, `COOLIFY_API_TOKEN`
-   sirlari va `DEPLOY_ENABLED=true` oʻzgaruvchisi.
+| Narsa | Qiymat |
+|---|---|
+| Sayt | https://rozgor.noesis.uz (Let's Encrypt, Traefik oʻzi yangilaydi) |
+| Bot | @rozgor_oila_bot (egasining Telegram hisobida) |
+| Coolify | https://coolify.noesis.uz — loyiha `rozgor` → `production` → resurs `rozgor` (Docker Compose, `infra/coolify/docker-compose.yml`). Server — Protektor va boshqa loyihalar bilan bir xil VPS (`170.168.6.82`) |
+| DNS | Eskiz, `noesis.uz` zonasi: `rozgor` va `coolify` → A `170.168.6.82` |
+| Deploy | CI `COOLIFY_WEBHOOK_URL` ni `COOLIFY_API_TOKEN` bilan chaqiradi; token faqat `deploy` huquqli va faqat `rozgor / production / rozgor` resursiga. Coolify'da Auto deploy: "Manual deployments only" |
+| Sirlar | Coolify'da 5 ta (`DB_ADMIN_PASSWORD`, `DB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `PUBLIC_BASE_URL` — oxirgisi sir emas), GitHub'da 2 ta secret va `DEPLOY_ENABLED=true`. Chatga ham, repoga ham yozilmagan; `DB_ADMIN_PASSWORD` egasining parol menejerida |
 
-Sirlar (bot tokeni, parollar) chatga ham, repozitoriyga ham yozilmaydi — toʻgʻridan-toʻgʻri Coolify
-va GitHub'ga kiritiladi.
+Birinchi deploydagi oʻlchovlar (2026-11-16, ilova ishga tushganidan bir necha daqiqa keyin):
 
-Deploydan keyin DEPLOY.md 6-boʻlimidagi roʻyxat bajariladi. Birinchi marta alohida qaraladiganlar:
+- RAM: `rozgor-app` **7,3 MiB** (limit 96), `rozgor-db` **24,7 MiB** (limit 160) — byudjet ichida;
+- image **20,1 MB** (≤ 30 MB);
+- rollar: `postgres|t`, `rozgor|f` — ilova superuser emas;
+- `/healthz` versiyasi `master` commit'iga teng; bot `/start` ga javob berdi (webhook va uning siri ishlaydi).
 
-- ilova logida `database role ready`; `psql` bilan rollar: `postgres|t`, `rozgor|f` (ilova superuser emas);
-- konteynerlar RAM'i (maqsad: ilova ≤ 40 MB, PostgreSQL ≤ 60 MB) — 0-bosqichning tayyor mezoni;
-- webhook oʻrnatilgani, botda `/start`, Mini App ochilishi, brauzerda bot orqali kirish.
+Bilish kerak:
+
+- Har deployda sayt taxminan 20–40 soniya `503` qaytaradi: Coolify compose resursida eski konteynerni
+  toʻxtatib, keyin yangisini ishga tushiradi. Telegram yetkaza olmagan yangilanishlarni keyin qayta yuboradi.
+- Coolify'ning eski manzili `http://170.168.6.82:8000` hali ochiq: boshqa loyihalarning GitHub App
+  webhook'i va CI secret'lari unga qaraydi. Uni yopish — alohida ish: avval ularni
+  `https://coolify.noesis.uz` ga oʻtkazish kerak.
+- Coolify'da server "Attention required" holatida koʻrinadi, sababi hali koʻrilmagan; Roʻzgʻor
+  deployiga taʼsir qilmadi.
+
+## Navbatdagi ish
+
+1. Mini App (botdagi menyu tugmasi) va brauzerdan bot orqali kirishni sinash.
+2. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
+   ishlatadi" mezoni.
+3. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich).
 
 ## Haqiqiy muhitda sinalmagan
 
 | Nima | Hozirgacha qanday tekshirilgan | Qachon tekshiriladi |
 |---|---|---|
-| Coolify'da ishga tushish va cheklangan baza roli | rol mantigʻi lokal PostgreSQL 17 (uy), 18 (ishxona) va CI'dagi 16 da; prod compose faqat YAML sifatida | birinchi deployda |
-| Telegram bot: webhook, Mini App `initData`, guruh xabarlari, rasm, tasdiqlash tugmalari | faqat testlarda (soxta Telegram), bot tokeni boʻlmagan | token kiritilgach |
+| Webhook orqali deployda yangi image tortilishi | qoʻlda deploy va bir xil commit bilan webhook deploy `latest` ni tortdi (`pull_policy: always`) | keyingi commit'da: `/healthz` dagi `version` yangi SHA boʻlishi kerak (DEPLOY.md, Coolify ≥ 4.6 ogohlantirishi) |
+| Telegram bot: Mini App `initData`, guruh xabarlari, rasm, tasdiqlash tugmalari | webhook va `/start` prod'da ishladi; qolgani faqat testlarda (soxta Telegram) | real ishlatishda |
 | Bank xabarlarini tahlil qilish | oʻylab topilgan namunalar bilan | haqiqiy xabar matnlari kelganda — `internal/smartentry` jadval testlariga qoʻshiladi |
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |
-| VPS'dagi RAM va API p95 | lokalda (ilova boʻsh holatda ≈ 17 MB) | deploydan keyin |
+| API p95 va yuklama ostidagi RAM | RAM boʻsh holatda oʻlchangan (yuqorida) | real ishlatishda |
 
 ## Rejada bor, lekin yozilmagan
 
@@ -165,7 +182,7 @@ chegarasiga uriladi:
 
 ## Repozitoriy holati
 
-- PR #1–#12 birlashtirilgan, ochiq PR yoʻq (shu faylni yangilagan PR'dan tashqari).
+- PR #1–#13 birlashtirilgan, ochiq PR yoʻq (shu faylni yangilagan PR'dan tashqari).
 - Birlashtirilgan tarmoqlar oʻchiriladi: 2026-11-16 da hammasi oʻchirildi, GitHub'da faqat `master`
   turadi (kerak boʻlsa, PR sahifasidagi "Restore branch" bilan qaytariladi). Boshqa kompyuterda eski
   lokal tarmoqlar qolgan boʻlsa: `git switch master && git pull && git fetch --prune`, keyin

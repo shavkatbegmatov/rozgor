@@ -103,8 +103,8 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 
 | # | Bosqich | Tayyor mezoni | Holat |
 |---|---|---|---|
-| 0 | Poydevor: repo, sxema, OpenAPI, CI/CD, Telegram orqali kirish | VPS'da boʻsh ilova ochiladi, RAM oʻlchangan | `master`da, CI yashil (lokalda 17 MB); **VPS'ga deploy qilinmagan**, RAM u yerda oʻlchanmagan |
-| 1 | MVP: xonadon, aʼzolar, hisoblar, kirim/chiqim/oʻtkazma, bot orqali kiritish, tarix | Oila bir hafta real ishlatadi | `master`da (PR #1); real ishlatish uchun deploy va bot tokeni kerak |
+| 0 | Poydevor: repo, sxema, OpenAPI, CI/CD, Telegram orqali kirish | VPS'da boʻsh ilova ochiladi, RAM oʻlchangan | **Tayyor** (2026-11-16): https://rozgor.noesis.uz da ishlayapti, `master`ga push avtomatik deploy qiladi; RAM: ilova 7,3 MiB, baza 24,7 MiB; image 20,1 MB |
+| 1 | MVP: xonadon, aʼzolar, hisoblar, kirim/chiqim/oʻtkazma, bot orqali kiritish, tarix | Oila bir hafta real ishlatadi | `master`da (PR #1), prod'da ishlayapti (bot @rozgor_oila_bot); oilaning real ishlatishi kutilmoqda |
 | 2 | Oldi-berdi va qarzlar, tasdiqlash, eslatmalar | Qarz balansi ikki tomonda bir xil | `master`da (PR #2); mezon testlarda tekshirilgan; haqiqiy Telegram'da sinalmagan |
 | 3 | Kommunal va takrorlanuvchi toʻlovlar | Bir oylik toʻlov sikli botda oʻtadi | `master`da (PR #3); haqiqiy Telegram'da sinalmagan |
 | 4 | Byudjet, maqsadlar, tahlil, valyuta, eksport | Oylik hisobot guruhga keladi | `master`da (PR #4); haqiqiy Telegram'da sinalmagan |
@@ -114,8 +114,9 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 2026-11-15 da 0–6 bosqichlar kodi `master`ga birlashtirildi; shundan keyin ilova bazada superuser
 bilan ishlamaydigan qilindi (PR #7, cheklangan egalik roli). Kod tayyor va CI yashil, lekin "tayyor
 mezoni" ustunidagi shartlarning koʻpi (VPS'da ochilishi, oilaning real ishlatishi, haqiqiy namunalar)
-deploy va real ishlatishni talab qiladi — ular hali tekshirilmagan. Sinalmagan joylar, rejada bor,
-lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
+deploy va real ishlatishni talab qiladi. 2026-11-16 da prod'ga deploy qilindi va 0-bosqich mezoni
+bajarildi; qolganlari real ishlatishni kutmoqda. Sinalmagan joylar, rejada bor, lekin yozilmagan
+funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 
 ## 6. Ish tartibi
 
@@ -125,9 +126,10 @@ lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 
 ## 7. Egasidan kerak boʻladiganlar
 
-1. **Bot tokeni** @BotFather'dan — birinchi deploy uchun; toʻgʻridan-toʻgʻri Coolify'ga kiritiladi (kutilmoqda).
-2. **Domen yoki subdomen** va Coolify'da yangi resurs, ikkita baza paroli bilan (kutilmoqda; [DEPLOY.md](../DEPLOY.md)).
-3. **GitHub repozitoriy** `shavkatbegmatov/rozgor` — bor, CI ishlayapti; deploy uchun undagi Coolify sirlari va
-   `DEPLOY_ENABLED` kutilmoqda.
+1. **Bot tokeni** — bor: @rozgor_oila_bot, token Coolify'da (2026-11-16).
+2. **Domen va Coolify resursi** — bor: `rozgor.noesis.uz`, Coolify'da `rozgor` loyihasi, ikkita baza
+   paroli bilan ([DEPLOY.md](../DEPLOY.md)).
+3. **GitHub repozitoriy** `shavkatbegmatov/rozgor` — CI ishlayapti; Coolify sirlari va `DEPLOY_ENABLED`
+   qoʻyilgan, `master`ga push avtomatik deploy qiladi.
 4. **Doira:** boshida yopiq, faqat taklif havolasi bilan; arxitektura koʻp oilali.
 5. **Haqiqiy namunalar:** bank xabarlari matni va soliq cheki — 6-bosqichni tekshirish uchun.

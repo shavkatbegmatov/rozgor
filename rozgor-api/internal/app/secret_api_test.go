@@ -1,8 +1,10 @@
 package app
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/json"
+	"io"
 	"net/url"
 	"strconv"
 	"strings"
@@ -220,6 +222,17 @@ func TestSecretExpenseReadPathsAPI(t *testing.T) {
 		if !strings.Contains(r.raw, "Sirli xarajat") {
 			t.Fatalf("%s csv lacks the bucket: %s", name, r.raw)
 		}
+
+		// The Excel export (#19) reads the same sealed rows.
+		r = a.do("GET", w.pa+"/export/transactions.xlsx?from="+w.from+"&to="+w.to, nil, nil)
+		expect(t, name+" xlsx", r, 200, "")
+		sheet := xlsxSheet(t, r.raw)
+		if strings.Contains(sheet, "Velosiped") || strings.Contains(sheet, "Sovgʻalar") {
+			t.Fatalf("%s xlsx: hidden data in the sheet: %s", name, sheet)
+		}
+		if !strings.Contains(sheet, "Sirli xarajat") {
+			t.Fatalf("%s xlsx lacks the bucket: %s", name, sheet)
+		}
 	}
 
 	// The household copy (owner only): the transaction in the bucket, no note.
@@ -347,6 +360,30 @@ func TestSecretExpenseRevealAPI(t *testing.T) {
 		if !strings.Contains(r.raw, "Velosiped") {
 			t.Fatalf("%s csv after the reveal: %s", name, r.raw)
 		}
+		r = a.do("GET", w.pa+"/export/transactions.xlsx?from="+w.from+"&to="+w.to, nil, nil)
+		if sheet := xlsxSheet(t, r.raw); !strings.Contains(sheet, "Velosiped") {
+			t.Fatalf("%s xlsx after the reveal: %s", name, sheet)
+		}
 	}
 	expect(t, "owner edits after the reveal", w.owner.do("PATCH", w.txPath(), map[string]any{"note": "Ochildi"}, nil), 200, "")
+}
+
+// xlsxSheet returns the worksheet XML of an xlsx export (its text cells are
+// inline strings, so the sheet holds every value).
+func xlsxSheet(t *testing.T, raw string) string {
+	t.Helper()
+	zr, err := zip.NewReader(strings.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatalf("xlsx is not a zip: %v", err)
+	}
+	f, err := zr.Open("xl/worksheets/sheet1.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	b, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

@@ -8,7 +8,7 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
 
 ## Qisqacha
 
-- 0–6 bosqichlar va baza uchun cheklangan rol `master`da (PR #1–#7, hammasi birlashtirilgan).
+- 0–6 bosqichlar va baza uchun cheklangan rol `master`da (PR #1–#7; PR #8 — shu hujjat).
 - `master`da CI yashil: backend testlari PostgreSQL 16 da, web testlari, image
   `ghcr.io/shavkatbegmatov/rozgor` ga yuklangan (`latest` va `<commit sha>`).
 - **Deploy qilinmagan.** GitHub'da `DEPLOY_ENABLED` va Coolify sirlari yoʻq, shuning uchun `master`ga
@@ -73,6 +73,12 @@ Deploydan keyin DEPLOY.md 6-boʻlimidagi roʻyxat bajariladi. Birinchi marta alo
   `404` emas, `422` qaytaradi (validatsiya ruxsat tekshiruvidan oldin; maʼlumot sizmaydi).
 - Doiradan chiqib ketgan xonadon qabul qiluvchi boʻlgan tasdiqlanmagan oʻtkazmalar yopiq ishda
   qolib ketadi — ularni tasdiqlash hech kimga taklif qilinmaydi.
+- **Web testlari va kalendar.** Soxta serverning namunaviy xonadoni (`rozgor-web/src/api/mock.ts`)
+  joriy sanaga nisbatan quriladi, shuning uchun soatni qotirmagan test kalendar boʻyicha yiqilishi
+  mumkin. 2026-11-16 da ikkita shunday holat topilib tuzatildi: dushanba kuni Toshkent vaqti bilan
+  13:00 gacha (`Staggered.test.tsx`) va har oyning 19-sanasidan oxirigacha (hisobot ekrani
+  testlari). Qoida CLAUDE.md'da, "Ish tartibi". Backend testlarida shunday bogʻliqlik bor-yoʻqligi
+  tekshirilmagan.
 
 ## Yangi kompyuterda boshlash
 
@@ -125,6 +131,6 @@ tushiriladi. **5432-portdagi PostgreSQL boshqa loyihalarniki: unga tegilmaydi.**
 
 ## Repozitoriy holati
 
-- PR #1–#7 birlashtirilgan, ochiq PR yoʻq (shu faylni qoʻshgan PR'dan tashqari).
-- `bosqich-0-poydevor` … `bosqich-6-aqlli` va `db-cheklangan-rol` tarmoqlari `master`ga toʻliq
-  kirgan; oʻchirish mumkin, hozircha oʻchirilmagan.
+- PR #1–#8 `master`ga birlashtirilgan.
+- `bosqich-0-poydevor` … `bosqich-6-aqlli`, `db-cheklangan-rol` va `hujjat-holat` tarmoqlari
+  `master`ga toʻliq kirgan; oʻchirish mumkin, hozircha oʻchirilmagan.

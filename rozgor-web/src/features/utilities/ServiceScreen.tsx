@@ -26,6 +26,8 @@ import { AttentionLine, KindBadge } from './parts';
 import { ReadingSheet } from './ReadingSheet';
 import { serviceState } from './status';
 import { consumptionMilli, toMilli } from './tariff';
+// Xonadonlararo kommunal: sharing the service with a circle (owner, adult); part of this lazy screen's chunk.
+import { ServiceSharingSection } from '../sharedUtilities/ServiceSharingSection';
 
 const MONTH_SHORT: UtilKey[] = ['util.month.1', 'util.month.2', 'util.month.3', 'util.month.4', 'util.month.5', 'util.month.6', 'util.month.7', 'util.month.8', 'util.month.9', 'util.month.10', 'util.month.11', 'util.month.12'];
 
@@ -115,8 +117,15 @@ function ServiceView({ service: s, propertyName, propertyArchived, today }: { se
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="text-[13px] text-ink-muted">{t('util.thisMonth')}</span>
             <span className="font-semibold tabular">
-              {state.pay === 'paid' ? formatMoney(status.paidThisMonthMinor, s.currency) : state.dueOn ? t('util.unpaidDue', { date: formatDay(t, state.dueOn, today) }) : t('util.notPaidThisMonth')}
+              {state.pay === 'paid'
+                ? formatMoney(status.paidThisMonthMinor + status.sharedPaidThisMonthMinor, s.currency)
+                : state.dueOn
+                  ? t('util.unpaidDue', { date: formatDay(t, state.dueOn, today) })
+                  : t('util.notPaidThisMonth')}
             </span>
+            {status.sharedPaidThisMonthMinor > 0 ? (
+              <span className="text-[13px] text-ink-muted">{t('util.paidByCircle', { amount: formatMoney(status.sharedPaidThisMonthMinor, s.currency) })}</span>
+            ) : null}
             {status.lastPaidAt ? <span className="text-[13px] text-ink-muted">{t('util.lastPaid', { date: formatDay(t, dayKey(status.lastPaidAt, current.timezone), today) })}</span> : null}
           </span>
         </Row>
@@ -151,6 +160,8 @@ function ServiceView({ service: s, propertyName, propertyArchived, today }: { se
       ) : null}
 
       <PaymentsSection service={s} today={today} />
+
+      {manage ? <ServiceSharingSection service={s} archived={archived} here={{ householdId: hid, today }} /> : null}
 
       {canWrite && !archived ? (
         <StickyActions>

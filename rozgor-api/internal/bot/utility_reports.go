@@ -32,14 +32,15 @@ type serviceView struct {
 
 func (c *Money) serviceView(locale string, svc utility.UtilityService, today, now time.Time) serviceView {
 	st := svc.Status
-	v := serviceView{svc: svc, paid: st.PaidThisMonthMinor > 0, bill: today}
+	// A bill paid by another household of a family circle (and confirmed) is paid too.
+	v := serviceView{svc: svc, paid: st.PaidThisMonthMinor > 0 || st.SharedPaidThisMonthMinor > 0, bill: today}
 	var state string
 	icon := "▫️"
 	switch {
 	case v.paid:
 		icon = "✅"
-		state = T(locale, msgSvcPaid, esc(money(locale, st.PaidThisMonthMinor, svc.Currency)))
-		if st.LastPaidAt != nil {
+		state = T(locale, msgSvcPaid, esc(money(locale, st.PaidThisMonthMinor+st.SharedPaidThisMonthMinor, svc.Currency)))
+		if st.LastPaidAt != nil && st.PaidThisMonthMinor > 0 {
 			state += " (" + dayLabel(locale, *st.LastPaidAt, now) + ")"
 		}
 	case svc.BillingDay != nil:
@@ -231,7 +232,7 @@ func (c *Money) paymentsReport(ctx context.Context, u BotUser, m Membership, loc
 			continue
 		}
 		d := billingDate(today, *s.BillingDay)
-		if s.Status.PaidThisMonthMinor > 0 {
+		if s.Status.PaidThisMonthMinor > 0 || s.Status.SharedPaidThisMonthMinor > 0 {
 			d = d.AddDate(0, 1, 0) // this month's bill is paid: the next one
 			if d.After(end) {
 				continue

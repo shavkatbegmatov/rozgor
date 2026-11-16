@@ -26,6 +26,7 @@ type Circles interface {
 	Overview(ctx context.Context, userID int64) (circle.Overview, error)
 	ConfirmEntry(ctx context.Context, userID, circleID, potID, id int64, d circle.Decision) (circle.Entry, error)
 	ContributeDue(ctx context.Context, userID, circleID, potID, householdID int64, dueOn time.Time, source string) (circle.Entry, bool, error)
+	ConfirmUtilityPayment(ctx context.Context, userID, circleID, paymentID int64, d circle.UtilityDecision) (circle.UtilityPayment, error)
 }
 
 // Callback data of the circle buttons. The numbers are base 36 (an int64 is
@@ -75,7 +76,7 @@ type circleAction struct {
 
 func isCircleOp(op string) bool {
 	switch op {
-	case cbCircleJoin, cbCircleDecline, cbCircleAccept, cbCircleReject, cbCirclePaid:
+	case cbCircleJoin, cbCircleDecline, cbCircleAccept, cbCircleReject, cbCirclePaid, cbUtilityAccept, cbUtilityReject:
 		return true
 	}
 	return false
@@ -211,6 +212,8 @@ func (c *Money) CircleCallback(ctx context.Context, from auth.TelegramUser, chat
 		res, err = c.circleDecide(ctx, u, a, locale)
 	case cbCirclePaid:
 		res, err = c.circlePaid(ctx, u, a, locale)
+	case cbUtilityAccept, cbUtilityReject:
+		res, err = c.utilityDecide(ctx, u, a, locale)
 	}
 	return res, true, err
 }

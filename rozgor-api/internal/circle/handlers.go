@@ -44,6 +44,7 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	route("PATCH "+p+"/entries/{entryId}", h.updateEntry)
 	route("DELETE "+p+"/entries/{entryId}", h.deleteEntry)
 	route("POST "+p+"/entries/{entryId}/confirm", h.confirmEntry)
+	h.registerUtilities(route)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, err error) {

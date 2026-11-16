@@ -194,17 +194,21 @@ func meterOf(r readingRow) meter.Reading {
 
 // UtilityStatus is the contract's UtilityStatus schema (see computeStatus).
 type UtilityStatus struct {
-	LastReading         *MeterReading   `json:"lastReading"`
-	PreviousReading     *MeterReading   `json:"previousReading"`
-	Consumption         *meter.Quantity `json:"consumption"`
-	Days                *int64          `json:"days"`
-	DailyAverage        *meter.Quantity `json:"dailyAverage"`
-	ExpectedCostMinor   *int64          `json:"expectedCostMinor"`
-	PaidThisMonthMinor  int64           `json:"paidThisMonthMinor"`
-	LastPaidAt          *time.Time      `json:"lastPaidAt"`
-	PrepaidBalanceMinor *int64          `json:"prepaidBalanceMinor"`
-	PrepaidDaysLeft     *int64          `json:"prepaidDaysLeft"`
-	AnomalyPercent      *int            `json:"anomalyPercent"`
+	LastReading        *MeterReading   `json:"lastReading"`
+	PreviousReading    *MeterReading   `json:"previousReading"`
+	Consumption        *meter.Quantity `json:"consumption"`
+	Days               *int64          `json:"days"`
+	DailyAverage       *meter.Quantity `json:"dailyAverage"`
+	ExpectedCostMinor  *int64          `json:"expectedCostMinor"`
+	PaidThisMonthMinor int64           `json:"paidThisMonthMinor"`
+	// SharedPaidThisMonthMinor: this month's bill paid by other households of
+	// a family circle and confirmed by this one (0012_shared_utilities.sql);
+	// never in this household's ledger.
+	SharedPaidThisMonthMinor int64      `json:"sharedPaidThisMonthMinor"`
+	LastPaidAt               *time.Time `json:"lastPaidAt"`
+	PrepaidBalanceMinor      *int64     `json:"prepaidBalanceMinor"`
+	PrepaidDaysLeft          *int64     `json:"prepaidDaysLeft"`
+	AnomalyPercent           *int       `json:"anomalyPercent"`
 }
 
 // UtilityService is the contract's UtilityService schema. PropertyName is

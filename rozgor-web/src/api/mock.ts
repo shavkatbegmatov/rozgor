@@ -51,6 +51,7 @@ import { can, type Capability } from '../features/households/permissions';
 import { createCirclesMock } from './mockCircles';
 import { createPlanningMock } from './mockPlanning';
 import { createUtilitiesMock, periodOf } from './mockUtilities';
+import { createSharedUtilitiesMock } from './mockSharedUtilities';
 import type { components } from './schema';
 import { BANK_SAMPLES, bankClientId, parseBankText, parseReceiptLink, receiptSample, receiptUrlOf } from './mockSmart';
 
@@ -260,6 +261,8 @@ export function createMockFetch(options: MockOptions = {}) {
     txs: (hid) => ledgerOf(hid).txs,
     categories: (hid) => ledgerOf(hid).categories,
     accounts: (hid) => ledgerOf(hid).accounts,
+    // `sharedUtil` is created below; this runs only on requests.
+    sharedPaid: (hid, serviceId, period) => sharedUtil.sharedPaid(hid, serviceId, period),
   });
 
   const ratesParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mock-rates') : null;
@@ -276,6 +279,25 @@ export function createMockFetch(options: MockOptions = {}) {
 
   const circleParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mock-circle') : null;
   const circleMode = options.circle ?? (circleParam === 'two' ? 'two' : circleParam === 'none' ? 'none' : 'seeded');
+  /** An expense or income written into a household's ledger by a circle action (`record`, a shared utility payment). */
+  const recordTx = (hid: number, tx: { type: 'expense' | 'income'; accountId: number; categoryId: number; amountMinor: number; currency: string; occurredOn: string; note: string }) => {
+    const h = state.households.find((x) => x.id === hid)!;
+    return insertTx(hid, {
+      type: tx.type,
+      occurredAt: `${tx.occurredOn}T07:00:00.000Z`,
+      amountMinor: tx.amountMinor,
+      currency: tx.currency,
+      accountId: tx.accountId,
+      toAccountId: null,
+      toAmountMinor: null,
+      toCurrency: null,
+      categoryId: tx.categoryId,
+      memberId: h.myMemberId,
+      note: tx.note,
+      source: 'app',
+      createdBy: h.myMemberId,
+    }).id;
+  };
   const circles = createCirclesMock({
     id,
     clock,
@@ -285,24 +307,23 @@ export function createMockFetch(options: MockOptions = {}) {
     categories: (hid) => ledgerOf(hid).categories,
     counterparties: (hid) => ledgerOf(hid).counterparties,
     addCounterparty: (hid, c) => addCounterparty(hid, c),
-    record: (hid, tx) => {
-      const h = state.households.find((x) => x.id === hid)!;
-      return insertTx(hid, {
-        type: tx.type,
-        occurredAt: `${tx.occurredOn}T07:00:00.000Z`,
-        amountMinor: tx.amountMinor,
-        currency: tx.currency,
-        accountId: tx.accountId,
-        toAccountId: null,
-        toAmountMinor: null,
-        toCurrency: null,
-        categoryId: tx.categoryId,
-        memberId: h.myMemberId,
-        note: tx.note,
-        source: 'app',
-        createdBy: h.myMemberId,
-      }).id;
+    record: recordTx,
+  });
+  const sharedUtil = createSharedUtilitiesMock({
+    id,
+    clock,
+    households: () => state.households,
+    userName: () => state.user.firstName,
+    circle: circles.access.circle,
+    circlesOf: circles.access.circlesOf,
+    canAct: circles.access.canAct,
+    service: (hid, serviceId) => {
+      const h = state.households.find((x) => x.id === hid);
+      return h ? util.serviceInfo(h, serviceId) : null;
     },
+    accounts: (hid) => ledgerOf(hid).accounts,
+    categories: (hid) => ledgerOf(hid).categories,
+    record: recordTx,
   });
 
   function addDefaultCategories(hid: number) {
@@ -698,6 +719,10 @@ export function createMockFetch(options: MockOptions = {}) {
         if (!(second instanceof Response)) parentsId = second.id;
       }
       circles.seed({ household: detail, parentsId, daysAgo, two: circleMode === 'two' });
+      // Xonadonlararo kommunal: the parents' gas and power, and our internet that the brother paid.
+      const circleId = circles.access.circlesOf(hid)[0]?.id;
+      const internet = util.billedServices(hid).find((s) => s.kind === 'internet')?.id ?? null;
+      if (circleId !== undefined) sharedUtil.seed({ circleId, ours: hid, parentsId, brother: 9001, ourService: internet, daysAgo });
     }
     circles.seedGifts(detail, daysAgo);
   }
@@ -1077,6 +1102,8 @@ export function createMockFetch(options: MockOptions = {}) {
       return json(200, { ...p, currency: 'UZS', duplicate: !!dup, existingTransactionId: dup && visible(dup) ? dup.id : null });
     }
 
+    const sharedRoutes = sharedUtil.householdRoutes(h, rest, method);
+    if (sharedRoutes) return sharedRoutes;
     const giftRoutes = circles.giftRoutes(h, rest, method, body, url);
     if (giftRoutes) return giftRoutes;
     const utilities = util.routes(h, rest, method, body, url);
@@ -1707,6 +1734,8 @@ export function createMockFetch(options: MockOptions = {}) {
       const created = createHousehold(body);
       return created instanceof Response ? created : json(201, created);
     }
+    const sharedCircleRoutes = sharedUtil.circleRoutes(path, method, body);
+    if (sharedCircleRoutes) return sharedCircleRoutes;
     const circleRoutes = circles.circleRoutes(path, method, body, url);
     if (circleRoutes) return circleRoutes;
     const match = /^\/api\/v1\/households\/(\d+)(\/.*)?$/.exec(path);

@@ -21,6 +21,8 @@ import { circleErrorKey } from './errors';
 import { useCt, type CT } from './i18n';
 import { TITLE_MAX, activeHouseholds, canUseCircles, householdActions, isId, potSummaryText } from './model';
 import { ArchivedBanner, NotFoundScreen, PrivacyNote } from './parts';
+// Xonadonlararo kommunal: part of this (lazy) screen's chunk, so the initial bundle does not grow.
+import { SharedUtilitiesSection } from '../sharedUtilities/SharedUtilitiesSection';
 
 const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
 
@@ -116,6 +118,8 @@ function CircleView({ circle }: { circle: Circle }) {
           </Section>
         )
       ) : null}
+
+      <SharedUtilitiesSection circle={circle} here={{ householdId: current.household.id, today: dayKey(new Date(), current.timezone) }} />
 
       <Section title={t('circle.households')} footer={t('circle.households.footer')}>
         <ul aria-label={t('circle.households')}>

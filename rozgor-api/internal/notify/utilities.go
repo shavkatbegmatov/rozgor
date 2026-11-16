@@ -20,7 +20,8 @@ const (
 	// service's monthly billing day (UtilityBillPayload): the day before
 	// (StageBefore) and on the day (StageDay), only while no payment linked to
 	// the service is for the billing date's month (transactions.utility_period,
-	// whatever day it was paid).
+	// whatever day it was paid) and no confirmed payment of that month by
+	// another household of a family circle exists (utilityBillOpen).
 	KindUtilityBill = "utility_bill"
 	// KindUtilityReading reminds the owners and adults to record a meter
 	// reading on the service's reading day (UtilityReadingPayload, StageDay),
@@ -195,7 +196,7 @@ func enqueueUtilityReminders(ctx context.Context, tx *store.Tx, now time.Time, l
 			)
 			switch o.Kind {
 			case KindUtilityBill:
-				if open, err = tx.UtilityBillOpen(ctx, db.UtilityBillOpenParams{ServiceID: s.ID, BillOn: o.Date}); err != nil {
+				if open, err = utilityBillOpen(ctx, tx, s.ID, o.Date); err != nil {
 					return inserted, err
 				}
 				payload = UtilityBillPayload{
@@ -282,7 +283,7 @@ func utilityCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotification
 		if !ok {
 			return false, true, nil
 		}
-		current, err = tx.UtilityBillOpen(ctx, db.UtilityBillOpenParams{ServiceID: p.ServiceID, BillOn: d})
+		current, err = utilityBillOpen(ctx, tx, p.ServiceID, d)
 	case KindUtilityReading:
 		d, ok := date(p.ReadingOn)
 		if !ok {

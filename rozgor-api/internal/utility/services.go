@@ -386,9 +386,11 @@ type statusInput struct {
 	Readings           []readingRow // newest first, at most three
 	Balance            *readingRow  // the latest reading with a provider balance
 	PaidThisMonthMinor int64
-	PaidSinceMinor     int64 // linked payments since the day after Balance
-	LastPaidAt         *time.Time
-	Today              time.Time // civil date in the household's time zone
+	PaidSinceMinor     int64 // linked payments since the day after Balance (confirmed circle payments too)
+	// SharedPaidThisMonthMinor: confirmed circle payments for this month's bill.
+	SharedPaidThisMonthMinor int64
+	LastPaidAt               *time.Time
+	Today                    time.Time // civil date in the household's time zone
 }
 
 // computeStatus computes a service's UtilityStatus:
@@ -402,6 +404,8 @@ type statusInput struct {
 //   - paidThisMonthMinor, lastPaidAt: the linked expenses (in the service's
 //     currency for the total) for this month's bill — utility_period = the
 //     current month in the household's time zone, whatever day they were paid;
+//   - sharedPaidThisMonthMinor: the same bill paid by another household of a
+//     family circle and confirmed here (circle_utility_payments, 0012);
 //   - prepaid (prepaid services with a recorded balance): the balance + the
 //     payments since − the last period's cost per day × the days since the
 //     balance reading; daysLeft = how many whole days that lasts;
@@ -409,7 +413,7 @@ type statusInput struct {
 //     period before (needs three readings, both periods at least
 //     meter.AnomalyMinDays long), when at least 40 % higher.
 func computeStatus(in statusInput) UtilityStatus {
-	st := UtilityStatus{PaidThisMonthMinor: in.PaidThisMonthMinor, LastPaidAt: in.LastPaidAt}
+	st := UtilityStatus{PaidThisMonthMinor: in.PaidThisMonthMinor, SharedPaidThisMonthMinor: in.SharedPaidThisMonthMinor, LastPaidAt: in.LastPaidAt}
 	rs := in.Readings
 	if len(rs) > 0 {
 		r := readingFrom(rs[0])
@@ -480,16 +484,75 @@ func (s *Service) statuses(ctx context.Context, tx *store.Tx, m access.Membershi
 	for _, p := range payments {
 		paid[p.ServiceID] = p
 	}
+	var since *time.Time // the earliest balance reading: older circle payments matter to no estimate
+	for _, b := range balance {
+		if since == nil || b.ReadingOn.Before(*since) {
+			on := b.ReadingOn
+			since = &on
+		}
+	}
+	shared, err := sharedPayments(ctx, tx, m.HouseholdID, ids, ledger.PeriodOf(today), since)
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range svcs {
 		in := statusInput{
 			Tariff: meter.ParseTariff(r.Tariff), Prepaid: r.Prepaid, Readings: byService[r.ID], Today: today,
 			PaidThisMonthMinor: paid[r.ID].PaidThisMonthMinor, PaidSinceMinor: paid[r.ID].PaidSinceMinor,
 			LastPaidAt: timeOf(paid[r.ID].LastPaidAt),
 		}
-		if b, ok := balance[r.ID]; ok {
+		b, hasBalance := balance[r.ID]
+		if hasBalance {
 			in.Balance = &b
+		}
+		for _, p := range shared[r.ID] {
+			if p.currency != r.Currency {
+				continue
+			}
+			if p.period.Equal(ledger.PeriodOf(today)) {
+				in.SharedPaidThisMonthMinor += p.amountMinor
+			}
+			// Money that reached the provider after the balance was read.
+			if hasBalance && p.paidOn.After(b.ReadingOn) {
+				in.PaidSinceMinor += p.amountMinor
+			}
 		}
 		out[r.ID] = computeStatus(in)
 	}
 	return out, nil
+}
+
+// sharedPayment is a confirmed payment of a service's bill by another
+// household of a family circle (circle_utility_payments, 0012).
+type sharedPayment struct {
+	period, paidOn time.Time
+	amountMinor    int64
+	currency       string
+}
+
+// sharedPaymentsSQL: the confirmed circle payments of the household's services
+// for the bill of $3 or paid after $4 (NULL: none). Row-level security lets
+// every ledger reader of the household read the payments of its own services.
+const sharedPaymentsSQL = `
+SELECT service_id, period, paid_on, amount_minor, currency
+FROM circle_utility_payments
+WHERE service_household_id = $1 AND service_id = ANY($2::bigint[]) AND confirm_status = 'confirmed'
+  AND (period = $3::date OR ($4::date IS NOT NULL AND paid_on > $4::date))`
+
+func sharedPayments(ctx context.Context, tx *store.Tx, householdID int64, ids []int64, period time.Time, since *time.Time) (map[int64][]sharedPayment, error) {
+	rows, err := tx.Raw.Query(ctx, sharedPaymentsSQL, householdID, ids, period, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]sharedPayment{}
+	for rows.Next() {
+		var id int64
+		var p sharedPayment
+		if err := rows.Scan(&id, &p.period, &p.paidOn, &p.amountMinor, &p.currency); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], p)
+	}
+	return out, rows.Err()
 }

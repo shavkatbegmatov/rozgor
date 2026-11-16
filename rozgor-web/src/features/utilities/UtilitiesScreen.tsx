@@ -235,7 +235,7 @@ function ServiceRow({ service: s, state, today }: { service: UtilityService; sta
   const { t } = useUt();
   const { status } = s;
   const lines: string[] = [];
-  if (state.pay === 'paid') lines.push(t('util.paidThisMonth', { amount: formatMoney(status.paidThisMonthMinor, s.currency) }));
+  if (state.pay === 'paid') lines.push(t('util.paidThisMonth', { amount: formatMoney(status.paidThisMonthMinor + status.sharedPaidThisMonthMinor, s.currency) }));
   else if (state.dueOn) lines.push(t('util.unpaidDue', { date: formatDay(t, state.dueOn, today) }));
   else lines.push(t('util.notPaidThisMonth'));
   if (status.lastReading) {

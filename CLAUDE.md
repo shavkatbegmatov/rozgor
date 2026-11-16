@@ -165,6 +165,27 @@ npm run typecheck && npm run lint && npm test && npm run build
   faylni haqiqiy `openssl` bilan ochadi. Bu test yiqilsa — zaxira ishonchsiz: sababi topiladi,
   test chetlab oʻtilmaydi.
 
+## Xonadonlararo kommunal
+
+- Model `rozgor-api/migrations/0012_shared_utilities.sql` boshida, kod — `internal/circle/utilities.go`.
+  Xonadon (owner/adult) oʻz xizmatlaridan birini oʻzi aʼzo boʻlgan doiraga ulashadi; doiradagi
+  boshqa xonadon shu oyni (yoki oʻtgan oyni) toʻlaydi, xizmat egasi tasdiqlaydi yoki rad etadi.
+- Doiraga faqat shular koʻrinadi (`SharedUtility`): xizmat turi va nomi, obyekt nomi, hisob
+  raqamining oxirgi 4 belgisi, toʻlov kuni, joriy oy, kutilgan summa va oy toʻlanganmi. Ularni
+  ilova tor tizim qadamida (`sharedDetails`) RLS ostida koʻrsatilgan ulashishlar boʻyicha oʻqiydi;
+  koʻrsatkich va tarif qadamdan chiqmaydi (faqat hisoblangan summa). Yangi maydon qoʻshish — shu
+  roʻyxatni kengaytirish, maxfiylik testlari bilan.
+- Toʻlov toʻlovchi ledgerida oddiy `expense` (`internal/ledger` orqali; standart toifa
+  "Ota-onaga yordam" — `parents_help`, birinchi toʻlovda `app_parents_help_category` bilan ochiladi)
+  va doirada `circle_utility_payments` yozuvi. Xizmat egasining ledgeriga hech narsa yozilmaydi.
+  Toʻlovchi xarajatni oʻchirsa, yozuv kaskad bilan ketadi; summa tuzatilsa — yozuv oʻzgarmaydi.
+- Tasdiqlangan toʻlov xizmat egasida oy hisobini yopadi: `UtilityStatus.sharedPaidThisMonthMinor`
+  va bill eslatmasi (`notify.utilityBillOpen`). Kutayotgan yoki rad etilgani — yopmaydi.
+- Xabarlar (`circle_utility_payment`, `..._rejected`) faqat tizim qadamida navbatga qoʻyiladi
+  (`utility_notices.go`), payload faqat doirada koʻrinadigan narsalardan; botda tasdiqlash tugmalari.
+- Ulashish toʻxtatilsa yoki xonadon doiradan chiqsa, xizmat darhol yashiriladi (`404`); qayta
+  qoʻshilgan xonadonning eski ulashishlari qaytmaydi (`shared_at >= joined_at`).
+
 ## Resurs byudjeti
 
 | Narsa | Chegara |

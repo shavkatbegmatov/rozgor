@@ -109,6 +109,11 @@ export type PotEntry = Schemas['PotEntry'];
 export type PotEntryCreate = Schemas['PotEntryCreate'];
 export type PotEntryPatch = NonNullable<operations['updatePotEntry']['requestBody']>['content']['application/json'];
 export type PotListState = NonNullable<NonNullable<operations['listPots']['parameters']['query']>['state']>;
+// Xonadonlararo kommunal: a household's utility service shared with a circle, paid by another.
+export type SharedUtility = Schemas['SharedUtility'];
+export type SharedUtilityPayment = Schemas['SharedUtilityPayment'];
+export type SharedUtilityPaymentCreate = Schemas['SharedUtilityPaymentCreate'];
+export type ServiceCircleShare = Schemas['ServiceCircleShare'];
 export type Gift = Schemas['Gift'];
 export type GiftInput = Schemas['GiftInput'];
 export type GiftDirection = Gift['direction'];

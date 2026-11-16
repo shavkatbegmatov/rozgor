@@ -48,7 +48,7 @@ func fill(t *testing.T, st *store.Store, name string) {
 	t.Helper()
 	ctx := context.Background()
 	var users []int64
-	var hh, member, acc, cat int64
+	var hh, member, acc, cat, txid int64
 	err := st.WithSystem(ctx, func(tx *store.Tx) error {
 		ex := func(sql string, args ...any) int64 {
 			t.Helper()
@@ -85,7 +85,7 @@ func fill(t *testing.T, st *store.Store, name string) {
 		ex(`INSERT INTO memberships (household_id, user_id, role, display_name) VALUES ($1, NULL, 'child', 'Kichik')`, hh)
 		acc = ex(`INSERT INTO accounts (household_id, name, type, currency, card_last4) VALUES ($1, 'Karta', 'card', 'UZS', '1234') RETURNING id`, hh)
 		cat = ex(`INSERT INTO categories (household_id, kind, name, icon) VALUES ($1, 'expense', $2, 'basket') RETURNING id`, hh, "Oziq-ovqat\nva boshqa")
-		txid := ex(`INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id, category_id, member_id, note, created_by)
+		txid = ex(`INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id, category_id, member_id, note, created_by)
 			VALUES ($1, 'expense', '2026-11-15T10:00:00.5+05', 1500000, 'UZS', $2, $3, $4, $5, $4) RETURNING id`, hh, acc, cat, member, awkward[3])
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, account_id, amount_minor, currency) VALUES ($1, $2, 'account', $3, -1500000, 'UZS')`, hh, txid, acc)
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, category_id, amount_minor, currency) VALUES ($1, $2, 'category', $3, 1500000, 'UZS')`, hh, txid, cat)
@@ -158,6 +158,18 @@ func fill(t *testing.T, st *store.Store, name string) {
 	ex(`INSERT INTO circle_pot_members (pot_id, circle_id, household_id, weight) VALUES ($1, $2, $3, 2)`, pot, circle, hh)
 	ex(`INSERT INTO circle_pot_entries (pot_id, circle_id, kind, from_household_id, amount_minor, currency, occurred_on, note, confirm_status, created_by)
 		VALUES ($1, $2, 'expense', $3, 300000, 'UZS', '2026-11-10', $4, 'none', $5)`, pot, circle, hh, awkward[2], users[0])
+	// 0012: the parents' household shares its gas with the circle; hh paid November's bill (txid).
+	parents := ex(`INSERT INTO households (name, created_by) VALUES ('Ota-onam', $1) RETURNING id`, users[1])
+	ex(`INSERT INTO circle_households (circle_id, household_id, label) VALUES ($1, $2, 'Ota-onam')`, circle, parents)
+	pprop := ex(`INSERT INTO properties (household_id, name, kind) VALUES ($1, 'Hovli', 'house') RETURNING id`, parents)
+	psvc := ex(`INSERT INTO utility_services (household_id, property_id, kind, name, account_number, unit, has_meter, currency, billing_day)
+		VALUES ($1, $2, 'gas', 'Gaz', '7700 1234', 'm3', true, 'UZS', 5) RETURNING id`, parents, pprop)
+	share := ex(`INSERT INTO circle_shared_services (circle_id, household_id, service_id, shared_by) VALUES ($1, $2, $3, $4) RETURNING id`,
+		circle, parents, psvc, users[1])
+	ex(`INSERT INTO circle_utility_payments (share_id, circle_id, service_household_id, service_id, payer_household_id, period, paid_on,
+		amount_minor, currency, note, transaction_id, confirm_status, confirm_decided_at, client_id, created_by)
+		VALUES ($1, $2, $3, $4, $5, '2026-11-01', '2026-11-15', 1500000, 'UZS', $6, $7, 'confirmed', '2026-11-16T08:00:00Z',
+		'0b6f7c1e-2d3a-4b5c-8d9e-1f2a3b4c5d6e', $8)`, share, circle, parents, psvc, hh, awkward[4], txid, users[0])
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +347,7 @@ func TestDumpRestoreRoundTrip(t *testing.T) {
 
 	// The script's shape.
 	for _, s := range []string{"-- Roʻzgʻor data backup, format 1\n", "-- taken at: 2026-11-16T22:00:00Z\n",
-		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql\n", "\\set ON_ERROR_STOP on\n",
+		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql", "\\set ON_ERROR_STOP on\n",
 		"SET LOCAL session_replication_role = replica;\n", "TRUNCATE TABLE public.\"accounts\", ", "\nCOMMIT;\n"} {
 		if !strings.Contains(script, s) {
 			t.Fatalf("script lacks %q", s)

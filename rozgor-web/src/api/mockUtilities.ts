@@ -35,6 +35,8 @@ export interface UtilityMockDeps {
   txs: (hid: number) => S['Transaction'][];
   categories: (hid: number) => S['Category'][];
   accounts: (hid: number) => S['Account'][];
+  /** Confirmed payments of the service's bill for `period` by other households of a circle. */
+  sharedPaid?: (hid: number, serviceId: number, period: string) => number;
 }
 
 interface UtilState {
@@ -139,6 +141,7 @@ export function createUtilitiesMock(deps: UtilityMockDeps) {
       dailyAverage: p1 ? milliToNumber(divRoundHalfUp(p1.consumption, BigInt(p1.days))) : null,
       expectedCostMinor: cost ? Number(cost.totalMinor) : null,
       paidThisMonthMinor: paidThisMonth,
+      sharedPaidThisMonthMinor: deps.sharedPaid?.(h.id, row.id, thisMonth) ?? 0,
       lastPaidAt,
       prepaidBalanceMinor,
       prepaidDaysLeft,
@@ -717,5 +720,15 @@ export function createUtilitiesMock(deps: UtilityMockDeps) {
     rule({ title: 'Sport zal', kind: 'expense', amountMinor: 30_000_000, accountId: ctx.cash.id, categoryId: ctx.category('fun'), frequency: 'weekly', weekday: 6, nextDueOn: day(4), paused: true });
   }
 
-  return { routes, beforeCreate, afterCreate, patchLink, matchesFilters, seed };
+  /** For the shared utilities mock: one service with its status, its property's name, whether it counts as archived. */
+  function serviceInfo(h: S['HouseholdDetail'], serviceId: number) {
+    const st = stateOf(h.id);
+    const row = st.services.find((s) => s.id === serviceId);
+    if (!row) return null;
+    return { service: withStatus(h, row), propertyName: st.properties.find((p) => p.id === row.propertyId)?.name ?? '', archived: serviceArchived(st, row) };
+  }
+  /** The household's active services with a billing day (the seed shares one). */
+  const billedServices = (hid: number) => stateOf(hid).services.filter((s) => !serviceArchived(stateOf(hid), s) && s.billingDay !== null).map((s) => ({ id: s.id, kind: s.kind }));
+
+  return { routes, beforeCreate, afterCreate, patchLink, matchesFilters, seed, serviceInfo, billedServices };
 }

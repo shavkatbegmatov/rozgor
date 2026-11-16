@@ -229,17 +229,24 @@ npm run typecheck && npm run lint && npm test && npm run build
 
 - Model `rozgor-api/migrations/0009_gap.sql` boshida. Gap — `circle_pots` qatori (`kind = 'gap'`,
   gap raqami = ish raqami); sozlamalari `circle_gaps`da, navbat `circle_gap_rounds`da; toʻlov —
-  oddiy `transfer` yozuvi `gap_round` bilan. Alohida "gap ledgeri" yoʻq: tasdiqlash, rad etish,
-  `record` va xabarlar — umumiy ishdagidek (`internal/circle/gap.go`). Doira maxfiylik qoidasi oʻzgarmaydi.
+  oddiy `transfer` yozuvi `gap_round` bilan. Alohida "gap ledgeri" yoʻq: tasdiqlash, rad etish va
+  xabarlar — umumiy ishdagidek (`internal/circle/gap.go`). Doira maxfiylik qoidasi oʻzgarmaydi.
+- Gap toʻlovi xonadon ledgeriga yozilmaydi (`record` yoʻq, tasdiqlashda ham): badal xarajat emas,
+  navbatda olingan pul daromad emas (qarz qoidasidagidek). Toʻgʻri ledger aksi — keyingi ish.
 - Navbat oluvchisi oʻziga badal bermaydi: navbatda n − 1 toʻlovchi. Badal, valyuta, davr va
   boshlanish sanasi keyin oʻzgarmaydi; ishtirokchilar toʻplami ham (faqat tartib).
 - Navbat oʻzgarishi faqat kelgusiga: muddati kelgan (bugun yoki oʻtgan, `Asia/Tashkent`) yoki toʻlovi
   bor navbatning oluvchisi oʻzgarmaydi. Toʻlov navbat oluvchisiga va faqat badal summasida —
   buni baza ham tekshiradi (tashqi kalit, trigger); bir xonadonning bir navbatda bittadan ortiq rad
-  etilmagan toʻlovi yoʻq.
+  etilmagan toʻlovi yoʻq. Toʻlovchi koʻrgan oluvchini yuboradi (`toHouseholdId`, botda tugma
+  ichida): navbat oʻzgargan boʻlsa — `409 recipient_changed`; eslatmaning dedupe kaliti va
+  yetkazishdagi tekshiruvi ham oluvchini oʻz ichiga oladi.
+- Gap qarorlari (tasdiqlash) ish qulfi ostida — "navbat yigʻildi" bir vaqtdagi tasdiqlarda yoʻqolmaydi.
+  Tugamagan gap faqat toʻlovsiz boʻlsa yopiladi (bekor qilish), aks holda `409 unfinished`.
+  Haftalik gapda eslatma 6 kundan oldin emas.
 - Gap umumiy ish ekranlari va roʻyxatlariga kirmaydi: `listPots` va bosh sahifa holatlari uni
   chiqarib tashlaydi; umumiy yozuv qoʻshish va ishni tahrirlash gapda — `409 gap`. Ochiq gap
-  navbatidagi xonadon doiradan chiqa olmaydi (`409 gap`).
+  navbatidagi xonadon doiradan chiqa olmaydi (`409 gap`, birinchi sabab).
 - Eslatma (`circle_gap_due`) — rejalashtirgich, toʻlamagan xonadonning owner/adult aʼzolariga;
   "navbat yigʻildi" (`circle_gap_paid`) — tasdiqlash tranzaksiyasining tor tizim qadami, oluvchi
   xonadonga. Hech biri pul yozmaydi.

@@ -1496,7 +1496,7 @@ export interface paths {
          *     (`open_position`), yozuvi boʻlsa (`has_entries` — ulush butun xarajatga qarab hisoblanadi,
          *     shuning uchun avval ish yopiladi) yoki u jamgʻarmani saqlovchi boʻlsa (`custodian`).
          *     Ochiq gap navbatidagi xonadon ham chiqa olmaydi (`gap`) — avval gap yopiladi; bu sabab
-         *     qolganlaridan keyin tekshiriladi.
+         *     birinchi tekshiriladi.
          *     Yozuvi yoʻq ochiq ishlardan xonadon oʻzi chiqariladi. Oxirgi admin chiqa olmaydi
          *     (`409 last_owner`).
          */
@@ -1703,7 +1703,9 @@ export interface paths {
          *     rad etishda `record` berilmaydi (`422`). `updatedAt` — soʻrovchi ekranda koʻrgan holat:
          *     yozuv oʻshandan beri oʻzgargan boʻlsa (masalan summasi) — `409 conflict`, mijoz yozuvni
          *     qayta oʻqib koʻrsatadi. Mijozlar har doim berishi kerak. Gap toʻlovi tasdiqlanib navbat
-         *     toʻliq yigʻilsa, oluvchi xonadonning owner va adult aʼzolariga bot xabari boradi.
+         *     toʻliq yigʻilsa, oluvchi xonadonning owner va adult aʼzolariga bot xabari boradi. Gap
+         *     toʻlovini tasdiqlashda `record` berilmaydi (`422`, `record: not_allowed`) — navbatda
+         *     olingan pul daromad emas.
          */
         post: operations["confirmPotEntry"];
         delete?: never;
@@ -1734,7 +1736,8 @@ export interface paths {
          *     bir navbatdagi badali; gapning jami toʻlovlari (`contributionMinor × n × (n − 1)`)
          *     9·10^13 dan oshmaydi (`422`, `out_of_range`). Badal, valyuta, davr va boshlanish sanasi
          *     keyin oʻzgarmaydi. Gap doiradagi ochiq ishlar chegarasiga kiradi (`409 limit_reached`,
-         *     `pots`).
+         *     `pots`). `remindDaysBefore` — 0–14, haftalik gapda 0–6 (eslatma oldingi navbat muddatidan
+         *     oldin kelmasin; aks holda `422`, `out_of_range`).
          */
         post: operations["createGap"];
         delete?: never;
@@ -1768,8 +1771,11 @@ export interface paths {
          *     `locked` navbatning (muddati bugun yoki oʻtgan, yoki unga toʻlov yozilgan) oluvchisi
          *     oʻzgarsa — `422` `queue: locked`. Yopilgan gap faqat oʻqiladi (`422 archived`, `gapId`);
          *     yagona ruxsat etilgan oʻzgarish — `closed: false` (ishtirokchilardan biri doiradan
-         *     chiqqan boʻlsa — `409 conflict`, `member_left`). Gapni tugashidan oldin ham yopish mumkin;
-         *     yopilgan gap haqida eslatma bormaydi.
+         *     chiqqan boʻlsa — `409 conflict`, `member_left`). Yopish (`closed: true`) faqat hamma navbat
+         *     toʻliq yigʻilgan (`finished`) yoki hech bir navbatga rad etilmagan toʻlov yozilmagan boʻlsa
+         *     (bekor qilish) mumkin; aks holda — `409 conflict`, `details.reason: unfinished` (erta olgan
+         *     xonadonlarning majburiyati yoʻqolib ketmasin). Yopilgan gap haqida eslatma bormaydi.
+         *     `remindDaysBefore` haftalik gapda 6 dan oshmaydi (`422`, `out_of_range`).
          */
         patch: operations["updateGap"];
         trace?: never;
@@ -1792,10 +1798,13 @@ export interface paths {
          * @description `fromHouseholdId` (soʻrovchi owner yoki adult boʻlgan ishtirokchi xonadon) `round`-navbat
          *     oluvchisiga `contributionMinor` berganini yozadi: gap ishiga `transfer` yozuvi, qabul
          *     qiluvchi xonadonga botda tasdiqlash soʻrovi boradi. Oluvchining oʻzi toʻlamaydi (`422`
-         *     `fromHouseholdId: recipient`). Shu navbat uchun xonadonning rad etilmagan toʻlovi bor
-         *     boʻlsa, yangisi yozilmaydi — oʻsha toʻlov `200` bilan qaytadi (kim bosganidan qatʼi nazar).
-         *     Rad etilgan toʻlovdan keyin yangisini yozish mumkin. Kelgusi navbatni oldindan toʻlash
-         *     mumkin. `record` — `createPotEntry` dagidek. Yopilgan gap — `422 archived` (`gapId`).
+         *     `fromHouseholdId: recipient`). `toHouseholdId` — mijoz koʻrsatgan oluvchi: navbat
+         *     oʻshandan beri oʻzgargan boʻlsa hech narsa yozilmaydi (`409 conflict`,
+         *     `details.reason: recipient_changed`), mijoz gapni qayta oʻqib koʻrsatadi. Shu navbat uchun
+         *     xonadonning rad etilmagan toʻlovi bor boʻlsa, yangisi yozilmaydi — oʻsha toʻlov `200` bilan
+         *     qaytadi (kim bosganidan qatʼi nazar). Rad etilgan toʻlovdan keyin yangisini yozish mumkin.
+         *     Kelgusi navbatni oldindan toʻlash mumkin. Toʻlov xonadon ledgeriga yozilmaydi (`record`
+         *     yoʻq). Yopilgan gap — `422 archived` (`gapId`).
          */
         post: operations["createGapPayment"];
         delete?: never;
@@ -3283,6 +3292,11 @@ export interface components {
                 /** Format: int64 */
                 potId: number;
                 potTitle: string;
+                /**
+                 * @description gap — gap toʻlovi (tasdiqlashda `record` taklif qilinmaydi)
+                 * @enum {string}
+                 */
+                potKind: "event" | "fund" | "gap";
                 /** @description Pul bergan xonadonning doiradagi nomi */
                 fromLabel: string;
                 entry: components["schemas"]["PotEntry"];
@@ -3531,6 +3545,11 @@ export interface components {
             /** Format: int64 */
             fromHouseholdId: number;
             /**
+             * Format: int64
+             * @description Mijoz koʻrsatgan navbat oluvchisi; navbat oʻzgargan boʻlsa — `409 recipient_changed`
+             */
+            toHouseholdId: number;
+            /**
              * Format: date
              * @description Berilmasa bugun; kelajak sanasi — `422`
              */
@@ -3538,7 +3557,6 @@ export interface components {
             note?: string;
             /** Format: uuid */
             clientId?: string;
-            record?: components["schemas"]["PotRecord"];
         };
         SharedUtilityPayment: {
             /** Format: int64 */

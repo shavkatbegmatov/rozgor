@@ -17,6 +17,7 @@ type Awaiting struct {
 	CircleName string `json:"circleName"`
 	PotID      int64  `json:"potId"`
 	PotTitle   string `json:"potTitle"`
+	PotKind    string `json:"potKind"` // a gap's payment is confirmed without "record"
 	FromLabel  string `json:"fromLabel"`
 	Entry      Entry  `json:"entry"`
 }
@@ -36,7 +37,7 @@ type Overview struct {
 	Positions []Position `json:"positions"`
 }
 
-// Overview answers the Home screen in a fixed number of queries (seven,
+// Overview answers the Home screen in a fixed number of queries (eight,
 // whatever the number of circles and pots): the pending transfers the
 // caller can decide (newest first, at most MaxAwaiting) and the caller's
 // positions in open pots of circles that are not archived, per circle and
@@ -57,9 +58,18 @@ func (s *Service) Overview(ctx context.Context, userID int64) (Overview, error) 
 		if err != nil {
 			return err
 		}
+		potIDs := make([]int64, len(rows))
+		for i, r := range rows {
+			potIDs[i] = r.PotID
+		}
+		kinds, err := potKinds(ctx, tx, potIDs)
+		if err != nil {
+			return err
+		}
 		for _, r := range rows {
 			out.Awaiting = append(out.Awaiting, Awaiting{
-				CircleID: r.CircleID, CircleName: r.CircleName, PotID: r.PotID, PotTitle: r.PotTitle, FromLabel: r.FromLabel,
+				CircleID: r.CircleID, CircleName: r.CircleName, PotID: r.PotID, PotTitle: r.PotTitle, PotKind: kinds[r.PotID],
+				FromLabel: r.FromLabel,
 				Entry: Entry{
 					ID: r.ID, Kind: r.Kind, FromHouseholdID: r.FromHouseholdID, ToHouseholdID: r.ToHouseholdID,
 					AmountMinor: r.AmountMinor, Currency: r.Currency, OccurredOn: Date{r.OccurredOn}, Note: r.Note,
@@ -93,7 +103,7 @@ func (s *Service) Overview(ctx context.Context, userID int64) (Overview, error) 
 		if len(pots) == 0 {
 			return nil
 		}
-		potIDs := make([]int64, len(pots))
+		potIDs = make([]int64, len(pots))
 		circleSet := map[int64]bool{}
 		var circleIDs []int64
 		for i, p := range pots {

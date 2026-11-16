@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildGapCreate, canMove, defaultStart, moveInQueue, type GapFormState } from './gapModel';
+import { buildGapCreate, canClose, canMove, defaultStart, moveInQueue, remindOptions, type GapFormState } from './gapModel';
 
 const base: GapFormState = {
   title: 'Gap',
@@ -61,5 +61,25 @@ describe('queue moves', () => {
     expect(canMove(free, 1, 1)).toBe(true);
     expect(canMove(free, 4, 1)).toBe(false);
     expect(canMove(free, 0, 1)).toBe(false);
+  });
+});
+
+describe('gap rules', () => {
+  type Status = 'none' | 'pending' | 'confirmed' | 'rejected';
+  const gap = (finished: boolean, ...statuses: Status[]) =>
+    ({ finished, rounds: [{ payments: statuses.map((status) => ({ status })) }] }) as unknown as Parameters<typeof canClose>[0];
+
+  it('closes when finished or nothing was paid (a cancellation), never half way', () => {
+    expect(canClose(gap(true, 'confirmed', 'confirmed'))).toBe(true);
+    expect(canClose(gap(false, 'none', 'none'))).toBe(true);
+    expect(canClose(gap(false, 'rejected', 'none'))).toBe(true);
+    expect(canClose(gap(false, 'pending', 'none'))).toBe(false);
+    expect(canClose(gap(false, 'confirmed', 'none'))).toBe(false);
+  });
+
+  it('a weekly gap reminds at most 6 days ahead', () => {
+    expect(remindOptions('weekly').every((d) => d <= 6)).toBe(true);
+    expect(remindOptions('monthly')).toContain(14);
+    expect(buildGapCreate({ ...base, period: 'weekly', remindDaysBefore: 14 }).body?.remindDaysBefore).toBe(6);
   });
 });

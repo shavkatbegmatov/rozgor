@@ -12,8 +12,13 @@ import { NOTE_MAX, TITLE_MAX } from './model';
 export const QUEUE_MIN = 2;
 export const QUEUE_MAX = 30;
 export const REMIND_MAX = 14;
-/** The reminder choices of the form (contract: 0–14 days before the due date). */
+/** A weekly gap's reminder comes after the previous round's due date (contract: 0–6). */
+export const REMIND_MAX_WEEKLY = 6;
+/** The reminder choices of the form (contract: 0–14 days before the due date, weekly 0–6). */
 export const REMIND_OPTIONS = [0, 1, 2, 3, 5, 7, 14] as const;
+/** The choices a period allows. */
+export const remindOptions = (period: GapPeriod): number[] =>
+  REMIND_OPTIONS.filter((d) => d <= (period === 'weekly' ? REMIND_MAX_WEEKLY : REMIND_MAX));
 /** Monthly gaps fall on the same day every month: at most the 28th (every month has it). */
 export const MONTHLY_DAY_MAX = 28;
 
@@ -58,7 +63,7 @@ export function buildGapCreate(state: GapFormState): { body: GapCreate | null; e
     contributionMinor: minorToNumber(amount),
     period: state.period,
     startsOn: state.startsOn,
-    remindDaysBefore: Math.max(0, Math.min(REMIND_MAX, state.remindDaysBefore)),
+    remindDaysBefore: Math.max(0, Math.min(state.period === 'weekly' ? REMIND_MAX_WEEKLY : REMIND_MAX, state.remindDaysBefore)),
     queue: [...state.queue],
   };
   if (state.note.trim()) body.note = state.note.trim();
@@ -109,6 +114,14 @@ export function queuePatch(gap: Pick<GapDetail, 'rounds'>, next: readonly number
 /** Edit the queue, close and reopen: the household that opened the gap, or the circle admin. */
 export const canManageGap = (circle: Pick<Circle, 'iAmAdmin' | 'households'>, gap: Pick<GapDetail, 'createdByHouseholdId'>) =>
   circle.iAmAdmin || circle.households.some((h) => h.isMine && h.active && h.householdId === gap.createdByHouseholdId);
+
+/**
+ * Closing is possible when every round is fully paid, or nothing (not rejected) was paid yet — a
+ * cancellation. In between the server refuses (409 `unfinished`): what the early recipients still
+ * owe must not disappear.
+ */
+export const canClose = (gap: Pick<GapDetail, 'finished' | 'rounds'>) =>
+  gap.finished || gap.rounds.every((r) => r.payments.every((p) => p.status === 'none' || p.status === 'rejected'));
 
 /** The round shown first: the server's current round, else the last overdue one, else the last. */
 export function focusRound(gap: Pick<GapDetail, 'rounds' | 'currentRound'>): GapRound | null {

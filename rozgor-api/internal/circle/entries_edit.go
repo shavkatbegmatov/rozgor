@@ -189,7 +189,7 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, circleID, potID, id i
 		if err != nil {
 			return err
 		}
-		if err := checkBounds(ctx, tx, potID); err != nil {
+		if err := boundsOf(ctx, tx, pot); err != nil {
 			return err
 		}
 		switch {

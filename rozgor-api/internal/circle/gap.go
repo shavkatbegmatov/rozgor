@@ -54,7 +54,10 @@ const (
 	MaxGapParticipants = 30
 	MaxGapDay          = 28 // a monthly gap's day: every month has it
 	MaxRemindDays      = 14
-	DefaultRemindDays  = 3
+	// MaxRemindDaysWeekly: a weekly gap's reminder comes after the previous
+	// round's due date.
+	MaxRemindDaysWeekly = 6
+	DefaultRemindDays   = 3
 	// GapZone is the time zone of the gap's calendar.
 	GapZone = defaultZone
 )
@@ -71,6 +74,13 @@ const (
 	// ConflictAlreadyPaid: a rejected payment cannot be asked again while the
 	// household has another (not rejected) payment for the same round.
 	ConflictAlreadyPaid = "already_paid"
+	// ConflictRecipientChanged: the round's recipient is no longer the one
+	// the payer was shown (the queue moved): nothing is recorded.
+	ConflictRecipientChanged = "recipient_changed"
+	// ConflictUnfinished: a gap with payments is closed only once every round
+	// is fully paid (closing it earlier would drop what the early
+	// recipients still owe); a gap without payments may be cancelled.
+	ConflictUnfinished = "unfinished"
 )
 
 // Gap is the contract's Gap.
@@ -162,15 +172,19 @@ func (p GapPatch) Empty() bool {
 	return p.Title == nil && p.Note == nil && p.RemindDaysBefore == nil && p.Queue == nil && p.Closed == nil
 }
 
-// GapPay records a payer household's payment of a round.
+// GapPay records a payer household's payment of a round. There is no
+// "record in my ledger": a gap contribution is not an expense, nor is the
+// pot received an income (CLAUDE.md, debts: lending is not spending).
 type GapPay struct {
 	Round           int
 	FromHouseholdID int64
-	OccurredOn      *time.Time
-	Note            string
-	ClientID        string
-	Record          *Record
-	Source          string // ledger.SourceApp (default) or ledger.SourceBot
+	// ToHouseholdID is the recipient the payer was shown; another recipient
+	// now (the queue moved) is ConflictRecipientChanged.
+	ToHouseholdID int64
+	OccurredOn    *time.Time
+	Note          string
+	ClientID      string
+	Source        string // ledger.SourceApp (default) or ledger.SourceBot
 }
 
 // DueOn is the due date of round k (1-based) of a gap starting on startsOn.
@@ -431,6 +445,27 @@ func (g *gapState) detail(today time.Time, sc *scope) GapDetail {
 	return out
 }
 
+// closable: every round is fully paid (finished), or no round has a payment
+// that is not rejected (a cancellation). In between, closing would drop what
+// the early recipients still owe the later ones.
+func (g *gapState) closable() bool {
+	finished := len(g.rounds) > 0
+	for _, r := range g.rounds {
+		if g.payers() < 1 || g.stats[r.no][0] < g.payers() {
+			finished = false
+		}
+	}
+	if finished {
+		return true
+	}
+	for _, p := range g.payments {
+		if p.status != StatusRejected {
+			return false
+		}
+	}
+	return true
+}
+
 // queue is the recipients in round order.
 func (g *gapState) queue() []int64 {
 	out := make([]int64, len(g.rounds))
@@ -594,8 +629,15 @@ func checkQueue(f access.Fields, sc *scope, queue []int64) error {
 	return nil
 }
 
-func validRemind(f access.Fields, v int) {
-	if v < 0 || v > MaxRemindDays {
+// validRemind: 0..MaxRemindDays, and for a weekly gap below the period
+// (MaxRemindDaysWeekly), so a round's reminder never comes before the
+// previous round is due.
+func validRemind(f access.Fields, v int, period string) {
+	limit := MaxRemindDays
+	if period == PeriodWeekly {
+		limit = MaxRemindDaysWeekly
+	}
+	if v < 0 || v > limit {
 		f.Set("remindDaysBefore", access.ReasonOutOfRange)
 	}
 }
@@ -653,7 +695,7 @@ func (s *Service) CreateGap(ctx context.Context, userID, circleID int64, in GapC
 		remind := DefaultRemindDays
 		if in.RemindDaysBefore != nil {
 			remind = *in.RemindDaysBefore
-			validRemind(f, remind)
+			validRemind(f, remind, period)
 		}
 		if err := checkQueue(f, sc, in.Queue); err != nil {
 			return err
@@ -783,7 +825,7 @@ func (s *Service) UpdateGap(ctx context.Context, userID, circleID, gapID int64, 
 			next.Closed = *p.Closed
 		}
 		if p.RemindDaysBefore != nil {
-			validRemind(f, *p.RemindDaysBefore)
+			validRemind(f, *p.RemindDaysBefore, g.period)
 		}
 		var moves []gapRound // rounds that get another recipient
 		if p.Queue != nil {
@@ -825,6 +867,9 @@ func (s *Service) UpdateGap(ctx context.Context, userID, circleID, gapID int64, 
 			if err := access.Reserve(ctx, tx, circleID, access.LimitOpenPots); err != nil {
 				return err
 			}
+		}
+		if pot.ClosedAt == nil && next.Closed && !g.closable() {
+			return access.Conflict(ConflictUnfinished)
 		}
 		if _, err := tx.UpdatePot(ctx, next); err != nil {
 			return err
@@ -881,7 +926,9 @@ func existingPayment(ctx context.Context, tx *store.Tx, potID int64, round int, 
 // the round's recipient, awaiting its confirmation like any pot transfer.
 // At most one payment per household and round that is not rejected: an
 // existing one is returned (created false) whoever of the household recorded
-// it. A closed gap is 422 archived gapId.
+// it. A closed gap is 422 archived gapId. in.ToHouseholdID is the recipient
+// the payer was shown: when the queue moved since, nothing is recorded
+// (ConflictRecipientChanged).
 func (s *Service) PayRound(ctx context.Context, userID, circleID, gapID int64, in GapPay) (out Entry, created bool, err error) {
 	err = s.withUser(ctx, userID, func(tx *store.Tx) error {
 		sc, err := loadScope(ctx, tx, circleID)
@@ -921,11 +968,19 @@ func (s *Service) PayRound(ctx context.Context, userID, circleID, gapID int64, i
 		case r.household == in.FromHouseholdID:
 			f.Set("fromHouseholdId", ReasonRecipient)
 		}
+		if in.ToHouseholdID <= 0 {
+			f.Set("toHouseholdId", httpx.ReasonRequired)
+		}
 		if err := f.Err(); err != nil {
 			return err
 		}
 		if pot.ClosedAt != nil {
 			return access.Archived("gapId")
+		}
+		// Read under the pot lock, which a queue change takes too: the
+		// recipient the payer saw is still the round's.
+		if r.household != in.ToHouseholdID {
+			return access.Conflict(ConflictRecipientChanged)
 		}
 		existing, err := existingPayment(ctx, tx, gapID, in.Round, in.FromHouseholdID)
 		if err != nil {
@@ -942,7 +997,7 @@ func (s *Service) PayRound(ctx context.Context, userID, circleID, gapID int64, i
 		to := r.household
 		out, created, err = s.createEntry(ctx, tx, userID, circleID, gapID, EntryCreate{
 			Kind: KindTransfer, FromHouseholdID: in.FromHouseholdID, ToHouseholdID: &to, AmountMinor: g.contribution,
-			OccurredOn: in.OccurredOn, Note: in.Note, ClientID: in.ClientID, Record: in.Record, Source: in.Source,
+			OccurredOn: in.OccurredOn, Note: in.Note, ClientID: in.ClientID, Source: in.Source,
 			gapRound: in.Round,
 		})
 		return err
@@ -967,6 +1022,32 @@ func insertGapEntry(ctx context.Context, tx *store.Tx, p db.InsertPotEntryParams
 	).Scan(&e.ID, &e.PotID, &e.CircleID, &e.Kind, &e.FromHouseholdID, &e.ToHouseholdID, &e.AmountMinor, &e.Currency,
 		&e.OccurredOn, &e.Note, &e.ConfirmStatus, &e.ConfirmDecidedAt, &e.ClientID, &e.CreatedBy, &e.CreatedAt, &e.UpdatedAt)
 	return e, err
+}
+
+// boundsOf checks the pot's sum bound after a write: checkBounds, or for a
+// gap checkGapBounds.
+func boundsOf(ctx context.Context, tx *store.Tx, pot db.CirclePot) error {
+	if pot.Kind == KindGap {
+		return checkGapBounds(ctx, tx, pot.ID)
+	}
+	return checkBounds(ctx, tx, pot.ID)
+}
+
+// checkGapBounds is checkBounds for a gap, over the payments that are not
+// rejected only: those are at most one per payer and round, each the
+// contribution, and CreateGap bounded contribution × n × (n − 1) by
+// MaxPotSum — so the bound always holds for them, and rejected payments
+// (which count in no sum) can never make the last ones fail.
+func checkGapBounds(ctx context.Context, tx *store.Tx, potID int64) error {
+	var ok bool
+	if err := tx.Raw.QueryRow(ctx, `SELECT COALESCE(SUM(amount_minor), 0) <= $1::bigint FROM circle_pot_entries
+		WHERE pot_id = $2 AND confirm_status <> 'rejected'`, MaxPotSum, potID).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return access.Invalid("amountMinor", access.ReasonOutOfRange)
+	}
+	return nil
 }
 
 // gapRoundOf is the round of a gap payment (0: not a gap payment).
@@ -1013,6 +1094,28 @@ func gapIDs(ctx context.Context, tx *store.Tx, potIDs []int64) (map[int64]bool, 
 			return nil, err
 		}
 		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// potKinds is the kind of each of the pots (seen under RLS).
+func potKinds(ctx context.Context, tx *store.Tx, potIDs []int64) (map[int64]string, error) {
+	out := map[int64]string{}
+	if len(potIDs) == 0 {
+		return out, nil
+	}
+	rows, err := tx.Raw.Query(ctx, `SELECT id, kind FROM circle_pots WHERE id = ANY($1)`, potIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var kind string
+		if err := rows.Scan(&id, &kind); err != nil {
+			return nil, err
+		}
+		out[id] = kind
 	}
 	return out, rows.Err()
 }

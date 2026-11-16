@@ -39,7 +39,7 @@ type Circles interface {
 //	"ka:<circle>:<pot>:<entry>:<version>"    confirm a transfer (circle_transfer_request)
 //	"kr:<circle>:<pot>:<entry>:<version>"    reject it
 //	"kf:<circle>:<pot>:<household>:<date>"   "Berdim": record the fund contribution due on date (YYYYMMDD)
-//	"kg:<circle>:<gap>:<round>:<household>"  "Toʻladim": record the gap round's payment (gap.go)
+//	"kg:<circle>:<gap>:<round>:<household>:<to>"  "Toʻladim": record the gap round's payment to <to> (gap.go)
 //
 // <token> is the invite's 32-character base64url token (kj is then at most
 // 3+32+1+13 = 49 bytes; ka/kr/kf at most 3+4·13+3 = 58). <version> is the
@@ -109,6 +109,9 @@ func parseCircleAction(data string) (a circleAction, known, valid bool) {
 	}
 	parts := strings.Split(rest, ":")
 	want := 4
+	if op == cbGapPaid {
+		want = 5
+	}
 	if op == cbCircleJoin {
 		if len(parts) != 2 || !plausibleInviteToken(parts[0]) {
 			return a, true, false

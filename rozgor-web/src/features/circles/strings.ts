@@ -258,7 +258,7 @@ export const uzCircle = {
   'gap.close': 'Gapni yopish',
   'gap.close.title': 'Gap yopilsinmi?',
   'gap.close.body': 'Yopilgan gapga toʻlov yozilmaydi va eslatmalar bormaydi. Kerak boʻlsa, qayta ochish mumkin.',
-  'gap.close.unfinished': 'Hali hamma navbat yigʻilmagan.',
+  'gap.close.unfinished': 'Hali hech kim toʻlamagan — gap bekor qilinadi.',
   'gap.reopen': 'Qayta ochish',
   'gap.field.title': 'Nomi',
   'gap.field.titlePlaceholder': 'Masalan, Opa-singillar gapi',
@@ -291,6 +291,11 @@ export const uzCircle = {
   'gap.err.total': 'Badal juda katta: gapning barcha toʻlovlari jami 900 mlrd soʻmdan (boshqa valyutada — shuncha birlikdan) oshmasligi kerak.',
   'gap.err.recipient': 'Navbatdagi oluvchi oʻziga badal bermaydi.',
   'gap.err.alreadyPaid': 'Bu navbat uchun xonadonning toʻlovi allaqachon bor.',
+  'gap.err.recipientChanged': 'Bu navbatning oluvchisi oʻzgargan — hech narsa yozilmadi. Gap yangilandi, qayta koʻrib chiqing.',
+  'gap.err.unfinished': 'Gapni hozir yopib boʻlmaydi: toʻlovlar boshlangan, lekin hamma navbat hali yigʻilmagan.',
+  'gap.payNoLedger': 'Badal xonadon hisobiga xarajat boʻlib yozilmaydi: u xarajat emas, navbatingizda qaytadi.',
+  'gap.cancel': 'Gapni bekor qilish',
+  'gap.closeLater': 'Gapni hamma navbat yigʻilgach yopish mumkin (toʻlov boshlanmagan boʻlsa — bekor qilish).',
 
   // Home
   'home.circle.pendingTitle': 'Boshqa xonadonlardan oʻtkazmalar',

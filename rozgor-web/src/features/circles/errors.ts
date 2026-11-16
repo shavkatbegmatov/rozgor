@@ -32,9 +32,10 @@ export function circleErrorKey(error: unknown, action: CircleAction): CircleKey 
         return 'circle.err.openPosition';
       }
       if (action === 'confirm') return 'entry.err.changed';
-      // Gaps: reopening one whose household has left; a payment that is already there.
-      if (action === 'gap') return 'gap.err.reopenLeft';
-      if (action === 'gapPay') return 'gap.err.alreadyPaid';
+      // Gaps: closing one half paid; reopening one whose household has left; a queue that moved
+      // since the round was shown; a payment that is already there.
+      if (action === 'gap') return error.details?.reason === 'unfinished' ? 'gap.err.unfinished' : 'gap.err.reopenLeft';
+      if (action === 'gapPay') return error.details?.reason === 'recipient_changed' ? 'gap.err.recipientChanged' : 'gap.err.alreadyPaid';
       // Reopening a pot one of whose households has left the circle.
       if (action === 'pot') return 'pot.err.reopenLeft';
     }

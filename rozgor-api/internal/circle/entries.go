@@ -474,7 +474,7 @@ func (s *Service) createEntry(ctx context.Context, tx *store.Tx, userID, circleI
 		if err != nil {
 			return err
 		}
-		if err := checkBounds(ctx, tx, potID); err != nil {
+		if err := boundsOf(ctx, tx, pot); err != nil {
 			return err
 		}
 		if in.Record != nil {
@@ -628,8 +628,19 @@ func (s *Service) ConfirmEntry(ctx context.Context, userID, circleID, potID, id 
 		if sc.circle.ArchivedAt != nil {
 			return access.Archived("circleId")
 		}
-		if d.Record != nil && !d.Accept {
+		// A gap's pot received is not an income (no record); the decisions of
+		// a gap are serialised, so of two confirmations of a round's last
+		// payments the second sees the first and tells that the round is paid.
+		if d.Record != nil && (!d.Accept || pot.Kind == KindGap) {
 			return access.Invalid("record", access.ReasonNotAllowed)
+		}
+		if pot.Kind == KindGap {
+			if err := lockPot(ctx, tx, potID); err != nil {
+				return err
+			}
+			if e, err = getEntry(ctx, tx, circleID, potID, id); err != nil {
+				return err
+			}
 		}
 		if e.ConfirmStatus != StatusPending {
 			return access.ErrConflict

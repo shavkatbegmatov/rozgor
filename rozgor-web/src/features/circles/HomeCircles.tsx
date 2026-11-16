@@ -46,11 +46,11 @@ function CirclePending({ items }: { items: CirclesOverview['awaiting'] }) {
         </p>
       ) : null}
       <ul aria-label={t('home.circle.pendingTitle')}>
-        {items.map(({ circleId, circleName, potId, potTitle, fromLabel, entry }) => {
+        {items.map(({ circleId, circleName, potId, potTitle, potKind, fromLabel, entry }) => {
           const title = t('home.circle.pendingItem', { from: fromLabel, to: mine(entry.toHouseholdId) });
           return (
             <li key={entry.id} className="flex flex-col gap-2 px-4 py-3 [&+&]:border-t [&+&]:border-line">
-              <Link to={`/circles/${circleId}/pots/${potId}`} className="flex items-start gap-3">
+              <Link to={potKind === 'gap' ? `/circles/${circleId}/gaps/${potId}` : `/circles/${circleId}/pots/${potId}`} className="flex items-start gap-3">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{title}</span>
                   <span className="block truncate text-[13px] text-ink-muted">
@@ -67,6 +67,7 @@ function CirclePending({ items }: { items: CirclesOverview['awaiting'] }) {
                 title={title}
                 fromLabel={fromLabel}
                 toLabel={mine(entry.toHouseholdId)}
+                noRecord={potKind === 'gap'}
                 onDecidedElsewhere={() => setDecidedElsewhere(true)}
               />
             </li>

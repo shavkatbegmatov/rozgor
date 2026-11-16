@@ -17,8 +17,9 @@
 --     ilova muddati kelmagan va toʻlovi yoʻq navbatlarni oʻchirib, yangi tartibda qayta yozadi;
 --     toʻlovi bor navbatni oʻchirishga baza yoʻl qoʻymaydi (toʻlovdan navbatga tashqi kalit).
 --   * Toʻlov — oddiy `circle_pot_entries` oʻtkazmasi (`transfer`), `gap_round` bilan: toʻlovchi
---     xonadondan navbat oluvchisiga, summasi — badal. Tasdiqlash, rad etish, tuzatish, oʻchirish,
---     "oʻz ledgerimga ham yoz" (`record`) va xabarlar — umumiy ishdagidek. Baza tekshiradi:
+--     xonadondan navbat oluvchisiga, summasi — badal. Tasdiqlash, rad etish, tuzatish, oʻchirish
+--     va xabarlar — umumiy ishdagidek. Xonadon ledgeriga yozilmaydi (`record` yoʻq): badal xarajat
+--     emas, navbatda olingan pul daromad emas (qarz qoidasidagidek). Baza tekshiradi:
 --     toʻlov aynan shu navbat oluvchisiga (tashqi kalit), gap ishiga faqat navbat toʻlovi va
 --     faqat badal summasida (trigger), bir xonadonning bir navbatda bittadan ortiq rad etilmagan
 --     toʻlovi yoʻq (noyob indeks). Rad etilgan toʻlov tarixda qoladi, oʻrniga yangisi yoziladi.
@@ -26,7 +27,9 @@
 --     badal × (n − 1) oladi. Gapning umumiy ish holatlari (yuborgan − olgan) gap tugaganda nolga
 --     qaytadi; oraliqda ular "kim kimga qarzdor" emas, shuning uchun gap bosh sahifadagi doira
 --     holatlariga kirmaydi.
---   * Ochiq gap navbatidagi xonadon doiradan chiqa olmaydi (avval gap yopiladi).
+--   * Ochiq gap navbatidagi xonadon doiradan chiqa olmaydi (avval gap yopiladi). Tugamagan gap
+--     faqat hech bir navbatga toʻlov yozilmagan boʻlsa yopiladi (bekor qilish) — aks holda erta
+--     olganlarning majburiyati yoʻqolib ketardi.
 --   * Hech narsa oʻzi yozilmaydi: eslatmalar (`circle_gap_due`) faqat eslatadi, "navbat toʻliq
 --     yigʻildi" xabari (`circle_gap_paid`) faqat xabar beradi.
 --

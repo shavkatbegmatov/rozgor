@@ -142,6 +142,7 @@ func circleCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotifications
 		RecipientHouseholdID int64 `json:"recipientHouseholdId"`
 		HouseholdID          int64 `json:"householdId"`
 		Round                int   `json:"round"`
+		ToHouseholdID        int64 `json:"toHouseholdId"`
 	}
 	if err := json.Unmarshal(r.Payload, &p); err != nil {
 		return false, true, nil
@@ -180,7 +181,7 @@ func circleCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotifications
 	case KindCircleFundDue:
 		ok, err = tx.FundDueCurrent(ctx, db.FundDueCurrentParams{HouseholdID: household, PotID: p.PotID})
 	case KindCircleGapDue, KindCircleGapPaid:
-		ok, err = gapCurrent(ctx, tx, r.Kind, p.PotID, p.Round, household)
+		ok, err = gapCurrent(ctx, tx, r.Kind, p.PotID, p.Round, household, p.ToHouseholdID)
 	case KindCircleUtilityPayment, KindCircleUtilityPaymentRejected:
 		ok, err = utilityPaymentCurrent(ctx, tx, r)
 	}

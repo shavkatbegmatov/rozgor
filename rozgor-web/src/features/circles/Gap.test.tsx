@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { App } from '../../app/App';
 import type { FetchLike } from '../../api/client';
 import type { MockOptions } from '../../api/mock';
-import type { Circle, Gap, GapCreate, GapPaymentCreate } from '../../api/types';
+import type { Circle, Gap, GapCreate, GapDetail, GapPaymentCreate } from '../../api/types';
 import { uz } from '../../i18n/uz';
 import { jsonResponse, recordingMock, renderWithApp } from '../../test/render';
 import { uzCircle } from './strings';
@@ -110,6 +110,9 @@ describe('gap in the circle', () => {
     await user.click(within(payerRow(focus(), 100)).getByRole('button', { name: fill('gap.payLabel', { label: 'Dilnoza va Jasur', round: 2 }) }));
     const sheet = await screen.findByRole('dialog', { name: fill('gap.payTitle', { round: 2, from: 'Dilnoza va Jasur', to: 'Akamlar' }) });
     expect(sheet).toHaveTextContent(fill('gap.payHint', { to: 'Akamlar' }));
+    // Not an expense: nothing offers to write it into the household ledger.
+    expect(sheet).toHaveTextContent(U['gap.payNoLedger']);
+    expect(within(sheet).queryByRole('checkbox')).toBeNull();
     const save = within(sheet).getByRole('button', { name: U['gap.paySubmit'] });
     await user.click(save);
     await user.click(save).catch(() => undefined);
@@ -118,7 +121,8 @@ describe('gap in the circle', () => {
     expect(posts).toHaveLength(1);
     expect(posts[0]!.status).toBe(201);
     const body = posts[0]!.body as GapPaymentCreate;
-    expect(body).toMatchObject({ round: 2, fromHouseholdId: 100 });
+    // The recipient shown (Akamlar) travels with it: a queue that moved meanwhile is refused.
+    expect(body).toMatchObject({ round: 2, fromHouseholdId: 100, toHouseholdId: 9001 });
     expect(body.clientId).toMatch(/^[0-9a-f-]{36}$/);
     expect(body).not.toHaveProperty('record');
     await waitFor(() => expect(payerRow(focus(), 100)).toHaveTextContent(U['gap.status.pending']));
@@ -143,6 +147,8 @@ describe('gap in the circle', () => {
       expect(row.dataset.status).toBe('pending');
       return row;
     });
+    // The pot received is not an income: no "also record" here.
+    expect(within(pending).queryByRole('checkbox')).toBeNull();
     await user.click(within(pending).getByRole('button', { name: /^Tasdiqlash/ }));
     await waitFor(() => expect(mock.find('POST', /\/confirm$/)[0]?.status).toBe(200));
     const confirm = mock.find('POST', /\/confirm$/)[0]!;
@@ -163,18 +169,78 @@ describe('gap in the circle', () => {
     expect(screen.getByRole('region', { name: U['gap.summary'] })).toBeInTheDocument();
   });
 
-  it('closing asks first; a closed gap offers no payments and can be reopened', async () => {
-    const { user, mock } = await openGap();
-    await user.click(screen.getByRole('button', { name: U['gap.close'] }));
+  it('a gap half paid cannot be closed: it says when it can', async () => {
+    await openGap();
+    expect(screen.getByText(U['gap.closeLater'])).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: U['gap.close'] })).toBeNull();
+    expect(screen.queryByRole('button', { name: U['gap.cancel'] })).toBeNull();
+  });
+
+  it('a gap nobody paid yet is cancelled (asked first); a closed gap offers no payments and can be reopened', async () => {
+    const { user, mock } = await open(async (mock) => {
+      const { circleId } = await seeded(mock);
+      const created = await mock.fetch(
+        new Request(`http://app.test/api/v1/circles/${circleId}/gaps`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: 'Bekor gap', householdId: 100, contributionMinor: 10_000, startsOn: '2026-12-05', queue: [100, 9001] }),
+        }),
+      );
+      const { id } = (await created.json()) as { id: number };
+      return `/circles/${circleId}/gaps/${id}`;
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Bekor gap' });
+    await user.click(screen.getByRole('button', { name: U['gap.cancel'] }));
     const dialog = await screen.findByRole('alertdialog', { name: U['gap.close.title'] });
     expect(dialog).toHaveTextContent(U['gap.close.unfinished']);
-    await user.click(within(dialog).getByRole('button', { name: U['gap.close'] }));
+    await user.click(within(dialog).getByRole('button', { name: U['gap.cancel'] }));
     await screen.findByText(U['gap.closedBanner']);
     expect(mock.find('PATCH', /\/gaps\/\d+$/)[0]!.body).toEqual({ closed: true });
     expect(screen.queryByRole('button', { name: /toʻladim$/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: U['gap.reopen'] }));
-    expect(await screen.findByRole('button', { name: U['gap.close'] })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: U['gap.cancel'] })).toBeInTheDocument();
     expect(mock.find('PATCH', /\/gaps\/\d+$/)[1]!.body).toEqual({ closed: false });
+  });
+
+  it('a queue that moved since the round was shown: nothing is recorded, the user is told', async () => {
+    const wrap = override('POST', /\/gaps\/\d+\/payments$/, () =>
+      jsonResponse(409, { error: { code: 'conflict', message: 'x', details: { reason: 'recipient_changed' } } }),
+    );
+    const { user } = await openGap({}, wrap);
+    await user.click(within(payerRow(focus(), 100)).getByRole('button', { name: fill('gap.payLabel', { label: 'Dilnoza va Jasur', round: 2 }) }));
+    const sheet = await screen.findByRole('dialog');
+    await user.click(within(sheet).getByRole('button', { name: U['gap.paySubmit'] }));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(U['gap.err.recipientChanged']);
+  });
+
+  it('Home: a gap payment to my household opens the gap and is confirmed without "also record"', async () => {
+    const { user } = await open(
+      async (mock) => {
+        // Ota-onam (my second household here) pays round 3 ahead, to us.
+        const { circleId, gapId } = await seeded(mock);
+        const gap = await get<GapDetail>(mock, `/api/v1/circles/${circleId}/gaps/${gapId}`);
+        const round3 = gap.rounds[2]!;
+        const parents = round3.payments.find((p) => p.canPay)!.householdId;
+        const paid = await mock.fetch(
+          new Request(`http://app.test/api/v1/circles/${circleId}/gaps/${gapId}/payments`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ round: 3, fromHouseholdId: parents, toHouseholdId: round3.recipientHouseholdId }),
+          }),
+        );
+        expect(paid.status).toBe(201);
+        return '/';
+      },
+      { circle: 'two' },
+    );
+    const list = await screen.findByRole('list', { name: U['home.circle.pendingTitle'] });
+    const item = within(list)
+      .getAllByRole('listitem')
+      .find((li) => li.textContent.includes('Opa-singillar gapi'))!;
+    expect(within(item).queryByRole('checkbox')).toBeNull();
+    expect(within(item).getByRole('link').getAttribute('href')).toMatch(/\/circles\/\d+\/gaps\/\d+$/);
+    await user.click(within(item).getByRole('link'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Opa-singillar gapi' })).toBeInTheDocument();
   });
 });
 

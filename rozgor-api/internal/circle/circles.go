@@ -299,15 +299,15 @@ func (s *Service) Leave(ctx context.Context, userID, circleID, householdID int64
 // Reasons of a refused leave (details.reason of the 409), checked in this
 // order over all the household's open pots.
 const (
+	LeaveGap          = ConflictGap     // it is in the queue of an open gap
 	LeaveOpenPosition = "open_position" // a non-zero position
 	LeaveHasEntries   = "has_entries"   // entries: shares are computed over the whole expense
 	LeaveCustodian    = "custodian"     // it keeps a fund's money
-	LeaveGap          = ConflictGap     // it is in the queue of an open gap
 )
 
 // canLeave: a household cannot leave while, in any open pot of the circle,
 // its position is not zero, it has entries, or it is the fund's custodian;
-// nor while it is in the queue of an open gap (checked last).
+// nor while it is in the queue of an open gap (checked first).
 // The pots are locked first (ascending ids), so an entry written meanwhile
 // is either seen here or waits for the leave.
 func canLeave(ctx context.Context, tx *store.Tx, circleID, householdID int64, pots []int64) error {
@@ -315,6 +315,16 @@ func canLeave(ctx context.Context, tx *store.Tx, circleID, householdID int64, po
 		if err := lockPot(ctx, tx, id); err != nil {
 			return err
 		}
+	}
+	// First: a gap's queue holds every participant, so leaving would lose a
+	// payer and a recipient (0009_gap.sql) — the gap is closed first, and
+	// that is what the household is told rather than its gap position.
+	inGap, err := gapMember(ctx, tx, circleID, householdID)
+	if err != nil {
+		return err
+	}
+	if inGap {
+		return access.Conflict(LeaveGap)
 	}
 	if len(pots) > 0 {
 		bal, err := balancesOf(ctx, tx, pots)
@@ -345,15 +355,6 @@ func canLeave(ctx context.Context, tx *store.Tx, circleID, householdID int64, po
 	}
 	if custodian {
 		return access.Conflict(LeaveCustodian)
-	}
-	// A gap's queue holds every participant: it would lose a payer and a
-	// recipient (0009_gap.sql). The gap is closed first.
-	inGap, err := gapMember(ctx, tx, circleID, householdID)
-	if err != nil {
-		return err
-	}
-	if inGap {
-		return access.Conflict(LeaveGap)
 	}
 	return nil
 }

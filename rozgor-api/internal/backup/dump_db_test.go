@@ -89,6 +89,15 @@ func fill(t *testing.T, st *store.Store, name string) {
 			VALUES ($1, 'expense', '2026-11-15T10:00:00.5+05', 1500000, 'UZS', $2, $3, $4, $5, $4) RETURNING id`, hh, acc, cat, member, awkward[3])
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, account_id, amount_minor, currency) VALUES ($1, $2, 'account', $3, -1500000, 'UZS')`, hh, txid, acc)
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, category_id, amount_minor, currency) VALUES ($1, $2, 'category', $3, 1500000, 'UZS')`, hh, txid, cat)
+		// A sealed secret expense (0010): the bucket category, the sealed header and its details.
+		secretCat := ex(`INSERT INTO categories (household_id, kind, name, icon, system_key, sort_order, archived_at)
+			VALUES ($1, 'expense', 'Sirli xarajat', 'lock', 'secret', 0, '2026-11-15T10:00:00Z') RETURNING id`, hh)
+		secretTx := ex(`INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id, category_id, member_id, note, created_by)
+			VALUES ($1, 'expense', '2026-11-15T11:00:00Z', 2500000, 'UZS', $2, $3, $4, '', $4) RETURNING id`, hh, acc, secretCat, member)
+		ex(`INSERT INTO postings (household_id, transaction_id, leg, account_id, amount_minor, currency) VALUES ($1, $2, 'account', $3, -2500000, 'UZS')`, hh, secretTx, acc)
+		ex(`INSERT INTO postings (household_id, transaction_id, leg, category_id, amount_minor, currency) VALUES ($1, $2, 'category', $3, 2500000, 'UZS')`, hh, secretTx, secretCat)
+		ex(`INSERT INTO secret_expenses (transaction_id, household_id, author_member_id, secret_until, category_id, note)
+			VALUES ($1, $2, $3, '2026-12-25', $4, $5)`, secretTx, hh, member, cat, awkward[4])
 		ex(`INSERT INTO audit_log (household_id, actor_member_id, action, entity_id, before, after)
 			VALUES ($1, $2, 'transaction.delete', 7, NULL, $3::jsonb)`, hh, member,
 			`{"note": "a\tb\nc \\ \"q\" oʻ", "n": 1.50, "nested": {"x": [null, true, false]}}`)
@@ -335,7 +344,7 @@ func TestDumpRestoreRoundTrip(t *testing.T) {
 
 	// The script's shape.
 	for _, s := range []string{"-- Roʻzgʻor data backup, format 1\n", "-- taken at: 2026-11-16T22:00:00Z\n",
-		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql\n", "\\set ON_ERROR_STOP on\n",
+		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql,", "0010_secret_expense.sql", "\\set ON_ERROR_STOP on\n",
 		"SET LOCAL session_replication_role = replica;\n", "TRUNCATE TABLE public.\"accounts\", ", "\nCOMMIT;\n"} {
 		if !strings.Contains(script, s) {
 			t.Fatalf("script lacks %q", s)

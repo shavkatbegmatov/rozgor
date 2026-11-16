@@ -196,6 +196,8 @@ func (a *App) RunBackground(ctx context.Context, s *store.Store, log *slog.Logge
 	}
 	sched := &notify.Scheduler{Store: s, Notifier: a.Notifier, Log: log}
 	wg.Go(func() { sched.Run(ctx, time.Minute) })
+	// Secret expenses open on their household-local date (ledger.RevealSecrets).
+	wg.Go(func() { ledger.RunSecretReveal(ctx, s, log, time.Minute) })
 	if a.Rates != nil {
 		wg.Go(func() { a.Rates.Run(ctx, rates.DefaultInterval) })
 	}

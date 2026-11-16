@@ -78,8 +78,14 @@ type NewTransaction struct {
 	ReceiptRef string
 	// RememberPhrase (6-bosqich, expense or income): the phrase (e.g. a bank
 	// message's merchant) is learned for the transaction's category, so the
-	// bot and smart entry suggest it next time. Ignored for a child.
+	// bot and smart entry suggest it next time. Ignored for a child and for a
+	// secret expense.
 	RememberPhrase string
+	// SecretUntil (expense only; secret.go): the expense is sealed until this
+	// household-local date (civil, after today, at most MaxSecretDays ahead).
+	// Not with a receipt, utility service, recurring rule or internal debt;
+	// a child may not (403).
+	SecretUntil *time.Time
 }
 
 // TransactionPatch changes fields of an existing transaction; nil = unchanged.
@@ -114,6 +120,10 @@ type TransactionPatch struct {
 	// UtilityPeriod: the month the linked payment is for (not_allowed on a
 	// transaction that is not, or will not be, linked to a service).
 	UtilityPeriod *time.Time
+	// SecretUntil (the author of an expense only; secret.go): a date seals the
+	// expense until then (or moves the date of a sealed one), null removes
+	// the secret now.
+	SecretUntil httpx.Optional[time.Time]
 }
 
 // Empty reports whether the patch changes nothing.
@@ -121,7 +131,7 @@ func (p TransactionPatch) Empty() bool {
 	return p.AmountMinor == nil && p.AccountID == nil && p.CategoryID == nil && p.ToAccountID == nil &&
 		p.ToAmountMinor == nil && p.OccurredAt == nil && p.MemberID == nil && p.Note == nil &&
 		p.DebtID == nil && !p.InternalDebt.Set && !p.Purpose.Set && !p.UtilityServiceID.Set &&
-		p.UtilityPeriod == nil
+		p.UtilityPeriod == nil && !p.SecretUntil.Set
 }
 
 // snapshot is the audit form of a transaction: header plus postings.
@@ -303,6 +313,19 @@ func sameRequest(in NewTransaction, t db.Transaction) bool {
 	return t.ToAmountMinor == nil || (t.ToCurrency != nil && *t.ToCurrency == t.Currency)
 }
 
+// sameRequestOf is sameRequest for a stored row of the caller (a repeated
+// clientId): a sealed secret expense is compared by its real category.
+func sameRequestOf(ctx context.Context, tx *store.Tx, in NewTransaction, t db.Transaction) (bool, error) {
+	d, ok, err := secretOf(ctx, tx, t)
+	if err != nil {
+		return false, err
+	}
+	if ok {
+		t.CategoryID = &d.CategoryID
+	}
+	return sameRequest(in, t), nil
+}
+
 // CreateTransaction records a transaction for userID in householdID.
 //
 // ClientID is an idempotency key, unique per author. When the caller already
@@ -321,7 +344,15 @@ func (s *Service) CreateTransaction(ctx context.Context, userID, householdID int
 		}
 		row, isNew, err := s.create(ctx, tx, m, in)
 		if row.ID != 0 {
-			out = forMember(m, transactionFrom(row))
+			t, perr := presentOne(ctx, tx, m, row)
+			switch {
+			case perr == nil:
+				out = t
+			case err == nil:
+				return perr
+			default: // the database transaction may be aborted: the sealed form
+				out = forMember(m, transactionFrom(row))
+			}
 		}
 		created = isNew
 		return err
@@ -354,7 +385,11 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 		}
 		row, err := tx.GetTransactionByClientID(ctx, db.GetTransactionByClientIDParams{HouseholdID: householdID, CreatedBy: m.ID, ClientID: clientID})
 		if err == nil {
-			if !sameRequest(in, row) {
+			same, err := sameRequestOf(ctx, tx, in, row)
+			if err != nil {
+				return row, false, err
+			}
+			if !same {
 				return row, false, access.ErrConflict
 			}
 			return row, false, nil
@@ -499,9 +534,25 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	default:
 		receipt = &in.ReceiptRef
 	}
+	// A secret expense (secret.go) carries nothing that could tell what it
+	// was: no receipt, utility, recurring or internal-debt link.
+	var secretUntil *time.Time
+	if in.SecretUntil != nil {
+		switch {
+		case in.Type != TypeExpense:
+			f.Set("secretUntil", access.ReasonNotAllowed)
+		case in.ReceiptRef != "", in.UtilityServiceID != 0, in.UtilityPeriod != nil, in.UtilityOnce,
+			in.RecurringRuleID != 0, in.RecurringDueOn != nil, in.InternalDebt != "":
+			f.Set("secretUntil", access.ReasonNotAllowed)
+		default:
+			checkSecretUntil(f, *in.SecretUntil, s.today(m.Timezone))
+			u := civilDate(*in.SecretUntil)
+			secretUntil = &u
+		}
+	}
 	var phrase string
 	switch {
-	case in.RememberPhrase == "" || m.IsChild(): // a child's phrase is ignored
+	case in.RememberPhrase == "" || m.IsChild() || in.SecretUntil != nil: // a child's phrase and a secret's are ignored
 	case in.Type != TypeExpense && in.Type != TypeIncome:
 		f.Set("rememberPhrase", access.ReasonNotAllowed)
 	default:
@@ -636,6 +687,17 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	if err != nil {
 		return db.Transaction{}, false, err
 	}
+	// Sealing: the header goes to the "Sirli xarajat" category with an empty
+	// note; the real ones are written to secret_expenses below.
+	var secret secretDetails
+	if secretUntil != nil {
+		secretID, err := ensureSecretCategory(ctx, tx, householdID)
+		if err != nil {
+			return db.Transaction{}, false, err
+		}
+		secret = secretDetails{Until: *secretUntil, CategoryID: *h.CategoryID, Note: note}
+		h.CategoryID, note = &secretID, ""
+	}
 
 	if receipt != nil {
 		if err := checkReceipt(ctx, tx, householdID, *receipt); err != nil {
@@ -660,10 +722,19 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	}
 	if !isNew {
 		// The same author committed this key concurrently.
-		if !sameRequest(in, row) {
+		same, err := sameRequestOf(ctx, tx, in, row)
+		if err != nil {
+			return row, false, err
+		}
+		if !same {
 			return row, false, access.ErrConflict
 		}
 		return row, false, nil
+	}
+	if secretUntil != nil {
+		if err := writeSecret(ctx, tx, row, secret, true); err != nil {
+			return row, false, err
+		}
 	}
 	if pay.rule.ID != 0 {
 		if err := pay.advance(ctx, tx); err != nil {
@@ -750,7 +821,10 @@ func (s *Service) GetTransaction(ctx context.Context, userID, householdID, id in
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !w.touches(row)) {
 			return access.ErrNotFound
 		}
-		out = forMember(m, transactionFrom(row))
+		if err != nil {
+			return err
+		}
+		out, err = presentOne(ctx, tx, m, row)
 		return err
 	})
 	return out, err
@@ -774,7 +848,8 @@ func loadSnapshot(ctx context.Context, tx *store.Tx, row db.Transaction) (snapsh
 // before the row lock, which row-level security would hide from a proxy.
 //
 // A child (w restricted) sees only transactions touching its wallet (others
-// are ErrNotFound) and changes only its own plain ones (ErrForbidden).
+// are ErrNotFound) and changes only its own plain ones (ErrForbidden). A
+// sealed secret expense is changed only by its author (ErrForbidden).
 func lockForChange(ctx context.Context, tx *store.Tx, m access.Membership, w Wallet, id int64) (db.Transaction, error) {
 	cur, err := tx.GetTransaction(ctx, db.GetTransactionParams{ID: id, HouseholdID: m.HouseholdID})
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !w.touches(cur)) {
@@ -784,6 +859,9 @@ func lockForChange(ctx context.Context, tx *store.Tx, m access.Membership, w Wal
 		return cur, err
 	}
 	if err := childChange(m, w, cur); err != nil {
+		return cur, err
+	}
+	if err := guardSecret(ctx, tx, m, cur); err != nil {
 		return cur, err
 	}
 	if cur.Type == TypeOpening || cur.Type == TypeAdjustment {
@@ -830,12 +908,49 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 		if err != nil {
 			return err
 		}
+		// A sealed secret expense (only its author gets here): the real
+		// category and note are the starting point of the edit.
+		secretID, err := secretCategoryID(ctx, tx, householdID)
+		if err != nil {
+			return err
+		}
+		sealed := isSealed(old, secretID)
+		var sec secretDetails
+		if sealed {
+			var ok bool
+			if sec, ok, err = secretOf(ctx, tx, old); err != nil {
+				return err
+			}
+			if !ok || old.CreatedBy != m.ID {
+				return access.ErrForbidden // sealed by another member meanwhile
+			}
+		}
 
 		f := access.Fields{}
 		notAllowed := func(field string, set bool) {
 			if set {
 				f.Set(field, access.ReasonNotAllowed)
 			}
+		}
+		// seal: whether the result is a sealed secret expense, until when.
+		seal, until := sealed, sec.Until
+		if v := p.SecretUntil; v.Set {
+			switch {
+			case old.CreatedBy != m.ID:
+				return access.ErrForbidden // only the author seals, moves or opens it
+			case v.Null:
+				seal = false
+			case old.Type != TypeExpense:
+				f.Set("secretUntil", access.ReasonNotAllowed)
+			default:
+				checkSecretUntil(f, v.Value, s.today(m.Timezone))
+				seal, until = true, civilDate(v.Value)
+			}
+		}
+		if seal {
+			notAllowed("utilityServiceId", p.UtilityServiceID.Set && !p.UtilityServiceID.Null)
+			notAllowed("utilityPeriod", p.UtilityPeriod != nil)
+			notAllowed("internalDebt", p.InternalDebt.Set && !p.InternalDebt.Null)
 		}
 		signed := old.Type == TypeOpening || old.Type == TypeAdjustment
 		purpose := old.Purpose
@@ -909,6 +1024,9 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 			}
 		}
 		note := old.Note
+		if sealed {
+			note = sec.Note
+		}
 		if p.Note != nil {
 			var reason string
 			if note, reason = cleanNote(*p.Note); reason != "" {
@@ -944,6 +1062,9 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 		switch old.Type {
 		case TypeExpense, TypeIncome:
 			catID := *old.CategoryID
+			if sealed {
+				catID = sec.CategoryID
+			}
 			if p.CategoryID != nil && *p.CategoryID != catID {
 				cat, err := categoryRef(ctx, tx, householdID, *p.CategoryID)
 				if err != nil {
@@ -1139,6 +1260,25 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 			}
 		}
 
+		// A sealed result: nothing linked that could tell what it was, and
+		// the header in the "Sirli xarajat" category with an empty note (the
+		// real category and note go to secret_expenses below).
+		headerNote := note
+		var secret secretDetails
+		if seal {
+			if serviceID != nil || h.DebtID != nil || old.RecurringRuleID != nil || old.ReceiptRef != nil ||
+				old.RelatedID != nil || confirmMember != nil {
+				return access.Invalid("secretUntil", access.ReasonNotAllowed)
+			}
+			if !sealed {
+				if secretID, err = ensureSecretCategory(ctx, tx, householdID); err != nil {
+					return err
+				}
+			}
+			secret = secretDetails{Until: until, CategoryID: *h.CategoryID, Note: note}
+			h.CategoryID, headerNote = &secretID, ""
+		}
+
 		// Every account whose balance changes: the old and the new postings'.
 		accounts := append(headerAccounts(h), rowAccounts(old)...)
 		if err := lockAccounts(ctx, tx, accounts...); err != nil {
@@ -1156,7 +1296,7 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 		row, err := tx.UpdateTransactionHeader(ctx, db.UpdateTransactionHeaderParams{
 			OccurredAt: occurredAt, AmountMinor: h.AmountMinor, Currency: h.Currency, AccountID: ptrIf(h.AccountID),
 			ToAccountID: h.ToAccountID, ToAmountMinor: h.ToAmountMinor, ToCurrency: h.ToCurrency,
-			CategoryID: h.CategoryID, MemberID: memberID, Note: note,
+			CategoryID: h.CategoryID, MemberID: memberID, Note: headerNote,
 			DebtID: h.DebtID, DebtDeltaMinor: h.DebtDelta, Purpose: purpose,
 			ConfirmStatus: status, ConfirmMemberID: confirmMember, ConfirmDecidedAt: decidedAt,
 			UtilityServiceID: serviceID, UtilityPeriod: period, ID: id, HouseholdID: householdID,
@@ -1172,6 +1312,16 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 		}
 		if err := writePostings(ctx, tx, householdID, id, ps); err != nil {
 			return err
+		}
+		switch {
+		case seal:
+			if err := writeSecret(ctx, tx, row, secret, !sealed); err != nil {
+				return err
+			}
+		case sealed: // the author opened it
+			if err := deleteSecret(ctx, tx, row); err != nil {
+				return err
+			}
 		}
 		for _, fee := range fees {
 			if err := moveFee(ctx, tx, m, fee, h.AccountID); err != nil {
@@ -1199,12 +1349,12 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 				return err
 			}
 		}
-		out = transactionFrom(row)
-		if err := Audit(ctx, tx, householdID, m.ID, "transaction.update", id, before, snapshot{out, ps}); err != nil {
+		// The audit log keeps the sealed form while the expense is secret.
+		if err := Audit(ctx, tx, householdID, m.ID, "transaction.update", id, before, snapshot{transactionFrom(row), ps}); err != nil {
 			return err
 		}
-		out = forMember(m, out)
-		return nil
+		out, err = presentOne(ctx, tx, m, row)
+		return err
 	})
 	return out, err
 }

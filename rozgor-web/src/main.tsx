@@ -48,6 +48,7 @@ async function boot() {
       role: role === 'adult' || role === 'proxy' || role === 'viewer' || role === 'child' ? role : 'owner',
       secondHousehold: query.get('mock-second') === 'adult',
       smartSeed: true,
+      secretSeed: true,
     });
   }
 

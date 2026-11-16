@@ -165,6 +165,33 @@ npm run typecheck && npm run lint && npm test && npm run build
   faylni haqiqiy `openssl` bilan ochadi. Bu test yiqilsa — zaxira ishonchsiz: sababi topiladi,
   test chetlab oʻtilmaydi.
 
+## Sirli xarajat
+
+- Model `rozgor-api/migrations/0010_secret_expense.sql` boshida. Yashirish oʻqishda emas,
+  **yozishda** (muhrlash): ochilgunga qadar amalning toifasi va toifa yozuvi xonadonning
+  "Sirli xarajat" tizim toifasida (`system_key = 'secret'`, arxivlangan), izohi boʻsh. Haqiqiy
+  toifa va izoh `secret_expenses`da, uni RLS faqat muallifga (`created_by`) koʻrsatadi — boshliqqa
+  ham emas. Shuning uchun amal yoki yozuvlarni oʻqiydigan har qanday yoʻl (yangisi ham) sirni
+  oʻzi koʻrmaydi; yangi oʻqish yoʻlida maxsus shart yozilmaydi va `secret_expenses` qoʻshib
+  oʻqilmaydi.
+- Haqiqiy maʼlumotni muallifga faqat `internal/ledger` qaytaradi va faqat
+  `ledger.ShowOwnSecrets` bilan belgilangan kontekstda (amal endpointlari: roʻyxat, bitta amal,
+  yaratish, tahrirlash). Bot, eksport, xulosa, tahlil, byudjet, guruhga hisobot va xabarnomalar
+  muallif uchun ham sirli holda qoladi: bu kontekst u yerlarga berilmaydi.
+- Summa, sana, hisob, aʼzo va hisob balansi hammaga koʻrinadi; yigʻindilarda summa "Sirli
+  xarajat" qatorida (toifa byudjeti hisoblamaydi, umumiy byudjet hisoblaydi). Audit jurnali
+  ochilgunga qadar ham sirli holni yozadi.
+- Ochilish — rejalashtirgich (`ledger.RevealSecrets`, har daqiqa): xonadon vaqtidagi sana
+  `secret_until`ga yetganda toifa, toifa yozuvi va izoh joyiga qaytadi (audit:
+  `transaction.reveal`). Pul harakatlanmaydi. Muallif sirni oʻzi ham olib tashlaydi.
+- Ochilgunga qadar amalni faqat muallif oʻzgartiradi va oʻchiradi (403; bazada
+  `transactions_guard_secret`). Faqat `expense`; chek, kommunal, takrorlanuvchi qoida, ichki qarz,
+  tasdiqlash va komissiya bogʻlanishi bilan birga boʻlmaydi; bola sirli xarajat yozmaydi.
+  Bazaning commit tekshiruvi (`secret_expense_shape`) ishga tushsa — ledger'da xato bor.
+- "Sirli xarajat" toifasi ilova roli uchun oʻzgarmaydi (403, bazada trigger) va tanlash
+  roʻyxatlariga tushmaydi (arxivlangan). Tungi zaxira (`internal/backup`) `secret_expenses`ni ham
+  oladi — bu bazaning nusxasi, koʻrinish emas.
+
 ## Resurs byudjeti
 
 | Narsa | Chegara |

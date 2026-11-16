@@ -95,7 +95,8 @@ func childCreate(m access.Membership, in NewTransaction) error {
 		return access.ErrForbidden
 	case in.DebtID != 0, in.InternalDebt != "", in.FeeMinor != 0,
 		in.UtilityServiceID != 0, in.UtilityPeriod != nil, in.UtilityOnce,
-		in.RecurringRuleID != 0, in.RecurringDueOn != nil:
+		in.RecurringRuleID != 0, in.RecurringDueOn != nil,
+		in.SecretUntil != nil: // parents keep seeing what a child spends on
 		return access.ErrForbidden
 	case in.MemberID != nil && *in.MemberID != m.ID:
 		return access.ErrForbidden
@@ -109,7 +110,7 @@ func childPatch(m access.Membership, p TransactionPatch) error {
 		return nil
 	}
 	if p.DebtID != nil || p.InternalDebt.Set || p.UtilityServiceID.Set || p.UtilityPeriod != nil ||
-		(p.MemberID != nil && *p.MemberID != m.ID) {
+		p.SecretUntil.Set || (p.MemberID != nil && *p.MemberID != m.ID) {
 		return access.ErrForbidden
 	}
 	return nil

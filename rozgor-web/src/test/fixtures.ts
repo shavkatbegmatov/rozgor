@@ -32,6 +32,8 @@ export function makeTx(partial: Partial<Transaction> & Pick<Transaction, 'type'>
     recurringRuleId: null,
     receiptRef: null,
     receiptUrl: null,
+    secret: false,
+    secretUntil: null,
     ...partial,
   };
 }

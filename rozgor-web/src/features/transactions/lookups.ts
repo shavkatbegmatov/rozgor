@@ -3,6 +3,7 @@ import { useCounterparties, useDebts } from '../../api/debts';
 import { useAccounts, useCategories } from '../../api/ledger';
 import type { Account, Category, Counterparty, Debt, Member, Transaction } from '../../api/types';
 import type { MessageKey, Params } from '../../i18n';
+import { useT } from '../../i18n/context';
 import { useCurrentHousehold, useMembers } from '../households/current';
 
 export interface Lookups {
@@ -37,8 +38,20 @@ function categoryName(tx: Transaction, lookups: Pick<Lookups, 'category'>): stri
   return parent ? `${parent.name} · ${category.name}` : category.name;
 }
 
+/** The system category that holds sealed secret expenses ("Sirli xarajat"). */
+export const SECRET_KEY = 'secret';
+
+/**
+ * A secret expense as everyone but its author sees it (contract: `secret`, no `secretUntil`): its
+ * category is "Sirli xarajat" and its note is empty until the reveal. The author sees the real ones.
+ */
+export function sealedForMe(tx: Pick<Transaction, 'secret' | 'secretUntil'>): boolean {
+  return tx.secret && tx.secretUntil === null;
+}
+
 /** "Oziq-ovqat · Bozor", "Oʻtkazma", "Qarz qaytarildi", "Nasiyaga xarid · Oziq-ovqat", … */
 export function transactionTitle(tx: Transaction, lookups: Pick<Lookups, 'category' | 'debt'>, t: T): string {
+  if (sealedForMe(tx)) return t('secret.title');
   if (tx.type === 'transfer') return t('tx.type.transfer');
   if (tx.type === 'opening') return t('tx.type.opening');
   if (tx.type === 'adjustment') return t('tx.type.adjustment');
@@ -110,9 +123,11 @@ export function useLookups(): Lookups {
   const debts = useDebts(hid, 'all', readable);
   const counterparties = useCounterparties(hid, readable);
   const { members, isPending: membersPending } = useMembers();
+  const { t } = useT();
   return useMemo(() => {
     const a = accounts.data ?? [];
-    const c = categories.data ?? [];
+    // "Sirli xarajat" is named from the dictionary, like any other text of the app.
+    const c = (categories.data ?? []).map((x) => (x.systemKey === SECRET_KEY ? { ...x, name: t('secret.title') } : x));
     return {
       accounts: a,
       categories: c,
@@ -127,5 +142,5 @@ export function useLookups(): Lookups {
       isPending: accounts.isPending || categories.isPending || membersPending,
       error: accounts.error ?? categories.error ?? null,
     };
-  }, [accounts.data, categories.data, members, debts.data, counterparties.data, readable, debts.isPending, accounts.isPending, categories.isPending, membersPending, accounts.error, categories.error]);
+  }, [accounts.data, categories.data, members, debts.data, counterparties.data, readable, debts.isPending, accounts.isPending, categories.isPending, membersPending, accounts.error, categories.error, t]);
 }

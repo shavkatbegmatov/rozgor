@@ -160,8 +160,8 @@ func (s *Service) ListTransactions(ctx context.Context, userID, householdID int6
 		if more {
 			rows = rows[:limit]
 		}
-		for _, r := range rows {
-			out.Items = append(out.Items, forMember(m, transactionFrom(r)))
+		if out.Items, err = present(ctx, tx, m, rows...); err != nil {
+			return err
 		}
 		if more {
 			last := rows[len(rows)-1]

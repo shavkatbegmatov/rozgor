@@ -1,11 +1,12 @@
 import { Link } from 'react-router';
-import { ArrowLeftRight, CircleX, HandCoins, Hourglass, Scale } from 'lucide-react';
+import { ArrowLeftRight, CircleX, HandCoins, Hourglass, Lock, Scale } from 'lucide-react';
 import type { Transaction } from '../../api/types';
 import { useT } from '../../i18n/context';
 import { formatDirected } from '../../lib/money';
-import { timeOfDay } from '../../lib/dates';
+import { dayKey, timeOfDay } from '../../lib/dates';
+import { formatDay } from '../../lib/dateLabels';
 import { IconBadge } from '../../ui/CategoryIcon';
-import { debtPartyName, transactionTitle, txDirection, type Lookups } from './lookups';
+import { debtPartyName, sealedForMe, transactionTitle, txDirection, type Lookups } from './lookups';
 
 const rowLink =
   'relative flex min-h-16 items-center gap-3 px-4 py-2.5 hover:bg-surface-muted active:bg-surface-muted ' +
@@ -40,6 +41,21 @@ export function TransactionAmount({ tx, lookups, fee }: { tx: Transaction; looku
   return (
     <span className={`font-medium tabular whitespace-nowrap ${direction === 'in' ? 'text-accent' : 'text-ink'}`}>
       {formatDirected(tx.amountMinor, tx.currency, direction)}
+    </span>
+  );
+}
+
+/**
+ * A secret expense: the author sees "sirli · 25-dekabrgacha" next to the real category; everyone
+ * else sees "Sirli xarajat" as the title (no badge needed).
+ */
+export function SecretBadge({ tx, timezone }: { tx: Transaction; timezone: string }) {
+  const { t } = useT();
+  if (!tx.secret || tx.secretUntil === null) return null;
+  return (
+    <span className={`${badge} bg-surface-muted text-ink-muted`}>
+      <Lock size={12} aria-hidden="true" />
+      {t('secret.badgeUntil', { date: formatDay(t, tx.secretUntil, dayKey(new Date(), timezone)) })}
     </span>
   );
 }
@@ -96,6 +112,7 @@ function TxIcon({ tx, lookups }: { tx: Transaction; lookups: Lookups }) {
       </span>
     );
   }
+  if (sealedForMe(tx)) return <IconBadge icon="lock" tone="muted" />;
   return <IconBadge icon={lookups.category(tx.categoryId)?.icon} tone={txDirection(tx, lookups) === 'in' ? 'accent' : 'muted'} />;
 }
 
@@ -135,6 +152,7 @@ export function TransactionRow({ tx, lookups, timezone, fee, detail }: { tx: Tra
           {tx.type === 'debt_opening' ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.noAccount')}</span> : null}
           {internalLoan ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.loan')}</span> : null}
           {tx.relatedId !== null ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.fee')}</span> : null}
+          <SecretBadge tx={tx} timezone={timezone} />
           <ConfirmBadge status={tx.confirmStatus} />
         </span>
         {detail ? <span className="block truncate text-[13px] text-ink">{detail}</span> : null}

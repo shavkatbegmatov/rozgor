@@ -17,7 +17,7 @@ import type {
   UtilityService,
 } from '../../api/types';
 import { minorToInput, minorToNumber, parseAmount, type AmountError } from '../../lib/amount';
-import { dayKey, occurredAtForDay, parseDayKey } from '../../lib/dates';
+import { dayKey, occurredAtForDay, parseDayKey, shiftDay } from '../../lib/dates';
 
 export type EntryType = 'expense' | 'income' | 'transfer';
 export const ENTRY_TYPES: readonly EntryType[] = ['expense', 'income', 'transfer'];
@@ -72,6 +72,11 @@ export interface TxFormState {
   utilityServiceId?: number | null;
   /** Linked expense: the month (YYYY-MM) the bill is for; unset means the current month. */
   utilityPeriod?: string | null;
+  /**
+   * Expense: a secret until this household-local day (YYYY-MM-DD, "Sirli"); null — not secret;
+   * undefined — the form does not offer it (not the author, a child).
+   */
+  secretUntil?: string | null;
 }
 
 export type TxErrorCode =
@@ -86,9 +91,10 @@ export type TxErrorCode =
   | 'archived'
   | 'future'
   | 'too_long'
-  | 'currency';
+  | 'currency'
+  | 'secret_range';
 
-export type TxField = 'amount' | 'toAmount' | 'category' | 'account' | 'toAccount' | 'day' | 'note' | 'fee';
+export type TxField = 'amount' | 'toAmount' | 'category' | 'account' | 'toAccount' | 'day' | 'note' | 'fee' | 'secretUntil';
 export type TxErrors = Partial<Record<TxField, TxErrorCode>>;
 
 export interface TxContext {
@@ -103,6 +109,32 @@ export interface TxContext {
 }
 
 export const NOTE_MAX = 500;
+
+/** How far ahead a secret expense's reveal day may lie (contract: 366 days). */
+export const SECRET_MAX_DAYS = 366;
+
+/** The expense is to be saved as a secret (the "Sirli" option is on). */
+export function isSecret(state: TxFormState): boolean {
+  return state.type === 'expense' && typeof state.secretUntil === 'string';
+}
+
+/**
+ * Whether the "Sirli" option is offered: an expense, recorded (or being recorded) by me, with nothing
+ * linked that the server refuses on a secret one (a receipt, a utility service, a recurring rule, a
+ * loan between members, a confirmation, a transfer's fee).
+ */
+export function secretOffered(state: TxFormState, original: Transaction | null, myMemberId: number): boolean {
+  if (state.type !== 'expense' || state.secretUntil === undefined) return false;
+  if (!original) return true;
+  return (
+    original.createdBy === myMemberId &&
+    original.receiptRef === null &&
+    original.recurringRuleId === null &&
+    original.relatedId === null &&
+    original.confirmMemberId === null &&
+    (original.secret || (original.utilityServiceId === null && original.debtId === null))
+  );
+}
 
 /** A service suits a category when its own category is that one or its parent (or it has none). */
 export function serviceFitsCategory(service: Pick<UtilityService, 'categoryId'>, category: Pick<Category, 'id' | 'parentId'> | undefined): boolean {
@@ -283,6 +315,14 @@ export function validateTxForm(
 
   if (state.note.trim().length > NOTE_MAX) errors.note = 'too_long';
 
+  // A reveal day is checked when it is set or changed (an unchanged one stays valid until it comes).
+  if (isSecret(state) && state.secretUntil !== original?.secretUntil) {
+    const until = state.secretUntil as string;
+    const today = dayKey(ctx.now, ctx.timezone);
+    if (!parseDayKey(until)) errors.secretUntil = 'required';
+    else if (until <= today || until > shiftDay(today, SECRET_MAX_DAYS)) errors.secretUntil = 'secret_range';
+  }
+
   if (Object.keys(errors).length > 0 || amount === null) return { errors, parsed: null };
   return { errors, parsed: { amount, toAmount, fee } };
 }
@@ -310,6 +350,11 @@ export function buildCreateBody(state: TxFormState, ctx: TxContext, clientId: st
     if (isLoanChoice(choice)) body.internalDebt = choice;
     else if (choice) body.purpose = choice;
     if (parsed.fee !== null) body.feeMinor = minorToNumber(parsed.fee);
+  }
+  if (isSecret(state)) {
+    // A secret expense carries no loan or utility link (the form hides them while "Sirli" is on).
+    body.secretUntil = state.secretUntil as string;
+    return { errors, body };
   }
   if (state.type === 'expense' && state.expenseLoan && expenseLoanOffered(state, ctx)) body.internalDebt = 'lend';
   const serviceId = effectiveServiceId(state, ctx);
@@ -379,6 +424,8 @@ export function stateFromTransactionWithMeaning(tx: Transaction, timezone: strin
     state.utilityServiceId = tx.utilityServiceId;
     // An old link without a period counts for the month it was paid in (as the server reads it).
     state.utilityPeriod = tx.utilityServiceId === null ? null : (tx.utilityPeriod ?? state.day.slice(0, 7));
+    // Only the author is told the date (and may change it); for anyone else the option is absent.
+    state.secretUntil = tx.secret && tx.secretUntil === null ? undefined : tx.secretUntil;
   }
   return state;
 }
@@ -446,10 +493,10 @@ export function buildUpdateBody(
         }
       }
     }
-    Object.assign(body, meaningChanges(original, state, ctx, originalLoan));
+    if (!isSecret(state)) Object.assign(body, meaningChanges(original, state, ctx, originalLoan));
     // The link changes only when the user changed it: linked, re-linked or unlinked (null). The
     // period goes with a new link, and otherwise only when it was changed.
-    if (original.type === 'expense' && state.utilityServiceId !== undefined) {
+    if (original.type === 'expense' && state.utilityServiceId !== undefined && !isSecret(state)) {
       const serviceId = state.utilityServiceId;
       if (serviceId !== original.utilityServiceId) body.utilityServiceId = serviceId;
       if (serviceId !== null) {
@@ -457,6 +504,10 @@ export function buildUpdateBody(
         const before = original.utilityPeriod ?? dayKey(original.occurredAt, ctx.timezone).slice(0, 7);
         if (original.utilityServiceId === null || period !== before) body.utilityPeriod = period;
       }
+    }
+    // Sealed now, moved to another day, or opened now (null).
+    if (original.type === 'expense' && state.secretUntil !== undefined && state.secretUntil !== original.secretUntil) {
+      body.secretUntil = state.secretUntil;
     }
   }
   return { errors, body };

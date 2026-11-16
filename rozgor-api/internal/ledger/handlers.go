@@ -357,7 +357,7 @@ func (h *Handlers) listTransactions(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	page, err := h.Service.ListTransactions(r.Context(), uid, hid, flt)
+	page, err := h.Service.ListTransactions(ShowOwnSecrets(r.Context()), uid, hid, flt)
 	if err != nil {
 		fail(w, r, err)
 		return
@@ -394,6 +394,8 @@ func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
 		// 6-bosqich
 		ReceiptRef     string `json:"receiptRef"`
 		RememberPhrase string `json:"rememberPhrase"`
+		// Sirli xarajat
+		SecretUntil *jsonDate `json:"secretUntil"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
@@ -422,14 +424,14 @@ func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
 	if in.AccountID != nil {
 		accountID = *in.AccountID
 	}
-	t, created, err := h.Service.CreateTransaction(r.Context(), uid, hid, NewTransaction{
+	t, created, err := h.Service.CreateTransaction(ShowOwnSecrets(r.Context()), uid, hid, NewTransaction{
 		Type: *in.Type, AmountMinor: *in.AmountMinor, AccountID: accountID, CategoryID: in.CategoryID,
 		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, DebtID: in.DebtID,
 		InternalDebt: in.InternalDebt, FeeMinor: in.FeeMinor, Purpose: in.Purpose, OccurredAt: in.OccurredAt,
 		MemberID: in.MemberID, Note: in.Note, ClientID: in.ClientID, Source: SourceApp,
 		UtilityServiceID: in.UtilityServiceID, UtilityPeriod: in.UtilityPeriod.Ptr(),
 		RecurringRuleID: in.RecurringRuleID, RecurringDueOn: in.RecurringDueOn.ptr(),
-		ReceiptRef: in.ReceiptRef, RememberPhrase: in.RememberPhrase,
+		ReceiptRef: in.ReceiptRef, RememberPhrase: in.RememberPhrase, SecretUntil: in.SecretUntil.ptr(),
 	})
 	if err != nil {
 		fail(w, r, err)
@@ -448,7 +450,7 @@ func (h *Handlers) getTransaction(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	t, err := h.Service.GetTransaction(r.Context(), uid, hid, id)
+	t, err := h.Service.GetTransaction(ShowOwnSecrets(r.Context()), uid, hid, id)
 	if err != nil {
 		fail(w, r, err)
 		return
@@ -477,6 +479,8 @@ func (h *Handlers) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		// 3-bosqich
 		UtilityServiceID httpx.Optional[int64] `json:"utilityServiceId"`
 		UtilityPeriod    *Period               `json:"utilityPeriod"`
+		// Sirli xarajat
+		SecretUntil httpx.Optional[jsonDate] `json:"secretUntil"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
@@ -487,12 +491,13 @@ func (h *Handlers) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, OccurredAt: in.OccurredAt,
 		MemberID: in.MemberID, Note: in.Note, DebtID: in.DebtID, InternalDebt: in.InternalDebt, Purpose: in.Purpose,
 		UtilityServiceID: in.UtilityServiceID, UtilityPeriod: in.UtilityPeriod.Ptr(),
+		SecretUntil: httpx.Optional[time.Time]{Set: in.SecretUntil.Set, Null: in.SecretUntil.Null, Value: in.SecretUntil.Value.Time},
 	}
 	if p.Empty() {
 		fail(w, r, access.Invalid("body", httpx.ReasonRequired))
 		return
 	}
-	t, err := h.Service.UpdateTransaction(r.Context(), uid, hid, id, p)
+	t, err := h.Service.UpdateTransaction(ShowOwnSecrets(r.Context()), uid, hid, id, p)
 	if err != nil {
 		fail(w, r, err)
 		return

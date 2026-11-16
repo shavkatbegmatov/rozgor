@@ -174,11 +174,14 @@ type PocketPayment struct {
 // child's "pocket money arrived" notice when the child has Telegram — all in
 // one database transaction under the rule's row lock.
 //
-// A due date that already has a transfer returns it (Created false): a double
-// tap never pays twice. Otherwise the rule must still be due on that date
-// (access.Conflict(PocketMoved) when it was skipped or edited past it) and be
-// active (PocketPaused, PocketArchived, PocketEnded), and the wallet must
-// still be a child's (422 toAccountId: not_child).
+// A due date is handled once (pocket_money_payments): when it already has a
+// transfer, that transfer is returned (Created false) — a double tap never
+// pays twice; when it was skipped or its transfer was deleted, it is closed
+// (access.Conflict(PocketMoved)). Otherwise the rule must still be due on
+// that date (PocketMoved when it was edited past it) and be active
+// (PocketPaused, PocketArchived, PocketEnded), the wallet must still be a
+// child's (422 toAccountId: not_child) and the source must not have become
+// one (422 accountId: child_wallet); an archived account is the ledger's 422.
 func (s *Service) PayPocketMoney(ctx context.Context, userID, householdID, ruleID int64, due time.Time, source string) (PocketPayment, error) {
 	var out PocketPayment
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
@@ -191,21 +194,24 @@ func (s *Service) PayPocketMoney(ctx context.Context, userID, householdID, ruleI
 			return err
 		}
 		due = recur.Civil(due)
-		var paid int64
+		var paid *int64
 		err = tx.Raw.QueryRow(ctx, "SELECT transaction_id FROM pocket_money_payments WHERE rule_id = $1 AND due_on = $2",
 			rule.ID, due).Scan(&paid)
 		switch {
 		case err == nil:
-			row, err := tx.GetTransaction(ctx, db.GetTransactionParams{ID: paid, HouseholdID: householdID})
-			if err != nil {
-				return err
-			}
-			// Paid already. A rule still pointing at that date (it cannot be
-			// put back on a paid date, but be safe) moves on.
+			// Handled already. A rule still pointing at that date (edits never
+			// put it back on a handled date, but be safe) moves on.
 			if rule.NextDueOn.Equal(due) {
 				if _, err := MovePocketDue(ctx, tx, householdID, rule.ID, due, rule.Schedule().Next(due)); err != nil {
 					return err
 				}
+			}
+			if paid == nil {
+				return access.Conflict(PocketMoved) // skipped, or its transfer was deleted
+			}
+			row, err := tx.GetTransaction(ctx, db.GetTransactionParams{ID: *paid, HouseholdID: householdID})
+			if err != nil {
+				return err
 			}
 			out = PocketPayment{Transaction: forMember(m, transactionFrom(row))}
 			return nil
@@ -228,6 +234,14 @@ func (s *Service) PayPocketMoney(ctx context.Context, userID, householdID, ruleI
 		}
 		if child == nil {
 			return access.Invalid("toAccountId", ReasonNotChild)
+		}
+		// The source may have become a child's wallet since the rule was made
+		// (its owner turned into a child, or it was given to one): never move
+		// money from one child's wallet to another.
+		if src, err := PocketChildOf(ctx, tx, householdID, rule.AccountID); err != nil {
+			return err
+		} else if src != nil {
+			return access.Invalid("accountId", ReasonChildWallet)
 		}
 		row, created, err := s.create(ctx, tx, m, NewTransaction{
 			Type: TypeTransfer, AmountMinor: rule.AmountMinor, AccountID: rule.AccountID, ToAccountID: rule.ToAccountID,

@@ -160,7 +160,9 @@ export function createPocketMock(deps: PocketMockDeps) {
       due = next.frequency === 'weekly' ? shiftDay(original.nextDueOn, (next.weekday ?? 1) - isoWeekday(original.nextDueOn)) : dayInMonth(original.nextDueOn, next.dayOfMonth ?? 1);
     } else if (original.frequency !== next.frequency) due = firstDueOn(schedule, today);
     else due = original.nextDueOn;
-    if (original?.paused && !next.paused && due < today) due = firstDueOn(schedule, today);
+    // Active again (resumed, restored, or an ended rule given a later end): stopped periods are not asked for.
+    const stopped = (r: Row) => r.paused || r.archived || (r.endsOn !== null && r.nextDueOn > r.endsOn);
+    if (original && stopped(original) && !next.paused && !next.archived && due < today) due = firstDueOn(schedule, today);
     if (due < next.startsOn) due = firstDueOn(schedule, next.startsOn);
     return due;
   }
@@ -208,8 +210,13 @@ export function createPocketMock(deps: PocketMockDeps) {
       const dues = st.paid.get(rule.id) ?? new Map<string, number>();
       st.paid.set(rule.id, dues);
       if (action === '/skip') {
+        // Like paying: an archived, paused or ended rule is refused.
         if (rule.archived) return conflict('archived');
-        if (dueOn === rule.nextDueOn) rule.nextDueOn = nextDueAfter(rule);
+        if (rule.paused) return conflict('paused');
+        if (dueOn === rule.nextDueOn) {
+          if (rule.endsOn !== null && rule.nextDueOn > rule.endsOn) return conflict('ended');
+          rule.nextDueOn = nextDueAfter(rule);
+        }
         return json(200, out(h, rule));
       }
       const paidTx = dues.has(dueOn) ? deps.txs(h.id).find((tx) => tx.id === dues.get(dueOn)) : undefined;

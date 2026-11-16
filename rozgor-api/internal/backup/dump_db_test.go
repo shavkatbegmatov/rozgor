@@ -179,8 +179,8 @@ func fill(t *testing.T, st *store.Store, name string) {
 			starts_on, ends_on, next_due_on, note, paused_at, created_by)
 		VALUES ($1, $2, $3, 5000000, 'UZS', 'weekly', 5, '2026-11-01', '2027-06-30', '2026-11-20', $4, NULL, $5) RETURNING id`,
 		hh, acc, kidWallet, awkward[4], member)
-	ex(`INSERT INTO pocket_money_payments (household_id, rule_id, due_on, transaction_id, created_by) VALUES ($1, $2, '2026-11-13', $3, $4)`,
-		hh, pocketRule, txid, member)
+	ex(`INSERT INTO pocket_money_payments (household_id, rule_id, due_on, transaction_id, created_by) VALUES ($1, $2, '2026-11-13', $3, $4),
+		($1, $2, '2026-11-06', NULL, $4)`, hh, pocketRule, txid, member)
 	// 0009: a gap of two households; the daughter's household receives round 1.
 	hh2 := ex(`INSERT INTO households (name, created_by) VALUES ('Qiz uyi', $1) RETURNING id`, users[1])
 	ex(`INSERT INTO circle_households (circle_id, household_id, label, is_admin) VALUES ($1, $2, 'Qizlar', false)`, circle, hh2)

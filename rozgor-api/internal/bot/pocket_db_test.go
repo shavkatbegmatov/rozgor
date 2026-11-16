@@ -2,10 +2,13 @@ package bot
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/pocket"
 )
 
@@ -191,6 +194,12 @@ func TestBotPocketMoneyCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustContain(t, p.say(p.tg, "/chontak", false).text, "⏸ Toʻxtatib qoʻyilgan")
+	// Skipping a paused rule is refused like paying it.
+	skip := p.press(p.tg, "zs:"+id64(p.hh)+":"+id64(p.rule.ID)+":20261122")
+	mustContain(t, skip.text, "Bu qoida toʻxtatib qoʻyilgan")
+	if got := dbScalarText(t, p.kidFx, "SELECT next_due_on::text FROM pocket_money_rules WHERE id = $1", p.rule.ID); got != "2026-11-22" {
+		t.Fatalf("a paused rule was skipped: %s", got)
+	}
 	// A child: the friendly line; a viewer: the list without buttons.
 	if got := p.say(p.kidTg, "/chontak", false).text; got != T("uz", msgChildNotForYou) {
 		t.Fatalf("child /chontak: %q", got)
@@ -200,6 +209,36 @@ func TestBotPocketMoneyCommand(t *testing.T) {
 	mustContain(t, v.text, "• <b>Bola</b>")
 	if len(v.buttons) != 0 {
 		t.Fatalf("viewer buttons: %v", v.buttons)
+	}
+}
+
+// A rule whose source became a child's wallet cannot be paid: its reminder
+// is not rendered, a press is refused, /chontak offers no button.
+func TestBotPocketMoneyBlockedSource(t *testing.T) {
+	p := newPocketFx(t)
+	ctx := context.Background()
+	payload, _ := json.Marshal(notify.PocketDuePayload{HouseholdID: p.hh, RuleID: p.rule.ID, Stage: notify.StageDue, DueOn: "2026-11-15"})
+	n := notify.Notification{HouseholdID: p.hh, UserID: p.user, Kind: notify.KindPocketDue, Payload: payload, Locale: "uz"}
+	if _, err := p.bot.money.Notice(ctx, n); err != nil {
+		t.Fatalf("payable rule: %v", err)
+	}
+	// The owner's cash goes to the child Bola.
+	exec := func(sql string, args ...any) {
+		if _, err := p.st.Pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("UPDATE accounts SET owner_member_id = $1 WHERE id = $2", p.kid, p.cash)
+	if _, err := p.bot.money.Notice(ctx, n); !errors.Is(err, errNoticeSkip) {
+		t.Fatalf("blocked rule rendered: %v", err)
+	}
+	r := p.press(p.tg, "zp:"+id64(p.hh)+":"+id64(p.rule.ID)+":20261115")
+	mustContain(t, r.text, "Pul olinadigan hisob endi bolaning hamyoni")
+	if p.transfers() != 0 {
+		t.Fatal("money moved from a child's wallet")
+	}
+	if l := p.say(p.tg, "/chontak", false); len(l.buttons) != 0 {
+		t.Fatalf("buttons for a blocked rule: %v", l.buttons)
 	}
 }
 

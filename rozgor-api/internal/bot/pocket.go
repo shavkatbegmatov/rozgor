@@ -147,7 +147,8 @@ func (c *Money) pocketNotice(ctx context.Context, n notify.Notification, m Membe
 
 // pocketDue is the parents' reminder, re-read as the recipient: a rule that
 // is no longer due on that date (paid, skipped, edited), paused, archived,
-// ended or whose wallet is no longer a child's is not sent.
+// ended, whose wallet is no longer a child's or that cannot be paid (an
+// archived account, a source that became a child's wallet) is not sent.
 func (c *Money) pocketDue(ctx context.Context, userID int64, m Membership, p notify.PocketDuePayload, locale string) (reply, error) {
 	due, ok := parseDate(p.DueOn)
 	if !ok {
@@ -163,7 +164,7 @@ func (c *Money) pocketDue(ctx context.Context, userID int64, m Membership, p not
 	if err != nil {
 		return reply{}, err
 	}
-	if r.Paused || r.Archived || r.Ended || r.ChildMemberID == nil || r.NextDueOn != p.DueOn {
+	if r.Paused || r.Archived || r.Ended || r.Blocked || r.ChildMemberID == nil || r.NextDueOn != p.DueOn {
 		return reply{}, errNoticeSkip
 	}
 	names, err := c.pocketNames(ctx, userID, m.HouseholdID)
@@ -290,6 +291,8 @@ func (c *Money) payPocket(ctx context.Context, u BotUser, m Membership, id int64
 		return outcome(text, T(locale, msgPocketClosedToast), edit), nil
 	case errors.As(err, &ve) && ve.Fields["toAccountId"] == ledger.ReasonNotChild:
 		return outcome(T(locale, msgPocketNotChild), T(locale, msgPocketClosedToast), edit), nil
+	case errors.As(err, &ve) && ve.Fields["accountId"] == ledger.ReasonChildWallet:
+		return outcome(T(locale, msgPocketSourceChild), T(locale, msgPocketClosedToast), edit), nil
 	case err != nil:
 		return callbackResult{}, err
 	}
@@ -329,17 +332,28 @@ func (c *Money) skipPocket(ctx context.Context, u BotUser, m Membership, id int6
 	if err != nil {
 		return callbackResult{}, err
 	}
-	if before.Archived {
-		return outcome(T(locale, msgPocketArchived), T(locale, msgPocketClosedToast), edit), nil
+	refused := func(reason string) (callbackResult, error) {
+		key := map[string]string{
+			ledger.PocketPaused: msgPocketPaused, ledger.PocketArchived: msgPocketArchived, ledger.PocketEnded: msgPocketEnded,
+		}[reason]
+		if key == "" {
+			key = msgPocketArchived
+		}
+		return outcome(T(locale, key), T(locale, msgPocketClosedToast), edit), nil
 	}
-	if before.NextDueOn != due.Format(time.DateOnly) {
+	switch {
+	case before.Archived:
+		return refused(ledger.PocketArchived)
+	case before.Paused:
+		return refused(ledger.PocketPaused)
+	case before.NextDueOn != due.Format(time.DateOnly):
 		text := T(locale, msgPocketMoved, day) + "\n" + c.pocketNext(locale, before, now)
 		return outcome(text, T(locale, msgPocketClosedToast), edit), nil
 	}
 	r, err := c.Pocket.Skip(ctx, u.ID, m.HouseholdID, id, due)
 	var ce *access.ConflictError
 	if errors.As(err, &ce) {
-		return outcome(T(locale, msgPocketArchived), T(locale, msgPocketClosedToast), edit), nil
+		return refused(ce.Reason)
 	}
 	if err != nil {
 		return callbackResult{}, err
@@ -383,7 +397,7 @@ func (c *Money) pocketReport(ctx context.Context, u BotUser, m Membership, local
 		default:
 			lines = append(lines, T(locale, msgPocketListNext, dateLabel(locale, due, now)))
 		}
-		if canManage(m) && !r.Paused && !r.Ended && r.ChildMemberID != nil && !due.After(today) && len(rows) < pocketListButtons {
+		if canManage(m) && !r.Paused && !r.Ended && !r.Blocked && r.ChildMemberID != nil && !due.After(today) && len(rows) < pocketListButtons {
 			rows = append(rows, []models.InlineKeyboardButton{
 				button(T(locale, msgBtnPocketPayOf, clip(child, buttonTitleRune)), cbData(cbPocketListPay, m.HouseholdID, r.ID, dateNum(due))),
 				button(T(locale, msgBtnPocketSkip), cbData(cbPocketListSkip, m.HouseholdID, r.ID, dateNum(due))),

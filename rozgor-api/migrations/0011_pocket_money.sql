@@ -10,14 +10,17 @@
 --     rejalashtirgich qoidani yaratgan aʼzoga (u endi owner/adult boʻlmasa — boshliqlarga) eslatma
 --     yuboradi; foydalanuvchi «Oʻtkazish»ni bosgach ledger oddiy `transfer` yozadi
 --     (`purpose = 'allowance'`) va muddat bir davr suriladi, «Oʻtkazib yuborish» esa faqat suradi.
---   * `pocket_money_payments` — qaysi muddat qaysi oʻtkazma bilan berilgani. Kalit (qoida, muddat):
---     bitta muddat — bitta oʻtkazma; tugma ikki marta bosilsa ham ikkinchi oʻtkazma yozilmaydi.
---     Oʻtkazma oʻchirilsa bogʻlanish ham oʻchadi (muddat ortga qaytmaydi).
+--   * `pocket_money_payments` — hal qilingan muddatlar: kalit (qoida, muddat), bitta muddat bir
+--     marta hal qilinadi. `transaction_id` — oʻsha muddatning oʻtkazmasi; NULL — muddat oʻtkazib
+--     yuborilgan yoki oʻtkazmasi keyin oʻchirilgan. Hal qilingan muddat hech qachon qaytadan
+--     toʻlanmaydi: «Oʻtkazish» ikki marta bosilsa oʻsha oʻtkazma qaytadi, oʻtkazmasi yoʻq muddat
+--     esa rad etiladi (`moved`); qoidani tahrirlash ham muddatni hal qilingan sanaga qaytarmaydi.
+--     Oʻtkazma oʻchirilsa muddat ortga qaytmaydi (yozuv qoladi, faqat bogʻlanish uziladi).
 --   * Nega `recurring_rules` kengaytirilmadi: u qoidalarda toifa majburiy (`category_id NOT NULL`,
 --     generatsiya qilingan kod ham shunday oʻqiydi), ularni proxy ham toʻlaydi va oʻtkazib yuboradi,
 --     eslatma qoidaning aʼzosiga boradi. Choʻntak pulida toifa yoʻq, ruxsat faqat owner/adult,
 --     qabul qiluvchi — bolaning hamyoni, bola esa manba hisobni koʻrmasligi kerak. Kalendar
---     hisobi (`recur.Schedule`, `app_rule_next_due`), xabarnoma navbati va ledger umumiy.
+--     hisobi (`recur.Schedule`), xabarnoma navbati va ledger umumiy.
 --
 -- Ruxsatlar: oʻqish — ledgerni oʻqiydiganlar (owner, adult, proxy, viewer); yaratish, tahrirlash,
 -- oʻtkazish va oʻtkazib yuborish — owner, adult. Bola qoidalarni koʻrmaydi (RLS ham).
@@ -66,14 +69,15 @@ CREATE TABLE pocket_money_payments (
   household_id    BIGINT NOT NULL,
   rule_id         BIGINT NOT NULL,
   due_on          DATE NOT NULL,
-  transaction_id  BIGINT NOT NULL,
+  transaction_id  BIGINT,                          -- NULL: oʻtkazib yuborilgan yoki oʻtkazmasi oʻchirilgan
   created_by      BIGINT NOT NULL,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Bitta muddat uchun bitta oʻtkazma: «Oʻtkazish» ikki marta bosilsa ham bitta amal.
+  -- Bitta muddat bir marta hal qilinadi: «Oʻtkazish» ikki marta bosilsa ham bitta amal.
   PRIMARY KEY (rule_id, due_on),
   UNIQUE (transaction_id),
   FOREIGN KEY (rule_id, household_id)        REFERENCES pocket_money_rules (id, household_id) ON DELETE CASCADE,
-  FOREIGN KEY (transaction_id, household_id) REFERENCES transactions (id, household_id) ON DELETE CASCADE,
+  -- Oʻtkazma oʻchirilsa faqat bogʻlanish uziladi: muddat hal qilingan boʻlib qoladi.
+  FOREIGN KEY (transaction_id, household_id) REFERENCES transactions (id, household_id) ON DELETE SET NULL (transaction_id),
   FOREIGN KEY (created_by, household_id)     REFERENCES memberships (id, household_id)
 );
 
@@ -100,7 +104,7 @@ CREATE POLICY pocket_money_payments_select ON pocket_money_payments FOR SELECT T
 CREATE POLICY pocket_money_payments_insert ON pocket_money_payments FOR INSERT TO rozgor_app
   WITH CHECK (household_id IN (SELECT app_manage_household_ids())
               AND created_by IN (SELECT app_member_ids()));
--- Yangilash va oʻchirish yoʻq: bogʻlanish oʻtkazma bilan birga (ON DELETE CASCADE) oʻchadi.
+-- Yangilash va oʻchirish yoʻq: oʻtkazma oʻchirilganda bogʻlanishni baza oʻzi uzadi (ON DELETE SET NULL).
 GRANT SELECT ON pocket_money_payments TO rozgor_app;
 GRANT INSERT (household_id, rule_id, due_on, transaction_id, created_by) ON pocket_money_payments TO rozgor_app;
 
@@ -108,9 +112,12 @@ GRANT INSERT (household_id, rule_id, due_on, transaction_id, created_by) ON pock
 -- `pocket_money` («Choʻntak puli keldi») oʻtkazma bilan bitta tranzaksiyada, oʻtkazgan ota-ona
 -- nomidan (foydalanuvchi yoʻlida) bolaga navbatga qoʻyiladi. Mavjud `notifications_insert`
 -- siyosati qayta yozilmaydi (boshqa migratsiyalar ham uni kengaytiradi): permissive siyosatlar
--- OR bilan birlashadi, shuning uchun alohida, tor siyosat qoʻshiladi. `pocket_due` eslatmasini
+-- OR bilan birlashadi, shuning uchun alohida, tor siyosat qoʻshiladi: faqat shu tur, faqat
+-- owner/adult nomidan va faqat shu xonadonning faol bola aʼzosiga. `pocket_due` eslatmasini
 -- faqat rejalashtirgich (tizim yoʻli) yaratadi.
 CREATE POLICY notifications_insert_pocket_money ON notifications FOR INSERT TO rozgor_app
   WITH CHECK (kind = 'pocket_money'
               AND household_id IN (SELECT app_manage_household_ids())
-              AND user_id IN (SELECT app_visible_user_ids()));
+              AND user_id IN (SELECT m.user_id FROM memberships m
+                              WHERE m.household_id = notifications.household_id AND m.role = 'child'
+                                AND m.left_at IS NULL AND m.user_id IS NOT NULL));

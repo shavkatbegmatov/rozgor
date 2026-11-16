@@ -92,16 +92,4 @@ var gapCatalog = map[string]map[string]string{
 	},
 }
 
-func init() {
-	for locale, msgs := range gapCatalog {
-		if catalog[locale] == nil {
-			catalog[locale] = map[string]string{}
-		}
-		for k, v := range msgs {
-			if _, dup := catalog[locale][k]; dup {
-				panic("bot: duplicate message key " + k)
-			}
-			catalog[locale][k] = v
-		}
-	}
-}
+func init() { mergeCatalog(gapCatalog[defaultLocale], ruGapMessages) }

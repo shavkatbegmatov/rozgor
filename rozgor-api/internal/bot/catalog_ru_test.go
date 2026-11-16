@@ -15,7 +15,8 @@ import (
 // /commands. Plural markers {{n:one|few|many}} refer to an existing integer
 // or string argument.
 func TestRuCatalog(t *testing.T) {
-	others := []map[string]string{planningCatalog["uz"], circleCatalog["uz"], smartCatalog["uz"], backupCatalog["uz"]}
+	others := []map[string]string{planningCatalog["uz"], circleCatalog["uz"], smartCatalog["uz"], backupCatalog["uz"],
+		gapCatalog["uz"]}
 	main := map[string]string{}
 	for k, v := range catalog["uz"] {
 		if !slices.ContainsFunc(others, func(m map[string]string) bool { _, ok := m[k]; return ok }) {
@@ -31,6 +32,7 @@ func TestRuCatalog(t *testing.T) {
 		{"circle", circleCatalog["uz"], ruCircleMessages},
 		{"smart", smartCatalog["uz"], ruSmartMessages},
 		{"backup", backupCatalog["uz"], ruBackupMessages},
+		{"gap", gapCatalog["uz"], ruGapMessages},
 	}
 	for _, a := range areas {
 		t.Run(a.name, func(t *testing.T) {

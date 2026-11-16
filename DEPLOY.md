@@ -42,7 +42,7 @@ Repo → **Settings → Secrets and variables → Actions**.
 | Secret | Qiymat |
 |---|---|
 | `COOLIFY_WEBHOOK_URL` | Coolify Compose resursining deploy webhook URL'i (3-boʻlim, 5-qadam) |
-| `COOLIFY_API_TOKEN` | Coolify API token (Bearer), deploy ruxsati bilan |
+| `COOLIFY_API_TOKEN` | Coolify API token (Bearer): Keys & Tokens → API Tokens, Permissions **Deploy**, Access — faqat `rozgor / production / rozgor` resursi (token sizsa ham boshqa loyihalarga tegolmaydi). Settings → Advanced → API access yoqilgan boʻlsin |
 
 **Variables:**
 
@@ -57,6 +57,12 @@ Repo → **Settings → Secrets and variables → Actions**.
 > curl -X POST -d '' -H "Authorization: Bearer $COOLIFY_API_TOKEN" "$COOLIFY_WEBHOOK_URL"
 > ```
 
+> ⚠️ `gh secret set <NOM> --repo shavkatbegmatov/rozgor` qiymatni soʻraydi va ekranda koʻrsatmaydi —
+> joylashdan oldin buferda aynan kerakli qiymat turganini tekshiring (`--body` bilan bermang: PowerShell
+> URL'dagi `&` ni ajratgich deb oladi, qiymat esa tarixda qoladi). 2026-11-16 da `COOLIFY_WEBHOOK_URL` ga
+> token tushib qolgan va deploy `curl: (6) Could not resolve host: ***` bilan yiqilgan: GitHub butun secret
+> qiymatini `***` bilan yashiradi, xost toʻliq yashirilgan boʻlsa — URL oʻrnida boshqa qiymat turibdi.
+
 ## 2. Server — bir martalik tayyorgarlik
 
 GHCR image'i private boʻlgani uchun serverda **bir marta** login qilinadi (Coolify → Terminal):
@@ -68,16 +74,22 @@ docker login ghcr.io -u shavkatbegmatov
 
 PAT olish: GitHub → Settings → Developer settings → Personal access tokens (classic) → faqat
 **read:packages** ruxsati bilan. Agar serverda Protektor uchun login allaqachon qilingan boʻlsa,
-oʻsha PAT shu egadagi `rozgor` paketini ham oʻqiy oladi — qayta login shart emas.
+oʻsha PAT shu egadagi `rozgor` paketini ham oʻqiy oladi — qayta login shart emas (2026-11-16 da shunday
+boʻldi: image birinchi deploydayoq tortildi).
 
 ## 3. Coolify — bir martalik setup
 
-1. **Project** yarating (masalan "Roʻzgʻor") → **+ New Resource** → **Docker Compose** →
-   repo `https://github.com/shavkatbegmatov/rozgor`, branch `master`.
-   ⚠️ *Tasdiqlash kerak:* repo private boʻlsa Coolify unga qanday kirishi (GitHub App yoki deploy
-   key) Protektor qoʻllanmasida yozilmagan — Protektor resursi qanday ulanganini koʻrib, xuddi
-   shunday qiling.
-2. **Docker Compose location**: `infra/coolify/docker-compose.yml`
+Coolify'ning oʻzi https://coolify.noesis.uz da (Settings → General → URL): webhook va API token
+shu manzil orqali HTTPS'da yuradi. Quyidagi qadamlar Coolify 4.7.5 boʻyicha (2026-11-16).
+
+1. **Project** `rozgor` → **+ New Resource** → **Git Repository (with GitHub App)** → App
+   `coolify-eskiz` (boshqa loyihalar ham shu orqali ulangan) → repo `shavkatbegmatov/rozgor`, branch `master`.
+2. **Build pack: `Docker Compose`**, Base directory `/`, Compose file `/infra/coolify/docker-compose.yml`.
+   ⚠️ Coolify'ning "smart scan"i `Dockerfile` ni taklif qiladi — tanlamang: unda image serverda
+   yigʻiladi. `.env.example` ni ham import qilmang ("Review" tugmasi): undagi lokal qiymatlar
+   (`DB_PASSWORD=rozgor-dev`, `PUBLIC_BASE_URL=http://localhost:5173`) prod'ga tushib qoladi.
+   "Relative paths resolve from the base directory" ogohlantirishi bu compose'ga taalluqli emas
+   (unda nisbiy yoʻl va `build:` yoʻq).
 3. **Environment Variables** (Coolify UI'da):
 
 | ENV | Qiymat | Izoh |
@@ -98,13 +110,21 @@ oʻsha PAT shu egadagi `rozgor` paketini ham oʻqiy oladi — qayta login shart 
    `GOMEMLIMIT=64MiB`, `TZ=Asia/Tashkent`, `DB_HOST=rozgor-db`, `DB_PORT=5432`, `DB_SSLMODE=disable`,
    `DB_ADMIN_USERNAME=postgres`.
 
-4. **Domen**: Domains → Add → servis **`rozgor-app`**, `https://<domen>`, **Port 8080**. SSL avtomatik
-   (Traefik + Let's Encrypt). `rozgor-db` ga domen ULANMAYDI.
-   Domenni `https://<domen>:8080` koʻrinishida yozish ham ishlaydi, lekin compose'dagi
-   `expose: ["8080"]` UI'dan mustaqil ravishda portni aytib turadi.
-5. **Auto Deploy'ni OʻCHIRING** (resurs sozlamalarida) — deploy'ni GitHub Actions boshqaradi, image
-   tayyor boʻlgandan keyin. **Deploy webhook** URL'ini oling → GitHub secret `COOLIFY_WEBHOOK_URL`;
-   API token → `COOLIFY_API_TOKEN`.
+   Coolify compose'dagi `${...}` larni oʻzi roʻyxatga oladi (majburiylari "Required" belgisi bilan).
+   Har bir sir uchun ⚙️ → Build time: **Not available during build**, Runtime: **Available in the
+   container** (compose'da build yoʻq, sirlar build argumenti boʻlib yurmasin). "Environment values in
+   logs: Hide all values" qolsin.
+
+4. **Domen**: Domains → Add Domain → Service **`rozgor-app`**, Protocol `https`, Domain `<domen>`,
+   **Port `8080`** — boʻsh qolsa Coolify `3000` ni oladi va sayt 502 beradi. SSL avtomatik
+   (Traefik + Let's Encrypt). Coolify oʻzi `www.<domen>` ni ham qoʻshadi — DNS'da `www` boʻlmasa,
+   uni oʻchiring: sertifikat olinmaydi, ilova esa faqat `PUBLIC_BASE_URL` dagi manzilni oʻziniki
+   deb biladi. **Generate Domain** (sslip.io) kerak emas. `rozgor-db` ga domen ULANMAYDI.
+5. **Advanced → Deployment → Auto deploy: `Manual deployments only`** — deploy'ni GitHub Actions
+   boshqaradi, image tayyor boʻlgandan keyin (CI'ning webhook chaqiruvi bundan taʼsirlanmaydi).
+   Advanced'dagi qolgan sozlamalar standart holida qoladi ("Managed by Coolify", "Isolated network
+   only", "Generated name"). **Webhooks → Deploy webhook** URL'i → GitHub secret `COOLIFY_WEBHOOK_URL`;
+   API token (1-boʻlim) → `COOLIFY_API_TOKEN`.
 6. GitHub'da `DEPLOY_ENABLED=true` variable qoʻying → keyingi `master` push toʻliq avtomatik.
 
 > ⚠️ *Tasdiqlash kerak:* MinTrans CI'dagi izohga koʻra Coolify ≥ 4.6 da deploy endpointi **Service**
@@ -112,6 +132,10 @@ oʻsha PAT shu egadagi `rozgor` paketini ham oʻqiy oladi — qayta login shart 
 > birinchi deploy'dan keyin `/healthz` dagi `version` yangi commit SHA'siga teng ekanini albatta
 > tekshiring (6-boʻlim). Teng boʻlmasa — Coolify'da "Pull latest and restart" bilan qayta deploy qiling
 > va bu holatni shu faylga yozib qoʻying.
+>
+> 2026-11-16 (Coolify 4.7.5, resurs turi — Application, Docker Compose build pack): qoʻlda deploy ham,
+> bir xil commit bilan webhook deploy ham `latest` ni tortdi. Yangi commit bilan birinchi webhook
+> deploy natijasi — [docs/HOLAT.md](docs/HOLAT.md).
 
 ## 4. Telegram bot (@BotFather)
 
@@ -174,6 +198,9 @@ tushirish kifoya (webhook yangi sir bilan qayta oʻrnatiladi).
 - [ ] Ilova logida mijoz IP'si haqiqiy manzil (Traefik'ning `172.x` manzili emas) —
       `TRUST_PROXY_HEADERS=true` ishlayapti.
 
+Har deployda sayt taxminan 20–40 soniya `503` qaytaradi: Coolify compose resursida eski konteynerni
+toʻxtatib, keyin yangisini ishga tushiradi. Telegram yetkaza olmagan yangilanishlarni keyin qayta yuboradi.
+
 ## Baza rollari
 
 | Rol | Kim | Huquqi |
@@ -210,9 +237,9 @@ Amaliy oqibatlar:
   hali yoʻq boʻlsa, volume'ni oʻchirib qayta deploy qiling.
 - Qoʻlda SQL kerak boʻlsa — yuqoridagi `docker exec ... psql -U postgres` (konteyner ichidan parolsiz).
 
-> ⚠️ *Tasdiqlash kerak:* bu tartib lokal PostgreSQL 17 da toʻliq sinalgan (yangi baza, qayta ishga
-> tushish, parol almashtirish, rad etish holatlari) va barcha backend testlari shu cheklangan rol bilan
-> yuradi; haqiqiy Coolify'da birinchi deploy'da 6-boʻlimdagi tekshiruvni albatta bajaring.
+> Bu tartib lokal PostgreSQL 17 va 18 da toʻliq sinalgan (yangi baza, qayta ishga tushish, parol
+> almashtirish, rad etish holatlari), barcha backend testlari shu cheklangan rol bilan yuradi va
+> 2026-11-16 da Coolify'dagi birinchi deployda (PostgreSQL 16) tasdiqlandi: `postgres|t`, `rozgor|f`.
 
 ## Orqaga qaytarish (rollback)
 

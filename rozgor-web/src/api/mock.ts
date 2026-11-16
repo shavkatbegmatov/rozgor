@@ -38,6 +38,8 @@
  *    eleven months of older history for the charts (balances unchanged).
  *  - phase 5 (mockCircles.ts): family circles, invites, shared pots with entries and positions, and
  *    the gift ledger.
+ *  - pocket money (mockPocket.ts): recurring pocket-money rules for a child's wallet, one transfer
+ *    per due date ("Oʻtkazish"), skip; the seed has a weekly rule for Sardor due today.
  *  - phase 6: `role: 'child'` (`?mock-role=child`) — the user is Sardor, a child in the Karimovs'
  *    household: a wallet and a "Kopilka" with the goal "Velosiped", entries of his own and one made
  *    by his mother, and pocket money from Jasur waiting for his "Oldim". `secondHousehold`
@@ -50,6 +52,7 @@
 import { can, type Capability } from '../features/households/permissions';
 import { createCirclesMock } from './mockCircles';
 import { createPlanningMock } from './mockPlanning';
+import { createPocketMock } from './mockPocket';
 import { createUtilitiesMock, periodOf } from './mockUtilities';
 import type { components } from './schema';
 import { BANK_SAMPLES, bankClientId, parseBankText, parseReceiptLink, receiptSample, receiptUrlOf } from './mockSmart';
@@ -260,6 +263,33 @@ export function createMockFetch(options: MockOptions = {}) {
     txs: (hid) => ledgerOf(hid).txs,
     categories: (hid) => ledgerOf(hid).categories,
     accounts: (hid) => ledgerOf(hid).accounts,
+  });
+
+  // Pocket money (mockPocket.ts): a payment is an ordinary transfer, as the signed-in member.
+  const pocket = createPocketMock({
+    id,
+    clock,
+    accounts: (hid) => ledgerOf(hid).accounts,
+    txs: (hid) => ledgerOf(hid).txs,
+    transfer: (h, rule) =>
+      insertTx(h.id, {
+        type: 'transfer',
+        occurredAt: nowIso(),
+        amountMinor: rule.amountMinor,
+        currency: rule.currency,
+        accountId: rule.accountId,
+        toAccountId: rule.toAccountId,
+        toAmountMinor: rule.amountMinor,
+        toCurrency: rule.currency,
+        categoryId: null,
+        memberId: h.myMemberId,
+        note: rule.note,
+        source: 'app',
+        createdBy: h.myMemberId,
+        purpose: 'allowance',
+        confirmStatus: 'none',
+        confirmMemberId: null,
+      }),
   });
 
   const ratesParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mock-rates') : null;
@@ -700,6 +730,8 @@ export function createMockFetch(options: MockOptions = {}) {
       circles.seed({ household: detail, parentsId, daysAgo, two: circleMode === 'two' });
     }
     circles.seedGifts(detail, daysAgo);
+    // ── Pocket money: a weekly rule for Sardor, due today (last, so the older seeds keep their ids) ──
+    pocket.seed({ household: detail, me, from: humo, to: sardorCash });
   }
 
   /** Phase 6: the seeded user becomes Sardor, the child of the household (see the header). */
@@ -1081,6 +1113,8 @@ export function createMockFetch(options: MockOptions = {}) {
     if (giftRoutes) return giftRoutes;
     const utilities = util.routes(h, rest, method, body, url);
     if (utilities) return utilities;
+    const pocketMoney = pocket.routes(h, rest, method, body, url);
+    if (pocketMoney) return pocketMoney;
     const planning = plan.routes(h, rest, method, body, url, child ? own : undefined);
     if (planning) return planning;
 

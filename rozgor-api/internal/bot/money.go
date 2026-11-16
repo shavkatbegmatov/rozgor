@@ -105,6 +105,9 @@ type Money struct {
 	// Drafts until saved. nil: such texts are treated as quick entries.
 	Smart  Smart
 	Drafts *Drafts
+	// Pocket (choʻntak puli): the pocket money rules. nil: no /chontak and no
+	// pocket money buttons (the child's notice is still rendered).
+	Pocket Pocket
 }
 
 func (c *Money) now() time.Time {
@@ -251,6 +254,10 @@ func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled 
 	case "toyona", "gifts":
 		if c.Gifts != nil {
 			return c.giftsCommand(ctx, in, locale)
+		}
+	case "chontak", "pocket":
+		if c.Pocket != nil {
+			return c.report(ctx, in, locale, c.pocketReport)
 		}
 	case "bekor", "cancel":
 		if cancelled {

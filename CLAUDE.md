@@ -197,6 +197,28 @@ npm run typecheck && npm run lint && npm test && npm run build
   `index.html` dagi `icon`/`apple-touch-icon` havolalaridan oladi va keshga qoʻshadi. Nomlangan fayl
   yoʻq boʻlsa yoki PNG oʻlchami `sizes` bilan mos kelmasa — build yiqiladi.
 
+## Choʻntak puli
+
+- Model `rozgor-api/migrations/0011_pocket_money.sql` boshida: `pocket_money_rules` (ota-onaning
+  hisobidan bolaning hamyoniga haftalik yoki oylik summa) va `pocket_money_payments` (qaysi muddat
+  qaysi oʻtkazma bilan berilgan). `recurring_rules` kengaytirilmagan — sababi migratsiya boshida;
+  kalendar (`recur.Schedule`), xabarnoma navbati va ledger umumiy.
+- Qoida pulni oʻzi oʻtkazmaydi: muddat kuni (va ikki kundan keyin bir marta) qoidani yaratgan
+  aʼzoga, u endi owner/adult boʻlmasa — boshliqlarga eslatma (`pocket_due`, faqat rejalashtirgich).
+  «Oʻtkazish» → `ledger.Service.PayPocketMoney`: bitta `transfer` (`purpose = allowance`), bogʻlanish
+  va muddatni surish bitta tranzaksiyada, qoidaning qator qulfi ostida. Bitta muddat — bitta oʻtkazma
+  (`pocket_money_payments` kaliti); qayta bosish oʻsha oʻtkazmani qaytaradi.
+- Choʻntak puli oʻtkazmasi tasdiq kutmaydi (`confirm_status = none`): bolaga «Choʻntak puli keldi»
+  (`pocket_money`) boradi — oʻtkazma bilan bitta tranzaksiyada, alohida tor `notifications` siyosati
+  bilan; virtual aʼzoga hech narsa. Bola qoidalarni koʻrmaydi (API `403`, RLS ham): qoida manba
+  hisobni nomlaydi.
+- Ruxsat: oʻqish — owner, adult, proxy, viewer; yaratish, tahrirlash, oʻtkazish, oʻtkazib yuborish —
+  faqat owner, adult. Qabul qiluvchi — faol bola aʼzoning hisobi (`toAccountId: not_child`), manba —
+  bolaning hamyoni emas (`accountId: child_wallet`), ikkalasi bir valyutada.
+- Oʻtgan davrlar uchun pul soʻralmaydi: birinchi muddat bugundan (va `startsOn`dan) keyingi mos
+  sana; toʻxtatilgan qoida qayta yoqilganda ham shunday. Tahrir muddatni toʻlangan sanaga qaytarmaydi.
+  Oʻtkazma oʻchirilsa bogʻlanish ham oʻchadi, muddat ortga qaytmaydi.
+
 ## Resurs byudjeti
 
 | Narsa | Chegara |

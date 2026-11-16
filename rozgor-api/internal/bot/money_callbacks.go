@@ -167,6 +167,8 @@ func (c *Money) Callback(ctx context.Context, cb Callback) (res callbackResult, 
 	switch {
 	case isUtilityOp(a.op):
 		res, err = c.utilityAction(ctx, u, a, cb, locale)
+	case isPocketOp(a.op):
+		res, err = c.pocketAction(ctx, u, a, locale)
 	case isDraftOp(a.op):
 		res, err = c.draftAction(ctx, u, a, cb, locale)
 	case a.op == cbAccept || a.op == cbReject:

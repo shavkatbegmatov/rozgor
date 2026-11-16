@@ -62,6 +62,10 @@ const EditServiceScreen = lazy(() => withStrings(import('../features/utilities/S
 const RecurringScreen = lazy(() => withStrings(import('../features/utilities/RecurringScreen')).then((m) => ({ default: m.RecurringScreen })));
 const NewRuleScreen = lazy(() => withStrings(import('../features/utilities/RecurringFormScreen')).then((m) => ({ default: m.NewRuleScreen })));
 const EditRuleScreen = lazy(() => withStrings(import('../features/utilities/RecurringFormScreen')).then((m) => ({ default: m.EditRuleScreen })));
+const PocketScreen = lazy(() => withStrings(import('../features/pocket/PocketScreen')).then((m) => ({ default: m.PocketScreen })));
+const pocketForm = () => withStrings(import('../features/pocket/PocketFormScreen'));
+const NewPocketScreen = lazy(() => pocketForm().then((m) => ({ default: m.NewPocketScreen })));
+const EditPocketScreen = lazy(() => pocketForm().then((m) => ({ default: m.EditPocketScreen })));
 const BudgetsScreen = lazy(() => withStrings(import('../features/planning/BudgetsScreen')).then((m) => ({ default: m.BudgetsScreen })));
 const GoalsScreen = lazy(() => withStrings(import('../features/planning/GoalsScreen')).then((m) => ({ default: m.GoalsScreen })));
 const NewGoalScreen = lazy(() => withStrings(import('../features/planning/GoalFormScreen')).then((m) => ({ default: m.NewGoalScreen })));
@@ -210,6 +214,9 @@ function SignedIn({ me }: { me: MeResponse }) {
           <Route path="recurring" element={<Lazy><RecurringScreen /></Lazy>} />
           <Route path="recurring/new" element={<Lazy><NewRuleScreen /></Lazy>} />
           <Route path="recurring/:ruleId" element={<Lazy><EditRuleScreen /></Lazy>} />
+          <Route path="pocket-money" element={<Lazy><PocketScreen /></Lazy>} />
+          <Route path="pocket-money/new" element={<Lazy><NewPocketScreen /></Lazy>} />
+          <Route path="pocket-money/:ruleId" element={<Lazy><EditPocketScreen /></Lazy>} />
           <Route path="budgets" element={<Lazy><BudgetsScreen /></Lazy>} />
           <Route path="goals" element={<Lazy><GoalsScreen /></Lazy>} />
           <Route path="goals/new" element={<Lazy><NewGoalScreen /></Lazy>} />

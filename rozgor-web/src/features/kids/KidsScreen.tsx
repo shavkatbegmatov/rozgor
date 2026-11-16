@@ -1,7 +1,7 @@
 import '../../i18n/kids';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Gift, Link2, UserCog, UserPlus } from 'lucide-react';
+import { CalendarClock, ChevronRight, Gift, Link2, UserCog, UserPlus } from 'lucide-react';
 import { useAccounts, useCreateInvite, useTransactionPages, useUpdateMember } from '../../api/ledger';
 import type { Account, Goal, InviteCreated, Member, Role } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
@@ -81,6 +81,18 @@ export function KidsScreen() {
         />
       ))}
 
+      {children.length > 0 ? (
+        <Section footer={t('kids.parents.pocketHint')}>
+          <Link to="/pocket-money" className="block w-full hover:bg-surface-muted">
+            <Row>
+              <CalendarClock size={20} className="text-ink-muted" aria-hidden="true" />
+              <span className="flex-1 text-left">{t('kids.parents.pocketAll')}</span>
+              <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+            </Row>
+          </Link>
+        </Section>
+      ) : null}
+
       {isOwner ? (
         <Section title={t('kids.parents.addTitle')} footer={t('invite.childExplain')}>
           <button type="button" className="block w-full text-link hover:bg-surface-muted" onClick={() => setInvite({ member: null })}>
@@ -157,6 +169,12 @@ function ChildCard({
           <Link to={`/tx/new?type=transfer&to=${main.id}&purpose=allowance`} className={buttonClass('primary', true)}>
             <Gift size={18} aria-hidden="true" />
             {t('kids.parents.allowance')}
+          </Link>
+        ) : null}
+        {main ? (
+          <Link to={`/pocket-money/new?to=${main.id}`} className={buttonClass('secondary', true)}>
+            <CalendarClock size={18} aria-hidden="true" />
+            {t('kids.parents.pocketSchedule')}
           </Link>
         ) : null}
         {isOwner && child.isVirtual ? (

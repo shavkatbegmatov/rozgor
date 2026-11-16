@@ -62,7 +62,8 @@ info:
     - Ota-ona bergan pul (oʻtkazma) bolaga koʻrinadi: `accountId` — manba hisobning raqami, lekin
       uning nomi va balansi yopiq. Bolaga qaytadigan amalda `debtId` va `debtDeltaMinor` har doim
       `null` (qarzlar unga yopiq), `debtId` filtri esa hech narsa qaytarmaydi. Bolaga oʻtkazma odatdagidek `pending` boʻlib yoziladi va bola
-      uni tasdiqlaydi yoki rad etadi. Choʻntak puli — `purpose: allowance` bilan oddiy oʻtkazma.
+      uni tasdiqlaydi yoki rad etadi. Choʻntak puli — `purpose: allowance` bilan oddiy oʻtkazma;
+      choʻntak puli qoidasidan (`payPocketMoney`) yozilgani tasdiq kutmaydi — pastda, «Choʻntak puli».
     - Bola hisob ochmaydi va oʻzgartirmaydi: unga hamyonni ota-ona ochadi (aʼzo qoʻshilganda
       shaxsiy "Naqd pul" hisobi oʻzi ochiladi). Ota-ona (owner, adult) bolaning hamyonini va
       amallarini odatdagidek toʻliq koʻradi.
@@ -113,6 +114,17 @@ info:
     100 xizmat va 100 qoida (`409 limit_reached`). Eslatmalar bot orqali: xizmatning `billingDay`
     kuni (shu oyda toʻlov yozilmagan boʻlsa) va bir kun oldin; `readingDay` kuni; qoidaning
     muddatidan `remindDaysBefore` kun oldin va muddat kuni.
+
+    Choʻntak puli: ota-onaning hisobidan bolaning hamyoniga jadval boʻyicha (haftalik yoki oylik)
+    takrorlanuvchi oʻtkazma. Qoidani oʻqish — hisoblar kabi (owner, adult, proxy, viewer); yaratish,
+    tahrirlash, toʻxtatib turish, arxivlash, oʻtkazish (`payPocketMoney`) va muddatni oʻtkazib yuborish —
+    faqat owner va adult; bola uchun hammasi `403` (manba hisob unga koʻrinmaydi). Pul oʻzi
+    oʻtmaydi: muddat kuni qoidani yaratgan aʼzoga (u endi owner/adult boʻlmasa — xonadon boshliqlariga)
+    bot eslatadi, ikki kundan keyin yana bir marta; «Oʻtkazish» bosilgach `purpose: allowance`
+    bilan oddiy oʻtkazma yoziladi. Bitta muddat — bitta oʻtkazma (bazada noyob kalit), qayta bosish
+    oʻsha oʻtkazmani qaytaradi. Bu oʻtkazma tasdiq kutmaydi (`confirmStatus: none`): bolaga
+    Telegram'da «Choʻntak puli keldi» xabari boradi (virtual aʼzoga — hech narsa). Xonadonda koʻpi
+    bilan 50 qoida (`409 limit_reached`, `details.limit: pocket_money_rules`).
 
     Qarzlar (2-bosqichdan): kontragent va qarzlarni oʻqish — hisoblar kabi (owner, adult,
     proxy, viewer); ochish, tahrirlash va harakat yozish — amallar kabi (owner, adult, proxy).
@@ -1676,6 +1688,173 @@ paths:
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
+
+  # ── Choʻntak puli: bolaning hamyoniga takrorlanuvchi oʻtkazma ──────────────
+  /api/v1/households/{householdId}/pocket-money:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [utilities]
+      operationId: listPocketMoneyRules
+      summary: Choʻntak puli qoidalari (yaqin muddatlisi avval; owner, adult, proxy, viewer)
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/PocketMoneyRule'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [utilities]
+      operationId: createPocketMoneyRule
+      summary: Choʻntak puli qoidasi qoʻshish (owner, adult)
+      description: |
+        `accountId` — ota-onaning hisobi (xonadonniki yoki kattalardan biriniki; bolaning hamyoni
+        emas), `toAccountId` — bola aʼzoning hamyoni (aks holda `422`, `toAccountId: not_child`).
+        Ikkala hisob bir valyutada boʻladi (`422 currency_mismatch`); `amountMinor` — shu valyutada.
+        `frequency`: `weekly` — `weekday` (1 = dushanba), `monthly` — `dayOfMonth` (1–28).
+        `startsOn` berilmasa — bugun; birinchi muddat `startsOn` va bugundan keyingi birinchi mos
+        sana (oʻtgan davrlar uchun pul soʻralmaydi). `endsOn` berilsa, undan keyingi muddatlar
+        boʻlmaydi (`ended: true`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PocketMoneyRuleInput'}
+      responses:
+        '201':
+          description: Qoʻshildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PocketMoneyRule'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/pocket-money/{ruleId}:
+    patch:
+      tags: [utilities]
+      operationId: updatePocketMoneyRule
+      summary: Choʻntak puli qoidasini tahrirlash, toʻxtatib turish yoki arxivlash (owner, adult)
+      description: |
+        Valyuta oʻzgarmaydi: yangi hisob qoida valyutasida boʻlishi kerak (`422 currency_mismatch`).
+        Jadval oʻzgarsa muddat shu davr ichida suriladi (oʻsha chastotada) yoki bugundan keyingi
+        birinchi mos sanaga oʻtadi (boshqa chastota). Toʻxtatib turilgan qoida qayta yoqilganda muddati
+        oʻtib ketgan boʻlsa, bugundan keyingi birinchi mos sanaga oʻtadi: toʻxtab turgan davrlar uchun
+        pul soʻralmaydi.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - $ref: '#/components/parameters/RuleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PocketMoneyRuleInput'
+                - type: object
+                  properties:
+                    paused: {type: boolean}
+                    archived: {type: boolean}
+      responses:
+        '200':
+          description: Yangilandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PocketMoneyRule'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/pocket-money/{ruleId}/pay:
+    post:
+      tags: [utilities]
+      operationId: payPocketMoney
+      summary: Muddatning choʻntak pulini oʻtkazish (owner, adult)
+      description: |
+        `dueOn` — mijoz koʻrsatgan muddat (eslatma yoki ekran). Qoida shu muddatda turgan boʻlsa,
+        `purpose: allowance` bilan bitta `transfer` yoziladi (`confirmStatus: none`, amal kim bossa
+        oʻsha aʼzo nomidan) va muddat keyingi davrga suriladi; bolaga «Choʻntak puli keldi» xabari
+        navbatga qoʻyiladi. Shu muddat allaqachon oʻtkazilgan boʻlsa hech narsa yozilmaydi: `200` va
+        oʻsha oʻtkazma (`created: false`) — ikki marta bosish ikki marta pul oʻtkazmaydi.
+        `409 conflict` `details.reason` bilan: `moved` (muddat toʻlovsiz surilgan — oʻtkazib
+        yuborilgan yoki qoida tahrirlangan), `paused`, `archived`, `ended`. Hamyon endi bolaniki
+        boʻlmasa — `422`, `toAccountId: not_child`.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - $ref: '#/components/parameters/RuleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dueOn]
+              properties:
+                dueOn: {type: string, format: date}
+      responses:
+        '200':
+          description: Bu muddat allaqachon oʻtkazilgan (oʻsha oʻtkazma)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PocketMoneyPayment'}
+        '201':
+          description: Oʻtkazildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PocketMoneyPayment'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/pocket-money/{ruleId}/skip:
+    post:
+      tags: [utilities]
+      operationId: skipPocketMoney
+      summary: Muddatni oʻtkazmasiz oʻtkazib yuborish (owner, adult)
+      description: |
+        Qoida hali `dueOn` muddatida turgan boʻlsa, muddat bir davr oldinga suriladi, pul
+        oʻtkazilmaydi. Allaqachon surilgan boʻlsa hech narsa oʻzgarmaydi va joriy holat qaytadi.
+        Arxivlangan qoida — `409` (`details.reason: archived`).
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - $ref: '#/components/parameters/RuleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dueOn]
+              properties:
+                dueOn: {type: string, format: date}
+      responses:
+        '200':
+          description: Yangilangan qoida
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PocketMoneyRule'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
 
   # ── 4-bosqich: byudjet, maqsadlar, kurslar, tahlil, eksport ────────────────
   /api/v1/rates:
@@ -3880,6 +4059,74 @@ components:
         nextDueOn: {type: string, format: date}
         remindDaysBefore: {type: integer, minimum: 0, maximum: 7}
         utilityServiceId: {type: [integer, 'null'], format: int64}
+
+    PocketMoneyRule:
+      type: object
+      required:
+        - id
+        - accountId
+        - toAccountId
+        - childMemberId
+        - amountMinor
+        - currency
+        - frequency
+        - weekday
+        - dayOfMonth
+        - startsOn
+        - endsOn
+        - nextDueOn
+        - note
+        - paused
+        - archived
+        - ended
+        - lastPaidOn
+        - createdBy
+      properties:
+        id: {type: integer, format: int64}
+        accountId: {type: integer, format: int64, description: Ota-onaning hisobi (manba)}
+        toAccountId: {type: integer, format: int64, description: Bolaning hamyoni}
+        childMemberId:
+          type: [integer, 'null']
+          format: int64
+          description: Hamyon egasi — bola aʼzo; hamyon endi bolaniki boʻlmasa `null` (oʻtkazib boʻlmaydi)
+        amountMinor: {type: integer, format: int64}
+        currency: {type: string}
+        frequency: {type: string, enum: [weekly, monthly]}
+        weekday: {type: [integer, 'null'], minimum: 1, maximum: 7}
+        dayOfMonth: {type: [integer, 'null'], minimum: 1, maximum: 28}
+        startsOn: {type: string, format: date}
+        endsOn: {type: [string, 'null'], format: date}
+        nextDueOn: {type: string, format: date, description: Navbatdagi (hali oʻtkazilmagan) muddat}
+        note: {type: string}
+        paused: {type: boolean}
+        archived: {type: boolean}
+        ended: {type: boolean, description: '`nextDueOn` `endsOn` dan keyin — qoida tugagan'}
+        lastPaidOn:
+          type: [string, 'null']
+          format: date
+          description: Oxirgi oʻtkazilgan muddat
+        createdBy: {type: integer, format: int64, description: Qoidani yaratgan aʼzo (eslatma unga boradi)}
+
+    PocketMoneyRuleInput:
+      type: object
+      properties:
+        accountId: {type: integer, format: int64}
+        toAccountId: {type: integer, format: int64}
+        amountMinor: {type: integer, format: int64, minimum: 1}
+        frequency: {type: string, enum: [weekly, monthly]}
+        weekday: {type: [integer, 'null'], minimum: 1, maximum: 7}
+        dayOfMonth: {type: [integer, 'null'], minimum: 1, maximum: 28}
+        startsOn: {type: string, format: date}
+        endsOn: {type: [string, 'null'], format: date}
+        note: {type: string, maxLength: 300}
+
+    PocketMoneyPayment:
+      type: object
+      required: [rule, transaction, created]
+      properties:
+        rule: {$ref: '#/components/schemas/PocketMoneyRule'}
+        transaction: {$ref: '#/components/schemas/Transaction'}
+        created: {type: boolean, description: '`false` — bu muddat oldin oʻtkazilgan, oʻsha oʻtkazma qaytdi'}
 
     # ── 4-bosqich ────────────────────────────────────────────────────────────
     Rates:

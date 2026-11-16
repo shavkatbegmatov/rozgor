@@ -67,6 +67,11 @@ export type RecurringRule = Schemas['RecurringRule'];
 export type RecurringRuleInput = Schemas['RecurringRuleInput'];
 export type RecurringRulePatch = NonNullable<operations['updateRecurringRule']['requestBody']>['content']['application/json'];
 export type RecurringFrequency = RecurringRule['frequency'];
+export type PocketMoneyRule = Schemas['PocketMoneyRule'];
+export type PocketMoneyRuleInput = Schemas['PocketMoneyRuleInput'];
+export type PocketMoneyRulePatch = NonNullable<operations['updatePocketMoneyRule']['requestBody']>['content']['application/json'];
+export type PocketMoneyPayment = Schemas['PocketMoneyPayment'];
+export type PocketFrequency = PocketMoneyRule['frequency'];
 
 export type Rates = Schemas['Rates'];
 export type Budget = Schemas['Budget'];

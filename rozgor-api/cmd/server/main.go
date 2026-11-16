@@ -26,6 +26,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/planning"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/pocket"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/rates"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
@@ -124,15 +125,17 @@ func run(cfg config.Config, log *slog.Logger) error {
 	sessions := auth.NewSessions(st, cfg.SessionTTL)
 	links := auth.NewLoginLinks(st, sessions)
 	utilities := &utility.Service{Store: st}
+	ledgerSvc := &ledger.Service{Store: st}
 	tg, err := bot.New(bot.Config{
 		Token: cfg.TelegramBotToken, Mode: cfg.TelegramMode,
 		WebhookSecret: cfg.TelegramWebhookSecret, PublicBaseURL: cfg.PublicBaseURL,
 	}, bot.Services{
 		Logins: links, Invites: &household.Service{Store: st},
-		Ledger: &ledger.Service{Store: st}, Data: &bot.DBData{Store: st},
+		Ledger: ledgerSvc, Data: &bot.DBData{Store: st},
 		Utilities: utilities,
 		Planning:  &planning.Service{Store: st}, Chats: &bot.DBChats{Store: st}, Rates: &rates.Service{Store: st},
 		Circles: &circle.Service{Store: st}, Gifts: &gift.Service{Store: st},
+		Pocket: &pocket.Service{Store: st, Ledger: ledgerSvc},
 	}, log)
 	if err != nil {
 		return fmt.Errorf("telegram bot: %w", err)

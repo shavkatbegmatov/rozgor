@@ -165,6 +165,20 @@ npm run typecheck && npm run lint && npm test && npm run build
   faylni haqiqiy `openssl` bilan ochadi. Bu test yiqilsa — zaxira ishonchsiz: sababi topiladi,
   test chetlab oʻtilmaydi.
 
+## PWA ikonkalari
+
+- Asl nusxa — SVG (`rozgor-web/public/icon.svg`, `icon-maskable.svg`). PNG'lar undan yasalgan nusxa:
+  `icon-192.png`, `icon-512.png` (any), `icon-maskable-512.png` (maskable), `apple-touch-icon.png`
+  (180 px, `icon.svg` burchaklari yumaloqlanmagan holda: iOS burchakni oʻzi yumaloqlaydi, shaffof
+  joyni qora qiladi). SVG oʻzgarsa, PNG'lar shu PR'ning oʻzida qayta yasaladi.
+- Yasash: headless brauzer (Edge/Chrome, `--default-background-color=00000000`) SVG'ni HTML sahifada
+  aynan kerakli oʻlchamda chizadi, skrinshot oʻsha oʻlchamga qirqiladi va yoʻqotishsiz siqiladi.
+  Natija koʻz bilan SVG bilan solishtiriladi; maskable belgisi markazdan 40% radiusli xavfsiz doiradan
+  chiqmaydi.
+- `scripts/build-sw.mjs` ikonkalar roʻyxatini qoʻlda yuritmaydi: manifest (`icons`, `shortcuts`) va
+  `index.html` dagi `icon`/`apple-touch-icon` havolalaridan oladi va keshga qoʻshadi. Nomlangan fayl
+  yoʻq boʻlsa yoki PNG oʻlchami `sizes` bilan mos kelmasa — build yiqiladi.
+
 ## Resurs byudjeti
 
 | Narsa | Chegara |

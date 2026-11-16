@@ -3,6 +3,7 @@ package pocket_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -260,15 +261,151 @@ func TestPayOncePerDueDate(t *testing.T) {
 		t.Fatalf("concurrent: created %d, transfers %d", created, f.transfers(f.kidCash))
 	}
 
-	// Deleting a transfer removes its link; the rule does not move back.
+	// Deleting a transfer cuts its link, but the date stays handled: the rule
+	// does not move back and the date cannot be paid again.
 	if err := f.led.DeleteTransaction(f.ctx, f.user["owner"], f.hh, tx.ID); err != nil {
 		t.Fatal(err)
 	}
 	if n := scalar(t, f.st, "SELECT count(*) FROM pocket_money_payments WHERE transaction_id = $1", tx.ID); n != 0 {
 		t.Fatal("link of a deleted transfer kept")
 	}
+	if n := scalar(t, f.st, "SELECT count(*) FROM pocket_money_payments WHERE rule_id = $1 AND due_on = '2026-11-18' AND transaction_id IS NULL", r.ID); n != 1 {
+		t.Fatal("the handled date of a deleted transfer was forgotten")
+	}
 	if got := f.get(r.ID); got.NextDueOn != "2026-12-09" {
 		t.Fatalf("rule after delete: %+v", got)
+	}
+	_, err = f.svc.Pay(f.ctx, f.user["owner"], f.hh, r.ID, day("2026-11-18"), ledger.SourceApp)
+	conflict(t, "the date of a deleted transfer", err, ledger.PocketMoved)
+}
+
+// A handled date (paid, its transfer deleted, or skipped) is handled for
+// every operation: an edit never moves the rule back onto it, and paying it
+// is refused.
+func TestHandledDatesStayHandled(t *testing.T) {
+	f := newFx(t) // Wednesday 18 November
+	o := f.user["owner"]
+	// Paid, then the transfer deleted; then to monthly on the 18th: today is
+	// that date, but it is handled — the next month.
+	r := f.create(f.weekly(3))
+	p := f.pay(r.ID, "2026-11-18")
+	if err := f.led.DeleteTransaction(f.ctx, o, f.hh, p.Transaction.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.get(r.ID); got.LastPaidOn != nil {
+		t.Fatalf("lastPaidOn of a deleted transfer: %+v", got)
+	}
+	got, err := f.svc.Update(f.ctx, o, f.hh, r.ID, pocket.Input{Frequency: ptr("monthly"), DayOfMonth: opt(int32(18))})
+	if err != nil || got.NextDueOn != "2026-12-18" {
+		t.Fatalf("edit after a deleted transfer: %v %+v", err, got)
+	}
+	// Skipped; then to weekly on Wednesday: today is skipped — the next week.
+	s := f.create(f.monthly(18))
+	if _, err := f.svc.Skip(f.ctx, o, f.hh, s.ID, day("2026-11-18")); err != nil {
+		t.Fatal(err)
+	}
+	got, err = f.svc.Update(f.ctx, o, f.hh, s.ID, pocket.Input{Frequency: ptr("weekly"), Weekday: opt(int32(3)), DayOfMonth: null[int32]()})
+	if err != nil || got.NextDueOn != "2026-11-25" {
+		t.Fatalf("edit after a skip: %v %+v", err, got)
+	}
+	_, err = f.svc.Pay(f.ctx, o, f.hh, s.ID, day("2026-11-18"), ledger.SourceApp)
+	conflict(t, "a skipped date", err, ledger.PocketMoved)
+	if f.transfers(f.kidCash) != 0 {
+		t.Fatalf("transfers: %d", f.transfers(f.kidCash))
+	}
+}
+
+// Extending an ended rule does not ask for the periods between its old due
+// date and today.
+func TestExtendedRuleNoBackPay(t *testing.T) {
+	f := newFx(t)
+	o := f.user["owner"]
+	in := f.weekly(3)
+	in.EndsOn = opt(*date("2026-11-20"))
+	r := f.create(in)
+	f.pay(r.ID, "2026-11-18")
+	if got := f.get(r.ID); !got.Ended || got.NextDueOn != "2026-11-25" {
+		t.Fatalf("ended: %+v", got)
+	}
+	f.now = f.now.AddDate(0, 0, 90) // Tuesday 16 February 2027
+	got, err := f.svc.Update(f.ctx, o, f.hh, r.ID, pocket.Input{EndsOn: opt(*date("2027-12-31"))})
+	if err != nil || got.Ended || got.NextDueOn != "2027-02-17" {
+		t.Fatalf("extended: %v %+v", err, got)
+	}
+	// Clearing the end of another ended rule: the same.
+	in = f.weekly(1)
+	in.StartsOn, in.EndsOn = date("2026-11-23"), opt(*date("2026-11-23"))
+	f.now = wednesday
+	e := f.create(in)
+	f.pay(e.ID, "2026-11-23")
+	f.now = wednesday.AddDate(0, 0, 90)
+	got, err = f.svc.Update(f.ctx, o, f.hh, e.ID, pocket.Input{EndsOn: null[utility.Date]()})
+	if err != nil || got.Ended || got.NextDueOn != "2027-02-22" {
+		t.Fatalf("end cleared: %v %+v", err, got)
+	}
+	if f.transfers(f.kidCash) != 2 {
+		t.Fatalf("transfers: %d", f.transfers(f.kidCash))
+	}
+}
+
+// The source account is checked again when paying: it may have become a
+// child's wallet (its owner turned into a child) or been archived.
+func TestPaySourceRechecked(t *testing.T) {
+	f := newFx(t)
+	o := f.user["owner"]
+	proxyCash := f.account(ledgerCard("Proksi kartasi", f.member["proxy"]))
+	r := f.create(pocket.Input{AccountID: &proxyCash, ToAccountID: &f.kidCash, AmountMinor: ptr(int64(1_000)),
+		Frequency: ptr("weekly"), Weekday: opt(int32(3))})
+	if r.Blocked {
+		t.Fatalf("blocked at once: %+v", r)
+	}
+	exec(t, f.st, "UPDATE memberships SET role = 'child' WHERE id = $1", f.member["proxy"])
+	_, err := f.svc.Pay(f.ctx, o, f.hh, r.ID, day("2026-11-18"), ledger.SourceApp)
+	field(t, "source became a child's wallet", err, "accountId", ledger.ReasonChildWallet)
+	if got := f.get(r.ID); !got.Blocked || got.NextDueOn != "2026-11-18" {
+		t.Fatalf("rule: %+v", got)
+	}
+	exec(t, f.st, "UPDATE memberships SET role = 'proxy' WHERE id = $1", f.member["proxy"])
+	exec(t, f.st, "UPDATE accounts SET archived_at = now() WHERE id = $1", proxyCash)
+	_, err = f.svc.Pay(f.ctx, o, f.hh, r.ID, day("2026-11-18"), ledger.SourceApp)
+	is(t, "archived source", err, access.ErrArchived)
+	if got := f.get(r.ID); !got.Blocked {
+		t.Fatalf("archived source not blocked: %+v", got)
+	}
+	if f.transfers(f.kidCash) != 0 {
+		t.Fatal("a refused source paid")
+	}
+}
+
+// The "pocket money arrived" notice can be queued by an owner or adult only
+// for an active child member of the same household.
+func TestPocketNoticePolicy(t *testing.T) {
+	f := newFx(t)
+	n := 0
+	insert := func(as, to int64, kind string) error {
+		n++
+		return f.st.WithUser(f.ctx, as, func(tx *store.Tx) error {
+			_, err := tx.Raw.Exec(f.ctx, `INSERT INTO notifications (household_id, user_id, kind, payload, dedupe_key)
+				VALUES ($1, $2, $3, '{}', $4)`, f.hh, to, kind, "policy-"+strconv.Itoa(n))
+			return err
+		})
+	}
+	if err := insert(f.user["owner"], f.user["child"], "pocket_money"); err != nil {
+		t.Fatalf("owner → child: %v", err)
+	}
+	for name, c := range map[string]struct {
+		as, to int64
+		kind   string
+	}{
+		"owner → adult":           {f.user["owner"], f.user["adult"], "pocket_money"},
+		"owner → outsider":        {f.user["owner"], f.otherUser, "pocket_money"},
+		"proxy → child":           {f.user["proxy"], f.user["child"], "pocket_money"},
+		"child → itself":          {f.user["child"], f.user["child"], "pocket_money"},
+		"owner → child, reminder": {f.user["owner"], f.user["child"], "pocket_due"},
+	} {
+		if err := insert(c.as, c.to, c.kind); err == nil {
+			t.Errorf("%s: inserted", name)
+		}
 	}
 }
 
@@ -296,6 +433,11 @@ func TestPayRefusals(t *testing.T) {
 	conflict(t, "archived", pay(r.ID, "2026-11-25"), ledger.PocketArchived)
 	_, err := f.svc.Skip(f.ctx, o, f.hh, r.ID, day("2026-11-25"))
 	conflict(t, "skip archived", err, ledger.PocketArchived)
+	if _, err := f.svc.Update(f.ctx, o, f.hh, r.ID, pocket.Input{Archived: ptr(false), Paused: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.Skip(f.ctx, o, f.hh, r.ID, day("2026-11-25"))
+	conflict(t, "skip paused", err, ledger.PocketPaused)
 	// Ended: the next date is after the end.
 	in := f.weekly(3)
 	in.EndsOn = opt(*date("2026-11-20"))
@@ -305,6 +447,8 @@ func TestPayRefusals(t *testing.T) {
 		t.Fatalf("ended: %+v", got)
 	}
 	conflict(t, "ended", pay(e.ID, "2026-11-25"), ledger.PocketEnded)
+	_, err = f.svc.Skip(f.ctx, o, f.hh, e.ID, day("2026-11-25"))
+	conflict(t, "skip ended", err, ledger.PocketEnded)
 	// The wallet is no longer a child's (the owner gave it to an adult).
 	w := f.create(f.weekly(3))
 	exec(t, f.st, "UPDATE accounts SET owner_member_id = $1 WHERE id = $2", f.member["adult"], f.kidCash)
@@ -346,6 +490,9 @@ func TestSkipIsIdempotent(t *testing.T) {
 	}
 	if f.transfers(f.kidCash) != 0 {
 		t.Fatal("skip wrote a transfer")
+	}
+	if n := scalar(t, f.st, "SELECT count(*) FROM pocket_money_payments WHERE rule_id = $1 AND due_on = '2026-11-18' AND transaction_id IS NULL", r.ID); n != 1 {
+		t.Fatal("the skipped date is not recorded as handled")
 	}
 }
 

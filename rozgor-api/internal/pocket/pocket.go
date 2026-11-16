@@ -106,6 +106,10 @@ type Rule struct {
 	Ended         bool    `json:"ended"`
 	LastPaidOn    *string `json:"lastPaidOn"`
 	CreatedBy     int64   `json:"createdBy"`
+	// Blocked (not in the contract; the bot reads it): an account of the rule
+	// is archived or the source has become a child's wallet, so it cannot be
+	// paid until a parent fixes it.
+	Blocked bool `json:"-"`
 }
 
 // Payment is the contract's PocketMoneyPayment schema.
@@ -134,20 +138,26 @@ func ruleFrom(r ledger.PocketRule, child *int64, lastPaid *time.Time) Rule {
 }
 
 // listFrom reads rules with the wallet's child member (an active child owning
-// the target account, else NULL) and the latest paid due date.
+// the target account, else NULL), the latest paid due date (a handled date
+// whose transfer still exists) and whether an account blocks paying.
 const listFrom = `
 FROM pocket_money_rules r
 LEFT JOIN accounts ta ON ta.id = r.to_account_id AND ta.household_id = r.household_id
 LEFT JOIN memberships ch ON ch.id = ta.owner_member_id AND ch.household_id = r.household_id
                         AND ch.role = 'child' AND ch.left_at IS NULL
+LEFT JOIN accounts sa ON sa.id = r.account_id AND sa.household_id = r.household_id
+LEFT JOIN memberships so ON so.id = sa.owner_member_id AND so.household_id = r.household_id
+                        AND so.role = 'child' AND so.left_at IS NULL
 LEFT JOIN LATERAL (
-  SELECT max(p.due_on) AS due FROM pocket_money_payments p WHERE p.rule_id = r.id AND p.household_id = r.household_id
+  SELECT max(p.due_on) AS due FROM pocket_money_payments p
+  WHERE p.rule_id = r.id AND p.household_id = r.household_id AND p.transaction_id IS NOT NULL
 ) lp ON true
 WHERE r.household_id = $1 AND `
 
 // listQuery is the rule listing with the given condition (and order).
 func listQuery(where string) string {
-	return "SELECT " + ledger.PocketRuleColumnsOf("r") + ", ch.id, lp.due" + listFrom + where
+	return "SELECT " + ledger.PocketRuleColumnsOf("r") + ", ch.id, lp.due, " +
+		"(sa.archived_at IS NOT NULL OR ta.archived_at IS NOT NULL OR so.id IS NOT NULL)" + listFrom + where
 }
 
 func scanRules(rows pgx.Rows) ([]Rule, error) {
@@ -155,14 +165,17 @@ func scanRules(rows pgx.Rows) ([]Rule, error) {
 	out := []Rule{}
 	for rows.Next() {
 		var (
-			r     ledger.PocketRule
-			child *int64
-			last  *time.Time
+			r       ledger.PocketRule
+			child   *int64
+			last    *time.Time
+			blocked bool
 		)
-		if err := rows.Scan(append(ledger.PocketRuleDest(&r), &child, &last)...); err != nil {
+		if err := rows.Scan(append(ledger.PocketRuleDest(&r), &child, &last, &blocked)...); err != nil {
 			return nil, err
 		}
-		out = append(out, ruleFrom(r, child, last))
+		rule := ruleFrom(r, child, last)
+		rule.Blocked = blocked
+		out = append(out, rule)
 	}
 	return out, rows.Err()
 }
@@ -415,19 +428,21 @@ func resolveAccounts(ctx context.Context, tx *store.Tx, householdID int64, in In
 	return nil
 }
 
-// paidOn reports whether the rule has a transfer for due.
-func paidOn(ctx context.Context, tx *store.Tx, ruleID int64, due time.Time) (bool, error) {
+// handledOn reports whether the rule's due date due is handled: paid (also
+// when that transfer was deleted since) or skipped.
+func handledOn(ctx context.Context, tx *store.Tx, ruleID int64, due time.Time) (bool, error) {
 	var ok bool
 	err := tx.Raw.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pocket_money_payments WHERE rule_id = $1 AND due_on = $2)", ruleID, due).Scan(&ok)
 	return ok, err
 }
 
-// pastPaid moves next on while it is a date that already has a transfer (an
-// edit must not put the rule back on a paid date).
-func pastPaid(ctx context.Context, tx *store.Tx, ruleID int64, sched recur.Schedule, next time.Time) (time.Time, error) {
-	for range 4 {
-		paid, err := paidOn(ctx, tx, ruleID, next)
-		if err != nil || !paid {
+// pastHandled moves next on while it is a handled date: an edit never puts
+// the rule back on a date that was paid or skipped (paying it would be
+// refused, or would pay a period twice).
+func pastHandled(ctx context.Context, tx *store.Tx, ruleID int64, sched recur.Schedule, next time.Time) (time.Time, error) {
+	for range 8 {
+		handled, err := handledOn(ctx, tx, ruleID, next)
+		if err != nil || !handled {
 			return next, err
 		}
 		next = sched.Next(next)
@@ -504,9 +519,11 @@ func later(a, b time.Time) time.Time {
 // When the schedule changes the due date moves within its current period
 // (same frequency: no period is paid twice, none is skipped) or to the first
 // date on or after today (another frequency). A rule that becomes active
-// again (resumed or restored) with a due date in the past moves to the first
-// date on or after today: the periods it was stopped for are not asked for.
-// The due date never falls before startsOn nor on a date already paid.
+// again (resumed, restored, or an ended rule whose end is moved or cleared)
+// with a due date in the past moves to the first date on or after today: the
+// periods it was stopped for are not asked for. The due date never falls
+// before startsOn nor on a handled date (paid, its transfer deleted, or
+// skipped).
 func (s *Service) Update(ctx context.Context, userID, householdID, id int64, in Input) (Rule, error) {
 	var out Rule
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
@@ -541,7 +558,9 @@ func (s *Service) Update(ctx context.Context, userID, householdID, id int64, in 
 		default:
 			next = sched.FirstOnOrAfter(later(today, d.StartsOn))
 		}
-		wasActive := cur.PausedAt == nil && cur.ArchivedAt == nil
+		// Ended counts as stopped: extending an ended rule must not ask for
+		// the periods between its old due date and today.
+		wasActive := cur.PausedAt == nil && cur.ArchivedAt == nil && !cur.Ended()
 		if !wasActive && !d.paused && !d.archived && next.Before(today) {
 			next = sched.FirstOnOrAfter(today)
 		}
@@ -549,7 +568,7 @@ func (s *Service) Update(ctx context.Context, userID, householdID, id int64, in 
 			next = sched.FirstOnOrAfter(d.StartsOn)
 		}
 		if !next.Equal(cur.NextDueOn) {
-			if next, err = pastPaid(ctx, tx, id, sched, next); err != nil {
+			if next, err = pastHandled(ctx, tx, id, sched, next); err != nil {
 				return err
 			}
 		}
@@ -576,9 +595,12 @@ func (s *Service) Update(ctx context.Context, userID, householdID, id int64, in 
 }
 
 // Skip moves a rule exactly one period past due without a transfer (owner,
-// adult). When the rule is no longer due on that date nothing changes (a
-// repeated tap skips nothing more) and the rule is returned. An archived
-// rule is access.Conflict(ledger.PocketArchived).
+// adult) and records due as handled (pocket_money_payments without a
+// transfer), so no edit brings the rule back to it. When the rule is no
+// longer due on that date nothing changes (a repeated tap skips nothing more)
+// and the rule is returned. Like paying, skipping refuses a rule that is
+// archived, paused or ended (access.Conflict with ledger.PocketArchived,
+// PocketPaused, PocketEnded).
 func (s *Service) Skip(ctx context.Context, userID, householdID, id int64, due time.Time) (Rule, error) {
 	var out Rule
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
@@ -590,12 +612,22 @@ func (s *Service) Skip(ctx context.Context, userID, householdID, id int64, due t
 		if err != nil {
 			return err
 		}
-		if cur.ArchivedAt != nil {
+		switch {
+		case cur.ArchivedAt != nil:
 			return access.Conflict(ledger.PocketArchived)
+		case cur.PausedAt != nil:
+			return access.Conflict(ledger.PocketPaused)
 		}
 		due = recur.Civil(due)
 		if cur.NextDueOn.Equal(due) {
+			if cur.Ended() {
+				return access.Conflict(ledger.PocketEnded)
+			}
 			next := cur.Schedule().Next(due)
+			if _, err := tx.Raw.Exec(ctx, `INSERT INTO pocket_money_payments (household_id, rule_id, due_on, transaction_id, created_by)
+				VALUES ($1, $2, $3, NULL, $4) ON CONFLICT DO NOTHING`, householdID, id, due, m.ID); err != nil {
+				return err
+			}
 			if _, err := ledger.MovePocketDue(ctx, tx, householdID, id, due, next); err != nil {
 				return err
 			}

@@ -164,8 +164,8 @@ func fill(t *testing.T, st *store.Store, name string) {
 			starts_on, ends_on, next_due_on, note, paused_at, created_by)
 		VALUES ($1, $2, $3, 5000000, 'UZS', 'weekly', 5, '2026-11-01', '2027-06-30', '2026-11-20', $4, NULL, $5) RETURNING id`,
 		hh, acc, kidWallet, awkward[4], member)
-	ex(`INSERT INTO pocket_money_payments (household_id, rule_id, due_on, transaction_id, created_by) VALUES ($1, $2, '2026-11-13', $3, $4)`,
-		hh, pocketRule, firstTx, member)
+	ex(`INSERT INTO pocket_money_payments (household_id, rule_id, due_on, transaction_id, created_by) VALUES ($1, $2, '2026-11-13', $3, $4),
+		($1, $2, '2026-11-06', NULL, $4)`, hh, pocketRule, firstTx, member)
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

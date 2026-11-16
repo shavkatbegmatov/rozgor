@@ -950,9 +950,10 @@ export interface paths {
          * Choʻntak puli qoidasini tahrirlash, toʻxtatib turish yoki arxivlash (owner, adult)
          * @description Valyuta oʻzgarmaydi: yangi hisob qoida valyutasida boʻlishi kerak (`422 currency_mismatch`).
          *     Jadval oʻzgarsa muddat shu davr ichida suriladi (oʻsha chastotada) yoki bugundan keyingi
-         *     birinchi mos sanaga oʻtadi (boshqa chastota). Toʻxtatib turilgan qoida qayta yoqilganda muddati
-         *     oʻtib ketgan boʻlsa, bugundan keyingi birinchi mos sanaga oʻtadi: toʻxtab turgan davrlar uchun
-         *     pul soʻralmaydi.
+         *     birinchi mos sanaga oʻtadi (boshqa chastota). Toʻxtatib turilgan, arxivlangan yoki tugagan
+         *     qoida qayta faol boʻlganda (masalan, `endsOn` uzaytirilsa) muddati oʻtib ketgan boʻlsa, bugundan
+         *     keyingi birinchi mos sanaga oʻtadi: toʻxtab turgan davrlar uchun pul soʻralmaydi. Muddat hech
+         *     qachon hal qilingan sanaga (toʻlangan, oʻtkazmasi oʻchirilgan yoki oʻtkazib yuborilgan) qaytmaydi.
          */
         patch: operations["updatePocketMoneyRule"];
         trace?: never;
@@ -973,9 +974,11 @@ export interface paths {
          *     oʻsha aʼzo nomidan) va muddat keyingi davrga suriladi; bolaga «Choʻntak puli keldi» xabari
          *     navbatga qoʻyiladi. Shu muddat allaqachon oʻtkazilgan boʻlsa hech narsa yozilmaydi: `200` va
          *     oʻsha oʻtkazma (`created: false`) — ikki marta bosish ikki marta pul oʻtkazmaydi.
-         *     `409 conflict` `details.reason` bilan: `moved` (muddat toʻlovsiz surilgan — oʻtkazib
-         *     yuborilgan yoki qoida tahrirlangan), `paused`, `archived`, `ended`. Hamyon endi bolaniki
-         *     boʻlmasa — `422`, `toAccountId: not_child`.
+         *     `409 conflict` `details.reason` bilan: `moved` (muddat yopilgan — oʻtkazib yuborilgan,
+         *     oʻtkazmasi oʻchirilgan yoki qoida tahrirlangan; hal qilingan muddat qaytadan toʻlanmaydi),
+         *     `paused`, `archived`, `ended`. Hamyon endi bolaniki boʻlmasa — `422`, `toAccountId: not_child`;
+         *     manba hisob endi bolaning hamyoni boʻlsa — `422`, `accountId: child_wallet`; hisob arxivlangan
+         *     boʻlsa — `422 archived`.
          */
         post: operations["payPocketMoney"];
         delete?: never;
@@ -996,8 +999,10 @@ export interface paths {
         /**
          * Muddatni oʻtkazmasiz oʻtkazib yuborish (owner, adult)
          * @description Qoida hali `dueOn` muddatida turgan boʻlsa, muddat bir davr oldinga suriladi, pul
-         *     oʻtkazilmaydi. Allaqachon surilgan boʻlsa hech narsa oʻzgarmaydi va joriy holat qaytadi.
-         *     Arxivlangan qoida — `409` (`details.reason: archived`).
+         *     oʻtkazilmaydi; bu muddat hal qilingan boʻlib qoladi (keyin toʻlanmaydi, tahrir ham unga
+         *     qaytarmaydi). Allaqachon surilgan boʻlsa hech narsa oʻzgarmaydi va joriy holat qaytadi.
+         *     Toʻlashdagi kabi arxivlangan, toʻxtatilgan yoki tugagan qoida — `409` (`details.reason`:
+         *     `archived`, `paused`, `ended`).
          */
         post: operations["skipPocketMoney"];
         delete?: never;

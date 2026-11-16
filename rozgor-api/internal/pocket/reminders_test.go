@@ -228,14 +228,33 @@ func TestRemindersRecipientsAndStops(t *testing.T) {
 		}
 	}
 	exec(t, f.st, "UPDATE accounts SET owner_member_id = $1 WHERE id = $2", f.member["owner"], kidCard)
+	// Rules that cannot be paid: the source became a child's wallet, or was archived.
+	proxyCard := f.account(ledgerCard("Proksi kartasi", f.member["proxy"]))
+	childSource := f.create(pocket.Input{AccountID: &proxyCard, ToAccountID: &f.kidCash, AmountMinor: ptr(int64(1)), Frequency: ptr("weekly"), Weekday: opt(int32(3))})
+	exec(t, f.st, "UPDATE memberships SET role = 'child' WHERE id = $1", f.member["proxy"])
+	spare := f.account(ledgerCard("Zaxira", f.member["owner"]))
+	archivedSource := f.create(pocket.Input{AccountID: &spare, ToAccountID: &f.kidCash, AmountMinor: ptr(int64(1)), Frequency: ptr("weekly"), Weekday: opt(int32(3))})
+	exec(t, f.st, "UPDATE accounts SET archived_at = now() WHERE id = $1", spare)
 	got = s.at("2026-11-25 09:00")
 	rules := map[int64]bool{}
 	for _, n := range got {
 		rules[duePayload(t, n).RuleID] = true
 	}
 	if !rules[virtual.ID] || len(rules) != 1 {
-		t.Fatalf("reminded rules %v (virtual %d; paused %d, archived %d, ended %d, given away %d)",
-			rules, virtual.ID, paused.ID, archived.ID, ended.ID, given.ID)
+		t.Fatalf("reminded rules %v (virtual %d; paused %d, archived %d, ended %d, given away %d, child source %d, archived source %d)",
+			rules, virtual.ID, paused.ID, archived.ID, ended.ID, given.ID, childSource.ID, archivedSource.ID)
+	}
+	// A reminder queued while a rule could be paid is not sent once it cannot.
+	exec(t, f.st, "UPDATE memberships SET role = 'proxy' WHERE id = $1", f.member["proxy"])
+	s.now = tashkent("2026-11-27 09:00") // the overdue stage of 25 November
+	if _, err := s.EnqueueReminders(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, f.st, "UPDATE memberships SET role = 'child' WHERE id = $1", f.member["proxy"])
+	for _, n := range s.at("2026-11-27 09:00") {
+		if p := duePayload(t, n); p.RuleID == childSource.ID {
+			t.Fatalf("reminder of a rule that cannot be paid was sent: %+v", p)
+		}
 	}
 }
 

@@ -32,6 +32,7 @@ const (
 	msgPocketArchived    = "pocket_archived"
 	msgPocketEnded       = "pocket_ended"
 	msgPocketNotChild    = "pocket_not_child"
+	msgPocketSourceChild = "pocket_source_child"
 	msgPocketSkipped     = "pocket_skipped"
 	msgPocketPaidToast   = "pocket_paid_toast"
 	msgPocketClosedToast = "pocket_closed_toast"
@@ -82,17 +83,19 @@ var pocketCatalog = map[string]map[string]string{
 		msgBtnPocketSkip:    "⏭ Oʻtkazib yuborish",
 		msgBtnPocketPayOf:   "💸 %s",
 
-		msgPocketPaid:        "✅ <b>Choʻntak puli oʻtkazildi</b>",                                                     // HTML
-		msgPocketPaidLine:    "<b>%s</b>: %s → %s",                                                                    // HTML
-		msgPocketDuePaid:     "📅 Muddat: %s",                                                                          // HTML
-		msgPocketNext:        "Keyingisi: %s.",                                                                        // HTML
-		msgPocketNoNext:      "Bu qoidaning keyingi muddati yoʻq.",                                                    //
-		msgPocketAlready:     "ℹ️ %s uchun choʻntak puli allaqachon oʻtkazilgan (%s) — ikkinchi marta oʻtkazilmadi.",  // HTML
-		msgPocketMoved:       "ℹ️ %s muddati yopilgan (oʻtkazib yuborilgan yoki qoida oʻzgargan) — pul oʻtkazilmadi.", // HTML
+		msgPocketPaid:     "✅ <b>Choʻntak puli oʻtkazildi</b>",                                                    // HTML
+		msgPocketPaidLine: "<b>%s</b>: %s → %s",                                                                   // HTML
+		msgPocketDuePaid:  "📅 Muddat: %s",                                                                         // HTML
+		msgPocketNext:     "Keyingisi: %s.",                                                                       // HTML
+		msgPocketNoNext:   "Bu qoidaning keyingi muddati yoʻq.",                                                   //
+		msgPocketAlready:  "ℹ️ %s uchun choʻntak puli allaqachon oʻtkazilgan (%s) — ikkinchi marta oʻtkazilmadi.", // HTML
+		msgPocketMoved: "ℹ️ %s muddati yopilgan (oʻtkazib yuborilgan, oʻtkazmasi oʻchirilgan yoki qoida oʻzgargan) — " + // HTML
+			"pul oʻtkazilmadi.",
 		msgPocketPaused:      "⏸ Bu qoida toʻxtatib qoʻyilgan — pul oʻtkazilmadi.",
 		msgPocketArchived:    "Bu qoida arxivlangan — pul oʻtkazilmadi.",
 		msgPocketEnded:       "Bu qoidaning muddati tugagan — pul oʻtkazilmadi.",
 		msgPocketNotChild:    "Bu hamyon endi bolaniki emas — pul oʻtkazilmadi. Qoidani ilovada tuzating.",
+		msgPocketSourceChild: "Pul olinadigan hisob endi bolaning hamyoni — pul oʻtkazilmadi. Qoidani ilovada tuzating.",
 		msgPocketSkipped:     "⏭ %s choʻntak puli oʻtkazib yuborildi — pul oʻtkazilmadi.", // HTML
 		msgPocketPaidToast:   "Oʻtkazildi",
 		msgPocketClosedToast: "Bu muddat allaqachon yopilgan",

@@ -75,13 +75,14 @@ export function KidsScreen() {
           accounts={accounts.data ?? NO_ACCOUNTS}
           goals={goals.data ?? NO_GOALS}
           canWrite={current.can('tx.write')}
+          canSchedule={current.can('utilities.manage')}
           isOwner={isOwner}
           onInvite={() => setInvite({ member: child })}
           onRole={() => setRoleOf(child)}
         />
       ))}
 
-      {children.length > 0 ? (
+      {children.length > 0 && current.can('ledger.read') ? (
         <Section footer={t('kids.parents.pocketHint')}>
           <Link to="/pocket-money" className="block w-full hover:bg-surface-muted">
             <Row>
@@ -124,6 +125,7 @@ function ChildCard({
   accounts,
   goals,
   canWrite,
+  canSchedule,
   isOwner,
   onInvite,
   onRole,
@@ -132,6 +134,8 @@ function ChildCard({
   accounts: readonly Account[];
   goals: readonly Goal[];
   canWrite: boolean;
+  /** May create pocket-money rules (owner, adult): only then the link to the new-rule screen. */
+  canSchedule: boolean;
   isOwner: boolean;
   onInvite: () => void;
   onRole: () => void;
@@ -171,7 +175,7 @@ function ChildCard({
             {t('kids.parents.allowance')}
           </Link>
         ) : null}
-        {main ? (
+        {canSchedule && main ? (
           <Link to={`/pocket-money/new?to=${main.id}`} className={buttonClass('secondary', true)}>
             <CalendarClock size={18} aria-hidden="true" />
             {t('kids.parents.pocketSchedule')}

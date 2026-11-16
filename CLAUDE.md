@@ -174,8 +174,13 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Qoida pulni oʻzi oʻtkazmaydi: muddat kuni (va ikki kundan keyin bir marta) qoidani yaratgan
   aʼzoga, u endi owner/adult boʻlmasa — boshliqlarga eslatma (`pocket_due`, faqat rejalashtirgich).
   «Oʻtkazish» → `ledger.Service.PayPocketMoney`: bitta `transfer` (`purpose = allowance`), bogʻlanish
-  va muddatni surish bitta tranzaksiyada, qoidaning qator qulfi ostida. Bitta muddat — bitta oʻtkazma
-  (`pocket_money_payments` kaliti); qayta bosish oʻsha oʻtkazmani qaytaradi.
+  va muddatni surish bitta tranzaksiyada, qoidaning qator qulfi ostida. Bitta muddat bir marta hal
+  qilinadi (`pocket_money_payments` kaliti): toʻlangan — qayta bosish oʻsha oʻtkazmani qaytaradi;
+  oʻtkazib yuborilgan yoki oʻtkazmasi oʻchirilgan (`transaction_id` NULL) — qaytadan toʻlanmaydi
+  (`moved`), tahrir ham muddatni unga qaytarmaydi. Oʻtkazib yuborish ham toʻxtatilgan, arxivlangan va
+  tugagan qoidani rad etadi.
+- Toʻlashda ikkala hisob qayta tekshiriladi (faol; qabul qiluvchi — bolaniki, manba — bolaniki emas);
+  toʻlab boʻlmaydigan qoidaga eslatma yuborilmaydi (navbatga qoʻyishda ham, yuborishdan oldin ham).
 - Choʻntak puli oʻtkazmasi tasdiq kutmaydi (`confirm_status = none`): bolaga «Choʻntak puli keldi»
   (`pocket_money`) boradi — oʻtkazma bilan bitta tranzaksiyada, alohida tor `notifications` siyosati
   bilan; virtual aʼzoga hech narsa. Bola qoidalarni koʻrmaydi (API `403`, RLS ham): qoida manba
@@ -184,8 +189,9 @@ npm run typecheck && npm run lint && npm test && npm run build
   faqat owner, adult. Qabul qiluvchi — faol bola aʼzoning hisobi (`toAccountId: not_child`), manba —
   bolaning hamyoni emas (`accountId: child_wallet`), ikkalasi bir valyutada.
 - Oʻtgan davrlar uchun pul soʻralmaydi: birinchi muddat bugundan (va `startsOn`dan) keyingi mos
-  sana; toʻxtatilgan qoida qayta yoqilganda ham shunday. Tahrir muddatni toʻlangan sanaga qaytarmaydi.
-  Oʻtkazma oʻchirilsa bogʻlanish ham oʻchadi, muddat ortga qaytmaydi.
+  sana; toʻxtatilgan, arxivlangan yoki tugagan qoida qayta faol boʻlganda ham shunday. Oʻtkazma
+  oʻchirilsa faqat bogʻlanish uziladi, muddat ortga qaytmaydi. Eʼtiborsiz qolgan faol qoida esa eski
+  muddatida turadi: har bosish bitta davrni toʻlaydi (avtomatik oʻtkazib yuborish yoʻq).
 
 ## Resurs byudjeti
 

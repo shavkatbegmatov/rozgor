@@ -9,21 +9,10 @@ import userEvent from '@testing-library/user-event';
 import { App } from '../../app/App';
 import type { MockRequestInfo } from '../../api/mock';
 import { uz } from '../../i18n/uz';
-import { recordingMock, renderWithApp, type RecordedRequest } from '../../test/render';
+import { recordingMock, renderWithApp } from '../../test/render';
 
 const TX_ONE = /\/transactions\/\d+$/;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/**
- * A list request of the History screen. `…/transactions` is also what a transfer's own screen asks
- * for its linked rows (`relatedId`); that lookup is refetched after a write too and answers before
- * the list does, so it must not be mistaken for the list.
- */
-const isHistoryList = (r: RecordedRequest) => r.method === 'GET' && /\/transactions$/.test(r.path) && !r.query.has('relatedId');
-
-/** Links to existing transactions (`/tx/<id>`), in screen order; not the "new transaction" link. */
-const rowLinks = () => screen.queryAllByRole('link').filter((a) => /^\/tx\/\d+$/.test(a.getAttribute('href') ?? ''));
-const hasRow = (id: string) => rowLinks().some((a) => a.getAttribute('href') === `/tx/${id}`);
 
 /** Mutations answer at once; the detail refetch is quick; lookups are slow; lists slower. */
 function staggered({ method, path }: MockRequestInfo): number {
@@ -34,15 +23,18 @@ function staggered({ method, path }: MockRequestInfo): number {
   return 0;
 }
 
+/** History rows only: `/tx/new`, `/tx/bank` and the like are links too. */
+const txLinks = () => screen.queryAllByRole('link').filter((a) => /^\/tx\/\d+$/.test(a.getAttribute('href') ?? ''));
+
 async function openFirstRow(route: string) {
   const user = userEvent.setup();
   const mock = recordingMock({ latencyMs: staggered });
   renderWithApp(<App />, mock.fetch, undefined, route);
-  // Not the "today" heading: a filtered history need not have a row dated today.
+  // The seed is relative to the current time, so the first row is not always from today.
   const row = await waitFor(() => {
-    const first = rowLinks()[0];
-    if (!first) throw new Error('no transaction rows yet');
-    return first;
+    const [first] = txLinks();
+    expect(first).toBeDefined();
+    return first!;
   });
   const id = row.getAttribute('href')!.slice(4);
   await user.click(row);
@@ -65,11 +57,13 @@ describe('navigation after a mutation, with staggered responses', () => {
     expect(screen.queryByLabelText(uz['tx.amount'])).not.toBeInTheDocument();
   });
 
-  // Both kinds are asked for by name: what tops the unfiltered history follows the calendar (the
-  // seeded household gets its weekly transfer on Mondays), and only a transfer's screen has the
-  // `relatedId` lookup — a second `…/transactions` response, back before the list's own.
-  it.each(['expense', 'transfer'] as const)('deleting a transaction (%s) goes back and never refetches it (no "Topilmadi")', async (type) => {
-    const { user, mock, id } = await openFirstRow(`/history?type=${type}`);
+  // A transfer's screen also loads its fee (`GET /transactions?relatedId=`), so deleting one
+  // refetches two transaction lists, and the fee's can land before History's.
+  it.each([
+    ['an expense', '/history?type=expense'],
+    ['a transfer', '/history?type=transfer'],
+  ])('deleting %s goes back and never refetches the deleted transaction (no "Topilmadi")', async (_kind, route) => {
+    const { user, mock, id } = await openFirstRow(route);
     await user.click(await screen.findByRole('button', { name: uz['tx.delete'] }));
     const dialog = await screen.findByRole('alertdialog', { name: uz['tx.deleteConfirmTitle'] });
     await user.click(within(dialog).getByRole('button', { name: uz['tx.delete'] }));
@@ -77,21 +71,18 @@ describe('navigation after a mutation, with staggered responses', () => {
     expect(await screen.findByRole('heading', { name: uz['history.title'] })).toBeInTheDocument();
     const deletedAt = mock.requests.findIndex((r) => r.method === 'DELETE');
     expect(mock.requests[deletedAt]!.status).toBe(204);
-    // History shows the deleted row until its own refetch is back and rendered. Wait for exactly
-    // that — however long the list takes — rather than for a fixed time after a response.
-    await waitFor(
-      () => {
-        expect(mock.requests.slice(deletedAt + 1).some(isHistoryList)).toBe(true);
-        expect(hasRow(id)).toBe(false);
-      },
-      { timeout: 3000 },
-    );
-    // Let anything still in flight land, then check nothing asked for the deleted row.
-    await sleep(80);
+    // Wait until History shows the list as the server has it now: rows are back and the deleted
+    // one is not among them. "Some GET /transactions came back" is not enough — it may be the fee's.
+    await waitFor(() => {
+      const hrefs = txLinks().map((a) => a.getAttribute('href'));
+      expect(hrefs.length).toBeGreaterThan(0);
+      expect(hrefs).not.toContain(`/tx/${id}`);
+    });
+    // Let any straggler land, then check nothing asked for the deleted row.
+    await sleep(40);
     const refetched = mock.requests.slice(deletedAt + 1).filter((r) => r.method === 'GET' && r.path.endsWith(`/transactions/${id}`));
     expect(refetched).toEqual([]);
     expect(screen.queryByText(uz['error.not_found'])).not.toBeInTheDocument();
-    expect(hasRow(id)).toBe(false);
   });
 
   it('archiving an account goes to the list even when the accounts refetch lands first', async () => {

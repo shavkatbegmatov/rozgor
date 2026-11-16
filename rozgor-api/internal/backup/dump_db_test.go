@@ -50,7 +50,7 @@ func fill(t *testing.T, st *store.Store, name string) {
 	t.Helper()
 	ctx := context.Background()
 	var users []int64
-	var hh, member, acc, cat, firstTx int64
+	var hh, member, acc, cat, txid int64
 	err := st.WithSystem(ctx, func(tx *store.Tx) error {
 		ex := func(sql string, args ...any) int64 {
 			t.Helper()
@@ -87,11 +87,10 @@ func fill(t *testing.T, st *store.Store, name string) {
 		ex(`INSERT INTO memberships (household_id, user_id, role, display_name) VALUES ($1, NULL, 'child', 'Kichik')`, hh)
 		acc = ex(`INSERT INTO accounts (household_id, name, type, currency, card_last4) VALUES ($1, 'Karta', 'card', 'UZS', '1234') RETURNING id`, hh)
 		cat = ex(`INSERT INTO categories (household_id, kind, name, icon) VALUES ($1, 'expense', $2, 'basket') RETURNING id`, hh, "Oziq-ovqat\nva boshqa")
-		txid := ex(`INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id, category_id, member_id, note, created_by)
+		txid = ex(`INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id, category_id, member_id, note, created_by)
 			VALUES ($1, 'expense', '2026-11-15T10:00:00.5+05', 1500000, 'UZS', $2, $3, $4, $5, $4) RETURNING id`, hh, acc, cat, member, awkward[3])
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, account_id, amount_minor, currency) VALUES ($1, $2, 'account', $3, -1500000, 'UZS')`, hh, txid, acc)
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, category_id, amount_minor, currency) VALUES ($1, $2, 'category', $3, 1500000, 'UZS')`, hh, txid, cat)
-		firstTx = txid
 		ex(`INSERT INTO audit_log (household_id, actor_member_id, action, entity_id, before, after)
 			VALUES ($1, $2, 'transaction.delete', 7, NULL, $3::jsonb)`, hh, member,
 			`{"note": "a\tb\nc \\ \"q\" oʻ", "n": 1.50, "nested": {"x": [null, true, false]}}`)
@@ -167,7 +166,7 @@ func fill(t *testing.T, st *store.Store, name string) {
 		VALUES ($1, $2, $3, 5000000, 'UZS', 'weekly', 5, '2026-11-01', '2027-06-30', '2026-11-20', $4, NULL, $5) RETURNING id`,
 		hh, acc, kidWallet, awkward[4], member)
 	ex(`INSERT INTO pocket_money_payments (household_id, rule_id, due_on, transaction_id, created_by) VALUES ($1, $2, '2026-11-13', $3, $4)`,
-		hh, pocketRule, firstTx, member)
+		hh, pocketRule, txid, member)
 	// 0009: a gap of two households; the daughter's household receives round 1.
 	hh2 := ex(`INSERT INTO households (name, created_by) VALUES ('Qiz uyi', $1) RETURNING id`, users[1])
 	ex(`INSERT INTO circle_households (circle_id, household_id, label, is_admin) VALUES ($1, $2, 'Qizlar', false)`, circle, hh2)
@@ -181,6 +180,18 @@ func fill(t *testing.T, st *store.Store, name string) {
 	ex(`INSERT INTO circle_pot_entries (pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency,
 		  occurred_on, note, confirm_status, created_by, gap_round)
 		VALUES ($1, $2, 'transfer', $3, $4, 50000000, 'UZS', '2026-12-04', '', 'pending', $5, 1)`, gap, circle, hh, hh2, users[0])
+	// 0012: the parents' household shares its gas with the circle; hh paid November's bill (txid).
+	parents := ex(`INSERT INTO households (name, created_by) VALUES ('Ota-onam', $1) RETURNING id`, users[1])
+	ex(`INSERT INTO circle_households (circle_id, household_id, label) VALUES ($1, $2, 'Ota-onam')`, circle, parents)
+	pprop := ex(`INSERT INTO properties (household_id, name, kind) VALUES ($1, 'Hovli', 'house') RETURNING id`, parents)
+	psvc := ex(`INSERT INTO utility_services (household_id, property_id, kind, name, account_number, unit, has_meter, currency, billing_day)
+		VALUES ($1, $2, 'gas', 'Gaz', '7700 1234', 'm3', true, 'UZS', 5) RETURNING id`, parents, pprop)
+	share := ex(`INSERT INTO circle_shared_services (circle_id, household_id, service_id, shared_by) VALUES ($1, $2, $3, $4) RETURNING id`,
+		circle, parents, psvc, users[1])
+	ex(`INSERT INTO circle_utility_payments (share_id, circle_id, service_household_id, service_id, payer_household_id, period, paid_on,
+		amount_minor, currency, note, transaction_id, confirm_status, confirm_decided_at, client_id, created_by)
+		VALUES ($1, $2, $3, $4, $5, '2026-11-01', '2026-11-15', 1500000, 'UZS', $6, $7, 'confirmed', '2026-11-16T08:00:00Z',
+		'0b6f7c1e-2d3a-4b5c-8d9e-1f2a3b4c5d6e', $8)`, share, circle, parents, psvc, hh, awkward[4], txid, users[0])
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

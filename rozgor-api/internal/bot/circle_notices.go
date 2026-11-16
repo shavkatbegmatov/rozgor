@@ -22,7 +22,7 @@ func isCircleKind(kind string) bool {
 		notify.KindCircleTransferRemoved:
 		return true
 	}
-	return isGapKind(kind)
+	return isGapKind(kind) || isSharedUtilityKind(kind)
 }
 
 // circleNotice renders a circle notification from its payload alone: the
@@ -37,6 +37,9 @@ func (c *Money) circleNotice(n notify.Notification, m Membership, locale string)
 	}
 	if isGapKind(n.Kind) {
 		return c.gapNotice(n, m, locale)
+	}
+	if isSharedUtilityKind(n.Kind) {
+		return c.sharedUtilityNotice(n, m, locale)
 	}
 	now := c.now().In(location(m.Timezone))
 	if n.Kind == notify.KindCircleFundDue {

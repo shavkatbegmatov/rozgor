@@ -422,6 +422,23 @@ func TestChildEveryOperation(t *testing.T) {
 		"createGapPayment": {want: 404, prep: func() request {
 			return request{"POST", cx + "/gaps/1/payments", map[string]any{"round": 1, "fromHouseholdId": w.a}}
 		}},
+		// Xonadonlararo kommunal: the service's sharing is for owners and adults (403), the circle's side is invisible (404).
+		"listServiceCircleShares": {want: 403, prep: func() request {
+			return request{"GET", pa + "/utility-services/" + id(w.svcA) + "/circle-shares", nil}
+		}},
+		"shareServiceWithCircle": {want: 403, prep: func() request {
+			return request{"PUT", pa + "/utility-services/" + id(w.svcA) + "/circle-shares/1", nil}
+		}},
+		"unshareServiceFromCircle": {want: 403, prep: func() request {
+			return request{"DELETE", pa + "/utility-services/" + id(w.svcA) + "/circle-shares/1", nil}
+		}},
+		"listSharedUtilities": {want: 404, prep: func() request { return request{"GET", cx + "/shared-utilities", nil} }},
+		"paySharedUtility": {want: 404, prep: func() request {
+			return request{"POST", cx + "/shared-utilities/1/payments", map[string]any{"fromHouseholdId": w.a, "amountMinor": 5, "accountId": w.kidCash}}
+		}},
+		"confirmSharedUtilityPayment": {want: 404, prep: func() request {
+			return request{"POST", cx + "/utility-payments/1/confirm", map[string]any{"accept": true}}
+		}},
 
 		"listGifts": {want: 403, prep: func() request { return request{"GET", pa + "/gifts", nil} }},
 		"createGift": {want: 403, prep: func() request {

@@ -28,6 +28,7 @@ type Circles interface {
 	ContributeDue(ctx context.Context, userID, circleID, potID, householdID int64, dueOn time.Time, source string) (circle.Entry, bool, error)
 	OpenGaps(ctx context.Context, userID int64) ([]circle.GapDetail, error)
 	PayRound(ctx context.Context, userID, circleID, gapID int64, in circle.GapPay) (circle.Entry, bool, error)
+	ConfirmUtilityPayment(ctx context.Context, userID, circleID, paymentID int64, d circle.UtilityDecision) (circle.UtilityPayment, error)
 }
 
 // Callback data of the circle buttons. The numbers are base 36 (an int64 is
@@ -78,7 +79,7 @@ type circleAction struct {
 
 func isCircleOp(op string) bool {
 	switch op {
-	case cbCircleJoin, cbCircleDecline, cbCircleAccept, cbCircleReject, cbCirclePaid, cbGapPaid:
+	case cbCircleJoin, cbCircleDecline, cbCircleAccept, cbCircleReject, cbCirclePaid, cbGapPaid, cbUtilityAccept, cbUtilityReject:
 		return true
 	}
 	return false
@@ -216,6 +217,8 @@ func (c *Money) CircleCallback(ctx context.Context, from auth.TelegramUser, chat
 		res, err = c.circlePaid(ctx, u, a, locale)
 	case cbGapPaid:
 		res, err = c.gapPaid(ctx, u, a, locale)
+	case cbUtilityAccept, cbUtilityReject:
+		res, err = c.utilityDecide(ctx, u, a, locale)
 	}
 	return res, true, err
 }

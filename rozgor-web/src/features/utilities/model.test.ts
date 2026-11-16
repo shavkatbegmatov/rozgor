@@ -20,6 +20,7 @@ const status = (s: Partial<UtilityStatus> = {}): UtilityStatus => ({
   dailyAverage: null,
   expectedCostMinor: null,
   paidThisMonthMinor: 0,
+  sharedPaidThisMonthMinor: 0,
   lastPaidAt: null,
   prepaidBalanceMinor: null,
   prepaidDaysLeft: null,

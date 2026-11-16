@@ -87,6 +87,7 @@ const EditEntryScreen = lazy(() => entryForm().then((m) => ({ default: m.EditEnt
 // Gap (navbatli jamgʻarma): its own chunks, opened only from a circle (or a bot link).
 const GapScreen = lazy(() => withStrings(import('../features/circles/GapScreen')).then((m) => ({ default: m.GapScreen })));
 const NewGapScreen = lazy(() => withStrings(import('../features/circles/GapFormScreen')).then((m) => ({ default: m.NewGapScreen })));
+const SharedUtilityPayScreen = lazy(() => withStrings(import('../features/sharedUtilities/PayScreen')).then((m) => ({ default: m.PayScreen })));
 const GiftsScreen = lazy(() => withStrings(import('../features/gifts/GiftsScreen')).then((m) => ({ default: m.GiftsScreen })));
 const giftForm = () => withStrings(import('../features/gifts/GiftFormScreen'));
 const NewGiftScreen = lazy(() => giftForm().then((m) => ({ default: m.NewGiftScreen })));
@@ -236,6 +237,7 @@ function SignedIn({ me }: { me: MeResponse }) {
           <Route path="circles/:circleId/pots/:potId/entries/:entryId" element={<Lazy><EditEntryScreen /></Lazy>} />
           <Route path="circles/:circleId/gaps/new" element={<Lazy><NewGapScreen /></Lazy>} />
           <Route path="circles/:circleId/gaps/:gapId" element={<Lazy><GapScreen /></Lazy>} />
+          <Route path="circles/:circleId/shared-utilities/:shareId/pay" element={<Lazy><SharedUtilityPayScreen /></Lazy>} />
           <Route path="gifts" element={<Lazy><GiftsScreen /></Lazy>} />
           <Route path="gifts/new" element={<Lazy><NewGiftScreen /></Lazy>} />
           <Route path="gifts/people/:counterpartyId" element={<Lazy><GiftPersonScreen /></Lazy>} />

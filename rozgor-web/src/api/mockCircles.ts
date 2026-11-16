@@ -1030,5 +1030,16 @@ export function createCirclesMock(deps: CirclesMockDeps) {
     gift({ direction: 'received', counterpartyId: malika.id, occasion: 'Tugʻilgan kun', occurredOn: daysAgo(60), amountMinor: 20_000_000, note: 'Dilnozaga' });
   }
 
-  return { circleRoutes, giftRoutes, seed, seedGifts };
+  /** For the shared utilities mock: a visible circle, the circles a household is in, who acts for whom. */
+  const view = (c: CircleRow) => ({ id: c.id, name: c.name, archived: c.archived, households: c.households.map((h) => ({ ...h })) });
+  const access = {
+    circle: (id: number) => {
+      const c = circles.find((x) => x.id === id);
+      return c && visible(c) ? view(c) : null;
+    },
+    circlesOf: (hid: number) => circles.filter((c) => inCircle(c, hid)).map(view),
+    canAct: (hid: number) => canAct(hid),
+  };
+
+  return { circleRoutes, giftRoutes, seed, seedGifts, access };
 }

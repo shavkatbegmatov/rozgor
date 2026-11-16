@@ -32,6 +32,11 @@
 //   - notices: the notifications to other households' owners and adults
 //     (notices.go), only about an entry the caller may act for.
 //
+// Xonadonlararo kommunal (utilities.go) adds three of the same kind: the
+// shown fields of services shared with a circle the caller sees
+// (sharedDetails), the authors' names of their payments, and the payment
+// notices (utility_notices.go).
+//
 // Money is int64 minor units; a pot has one currency.
 package circle
 

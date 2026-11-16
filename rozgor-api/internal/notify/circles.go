@@ -115,7 +115,7 @@ type CircleFundDuePayload struct {
 func isCircleKind(kind string) bool {
 	switch kind {
 	case KindCircleEntry, KindCircleTransferRequest, KindCircleTransferRejected, KindCircleFundDue, KindCircleTransferRemoved,
-		KindCircleGapDue, KindCircleGapPaid:
+		KindCircleGapDue, KindCircleGapPaid, KindCircleUtilityPayment, KindCircleUtilityPaymentRejected:
 		return true
 	}
 	return false
@@ -181,6 +181,8 @@ func circleCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotifications
 		ok, err = tx.FundDueCurrent(ctx, db.FundDueCurrentParams{HouseholdID: household, PotID: p.PotID})
 	case KindCircleGapDue, KindCircleGapPaid:
 		ok, err = gapCurrent(ctx, tx, r.Kind, p.PotID, p.Round, household)
+	case KindCircleUtilityPayment, KindCircleUtilityPaymentRejected:
+		ok, err = utilityPaymentCurrent(ctx, tx, r)
 	}
 	return ok, true, err
 }

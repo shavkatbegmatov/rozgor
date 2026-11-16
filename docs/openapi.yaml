@@ -115,6 +115,23 @@ info:
       `remindDaysBefore` kun oldin va muddat kuni (soat 9:00, xonadon vaqti); navbat toʻliq
       tasdiqlanganda — oluvchi xonadonning owner va adult aʼzolariga.
 
+    Xonadonlararo kommunal (ota-onaning kommunalini farzand toʻlaydi): xonadon (owner, adult) oʻz
+    kommunal xizmatlaridan birini oʻzi aʼzo boʻlgan doiraga ulashadi. Doirada shu xizmatning faqat
+    turi, nomi, obyekt nomi, hisob raqamining oxirgi 4 belgisi, toʻlov kuni, joriy oy, kutilgan summa
+    va shu oy toʻlangan-toʻlanmagani koʻrinadi — koʻrsatkichlar, rasmlar, tarif, boshqa xizmatlar,
+    ledger va aʼzolar hech qachon. Doiradagi boshqa xonadon (owner, adult) shu oyni (yoki oʻtgan
+    oyni) toʻlaydi: oʻz ledgeriga oddiy xarajat yoziladi (standart toifa — "Ota-onaga yordam",
+    birinchi toʻlovda ochiladi) va
+    doirada toʻlov yozuvi paydo boʻladi. Xizmat egasi uni tasdiqlaydi yoki rad etadi; tasdiqlangan
+    toʻlov uning holatida (`sharedPaidThisMonthMinor`) va eslatmalarida oy hisobini yopadi. Xizmat
+    egasining ledgeriga hech narsa yozilmaydi. Ulashish toʻxtatilsa, xizmat doiradan darhol
+    yashiriladi (`404`). Toʻlovchi xarajatini tarixdan oʻchirsa, doiradagi toʻlov ham oʻchadi;
+    xarajat summasi keyin tuzatilsa, toʻlov yozuvi oʻzgarmaydi. Proxy, viewer va child uchun bu
+    imkoniyat yoʻq: doira `404`, xizmatning ulashish sozlamasi `403`. Bitta xizmat uchun bir
+    xonadondan koʻpi bilan 5 ta tasdiq kutayotgan toʻlov (`409 limit_reached`,
+    `utility_payments_pending`); xonadon bitta doiraga koʻpi bilan 20 ta xizmat ulasha oladi
+    (`shared_utilities`).
+
     Rejalashtirish va tahlil (4-bosqichdan): byudjet, maqsad, tahlil va amallar eksportini (CSV, Excel) oʻqish —
     hisoblar kabi (owner, adult, proxy, viewer); byudjet va maqsadlarni boshqarish — owner, adult;
     xonadonning toʻliq nusxasi va guruh sozlamalari — faqat owner. Xonadonda koʻpi bilan 100 faol
@@ -1588,6 +1605,72 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
 
+  /api/v1/households/{householdId}/utility-services/{serviceId}/circle-shares:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - $ref: '#/components/parameters/ServiceId'
+    get:
+      tags: [utilities, circles]
+      operationId: listServiceCircleShares
+      summary: Xizmat qaysi doiralarga ulashilgan va doiradan kelgan toʻlovlar (owner, adult)
+      description: |
+        Xonadon aʼzo boʻlgan har doira (arxivlanganlari ham) va xizmat unga ulashilganmi. Har doira
+        uchun shu xizmatga doiradan kelgan toʻlovlar: tasdiq kutayotganlari (istalgan oy) va oxirgi
+        uch oyniki, yangilari avval, koʻpi bilan 20 ta. Proxy, viewer va child — `403`.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/ServiceCircleShare'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/utility-services/{serviceId}/circle-shares/{circleId}:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - $ref: '#/components/parameters/ServiceId'
+      - $ref: '#/components/parameters/CircleId'
+    put:
+      tags: [utilities, circles]
+      operationId: shareServiceWithCircle
+      summary: Xizmatni doiraga ulashish (owner, adult)
+      description: |
+        Takror chaqirilsa hech narsa oʻzgarmaydi. Arxivlangan xizmat yoki obyekt — `422 archived`
+        (`serviceId`); arxivlangan doira — `422 archived` (`circleId`); xonadon doirada boʻlmasa —
+        `404`. Xonadon bitta doiraga koʻpi bilan 20 ta xizmat ulashadi (`409 limit_reached`,
+        `shared_utilities`).
+      responses:
+        '200':
+          description: Ulashildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ServiceCircleShare'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [utilities, circles]
+      operationId: unshareServiceFromCircle
+      summary: Ulashishni toʻxtatish (owner, adult)
+      description: |
+        Xizmat doiradan darhol yashiriladi; avvalgi toʻlovlar tarixi va tasdiqlangan toʻlovlar
+        qoladi, tasdiq kutayotganlarini xizmat egasi hal qila oladi. Ulashilmagan boʻlsa ham `204`.
+      responses:
+        '204': {description: Toʻxtatildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
   /api/v1/households/{householdId}/recurring:
     parameters:
       - $ref: '#/components/parameters/HouseholdId'
@@ -2965,6 +3048,106 @@ paths:
         '409': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
 
+  /api/v1/circles/{circleId}/shared-utilities:
+    parameters:
+      - $ref: '#/components/parameters/CircleId'
+    get:
+      tags: [circles]
+      operationId: listSharedUtilities
+      summary: Doiraga ulashilgan kommunal xizmatlar
+      description: |
+        Doiradagi xonadonlar ulashgan xizmatlar (soʻrovchining oʻz xonadonlariniki ham — `isMine`).
+        Har biri bilan joriy va oʻtgan oy uchun doiradan kelgan toʻlovlar. Arxivlangan xizmat va
+        doiradan chiqqan xonadonning xizmati koʻrinmaydi.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/SharedUtility'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/{circleId}/shared-utilities/{shareId}/payments:
+    parameters:
+      - $ref: '#/components/parameters/CircleId'
+      - $ref: '#/components/parameters/ShareId'
+    post:
+      tags: [circles]
+      operationId: paySharedUtility
+      summary: Ulashilgan xizmatning oyini toʻlash (oʻz xonadoni nomidan)
+      description: |
+        `fromHouseholdId` — soʻrovchi owner yoki adult boʻlgan, doiradagi boshqa xonadon (xizmat
+        egasi emas: `422 same_household`). Bitta tranzaksiyada: `fromHouseholdId` ledgeriga oddiy
+        xarajat (`accountId` — shu xonadon hisobi, xizmat valyutasida, aks holda
+        `422 currency_mismatch`; `categoryId` berilmasa "Ota-onaga yordam" — u xonadonda yoʻq
+        boʻlsa shu birinchi toʻlovda ochiladi (`systemKey: parents_help`), arxivlangan boʻlsa
+        "Kommunal toʻlovlar") va doirada `pending` toʻlov yozuvi; xizmat egasiga botda tasdiqlash soʻrovi
+        boradi. `period` — joriy yoki oʻtgan oy (xizmat egasining vaqt mintaqasida), aks holda
+        `422 out_of_range`. `clientId` takror yuborilsa avvalgi toʻlov `200` bilan qaytadi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SharedUtilityPaymentCreate'}
+      responses:
+        '200':
+          description: Shu `clientId` bilan toʻlov allaqachon yozilgan
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SharedUtilityPayment'}
+        '201':
+          description: Yozildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SharedUtilityPayment'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/circles/{circleId}/utility-payments/{paymentId}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/CircleId'
+      - $ref: '#/components/parameters/PaymentId'
+    post:
+      tags: [circles]
+      operationId: confirmSharedUtilityPayment
+      summary: Xizmatimga doiradan kelgan toʻlovni tasdiqlash / rad etish
+      description: |
+        Faqat xizmat egasi xonadonning owner yoki adult aʼzosi (boshqasi — `403`) va faqat
+        `pending` holatida (aks holda `409 conflict`). Tasdiqlangan toʻlov oy hisobini yopadi; rad
+        etilsa toʻlovchi xonadonga xabar boradi. `updatedAt` — ekranda koʻrilgan holat: oʻzgargan
+        boʻlsa `409`. Arxivlangan doirada — `422 archived`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accept]
+              properties:
+                accept: {type: boolean}
+                updatedAt: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Hal qilindi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SharedUtilityPayment'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
   /api/v1/households/{householdId}/gifts:
     parameters:
       - $ref: '#/components/parameters/HouseholdId'
@@ -3226,6 +3409,16 @@ components:
       in: path
       required: true
       description: Gap ishining raqami (`potId` bilan bir xil)
+      schema: {type: integer, format: int64}
+    ShareId:
+      name: shareId
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
       schema: {type: integer, format: int64}
 
   securitySchemes:
@@ -4060,6 +4253,7 @@ components:
         - dailyAverage
         - expectedCostMinor
         - paidThisMonthMinor
+        - sharedPaidThisMonthMinor
         - lastPaidAt
         - prepaidBalanceMinor
         - prepaidDaysLeft
@@ -4089,13 +4283,21 @@ components:
           type: integer
           format: int64
           description: Joriy oy hisobi uchun (`utilityPeriod` = shu oy, xonadon vaqt mintaqasida) shu xizmatga bogʻlangan toʻlovlar
+        sharedPaidThisMonthMinor:
+          type: integer
+          format: int64
+          description: |
+            Joriy oy hisobi uchun doiradagi boshqa xonadonlar toʻlagan va shu xonadon tasdiqlagan
+            summa (xonadonlararo kommunal). Xonadon ledgeriga kirmaydi; noldan katta boʻlsa oy
+            toʻlangan hisoblanadi (eslatma ham kelmaydi).
         lastPaidAt: {type: [string, 'null'], format: date-time}
         prepaidBalanceMinor:
           type: [integer, 'null']
           format: int64
           description: |
             Oldindan toʻlovli xizmatda taxminiy joriy qoldiq: oxirgi yozilgan `balanceMinor` +
-            undan keyingi toʻlovlar − oʻrtacha sarf boʻyicha taxminiy xarajat. Maʼlumot yetarli boʻlmasa `null`.
+            undan keyingi toʻlovlar (doiradan tasdiqlangan toʻlovlar ham) − oʻrtacha sarf boʻyicha
+            taxminiy xarajat. Maʼlumot yetarli boʻlmasa `null`.
         prepaidDaysLeft: {type: [integer, 'null'], description: Shu qoldiq taxminan necha kunga yetadi}
         anomalyPercent:
           type: [integer, 'null']
@@ -4873,6 +5075,131 @@ components:
         note: {type: string, maxLength: 300}
         clientId: {type: string, format: uuid}
         record: {$ref: '#/components/schemas/PotRecord'}
+
+    # ── Xonadonlararo kommunal ───────────────────────────────────────────────
+    SharedUtilityPayment:
+      type: object
+      required:
+        - id
+        - shareId
+        - circleId
+        - serviceHouseholdId
+        - payerHouseholdId
+        - payerLabel
+        - period
+        - paidOn
+        - amountMinor
+        - currency
+        - note
+        - confirmStatus
+        - createdByName
+        - canConfirm
+        - isMine
+        - transactionId
+        - createdAt
+        - updatedAt
+      properties:
+        id: {type: integer, format: int64}
+        shareId: {type: integer, format: int64}
+        circleId: {type: integer, format: int64}
+        serviceHouseholdId: {type: integer, format: int64, description: Xizmat egasi xonadon}
+        payerHouseholdId: {type: integer, format: int64}
+        payerLabel: {type: string, description: Toʻlagan xonadonning doiradagi nomi}
+        period: {type: string, pattern: '^\d{4}-\d{2}$', description: Qaysi oy hisobi (YYYY-MM)}
+        paidOn: {type: string, format: date}
+        amountMinor: {type: integer, format: int64}
+        currency: {type: string}
+        note: {type: string}
+        confirmStatus: {type: string, enum: [pending, confirmed, rejected]}
+        createdByName: {type: string, description: Yozgan odamning ismi (faqat ismi)}
+        canConfirm:
+          type: boolean
+          description: Soʻrovchi xizmat egasi nomidan hal qila oladi, holat `pending` va doira arxivda emas
+        isMine: {type: boolean, description: Soʻrovchi toʻlagan xonadon nomidan harakat qiladi}
+        transactionId:
+          type: [integer, 'null']
+          format: int64
+          description: Toʻlagan xonadon ledgeridagi xarajat — faqat `isMine` boʻlsa, aks holda `null`
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+
+    SharedUtility:
+      type: object
+      required:
+        - id
+        - householdId
+        - householdLabel
+        - isMine
+        - kind
+        - name
+        - propertyName
+        - accountLast4
+        - currency
+        - billingDay
+        - period
+        - expectedCostMinor
+        - periodPaid
+        - payments
+      properties:
+        id: {type: integer, format: int64, description: Ulashish (share) raqami}
+        householdId: {type: integer, format: int64, description: Xizmat egasi xonadon}
+        householdLabel: {type: string}
+        isMine: {type: boolean, description: Soʻrovchi xizmat egasi nomidan harakat qiladi}
+        kind: {$ref: '#/components/schemas/UtilityKind'}
+        name: {type: string}
+        propertyName: {type: string}
+        accountLast4:
+          type: [string, 'null']
+          description: Shaxsiy hisob raqamining oxirgi 4 belgisi (raqam yoʻq boʻlsa `null`)
+        currency: {type: string}
+        billingDay: {type: [integer, 'null'], minimum: 1, maximum: 28}
+        period: {type: string, pattern: '^\d{4}-\d{2}$', description: Joriy oy (xizmat egasining vaqt mintaqasida)}
+        expectedCostMinor:
+          type: [integer, 'null']
+          format: int64
+          description: Xizmat egasi ilovasi hisoblagan taxminiy summa (oxirgi davr sarfi boʻyicha); boʻlmasa `null`
+        periodPaid:
+          type: boolean
+          description: Joriy oy toʻlangan — egasi oʻzi toʻlagan yoki doiradan tasdiqlangan toʻlov bor
+        payments:
+          type: array
+          description: Joriy va oʻtgan oy uchun doiradan kelgan toʻlovlar, yangilari avval
+          items: {$ref: '#/components/schemas/SharedUtilityPayment'}
+
+    ServiceCircleShare:
+      type: object
+      required: [circleId, circleName, circleArchived, label, shared, shareId, payments]
+      properties:
+        circleId: {type: integer, format: int64}
+        circleName: {type: string}
+        circleArchived: {type: boolean}
+        label: {type: string, description: Xonadonning shu doiradagi nomi}
+        shared: {type: boolean}
+        shareId: {type: [integer, 'null'], format: int64}
+        payments:
+          type: array
+          items: {$ref: '#/components/schemas/SharedUtilityPayment'}
+
+    SharedUtilityPaymentCreate:
+      type: object
+      required: [fromHouseholdId, amountMinor, accountId]
+      properties:
+        fromHouseholdId: {type: integer, format: int64}
+        amountMinor: {type: integer, format: int64, minimum: 1}
+        accountId: {type: integer, format: int64, description: Toʻlovchi xonadon hisobi}
+        categoryId:
+          type: integer
+          format: int64
+          description: |
+            Toʻlovchi xonadonning xarajat toifasi; berilmasa "Ota-onaga yordam" (`parents_help`, birinchi
+            toʻlovda ochiladi)
+        period:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: Joriy (standart) yoki oʻtgan oy
+        paidOn: {type: string, format: date, description: Berilmasa bugun; kelajak sana boʻlmaydi}
+        note: {type: string, maxLength: 300}
+        clientId: {type: string, format: uuid}
 
     Gift:
       type: object

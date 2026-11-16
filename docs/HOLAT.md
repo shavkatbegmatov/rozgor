@@ -9,9 +9,11 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
 ## Qisqacha
 
 - 0–6 bosqichlar va baza uchun cheklangan rol `master`da (PR #1–#7, hammasi birlashtirilgan).
-  Keyin: PR #8 — shu fayl, PR #9 — beqaror web testi tuzatildi (pastda, "Testlar haqida").
+  Keyin faqat hujjatlar va testlar: PR #8, #10 — shu fayl; PR #9, #11, #12 — beqaror va sanaga
+  bogʻliq testlar tuzatildi (qoidalar — CLAUDE.md va pastdagi "Testlar haqida").
 - CI: backend testlari PostgreSQL 16 da, web testlari; `master`ga har push image'ni
-  `ghcr.io/shavkatbegmatov/rozgor` ga yuklaydi (`latest` va `<commit sha>`). PR #9 ning CI'si yashil edi.
+  `ghcr.io/shavkatbegmatov/rozgor` ga yuklaydi (`latest` va `<commit sha>`). `master` CI'si yashil
+  (oxirgi tekshiruv: `855ab10`, PR #10 dan keyin).
 - **Deploy qilinmagan.** GitHub'da `DEPLOY_ENABLED` va Coolify sirlari yoʻq, shuning uchun `master`ga
   har push faqat image yigʻadi, serverga hech narsa bormaydi.
 - **Haqiqiy muhitda hech narsa sinalmagan:** Coolify, Telegram bot, bank xabarlari, soliq cheki,
@@ -163,6 +165,8 @@ chegarasiga uriladi:
 
 ## Repozitoriy holati
 
-- PR #1–#9 birlashtirilgan, ochiq PR yoʻq (shu faylni yangilagan PR'dan tashqari).
-- `bosqich-0-poydevor` … `bosqich-6-aqlli`, `db-cheklangan-rol`, `hujjat-holat` va
-  `test-staggered-barqaror` tarmoqlari `master`ga toʻliq kirgan; oʻchirish mumkin, hozircha oʻchirilmagan.
+- PR #1–#12 birlashtirilgan, ochiq PR yoʻq (shu faylni yangilagan PR'dan tashqari).
+- Birlashtirilgan tarmoqlar oʻchiriladi: 2026-11-16 da hammasi oʻchirildi, GitHub'da faqat `master`
+  turadi (kerak boʻlsa, PR sahifasidagi "Restore branch" bilan qaytariladi). Boshqa kompyuterda eski
+  lokal tarmoqlar qolgan boʻlsa: `git switch master && git pull && git fetch --prune`, keyin
+  `git branch -d <nom>`.

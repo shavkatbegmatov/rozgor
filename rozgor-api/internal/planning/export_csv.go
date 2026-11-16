@@ -171,6 +171,12 @@ type rowWriter interface {
 	end() error
 }
 
+// rowLimit is a rowWriter that holds at most maxRows rows: a page that would
+// cross it is refused (a validation error) before it is rendered.
+type rowLimit interface {
+	maxRows() int
+}
+
 // exportTransactions renders the household's transactions in [from, to)
 // (at most MaxRangeDays; any role that reads the ledger) into out.
 //
@@ -189,6 +195,7 @@ func (s *Service) exportTransactions(ctx context.Context, userID, householdID in
 		cursorID int64
 		loc      *time.Location
 		started  bool
+		total    int
 	)
 	page := s.page()
 	for {
@@ -208,6 +215,10 @@ func (s *Service) exportTransactions(ctx context.Context, userID, householdID in
 		})
 		if err != nil {
 			return err
+		}
+		total += len(rows)
+		if l, ok := out.(rowLimit); ok && total > l.maxRows() {
+			return access.Invalid("to", access.ReasonOutOfRange)
 		}
 		if !started {
 			if err := out.begin(); err != nil {

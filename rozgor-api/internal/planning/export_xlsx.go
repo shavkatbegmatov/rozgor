@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -48,7 +49,8 @@ import (
 // keeps it text. Characters that XML 1.0 does not allow (control characters
 // other than tab and line feed) are dropped, a carriage return becomes a line
 // feed, and Excel's own escape "_xHHHH_" is escaped, so the cell shows the
-// text exactly as it was entered.
+// text exactly as it was entered. Whether a text is a cell at all, keeps its
+// outer white space (xml:space) or is quoted is decided on that cleaned text.
 
 // XLSXContentType is the media type of the xlsx export.
 const XLSXContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -62,8 +64,18 @@ func XLSXFileName(from, to time.Time, tz string) string {
 // (at most MaxRangeDays) to w as an Excel workbook: the rows, columns, range
 // rules and roles of ExportTransactionsCSV, streamed page by page the same
 // way (exportTransactions).
+//
+// More than MaxSheetRows transactions (Service.SheetRows in tests) are a
+// validation error ("to": out_of_range), found before the page that would
+// cross the limit is rendered: before anything is written when the first
+// page crosses it, otherwise the stream ends unfinished (the HTTP handler
+// cuts the connection) — never a complete file with rows missing.
 func (s *Service) ExportTransactionsXLSX(ctx context.Context, userID, householdID int64, from, to time.Time, w io.Writer) error {
-	return s.exportTransactions(ctx, userID, householdID, from, to, &xlsxRows{w: w})
+	limit := MaxSheetRows
+	if s.SheetRows > 0 {
+		limit = s.SheetRows
+	}
+	return s.exportTransactions(ctx, userID, householdID, from, to, &xlsxRows{w: w, max: limit})
 }
 
 // xlsxWidths are the columns' widths in characters (exportColumns order).
@@ -138,8 +150,18 @@ type xlsxRows struct {
 	fz    *flate.Writer // the one deflater, reset for every part
 	sheet io.Writer     // xl/worksheets/sheet1.xml
 	buf   []byte        // the row being rendered
+	tbuf  []byte        // the text cell being escaped
 	n     int           // rows written, the header included
+	max   int           // transactions the sheet can hold (maxRows)
 }
+
+// MaxSheetRows is how many transactions one xlsx export can hold: Excel's
+// 1,048,576 rows less the header. (The 400-day range keeps a household far
+// below it; a bigger export is refused rather than written as a sheet that
+// Excel would cut or reject.)
+const MaxSheetRows = 1<<20 - 1
+
+func (x *xlsxRows) maxRows() int { return x.max }
 
 func (x *xlsxRows) create(name string) (io.Writer, error) {
 	return x.zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: zipTime})
@@ -257,12 +279,17 @@ func (x *xlsxRows) ref(col int) []byte {
 	return strconv.AppendInt(b, int64(x.n), 10)
 }
 
-// text writes a text cell (nothing for an empty text).
+// text writes a text cell. Every decision is made on the text as it will be
+// written (cleaned and escaped): an empty text, or one of nothing but
+// characters XML cannot carry, is no cell at all; leading or trailing white
+// space asks to be preserved; a formula-like start gets styleQuoted.
 func (x *xlsxRows) text(col, style int, s string) {
-	if s == "" {
+	t := appendXMLText(x.tbuf[:0], s)
+	x.tbuf = t
+	if len(t) == 0 {
 		return
 	}
-	if style == 0 && formulaStart(s) {
+	if style == 0 && strings.IndexByte("=+-@\t", t[0]) >= 0 {
 		style = styleQuoted
 	}
 	x.buf = x.ref(col)
@@ -271,15 +298,17 @@ func (x *xlsxRows) text(col, style int, s string) {
 		x.buf = strconv.AppendInt(x.buf, int64(style), 10)
 	}
 	x.buf = append(x.buf, `" t="inlineStr"><is><t`...)
-	if c, l := s[0], s[len(s)-1]; isSpace(c) || isSpace(l) {
+	if isSpace(t[0]) || isSpace(t[len(t)-1]) {
 		x.buf = append(x.buf, ` xml:space="preserve"`...)
 	}
 	x.buf = append(x.buf, '>')
-	x.buf = appendXMLText(x.buf, s)
+	x.buf = append(x.buf, t...)
 	x.buf = append(x.buf, `</t></is></c>`...)
 }
 
-func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+// isSpace: the white space XML keeps in appendXMLText's output (a carriage
+// return has become a line feed there).
+func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' }
 
 func (x *xlsxRows) flush() error {
 	// The page's rows leave the deflater (a sync flush) and the zip

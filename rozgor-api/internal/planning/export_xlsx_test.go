@@ -402,6 +402,75 @@ func TestXLSXExport(t *testing.T) {
 	}
 }
 
+// TestXLSXCleanedText: what a text cell becomes is decided on the text as
+// written — white space next to a dropped character is still preserved, a
+// formula-like start behind one is still quoted, and a text of nothing but
+// such characters is no cell at all.
+func TestXLSXCleanedText(t *testing.T) {
+	f := newFx(t)
+	notes := []string{"\x01 lead", "trail \x02", "\x01\x02\x0b", "\x01=1+1", "\x01plain\x02"}
+	for i, n := range notes {
+		tr := f.expense(100, f.cash, f.food, at(2026, 11, 1, 9, i, 0))
+		exec(t, f.st, "UPDATE transactions SET note = $1 WHERE id = $2", n, tr.ID)
+	}
+	var buf bytes.Buffer
+	if err := f.svc.ExportTransactionsXLSX(context.Background(), f.ownerUser, f.hh, at(2026, 11, 1, 0, 0, 0), at(2026, 12, 1, 0, 0, 0), &buf); err != nil {
+		t.Fatal(err)
+	}
+	b := openXLSX(t, buf.Bytes())
+	b.text(t, "N2", " lead", false)
+	b.text(t, "N3", "trail ", false)
+	b.empty(t, "N4")
+	b.text(t, "N5", "=1+1", true)
+	b.text(t, "N6", "plain", false)
+	sheet := b.parts["xl/worksheets/sheet1.xml"]
+	for _, want := range []string{`<t xml:space="preserve"> lead</t>`, `<t xml:space="preserve">trail </t>`, `<t>plain</t>`} {
+		if !strings.Contains(sheet, want) {
+			t.Fatalf("no %s in %s", want, sheet)
+		}
+	}
+	if strings.Contains(sheet, "<t></t>") || strings.Contains(sheet, `"N4"`) {
+		t.Fatalf("an empty text cell: %s", sheet)
+	}
+}
+
+// TestXLSXRowLimit: more transactions than a sheet holds are a validation
+// error, never a file with rows missing — before anything is written when
+// the first page crosses the limit, otherwise an unfinished stream.
+func TestXLSXRowLimit(t *testing.T) {
+	f := newFx(t)
+	for i := range 5 {
+		f.expense(100, f.cash, f.food, at(2026, 11, 1, 9, i, 0))
+	}
+	f.svc.Page = 2
+	export := func(limit int) (*bytes.Buffer, error) {
+		f.svc.SheetRows = limit
+		var buf bytes.Buffer
+		return &buf, f.svc.ExportTransactionsXLSX(context.Background(), f.ownerUser, f.hh, at(2026, 11, 1, 0, 0, 0), at(2026, 12, 1, 0, 0, 0), &buf)
+	}
+	var ve *access.ValidationError
+	if buf, err := export(1); !errors.As(err, &ve) || buf.Len() != 0 {
+		t.Fatalf("limit 1: %v, %d bytes", err, buf.Len())
+	}
+	buf, err := export(3)
+	if !errors.As(err, &ve) || buf.Len() == 0 {
+		t.Fatalf("limit 3: %v, %d bytes (the first page goes out before the second crosses)", err, buf.Len())
+	}
+	if _, zerr := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len())); zerr == nil {
+		t.Fatal("limit 3: the unfinished stream is a readable zip")
+	}
+	buf, err = export(5)
+	if err != nil {
+		t.Fatalf("limit 5: %v", err)
+	}
+	if b := openXLSX(t, buf.Bytes()); len(b.rows) != 6 {
+		t.Fatalf("limit 5: %d rows", len(b.rows))
+	}
+	if planning.MaxSheetRows != 1_048_575 {
+		t.Fatalf("MaxSheetRows %d", planning.MaxSheetRows)
+	}
+}
+
 // recorder keeps what the export wrote and where every flush happened.
 type recorder struct {
 	bytes.Buffer

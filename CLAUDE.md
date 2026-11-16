@@ -179,7 +179,9 @@ npm run typecheck && npm run lint && npm test && npm run build
   Bu faqat koʻrsatish: ledger summalari oʻzgarmaydi.
 - Formula: inline matn hech qachon formula emas (`<f>` yozilmaydi); `=`, `+`, `-`, `@` bilan
   boshlangan matn qoʻshimcha `quotePrefix` uslubini oladi. XML 1.0 da yoʻq belgilar tashlanadi,
-  Excelning `_xHHHH_` qochirishi qochiriladi.
+  Excelning `_xHHHH_` qochirishi qochiriladi; katakcha haqidagi qarorlar tozalangan matn boʻyicha.
+- Varaq koʻpi bilan `MaxSheetRows` (1 048 575) amal sigʻdiradi: undan koʻpi — validatsiya xatosi
+  (`to: out_of_range`), qatorlari kesilgan "toʻliq" fayl hech qachon chiqmaydi.
 - Bot orqali: turi baribir `export_csv`, payloadda `format` (boʻsh — CSV, `xlsx` — Excel); har format
   uchun alohida pending kalit. Web'da standart — Excel, `?format=csv` — CSV.
 

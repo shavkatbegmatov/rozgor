@@ -78,6 +78,9 @@ type Service struct {
 	Ledger *ledger.Service  // opens a goal's new account (nil: one on Store)
 	Now    func() time.Time // nil: time.Now
 	Page   int              // export page size (rows per query); 0: 500
+	// SheetRows caps the transactions of one xlsx export; 0: MaxSheetRows
+	// (Excel's limit). Tests set a small one.
+	SheetRows int
 }
 
 func (s *Service) now() time.Time {

@@ -1,10 +1,13 @@
 package planning
 
-// texts are the export's human-readable strings per locale. Only "uz"
-// (Latin) exists yet; "uz-Cyrl" and "ru" are added as sibling maps.
+import "github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
+
+// texts are the export's human-readable strings per locale: "uz" (Latin) is
+// the source, "ru" is translated (texts_ru.go) and "uz-Cyrl" is generated
+// from "uz" (i18n.Lookup). A missing key falls back to "uz".
 // Orthography: oʻ/gʻ use U+02BB, the tutuq belgisi is U+02BC.
 var texts = map[string]map[string]string{
-	"uz": {
+	i18n.UZ: {
 		// CSV column headers (csvColumns order).
 		"csv.date":          "Sana",
 		"csv.time":          "Vaqt",
@@ -32,14 +35,19 @@ var texts = map[string]map[string]string{
 		"type.debt_charge":  "Qarz: hisobsiz",
 		"type.debt_opening": "Qarz: boshlangʻich qoldiq",
 		"xlsx.sheet":        "Amallar", // the xlsx export's sheet (≤ 31 characters, none of []:*?/\)
-		"file.transactions": "rozgor-amallar",
-		"file.household":    "rozgor-nusxa",
 	},
+	i18n.RU: ruTexts,
 }
 
-// text returns the default-locale string for key, or the key itself.
-func text(key string) string {
-	if s, ok := texts["uz"][key]; ok {
+// Download names stay ASCII in every locale (file systems, mail clients).
+const (
+	fileTransactions = "rozgor-amallar"
+	fileHousehold    = "rozgor-nusxa"
+)
+
+// text returns key's string in locale (falling back to uz), or the key itself.
+func text(locale, key string) string {
+	if s, ok := i18n.Lookup(texts, locale, key); ok {
 		return s
 	}
 	return key

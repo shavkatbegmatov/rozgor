@@ -554,7 +554,7 @@ func TestCircleNoticeRendering(t *testing.T) {
 		t.Errorf("not a member: %v", err)
 	}
 	// Never for a group.
-	if _, err := f.m.GroupNotice(context.Background(), n(notify.KindCircleEntry, entry), b.user); !errors.Is(err, notify.ErrPermanent) {
+	if _, err := f.m.GroupNotice(context.Background(), n(notify.KindCircleEntry, entry), b.user, "uz"); !errors.Is(err, notify.ErrPermanent) {
 		t.Errorf("group: %v", err)
 	}
 }

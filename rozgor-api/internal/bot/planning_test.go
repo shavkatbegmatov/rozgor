@@ -224,7 +224,7 @@ func TestGroupCommandsAndSilence(t *testing.T) {
 	}
 	r, _ = e.group(e.tg, "/yordam")
 	showText(t, "guruh /yordam", r.Text)
-	showText(t, "guruhga qoʻshilganda", groupWelcome().Text)
+	showText(t, "guruhga qoʻshilganda", groupWelcome("uz").Text)
 }
 
 func TestParseGroupCommand(t *testing.T) {
@@ -414,7 +414,7 @@ func (e *env) notice(kind string, payload any, group bool) (reply, error) {
 	n := notify.Notification{ID: 1, HouseholdID: e.hh, Kind: kind, Payload: b, Locale: "uz"}
 	if group {
 		n.ChatID = testGroup
-		return e.m.GroupNotice(context.Background(), n, e.w.plan().owners[e.hh])
+		return e.m.GroupNotice(context.Background(), n, e.w.plan().owners[e.hh], "uz")
 	}
 	n.UserID, n.TelegramID = e.user, e.tg
 	return e.m.Notice(context.Background(), n)

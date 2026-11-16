@@ -1,6 +1,10 @@
 package bot
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
+)
 
 // Message keys. All bot texts live in the catalog below; code refers to keys only.
 const (
@@ -19,6 +23,12 @@ const (
 	msgInternalError   = "internal_error"
 	msgCommandStart    = "command_start"
 	msgMenuButton      = "menu_button"
+
+	// /til: the user's language (users.locale), for the bot and the app.
+	msgCommandLanguage = "command_language"
+	msgLanguagePrompt  = "language_prompt"
+	msgLanguageChanged = "language_changed"
+	msgLanguageToast   = "language_toast"
 
 	msgJoinPrompt       = "join_prompt"
 	msgJoinPromptMember = "join_prompt_member"
@@ -398,8 +408,11 @@ const (
 	msgMonth12 = "month_12"
 )
 
-// catalog is keyed by locale, then message key. Only "uz" (Latin) exists in
-// phase 0; "uz-Cyrl" and "ru" are added as sibling maps and picked by T.
+// catalog is keyed by locale, then message key. "uz" (Latin) is the source,
+// written here and in each area's catalog (planning_messages.go, …); "ru" is
+// translated by hand in the *_ru.go files (every uz key, the same fmt
+// arguments: catalog_ru_test.go); "uz-Cyrl" is never written: T generates it
+// from "uz" (i18n.Translit), so a new uz text is in Cyrillic at once.
 // Orthography: oʻ/gʻ use U+02BB, the tutuq belgisi is U+02BC.
 var catalog = map[string]map[string]string{
 	"uz": {
@@ -427,6 +440,11 @@ var catalog = map[string]map[string]string{
 		msgInternalError: "Xatolik yuz berdi. Birozdan keyin qayta urinib koʻring.",
 		msgCommandStart:  "Boshlash",
 		msgMenuButton:    "Roʻzgʻor",
+
+		msgCommandLanguage: "Tilni tanlash",
+		msgLanguagePrompt:  "🌐 Tilni tanlang. Tanlov botdagi xabarlarga ham, ilovaga ham qoʻllanadi.",
+		msgLanguageChanged: "✅ Endi bot va ilova shu tilda.",
+		msgLanguageToast:   "Til saqlandi",
 
 		msgJoinPrompt: "Sizni «%s» xonadoniga taklif qilishdi.\n\n" +
 			"Rolingiz: %s.\n\n" +
@@ -468,6 +486,7 @@ var catalog = map[string]map[string]string{
 			"/doira — oila doiralari: kim kimga qancha berishi kerak\n" +
 			"/gap — gaplar: navbat kimda, kim toʻladi\n" +
 			"/toyona — kim bilan qancha toʻyona oldi-berdi boʻlgan\n" +
+			"/til — tilni tanlash\n" +
 			"/yordam — misollar\n\n" +
 			"Oila guruhiga meni qoʻshib, u yerda /ulash yozsangiz, haftalik xulosa va oylik hisobot guruhga keladi.",
 		msgHelp: "✍️ <b>Qanday yoziladi</b>\n\n" + // HTML
@@ -501,6 +520,7 @@ var catalog = map[string]map[string]string{
 			"/gap — gaplar: joriy navbat, kim toʻladi, sizdan nima kutilmoqda\n" +
 			"/toyona Akmal — toʻyga borishdan oldin: Akmal bilan qancha toʻyona oldi-berdi boʻlgan\n" +
 			"/xonadon — xonadonni almashtirish\n" +
+			"/til — tilni tanlash: oʻzbekcha (lotin yoki kirill) yoki ruscha\n" +
 			"/bekor — ochiq savolni bekor qilish\n" +
 			"/yordam — shu yordam\n\n" +
 			"Oila aʼzosi sizga pul oʻtkazganini yoki siz uchun toʻlaganini yozsa, bot tasdiqlashni soʻraydi. " +
@@ -922,23 +942,32 @@ var catalog = map[string]map[string]string{
 	},
 }
 
-const defaultLocale = "uz"
+const defaultLocale = i18n.Default
 
-// localeFor maps a Telegram language_code to a catalog locale.
-func localeFor(languageCode string) string {
-	switch languageCode {
-	case "ru":
-		return "ru"
+func init() { mergeCatalog(nil, ruMessages) }
+
+// mergeCatalog adds an area's texts to catalog: its uz source and its ru
+// translation. A key may be defined only once.
+func mergeCatalog(uz, ru map[string]string) {
+	for locale, msgs := range map[string]map[string]string{i18n.UZ: uz, i18n.RU: ru} {
+		if catalog[locale] == nil {
+			catalog[locale] = map[string]string{}
+		}
+		for k, v := range msgs {
+			if _, dup := catalog[locale][k]; dup {
+				panic("bot: duplicate message key " + k)
+			}
+			catalog[locale][k] = v
+		}
 	}
-	return defaultLocale
 }
 
-// T returns the text for key in locale (falling back to uz), formatted with args.
+// T returns the text for key in locale, formatted with args: the locale's
+// own text, for uz-Cyrl the transliterated uz text, else the uz text. Plural
+// markers ({{n:one|few|many}}, Russian) are resolved against args first.
 func T(locale, key string, args ...any) string {
-	s, ok := catalog[locale][key]
-	if !ok {
-		s = catalog[defaultLocale][key]
-	}
+	s, _ := i18n.Lookup(catalog, locale, key)
+	s = i18n.Plurals(s, args)
 	if len(args) > 0 {
 		return fmt.Sprintf(s, args...)
 	}

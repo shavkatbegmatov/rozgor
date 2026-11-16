@@ -12,8 +12,8 @@ export type CT = (key: CircleKey, params?: Params) => string;
 
 const DICTS: Dictionaries<CircleKey> = {
   uz: { ...dictionaries.uz, ...uzCircle },
-  'uz-Cyrl': { ...dictionaries['uz-Cyrl'] },
-  ru: { ...dictionaries.ru },
+  'uz-Cyrl': dictionaries['uz-Cyrl'], // live: generated from uz on use
+  ru: dictionaries.ru, // live: the Russian pack is merged in when it loads
 };
 
 export function translateCircle(locale: Parameters<typeof translate>[0], key: CircleKey, params?: Params): string {

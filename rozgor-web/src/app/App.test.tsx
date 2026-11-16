@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMockFetch } from '../api/mock';
 import { uz } from '../i18n/uz';
+import { ruMore } from '../i18n/ru.more';
 import { jsonResponse, renderWithApp } from '../test/render';
 import { App } from './App';
 
@@ -34,14 +35,18 @@ describe('App against the mock API', () => {
     expect(await screen.findByText(uz['household.me'])).toBeInTheDocument();
     expect(screen.getByRole('button', { name: uz['member.addVirtual'] })).toBeInTheDocument();
 
-    // Back to settings → change language → logout returns to login.
+    // Back to settings → change language: saved through the API, the Russian pack loads and the
+    // screen is redrawn in Russian (the language names stay in their own language).
     await user.click(screen.getByRole('button', { name: uz['common.back'] }));
-    const russian = await screen.findByRole('radio', { name: uz['locale.ru'] });
-    await user.click(russian);
-    expect(await screen.findByRole('radio', { name: uz['locale.ru'], checked: true })).toBeInTheDocument();
     expect(await screen.findByText('Versiya 0.1.0-mock')).toBeInTheDocument();
+    await user.click(await screen.findByRole('radio', { name: 'Русский' }));
+    expect(await screen.findByRole('radio', { name: 'Русский', checked: true })).toBeInTheDocument();
+    expect(await screen.findByText('Версия 0.1.0-mock')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: ruMore['settings.title'] })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Oʻzbekcha' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: uz['settings.logout'] }));
+    // Logout returns to login (signed out: the device's language, Uzbek here).
+    await user.click(screen.getByRole('button', { name: ruMore['settings.logout'] }));
     expect(await screen.findByRole('button', { name: uz['login.start'] })).toBeInTheDocument();
   });
 

@@ -236,5 +236,5 @@ func (s *Service) ExportHouseholdJSON(ctx context.Context, userID, householdID i
 
 // JSONFileName is the download name of a household copy made at t.
 func JSONFileName(householdID int64, t time.Time, tz string) string {
-	return text("file.household") + "-" + strconv.FormatInt(householdID, 10) + "-" + t.In(location(tz)).Format("20060102") + ".json"
+	return fileHousehold + "-" + strconv.FormatInt(householdID, 10) + "-" + t.In(location(tz)).Format("20060102") + ".json"
 }

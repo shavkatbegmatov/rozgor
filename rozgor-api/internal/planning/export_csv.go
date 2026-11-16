@@ -121,7 +121,7 @@ type exportRow struct {
 	ID                                              int64
 }
 
-func newExportRow(r db.ExportTransactionsPageRow, loc *time.Location) exportRow {
+func newExportRow(r db.ExportTransactionsPageRow, loc *time.Location, locale string) exportRow {
 	category := str(r.CategoryName)
 	if r.ParentCategoryName != nil && category != "" {
 		category = *r.ParentCategoryName + " / " + category
@@ -141,7 +141,7 @@ func newExportRow(r db.ExportTransactionsPageRow, loc *time.Location) exportRow 
 		service += " (" + *r.PropertyName + ")"
 	}
 	return exportRow{
-		At: r.OccurredAt.In(loc), Type: text("type." + r.Type), AmountMinor: r.AmountMinor, Currency: r.Currency,
+		At: r.OccurredAt.In(loc), Type: text(locale, "type."+r.Type), AmountMinor: r.AmountMinor, Currency: r.Currency,
 		Account: str(r.AccountName), ToAccount: str(r.ToAccountName), ToAmountMinor: r.ToAmountMinor, ToCurrency: str(r.ToCurrency),
 		Category: category, Member: r.MemberName, Party: party, Service: service, Note: r.Note, Creator: r.CreatedByName, ID: r.ID,
 	}
@@ -162,8 +162,8 @@ func (e exportRow) csv() []string {
 // rowWriter renders the transactions export in one format.
 type rowWriter interface {
 	// begin is called once, after the first page was read and before any
-	// row: the file's head.
-	begin() error
+	// row: the file's head, in the exporting user's locale.
+	begin(locale string) error
 	row(exportRow) error
 	// flush ends a page: what was rendered goes on to the client.
 	flush() error
@@ -188,6 +188,7 @@ func (s *Service) exportTransactions(ctx context.Context, userID, householdID in
 		cursorAt *time.Time
 		cursorID int64
 		loc      *time.Location
+		locale   string // the exporting user's: headers and types in their language
 		started  bool
 	)
 	page := s.page()
@@ -200,6 +201,9 @@ func (s *Service) exportTransactions(ctx context.Context, userID, householdID in
 			}
 			if loc == nil {
 				loc = location(m.Timezone)
+				if err := tx.Raw.QueryRow(ctx, "SELECT locale FROM users WHERE id = $1", userID).Scan(&locale); err != nil {
+					return err
+				}
 			}
 			rows, err = tx.ExportTransactionsPage(ctx, db.ExportTransactionsPageParams{
 				HouseholdID: householdID, FromAt: from, ToAt: to, CursorAt: cursorAt, CursorID: cursorID, Lim: int32(page),
@@ -210,13 +214,13 @@ func (s *Service) exportTransactions(ctx context.Context, userID, householdID in
 			return err
 		}
 		if !started {
-			if err := out.begin(); err != nil {
+			if err := out.begin(locale); err != nil {
 				return err
 			}
 			started = true
 		}
 		for _, r := range rows {
-			if err := out.row(newExportRow(r, loc)); err != nil {
+			if err := out.row(newExportRow(r, loc, locale)); err != nil {
 				return err
 			}
 		}
@@ -247,13 +251,13 @@ type csvRows struct {
 	cw *csv.Writer
 }
 
-func (c *csvRows) begin() error {
+func (c *csvRows) begin(locale string) error {
 	if _, err := io.WriteString(c.w, utf8BOM); err != nil {
 		return err
 	}
 	header := make([]string, len(exportColumns))
 	for i, k := range exportColumns {
-		header[i] = text(k)
+		header[i] = text(locale, k)
 	}
 	return c.cw.Write(header)
 }
@@ -278,5 +282,5 @@ func CSVFileName(from, to time.Time, tz string) string {
 func exportFileName(from, to time.Time, tz, ext string) string {
 	loc := location(tz)
 	last := to.Add(-time.Nanosecond)
-	return text("file.transactions") + "-" + from.In(loc).Format("20060102") + "-" + last.In(loc).Format("20060102") + ext
+	return fileTransactions + "-" + from.In(loc).Format("20060102") + "-" + last.In(loc).Format("20060102") + ext
 }

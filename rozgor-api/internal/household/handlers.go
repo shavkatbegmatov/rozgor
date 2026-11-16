@@ -13,6 +13,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
 )
@@ -54,8 +55,6 @@ func ValidTimezone(tz string) bool {
 	return err == nil
 }
 
-var locales = map[string]bool{"uz": true, "uz-Cyrl": true, "ru": true}
-
 func (h *Handlers) getMe(w http.ResponseWriter, r *http.Request) {
 	p := auth.PrincipalFrom(r.Context())
 	var (
@@ -96,7 +95,7 @@ func (h *Handlers) patchMe(w http.ResponseWriter, r *http.Request) {
 		fields["locale"] = httpx.ReasonRequired
 		fields["timezone"] = httpx.ReasonRequired
 	}
-	if in.Locale != nil && !locales[*in.Locale] {
+	if in.Locale != nil && !i18n.Valid(*in.Locale) {
 		fields["locale"] = httpx.ReasonInvalid
 	}
 	if in.Timezone != nil && !ValidTimezone(*in.Timezone) {

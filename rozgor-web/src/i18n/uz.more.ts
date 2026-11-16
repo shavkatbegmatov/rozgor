@@ -493,17 +493,13 @@ export const uzMore = {
   'settings.household': 'Xonadon',
   'settings.profile': 'Profil',
   'settings.language': 'Til',
-  'settings.languageHint': 'Hozircha toʻliq tarjima faqat oʻzbek (lotin) tilida.',
+  'settings.languageHint': 'Tanlangan til botdagi xabarlarga ham qoʻllanadi. Botda: /til.',
   'settings.timezone': 'Vaqt mintaqasi',
   'settings.timezoneDevice': 'Qurilmadagi: {tz}',
   'settings.utilities': 'Kommunal toʻlovlar',
   'settings.recurring': 'Muntazam toʻlovlar',
   'settings.logout': 'Chiqish',
   'settings.version': 'Versiya {version}',
-
-  'locale.uz': 'Oʻzbekcha',
-  'locale.uz-Cyrl': 'Ўзбекча',
-  'locale.ru': 'Русский',
 
   // Phase 6: smart entry in the transaction form, the receipt link, children in household screens.
   'error.duplicate_receipt': 'Bu chek allaqachon yozilgan.',

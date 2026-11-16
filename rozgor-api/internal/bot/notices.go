@@ -11,6 +11,7 @@ import (
 	"github.com/go-telegram/bot/models"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 )
@@ -25,17 +26,18 @@ var errNoticeSkip = errors.New("bot: notification no longer relevant")
 // payload that cannot be decoded is a permanent failure; errNoticeSkip means
 // there is nothing to send any more.
 func (c *Money) Notice(ctx context.Context, n notify.Notification) (reply, error) {
-	return c.notice(ctx, n, n.UserID, n.Locale, false)
+	return c.notice(ctx, n, n.UserID, i18n.Normalize(n.Locale), false)
 }
 
 // GroupNotice renders a notification for the household's linked group, as
 // actingUser (an owner of the household: planning.ActingOwner), so every
-// read stays under that owner's RLS. Only the group kinds are accepted.
-func (c *Money) GroupNotice(ctx context.Context, n notify.Notification, actingUser int64) (reply, error) {
+// read stays under that owner's RLS, in locale (that owner's language). Only
+// the group kinds are accepted.
+func (c *Money) GroupNotice(ctx context.Context, n notify.Notification, actingUser int64, locale string) (reply, error) {
 	if !groupKind(n.Kind) {
 		return reply{}, fmt.Errorf("bot: %s is not for a group: %w", n.Kind, notify.ErrPermanent)
 	}
-	return c.notice(ctx, n, actingUser, defaultLocale, true)
+	return c.notice(ctx, n, actingUser, i18n.Normalize(locale), true)
 }
 
 func (c *Money) notice(ctx context.Context, n notify.Notification, userID int64, locale string, group bool) (reply, error) {

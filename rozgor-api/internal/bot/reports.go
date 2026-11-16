@@ -324,7 +324,7 @@ func (c *Money) month(ctx context.Context, u BotUser, m Membership, locale strin
 	}
 	period := dateLabel(locale, now, now)
 	if now.Day() > 1 {
-		period = T(locale, msgMonthPeriod, now.Day(), monthName(locale, now.Month()))
+		period = T(locale, msgMonthPeriod, now.Day(), monthAfterDay(locale, now.Month()))
 	}
 	lines := []string{T(locale, msgMonthTitle, period, esc(m.HouseholdName))}
 	totals := totalsLines(locale, sum.Totals, m.BaseCurrency)

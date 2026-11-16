@@ -148,11 +148,14 @@ type callbackResult struct {
 
 // Callback handles a ledger button. ok is false when data is not a ledger button.
 func (c *Money) Callback(ctx context.Context, cb Callback) (res callbackResult, ok bool, err error) {
+	if res, ok, err := c.languageCallback(ctx, cb); ok {
+		return res, true, err
+	}
 	a, known, valid := parseAction(cb.Data)
 	if !known {
 		return res, false, nil
 	}
-	locale := localeFor(cb.From.LanguageCode)
+	ctx, locale := c.sender(ctx, cb.From)
 	if !valid {
 		return callbackResult{Toast: T(locale, msgStaleButton)}, true, nil
 	}
@@ -211,7 +214,7 @@ func (c *Money) chooseHousehold(ctx context.Context, u BotUser, a action, cb Cal
 	res := callbackResult{Toast: text, Edit: &reply{Text: text, HTML: true}}
 	// Process the message that prompted the question, now that the household is known.
 	if r := cb.ReplyTo; a.id > 0 && r != nil && r.MessageID == int(a.id) && r.From.ID == cb.From.ID {
-		rep, ok, err := c.Message(ctx, *r)
+		rep, ok, err := c.Message(forgetSender(ctx), *r) // the sender's default changed
 		if ok {
 			res.Send = &rep
 		}

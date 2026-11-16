@@ -9,7 +9,7 @@ import { useKeepSnapshot, useOutboxReplay } from '../offline/session';
 import { useOfflineEditing } from '../offline/editing';
 import { useOutbox } from '../offline/outbox';
 import { clearSessionMarker, dropSnapshot, readSnapshot, sessionMarker } from '../offline/snapshot';
-import type { Household, Role } from '../api/types';
+import type { Household, Locale, Role } from '../api/types';
 import type { CurrentHousehold } from '../features/households/current';
 import type { MeResponse } from '../api/types';
 import { AccountsScreen } from '../features/accounts/AccountsScreen';
@@ -136,12 +136,17 @@ export function App() {
     );
   }
   if (!me.data) {
-    return kind === 'telegram' ? (
-      <TelegramAuthFailed onRetry={() => void me.refetch()} />
-    ) : (
-      <Suspense fallback={<Splash />}>
-        <LoginScreen />
-      </Suspense>
+    // Before signing in there is no chosen language: the device's (Russian or Uzbek), as the bot does.
+    return (
+      <I18nProvider locale={deviceLocale()}>
+        {kind === 'telegram' ? (
+          <TelegramAuthFailed onRetry={() => void me.refetch()} />
+        ) : (
+          <Suspense fallback={<Splash />}>
+            <LoginScreen />
+          </Suspense>
+        )}
+      </I18nProvider>
     );
   }
 
@@ -310,6 +315,10 @@ function OfflineStart({ onRetry }: { onRetry: () => void }) {
       </div>
     </div>
   );
+}
+
+function deviceLocale(): Locale {
+  return typeof navigator !== 'undefined' && /^ru\b/i.test(navigator.language) ? 'ru' : 'uz';
 }
 
 /** Fetches the transaction form's chunk shortly after the first screen (a failure is retried on open). */

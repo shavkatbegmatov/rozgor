@@ -13,8 +13,8 @@ export type UT = (key: UtilKey, params?: Params) => string;
 
 const DICTS: Dictionaries<UtilKey> = {
   uz: { ...dictionaries.uz, ...uzUtil },
-  'uz-Cyrl': { ...dictionaries['uz-Cyrl'] },
-  ru: { ...dictionaries.ru },
+  'uz-Cyrl': dictionaries['uz-Cyrl'], // live: generated from uz on use
+  ru: dictionaries.ru, // live: the Russian pack is merged in when it loads
 };
 
 export function translateUtil(locale: Parameters<typeof translate>[0], key: UtilKey, params?: Params): string {

@@ -6,9 +6,12 @@
  *   formatMoney(125_000_050, 'UZS')  → "1 250 000,50 soʻm"
  *   formatMoney(-1999, 'USD')        → "−19,99 $"
  *
- * Separators follow Uzbek convention: groups of three split by a no-break space (U+00A0), decimal
- * comma, minus sign U+2212, symbol after the amount separated by a no-break space.
+ * Separators follow Uzbek convention, which Russian shares: groups of three split by a no-break space
+ * (U+00A0), decimal comma, minus sign U+2212, symbol after the amount separated by a no-break space.
+ * Only the soʻm's name depends on the language: "soʻm", "сўм", "сум".
  */
+import type { Locale } from '../api/types';
+import { activeLocale } from '../i18n/active';
 
 interface CurrencyInfo {
   /** Number of minor-unit digits (ISO 4217 exponent). */
@@ -37,8 +40,13 @@ export interface FormatMoneyOptions {
   fraction?: 'auto' | 'always';
 }
 
+/** The soʻm's name in the language shown (i18n/active.ts); other symbols are the same everywhere. */
+const UZS_SYMBOL: Record<Locale, string> = { uz: 'soʻm', 'uz-Cyrl': 'сўм', ru: 'сум' };
+
 export function currencyInfo(currency: string): CurrencyInfo {
-  return CURRENCIES[currency.toUpperCase()] ?? { exponent: 2, symbol: currency.toUpperCase() };
+  const code = currency.toUpperCase();
+  if (code === 'UZS') return { exponent: 2, symbol: UZS_SYMBOL[activeLocale()] };
+  return CURRENCIES[code] ?? { exponent: 2, symbol: code };
 }
 
 function groupThousands(digits: string): string {

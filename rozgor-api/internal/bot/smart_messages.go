@@ -179,6 +179,7 @@ var smartCatalog = map[string]map[string]string{
 			"/hamyon — hamyoningiz, maqsadingiz va oxirgi yozuvlar\n" +
 			"/bugun — bugungi yozuvlar\n" +
 			"/oy — shu oydagi xarajat va kirimlaringiz\n" +
+			"/til — tilni tanlash\n" +
 			"/bekor — ochiq savolni bekor qilish\n" +
 			"/yordam — shu yordam",
 		msgJoinPromptChild: "Sizni «%s» xonadoniga taklif qilishdi 👋\n\n" +
@@ -207,16 +208,4 @@ var smartCatalog = map[string]map[string]string{
 	},
 }
 
-func init() {
-	for locale, msgs := range smartCatalog {
-		if catalog[locale] == nil {
-			catalog[locale] = map[string]string{}
-		}
-		for k, v := range msgs {
-			if _, dup := catalog[locale][k]; dup {
-				panic("bot: duplicate message key " + k)
-			}
-			catalog[locale][k] = v
-		}
-	}
-}
+func init() { mergeCatalog(smartCatalog[defaultLocale], ruSmartMessages) }

@@ -119,8 +119,8 @@ const xlsxStyles = xmlHead + `<styleSheet xmlns="http://schemas.openxmlformats.o
 	`<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
 	`</styleSheet>`
 
-func xlsxWorkbook() string {
-	name := string(appendXMLText(nil, text("xlsx.sheet")))
+func xlsxWorkbook(locale string) string {
+	name := string(appendXMLText(nil, text(locale, "xlsx.sheet")))
 	return xmlHead + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ` +
 		`xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
 		`<bookViews><workbookView/></bookViews>` +
@@ -145,7 +145,7 @@ func (x *xlsxRows) create(name string) (io.Writer, error) {
 	return x.zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: zipTime})
 }
 
-func (x *xlsxRows) begin() error {
+func (x *xlsxRows) begin(locale string) error {
 	x.zw = zip.NewWriter(x.w)
 	x.zw.RegisterCompressor(zip.Deflate, func(dst io.Writer) (io.WriteCloser, error) {
 		if x.fz == nil {
@@ -159,7 +159,7 @@ func (x *xlsxRows) begin() error {
 	for _, p := range [...]struct{ name, body string }{
 		{"[Content_Types].xml", xlsxContentTypes},
 		{"_rels/.rels", xlsxRootRels},
-		{"xl/workbook.xml", xlsxWorkbook()},
+		{"xl/workbook.xml", xlsxWorkbook(locale)},
 		{"xl/_rels/workbook.xml.rels", xlsxWorkbookRels},
 		{"xl/styles.xml", xlsxStyles},
 	} {
@@ -192,7 +192,7 @@ func (x *xlsxRows) begin() error {
 	x.n = 1
 	x.buf = append(x.buf, `<row r="1">`...)
 	for i, k := range exportColumns {
-		x.text(i, styleHeader, text(k))
+		x.text(i, styleHeader, text(locale, k))
 	}
 	x.buf = append(x.buf, `</row>`...)
 	_, err = x.sheet.Write(x.buf)

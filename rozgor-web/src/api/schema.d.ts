@@ -1992,7 +1992,13 @@ export interface components {
             /** @description Dev-login yoqilganmi */
             devLogin: boolean;
         };
-        /** @enum {string} */
+        /**
+         * @description Foydalanuvchi tili (`users.locale`): ilova ham, bot ham shu tilda gapiradi (botda `/til`
+         *     bilan ham oʻzgartiriladi). uz — oʻzbek (lotin), uz-Cyrl — oʻzbek (kirill, lotinchadan
+         *     avtomatik hosil qilinadi), ru — rus. Yangi foydalanuvchi Telegram ilovasining tilida
+         *     boshlaydi (ruscha boʻlsa `ru`, aks holda `uz`).
+         * @enum {string}
+         */
         Locale: "uz" | "uz-Cyrl" | "ru";
         /**
          * @description owner — boshliq; adult — toʻliq aʼzo; child — bola (faqat oʻz hamyoni);

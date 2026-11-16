@@ -43,4 +43,6 @@ var ruGapMessages = map[string]string{
 	msgGapRecordedToast: "Записано",
 	msgGapAlready:       "Ваш платёж за эту очередь уже записан.",
 	msgGapNotYours:      "В этой очереди от вашей семьи платёж не ожидается.",
+	msgGapRecipientChanged: "⚠️ Получатель этой очереди изменился после отправки сообщения — ничего не записано. " +
+		"Текущую очередь смотрите в гапе или через /gap.",
 }

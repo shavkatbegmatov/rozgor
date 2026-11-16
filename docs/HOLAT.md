@@ -9,11 +9,12 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
 ## Qisqacha
 
 - 0–6 bosqichlar va baza uchun cheklangan rol `master`da (PR #1–#7, hammasi birlashtirilgan).
-  Keyin faqat hujjatlar va testlar: PR #8, #10, #13 — shu fayl; PR #9, #11, #12 — beqaror va sanaga
-  bogʻliq testlar tuzatildi (qoidalar — CLAUDE.md va pastdagi "Testlar haqida").
+  Keyin faqat hujjatlar va testlar: PR #8, #10, #13, #14 va shu faylni yangilagan PR — hujjatlar;
+  PR #9, #11, #12 — beqaror va sanaga bogʻliq testlar tuzatildi (qoidalar — CLAUDE.md va pastdagi
+  "Testlar haqida").
 - CI: backend testlari PostgreSQL 16 da, web testlari; `master`ga har push image'ni
-  `ghcr.io/shavkatbegmatov/rozgor` ga yuklaydi (`latest` va `<commit sha>`). `master` CI'si yashil
-  (oxirgi tekshiruv: `d360720`, PR #13 dan keyin).
+  `ghcr.io/shavkatbegmatov/rozgor` ga yuklaydi (`latest` va `<commit sha>`) va prod'ga deploy qiladi.
+  `master` CI'si yashil (oxirgi tekshiruv: `c81ca28`, PR #14 dan keyin, deploy bilan).
 - **Prod'da ishlayapti** (2026-11-16 dan): https://rozgor.noesis.uz, bot **@rozgor_oila_bot**.
   `master`ga har push: testlar → image → Coolify deploy, toʻliq avtomatik (pastda, "Prod").
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
@@ -38,7 +39,10 @@ Birinchi deploydagi oʻlchovlar (2026-11-16, ilova ishga tushganidan bir necha d
 - RAM: `rozgor-app` **7,3 MiB** (limit 96), `rozgor-db` **24,7 MiB** (limit 160) — byudjet ichida;
 - image **20,1 MB** (≤ 30 MB);
 - rollar: `postgres|t`, `rozgor|f` — ilova superuser emas;
-- `/healthz` versiyasi `master` commit'iga teng; bot `/start` ga javob berdi (webhook va uning siri ishlaydi).
+- `/healthz` versiyasi `master` commit'iga teng; bot `/start` ga javob berdi (webhook va uning siri ishlaydi);
+- yangi commit bilan birinchi avtomatik deploy (PR #14): `/healthz` dagi `version` `d360720` → `c81ca28`
+  ga oʻzgardi — Coolify 4.7.5 webhook orqali yangi image'ni tortadi (DEPLOY.md'dagi Coolify ≥ 4.6
+  ogohlantirishi bu resurs uchun yopildi). Uzilish ~20 soniya.
 
 Bilish kerak:
 
@@ -52,16 +56,24 @@ Bilish kerak:
 
 ## Navbatdagi ish
 
+Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch --prune`, `gh pr list`
+(boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
+"Yangi kompyuterda boshlash").
+
 1. Mini App (botdagi menyu tugmasi) va brauzerdan bot orqali kirishni sinash.
 2. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
    ishlatadi" mezoni.
 3. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich).
+4. Backend testlarini ham sanaga bogʻliqlikka tekshirish: web testlarida shunday xatolar topildi
+   (pastda, "Testlar haqida"), backend testlari bu jihatdan hali koʻrilmagan.
+5. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
+   manzilini yopish (avval boshqa loyihalarning GitHub App webhook'i va CI secret'larini
+   `https://coolify.noesis.uz` ga oʻtkazib).
 
 ## Haqiqiy muhitda sinalmagan
 
 | Nima | Hozirgacha qanday tekshirilgan | Qachon tekshiriladi |
 |---|---|---|
-| Webhook orqali deployda yangi image tortilishi | qoʻlda deploy va bir xil commit bilan webhook deploy `latest` ni tortdi (`pull_policy: always`) | keyingi commit'da: `/healthz` dagi `version` yangi SHA boʻlishi kerak (DEPLOY.md, Coolify ≥ 4.6 ogohlantirishi) |
 | Telegram bot: Mini App `initData`, guruh xabarlari, rasm, tasdiqlash tugmalari | webhook va `/start` prod'da ishladi; qolgani faqat testlarda (soxta Telegram) | real ishlatishda |
 | Bank xabarlarini tahlil qilish | oʻylab topilgan namunalar bilan | haqiqiy xabar matnlari kelganda — `internal/smartentry` jadval testlariga qoʻshiladi |
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
@@ -162,6 +174,14 @@ chegarasiga uriladi:
   tarixdagi birinchi qator kun va soatga qarab oʻzgaradi (masalan, dushanba 13:00 gacha — haftalik
   oʻtkazma, soʻngra — boshqa amal). Test "birinchi qator"ning turiga tayanmasin: kerak boʻlsa
   `?type=` filtri bilan aniq turni oladi. PR #9 dagi yiqilish shundan edi.
+- Xuddi shu sabab bilan hisobot testlari (`Screens.test.tsx`, `ReviewFixes.test.tsx`) har oyning
+  19-sanasidan oy oxirigacha yiqilardi: namunadagi dollar xarajati joriy oyga tushib, hisobotda ikkinchi
+  valyuta boʻlimi paydo boʻlardi. PR #11 bu testlarda soatni qotirdi (`vi.useFakeTimers`, keyingi
+  bosqich testlaridagi qolip), qoida — CLAUDE.md "Ish tartibi". Butun web toʻplami dekabrning har kuni
+  uchun ertalab va kechqurun yurgizib tekshirilgan (62 marta, hammasi oʻtgan).
+- Go testlaridagi soxta Telegram server (`formAPI`) oxirigacha kelmagan multipart yuklashni yozmaydi:
+  bot voz kechgan yuklashning handler'i kechikib tugashi mumkin, uning yozuvi keyingi tekshiruvga
+  tushib qolardi (PR #12, `TestSendDocumentStreams`).
 - Kutishni "qandaydir soʻrov keldi" bilan emas, natija bilan qiling (masalan, roʻyxatda qator
   paydo boʻldi yoki yoʻqoldi): bir ekran bir xil yoʻlga bir nechta soʻrov yuborishi mumkin.
 
@@ -182,8 +202,9 @@ chegarasiga uriladi:
 
 ## Repozitoriy holati
 
-- PR #1–#13 birlashtirilgan, ochiq PR yoʻq (shu faylni yangilagan PR'dan tashqari).
+- PR #1–#14 birlashtirilgan, ochiq PR yoʻq (shu faylni yangilagan PR'dan tashqari). PR #11 (uy
+  kompyuterida ochilgan) ham birlashtirilgan — uydagi sessiyaning "PR #11 ni birlashtiraymi?" savoli eskirgan.
 - Birlashtirilgan tarmoqlar oʻchiriladi: 2026-11-16 da hammasi oʻchirildi, GitHub'da faqat `master`
   turadi (kerak boʻlsa, PR sahifasidagi "Restore branch" bilan qaytariladi). Boshqa kompyuterda eski
   lokal tarmoqlar qolgan boʻlsa: `git switch master && git pull && git fetch --prune`, keyin
-  `git branch -d <nom>`.
+  `git branch -d <nom>` (uy kompyuterida kamida `web-test-kalendar` qolgan).

@@ -198,6 +198,11 @@ GitHub Actions (test + image) → `ghcr.io/shavkatbegmatov/rozgor` → Coolify w
 `master` = prod. Compose servis nomlari noyob: `rozgor-db`, `rozgor-app` (Coolify umumiy tarmogʻida
 `db`/`backend` nomlari boshqa loyihalar bilan toʻqnashadi). Batafsil: `DEPLOY.md`.
 
+2026-11-16 dan prod ishlayapti: https://rozgor.noesis.uz, bot @rozgor_oila_bot, Coolify —
+https://coolify.noesis.uz. **`master`ga har birlashtirish CI yashil boʻlsa avtomatik prod'ga deploy
+qiladi** (har deployda ~20–40 soniya uzilish), shuning uchun birlashtirish faqat egasi aytganda va CI
+yashil boʻlgandan keyin. Prod holati va oʻlchovlar — `docs/HOLAT.md`, "Prod".
+
 ## Ish tartibi
 
 - Loyiha bosqichma-bosqich yuradi (docs/PLAN.md); keyingi bosqichga egasi tasdiqlagandan keyin oʻtiladi.

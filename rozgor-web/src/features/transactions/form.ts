@@ -119,21 +119,14 @@ export function isSecret(state: TxFormState): boolean {
 }
 
 /**
- * Whether the "Sirli" option is offered: an expense, recorded (or being recorded) by me, with nothing
- * linked that the server refuses on a secret one (a receipt, a utility service, a recurring rule, a
- * loan between members, a confirmation, a transfer's fee).
+ * Whether the "Sirli" option is offered: on a new expense, and when editing only my own expense that
+ * is secret already (to move the day or open it now). An expense everybody has seen is never made
+ * secret afterwards (contract: `secretUntil` only when it is created).
  */
 export function secretOffered(state: TxFormState, original: Transaction | null, myMemberId: number): boolean {
   if (state.type !== 'expense' || state.secretUntil === undefined) return false;
   if (!original) return true;
-  return (
-    original.createdBy === myMemberId &&
-    original.receiptRef === null &&
-    original.recurringRuleId === null &&
-    original.relatedId === null &&
-    original.confirmMemberId === null &&
-    (original.secret || (original.utilityServiceId === null && original.debtId === null))
-  );
+  return original.secret && original.createdBy === myMemberId;
 }
 
 /** A service suits a category when its own category is that one or its parent (or it has none). */

@@ -83,8 +83,11 @@ info:
       amal hammaga odatdagidek ochiladi: toifa va izoh joyiga qaytadi, yigʻindilar ham shunga
       koʻra oʻzgaradi. Pul harakatlanmaydi.
     - Ochilgunga qadar amalni faqat muallif tahrirlaydi va oʻchiradi (boshqalar — `403`).
-      `secretUntil`ni ham faqat muallif qoʻyadi, oʻzgartiradi yoki olib tashlaydi (`null` — darhol
-      ochiladi).
+      Sir faqat amal **yaratilganda** qoʻyiladi: hammaga koʻringan amalni keyin sirli qilib boʻlmaydi
+      (`422`, `secretUntil: not_allowed`). Sirli amalning sanasini muallif oʻzgartiradi yoki sirni
+      olib tashlaydi (`null` — darhol ochiladi).
+    - Takroriy `clientId`: sir ham soʻrovning bir qismi — saqlangan amal sirliligi yoki sanasi bilan
+      farq qilsa, `409 conflict` (mijoz yangi kalit bilan yuboradi).
     - Faqat `expense`; chek (`receiptRef`), kommunal xizmat, takrorlanuvchi qoida va ichki qarz
       bilan birga boʻlmaydi (`422`, `secretUntil: not_allowed`). Sana bugundan keyin va koʻpi bilan
       366 kun ichida (`out_of_range`). Bola sirli xarajat yozmaydi (`403`). `rememberPhrase` sirli
@@ -968,7 +971,7 @@ paths:
 
         Sirli xarajat:
         - `secretUntil` (faqat `expense`) — sarlavhadagi "Sirli xarajat" boʻlimi. Takroriy `clientId`
-          haqiqiy toifa bilan solishtiriladi.
+          haqiqiy toifa, sirlilik va sana bilan solishtiriladi (farq qilsa — `409 conflict`).
       requestBody:
         required: true
         content:
@@ -3487,9 +3490,10 @@ components:
           type: [string, 'null']
           format: date
           description: |
-            Faqat amal muallifi va faqat `expense`: sana — sirli qiladi yoki ochilish sanasini
-            oʻzgartiradi; `null` — sirni olib tashlaydi (amal darhol hammaga ochiladi). Boshqa
-            aʼzo yuborsa — `403`.
+            Faqat amal muallifi va faqat sirli xarajatda: sana — ochilish sanasini oʻzgartiradi;
+            `null` — sirni olib tashlaydi (amal darhol hammaga ochiladi). Sirli boʻlmagan amalga
+            sana berilsa — `422` (`secretUntil: not_allowed`): sir faqat yaratilganda qoʻyiladi.
+            Boshqa aʼzo yuborsa — `403`.
 
     TransactionPage:
       type: object

@@ -179,8 +179,15 @@ npm run typecheck && npm run lint && npm test && npm run build
   yaratish, tahrirlash). Bot, eksport, xulosa, tahlil, byudjet, guruhga hisobot va xabarnomalar
   muallif uchun ham sirli holda qoladi: bu kontekst u yerlarga berilmaydi.
 - Summa, sana, hisob, aʼzo va hisob balansi hammaga koʻrinadi; yigʻindilarda summa "Sirli
-  xarajat" qatorida (toifa byudjeti hisoblamaydi, umumiy byudjet hisoblaydi). Audit jurnali
-  ochilgunga qadar ham sirli holni yozadi.
+  xarajat" qatorida (toifa byudjeti hisoblamaydi, umumiy byudjet hisoblaydi).
+- Sir faqat amal **yaratilganda** qoʻyiladi (keyin `secretUntil` — 422): hammaga koʻringan amal
+  hisobot, eksport va oʻrganilgan iboralarga chiqib boʻlgan. Takroriy `clientId` sirlilik va sana
+  bilan ham solishtiriladi (farq — 409). Sirli xarajat oflayn navbatga qoʻyilmaydi.
+- Audit toʻliq: `before/after` — sirli hol, haqiqiy toifa, izoh va sana — `audit_log.hidden`da
+  (`ledger.auditSecret`; yaratish, tahrirlash, oʻchirish, ochilish). Ilova roli `hidden`ni faqat
+  yozadi, oʻqiy olmaydi: `audit_log`ga SELECT ustunlar boʻyicha berilgan. **Hech bir migratsiya
+  `GRANT SELECT ON audit_log` (butun jadval) bermaydi**; audit jurnalini oʻqiydigan yangi yoʻl
+  (API, eksport, bot) `hidden`ni oʻqimaydi va sirli amalni sirli holida koʻrsatadi.
 - Ochilish — rejalashtirgich (`ledger.RevealSecrets`, har daqiqa): xonadon vaqtidagi sana
   `secret_until`ga yetganda toifa, toifa yozuvi va izoh joyiga qaytadi (audit:
   `transaction.reveal`). Pul harakatlanmaydi. Muallif sirni oʻzi ham olib tashlaydi.

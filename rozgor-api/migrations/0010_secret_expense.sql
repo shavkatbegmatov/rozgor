@@ -20,6 +20,12 @@
 --   * Ochilgunga qadar amalni faqat muallif tahrirlaydi va oʻchiradi (boshqalar — 403;
 --     bazada ham `transactions_guard_secret`). Sirli xarajatda qarz, kommunal, takrorlanuvchi
 --     qoida, chek va tasdiqlash bogʻlanishi boʻlmaydi. Bola sirli xarajat yoza olmaydi.
+--     Sir faqat amal yaratilganda qoʻyiladi: hammaga koʻringan amalni keyin sirli qilib
+--     boʻlmaydi (uning maʼlumoti allaqachon hisobot va xabarlarga chiqqan).
+--   * Audit toʻliq qoladi, lekin ochilmaydi: `audit_log.before/after` sirli holni yozadi, haqiqiy
+--     toifa, izoh va sana esa yangi `audit_log.hidden` ustuniga tushadi. Ilova roli bu ustunga
+--     faqat yozadi, uni oʻqiy olmaydi (ustun darajasidagi GRANT) — uni faqat baza egasi va tungi
+--     zaxira koʻradi. Shu tufayli sirli xarajat oʻchirilsa ham uning toʻliq nusxasi saqlanadi.
 --
 -- "Sirli xarajat" toifasi arxivlangan holda yaratiladi: tanlash roʻyxatlariga tushmaydi,
 -- oddiy amal bilan unga yozib boʻlmaydi (422 archived), uni oʻzgartirib ham boʻlmaydi.
@@ -209,3 +215,14 @@ GRANT SELECT, DELETE ON secret_expenses TO rozgor_app;
 GRANT INSERT (transaction_id, household_id, author_member_id, secret_until, category_id, note)
   ON secret_expenses TO rozgor_app;
 GRANT UPDATE (secret_until, category_id, note) ON secret_expenses TO rozgor_app;
+
+-- ── Audit: sirli maʼlumot yoziladi, lekin ilovaga oʻqilmaydi ────────────────
+-- hidden: {"before": {...} | null, "after": {...} | null} — sirli xarajatning shu amal oldidan va
+-- keyingi haqiqiy toifasi, izohi va ochilish sanasi. Jadvalga SELECT endi ustunlar boʻyicha
+-- beriladi: `hidden` roʻyxatda yoʻq. Keyingi migratsiya `GRANT SELECT ON audit_log` (butun
+-- jadval) bermasin — bu ustunni ochib yuboradi.
+ALTER TABLE audit_log ADD COLUMN hidden JSONB;
+REVOKE SELECT ON audit_log FROM rozgor_app;
+GRANT SELECT (id, household_id, actor_member_id, action, entity_id, before, after, created_at)
+  ON audit_log TO rozgor_app;
+GRANT INSERT (hidden) ON audit_log TO rozgor_app;

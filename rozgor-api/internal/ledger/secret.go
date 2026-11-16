@@ -2,7 +2,9 @@ package ledger
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -33,7 +35,13 @@ import (
 //
 // RevealSecrets (the scheduler) unseals an expense once the household-local
 // date reaches secret_until; the author may also remove the secret earlier
-// (TransactionPatch.SecretUntil null).
+// (TransactionPatch.SecretUntil null) or move the date. An expense is sealed
+// only when it is created: one that everybody has seen (in reports, exports,
+// learned phrases) cannot be made secret afterwards.
+//
+// The audit log keeps the full copy without showing it: its before/after
+// snapshots are the sealed form, and the real fields go to audit_log.hidden,
+// which the app role may write but not read (auditSecret).
 
 // SystemKeySecret is the system key of the "Sirli xarajat" category.
 const SystemKeySecret = "secret"
@@ -214,41 +222,77 @@ func presentOne(ctx context.Context, tx *store.Tx, m access.Membership, row db.T
 
 // ── Ochilish (rejalashtirgich) ──────────────────────────────────────────────
 
+// dueZonesSQL lists the time zones of the households that have secrets, so
+// the ones PostgreSQL does not know can be read as Asia/Tashkent (one bad row
+// must not fail the query for all; as the budget alerts do).
+const dueZonesSQL = `
+SELECT DISTINCT h.timezone FROM secret_expenses s JOIN households h ON h.id = s.household_id`
+
+// dueSecretsSQL selects only secrets already due in their household's zone
+// at $1, so rows that are not due yet never take a slot of the batch.
 const dueSecretsSQL = `
-SELECT s.transaction_id, s.household_id, s.secret_until, h.timezone
+SELECT s.transaction_id, s.household_id, s.secret_until
 FROM secret_expenses s
 JOIN households h ON h.id = s.household_id
-WHERE s.secret_until <= $1::date
+CROSS JOIN LATERAL (SELECT CASE WHEN h.timezone = ANY($3::text[]) THEN '` + defaultTimezone + `'
+                                ELSE h.timezone END AS tz) z
+WHERE s.secret_until <= ($1::timestamptz AT TIME ZONE z.tz)::date
 ORDER BY s.secret_until, s.transaction_id
 LIMIT $2`
 
 // revealBatch bounds one RevealSecrets run (the next tick takes the rest).
-const revealBatch = 200
+var revealBatch = 200
+
+// revealHook, when set (tests), runs before a due secret is opened; an error
+// makes that one fail.
+var revealHook func(transactionID int64) error
 
 // RevealSecrets unseals every secret expense whose reveal date has come at
 // now in its household's time zone, each in its own system-path database
 // transaction: the real category and note go back into the transaction, its
 // category posting is replaced, the secret_expenses row is deleted and the
 // audit log records "transaction.reveal". Amounts and accounts do not change:
-// no money moves. It returns how many were revealed.
+// no money moves. A failing one does not stop the others: it returns how many
+// were revealed and the failures, each naming its transaction.
 func RevealSecrets(ctx context.Context, st *store.Store, now time.Time) (int, error) {
 	type due struct {
 		id, household int64
 		until         time.Time
-		tz            string
 	}
 	var list []due
-	// Any household's local date is at most one day after the UTC date.
-	horizon := civilDate(now.UTC()).AddDate(0, 0, 1)
 	err := st.WithSystem(ctx, func(tx *store.Tx) error {
-		rows, err := tx.Raw.Query(ctx, dueSecretsSQL, horizon, revealBatch)
+		var zones []string
+		rows, err := tx.Raw.Query(ctx, dueZonesSQL)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var z string
+			if err := rows.Scan(&z); err != nil {
+				rows.Close()
+				return err
+			}
+			zones = append(zones, z)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		bad, err := store.UnknownTimezones(ctx, tx, zones)
+		if err != nil {
+			return err
+		}
+		if bad == nil {
+			bad = []string{}
+		}
+		rows, err = tx.Raw.Query(ctx, dueSecretsSQL, now, revealBatch, bad)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var d due
-			if err := rows.Scan(&d.id, &d.household, &d.until, &d.tz); err != nil {
+			if err := rows.Scan(&d.id, &d.household, &d.until); err != nil {
 				return err
 			}
 			list = append(list, d)
@@ -259,12 +303,15 @@ func RevealSecrets(ctx context.Context, st *store.Store, now time.Time) (int, er
 		return 0, err
 	}
 	n := 0
+	var failed []error
 	for _, d := range list {
-		if civilDate(d.until).After(civilDate(now.In(zone(d.tz)))) {
-			continue // not yet in its household's zone
-		}
 		revealed := false
 		err := access.Classify(ctx, st.WithSystem(ctx, func(tx *store.Tx) error {
+			if revealHook != nil {
+				if err := revealHook(d.id); err != nil {
+					return err
+				}
+			}
 			row, err := tx.LockTransaction(ctx, db.LockTransactionParams{ID: d.id, HouseholdID: d.household})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil // deleted meanwhile
@@ -273,8 +320,8 @@ func RevealSecrets(ctx context.Context, st *store.Store, now time.Time) (int, er
 				return err
 			}
 			sec, ok, err := secretOf(ctx, tx, row) // the system path reads every row
-			if err != nil || !ok || civilDate(sec.Until).After(civilDate(now.In(zone(d.tz)))) {
-				return err // removed or moved later meanwhile
+			if err != nil || !ok || civilDate(sec.Until).After(civilDate(d.until)) {
+				return err // opened or moved later meanwhile
 			}
 			if err := unseal(ctx, tx, 0, row, sec); err != nil {
 				return err
@@ -282,19 +329,21 @@ func RevealSecrets(ctx context.Context, st *store.Store, now time.Time) (int, er
 			revealed = true
 			return nil
 		}))
-		if err != nil {
-			return n, err
-		}
-		if revealed {
+		switch {
+		case err != nil && ctx.Err() != nil:
+			return n, errors.Join(append(failed, err)...)
+		case err != nil:
+			failed = append(failed, fmt.Errorf("reveal transaction %d: %w", d.id, err))
+		case revealed:
 			n++
 		}
 	}
-	return n, nil
+	return n, errors.Join(failed...)
 }
 
 // unseal puts a sealed expense's real category and note back (header and
 // category posting), deletes its secret_expenses row and audits the change
-// as actor (0: the system).
+// as actor (0: the system), the real fields in audit_log.hidden.
 func unseal(ctx context.Context, tx *store.Tx, actor int64, row db.Transaction, d secretDetails) error {
 	before, err := loadSnapshot(ctx, tx, row)
 	if err != nil {
@@ -325,20 +374,20 @@ func unseal(ctx context.Context, tx *store.Tx, actor int64, row db.Transaction, 
 	if err := deleteSecret(ctx, tx, row); err != nil {
 		return err
 	}
-	return Audit(ctx, tx, row.HouseholdID, actor, "transaction.reveal", row.ID, before, snapshot{transactionFrom(out), ps})
+	return auditSecret(ctx, tx, row.HouseholdID, actor, "transaction.reveal", row.ID, before, snapshot{transactionFrom(out), ps}, &d, nil)
 }
 
 // RunSecretReveal runs RevealSecrets now and then every interval until ctx
-// is done.
+// is done; each failing secret is logged with its transaction id.
 func RunSecretReveal(ctx context.Context, st *store.Store, log *slog.Logger, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
 		n, err := RevealSecrets(ctx, st, time.Now())
-		switch {
-		case err != nil && ctx.Err() == nil:
+		if err != nil && ctx.Err() == nil {
 			log.Error("secret expenses reveal failed", "error", err)
-		case n > 0:
+		}
+		if n > 0 {
 			log.Info("secret expenses revealed", "count", n)
 		}
 		select {
@@ -347,4 +396,66 @@ func RunSecretReveal(ctx context.Context, st *store.Store, log *slog.Logger, int
 		case <-t.C:
 		}
 	}
+}
+
+// ── Audit ───────────────────────────────────────────────────────────────────
+
+// hiddenFields is what audit_log.hidden keeps of a secret expense.
+type hiddenFields struct {
+	SecretUntil string `json:"secretUntil"`
+	CategoryID  int64  `json:"categoryId"`
+	Note        string `json:"note"`
+}
+
+func hiddenOf(d *secretDetails) *hiddenFields {
+	if d == nil {
+		return nil
+	}
+	return &hiddenFields{SecretUntil: d.Until.Format(time.DateOnly), CategoryID: d.CategoryID, Note: d.Note}
+}
+
+// auditSecret is Audit for a secret expense: before and after are the sealed
+// snapshots (as everywhere), and its real category, note and reveal date
+// before (was) and after (now) the change go to audit_log.hidden — a column
+// the app role may write but never read (migrations/0010), so the full copy
+// is kept without anyone reading it through the app. Both nil: plain Audit.
+func auditSecret(ctx context.Context, tx *store.Tx, householdID, actorMemberID int64, action string, entityID int64, before, after any, was, now *secretDetails) error {
+	if was == nil && now == nil {
+		return Audit(ctx, tx, householdID, actorMemberID, action, entityID, before, after)
+	}
+	enc := func(v any) ([]byte, error) {
+		if v == nil {
+			return nil, nil
+		}
+		return json.Marshal(v)
+	}
+	b, err := enc(before)
+	if err != nil {
+		return err
+	}
+	a, err := enc(after)
+	if err != nil {
+		return err
+	}
+	h, err := json.Marshal(map[string]*hiddenFields{"before": hiddenOf(was), "after": hiddenOf(now)})
+	if err != nil {
+		return err
+	}
+	var actor *int64
+	if actorMemberID > 0 {
+		actor = &actorMemberID
+	}
+	_, err = tx.Raw.Exec(ctx, `INSERT INTO audit_log (household_id, actor_member_id, action, entity_id, before, after, hidden)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb)`,
+		householdID, actor, action, entityID, nullableText(b), nullableText(a), string(h))
+	return err
+}
+
+// nullableText passes encoded JSON as text (nil: NULL).
+func nullableText(b []byte) *string {
+	if b == nil {
+		return nil
+	}
+	s := string(b)
+	return &s
 }

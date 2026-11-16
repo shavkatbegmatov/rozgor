@@ -490,7 +490,7 @@ export interface paths {
          *
          *     Sirli xarajat:
          *     - `secretUntil` (faqat `expense`) — sarlavhadagi "Sirli xarajat" boʻlimi. Takroriy `clientId`
-         *       haqiqiy toifa bilan solishtiriladi.
+         *       haqiqiy toifa, sirlilik va sana bilan solishtiriladi (farq qilsa — `409 conflict`).
          */
         post: operations["createTransaction"];
         delete?: never;
@@ -2073,9 +2073,10 @@ export interface components {
             utilityPeriod?: string;
             /**
              * Format: date
-             * @description Faqat amal muallifi va faqat `expense`: sana — sirli qiladi yoki ochilish sanasini
-             *     oʻzgartiradi; `null` — sirni olib tashlaydi (amal darhol hammaga ochiladi). Boshqa
-             *     aʼzo yuborsa — `403`.
+             * @description Faqat amal muallifi va faqat sirli xarajatda: sana — ochilish sanasini oʻzgartiradi;
+             *     `null` — sirni olib tashlaydi (amal darhol hammaga ochiladi). Sirli boʻlmagan amalga
+             *     sana berilsa — `422` (`secretUntil: not_allowed`): sir faqat yaratilganda qoʻyiladi.
+             *     Boshqa aʼzo yuborsa — `403`.
              */
             secretUntil?: string | null;
         };

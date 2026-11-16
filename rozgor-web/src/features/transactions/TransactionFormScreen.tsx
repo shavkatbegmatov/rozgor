@@ -262,7 +262,8 @@ function withSmart(body: TransactionCreate, state: TxFormState, smart: SmartDraf
   if (smart.receiptRef && body.type === 'expense') out.receiptRef = smart.receiptRef;
   if (smart.occurredAt && state.day === dayKey(smart.occurredAt, timezone)) out.occurredAt = smart.occurredAt;
   const phrase = smart.remember?.phrase.trim().slice(0, 60);
-  if (remember && phrase && (body.type === 'expense' || body.type === 'income') && body.categoryId !== undefined) out.rememberPhrase = phrase;
+  // A secret expense teaches nothing (the server ignores it too).
+  if (remember && phrase && (body.type === 'expense' || body.type === 'income') && body.categoryId !== undefined && body.secretUntil === undefined) out.rememberPhrase = phrase;
   return out;
 }
 
@@ -323,8 +324,14 @@ export function TransactionForm({
   const [failedOnce, setFailedOnce] = useState(false);
   const [bankKeyDropped, setBankKeyDropped] = useState(false);
   const [recordedAs, setRecordedAs] = useState<number | null>(null);
+  // A secret is part of the request too: turning it on (or changing its day) after a failed attempt
+  // must not reuse the message key of a plain one (the server would answer 409, never "saved").
   const changedFromDraft =
-    state.type !== initial.type || state.amount !== initial.amount || state.accountId !== initial.accountId || state.categoryId !== initial.categoryId;
+    state.type !== initial.type ||
+    state.amount !== initial.amount ||
+    state.accountId !== initial.accountId ||
+    state.categoryId !== initial.categoryId ||
+    (state.secretUntil ?? null) !== (initial.secretUntil ?? null);
   const bankKey = smart?.clientId && !bankKeyDropped && !(failedOnce && changedFromDraft) ? smart.clientId : null;
   // Idempotency keys per exact form content: an identical retry (the response was lost) reuses its
   // key, so the server returns the saved transaction instead of a duplicate; any change gets a new key.
@@ -363,7 +370,12 @@ export function TransactionForm({
     const code = errors[field];
     return code ? t(txErrorKey(field, code)) : null;
   };
-  const set = (patch: Partial<TxFormState>) => setState((s) => ({ ...s, ...patch }));
+  // A change after a failed save drops the offer to queue the body that failed (it is no longer
+  // what the form says, e.g. "Sirli" was turned on since).
+  const set = (patch: Partial<TxFormState>) => {
+    setState((s) => ({ ...s, ...patch }));
+    setQueueable(null);
+  };
   const pending = create.isPending || update.isPending;
   const mutationError = original ? update.error : create.error;
 

@@ -98,9 +98,10 @@ func fill(t *testing.T, st *store.Store, name string) {
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, category_id, amount_minor, currency) VALUES ($1, $2, 'category', $3, 2500000, 'UZS')`, hh, secretTx, secretCat)
 		ex(`INSERT INTO secret_expenses (transaction_id, household_id, author_member_id, secret_until, category_id, note)
 			VALUES ($1, $2, $3, '2026-12-25', $4, $5)`, secretTx, hh, member, cat, awkward[4])
-		ex(`INSERT INTO audit_log (household_id, actor_member_id, action, entity_id, before, after)
-			VALUES ($1, $2, 'transaction.delete', 7, NULL, $3::jsonb)`, hh, member,
-			`{"note": "a\tb\nc \\ \"q\" oʻ", "n": 1.50, "nested": {"x": [null, true, false]}}`)
+		ex(`INSERT INTO audit_log (household_id, actor_member_id, action, entity_id, before, after, hidden)
+			VALUES ($1, $2, 'transaction.delete', 7, NULL, $3::jsonb, $4::jsonb)`, hh, member,
+			`{"note": "a\tb\nc \\ \"q\" oʻ", "n": 1.50, "nested": {"x": [null, true, false]}}`,
+			`{"before": {"secretUntil": "2026-12-25", "categoryId": 1, "note": "Velosiped\n\\."}, "after": null}`)
 		ex(`INSERT INTO notifications (household_id, user_id, kind, payload, dedupe_key) VALUES ($1, $2, 'debt_new', '{"k":"\\\\."}', 'k1')`, hh, users[1])
 		ex(`INSERT INTO exchange_rates (rate_on, currency, uzs_per_unit) VALUES ('2026-11-15', 'USD', 12850.1234), ('2026-11-15', 'EUR', 0.0001)`)
 		ex(`INSERT INTO backup_log (taken_at, sent_at, size_bytes, table_count, row_count) VALUES ('2026-11-14T22:00:00Z', '2026-11-14T22:00:01.25Z', 100, 3, 4)`)

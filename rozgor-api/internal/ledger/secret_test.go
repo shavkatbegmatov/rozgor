@@ -3,6 +3,8 @@ package ledger_test
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -216,11 +218,125 @@ func TestSecretExpenseSealedForOthers(t *testing.T) {
 	if count(s.user) != 1 || count(s.adultUser) != 0 {
 		t.Fatalf("secret_expenses visible: author %d, adult %d", count(s.user), count(s.adultUser))
 	}
-	// The audit log never holds the hidden note.
+	// The audit log's snapshots never hold the hidden note; its write-only
+	// column does (the full copy), and the app role cannot read that column.
 	if n := scalar(t, s.st, "SELECT count(*) FROM audit_log WHERE household_id = $1 AND (before::text LIKE '%Velosiped%' OR after::text LIKE '%Velosiped%')", s.hh); n != 0 {
-		t.Fatalf("audit log carries the hidden note (%d rows)", n)
+		t.Fatalf("audit snapshots carry the hidden note (%d rows)", n)
+	}
+	if n := scalar(t, s.st, "SELECT count(*) FROM audit_log WHERE household_id = $1 AND action = 'transaction.create' AND entity_id = $2 AND hidden->'after'->>'note' = $3 AND (hidden->'after'->>'categoryId')::bigint = $4", s.hh, s.gift.ID, giftNote, s.cats["gifts"]); n != 1 {
+		t.Fatalf("create audit row without the hidden fields: %d", n)
+	}
+	for who, user := range map[string]int64{"author": s.user, "adult": s.adultUser} {
+		err := s.st.WithUser(context.Background(), user, func(tx *store.Tx) error {
+			var h *string
+			return tx.Raw.QueryRow(context.Background(), "SELECT hidden::text FROM audit_log LIMIT 1").Scan(&h)
+		})
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+			t.Fatalf("%s reads audit_log.hidden: %v", who, err)
+		}
 	}
 	s.checkInvariants("sealed")
+}
+
+// hidden returns audit_log.hidden->side of the newest row of action on id
+// (read as the owner role, as the operator would).
+func (s *secretFx) hidden(action string, id int64, side string) (note string, category int64) {
+	s.t.Helper()
+	var n *string
+	var c *int64
+	err := s.st.Pool.QueryRow(context.Background(), `SELECT hidden->$3->>'note', (hidden->$3->>'categoryId')::bigint FROM audit_log
+		WHERE household_id = $1 AND action = $2 AND entity_id = $4 ORDER BY id DESC LIMIT 1`, s.hh, action, side, id).Scan(&n, &c)
+	if err != nil {
+		s.t.Fatalf("audit %s of %d: %v", action, id, err)
+	}
+	if n == nil || c == nil {
+		s.t.Fatalf("audit %s of %d: no hidden %s", action, id, side)
+	}
+	return *n, *c
+}
+
+// The owner role does not make an exception: a secret recorded by an adult
+// is closed to the household's owner in the database, as in the API.
+func TestSecretExpenseClosedToTheOwner(t *testing.T) {
+	f := newFixture(t, "UZS")
+	ctx := context.Background()
+	authorUser := newUser(t, f.st)
+	author := f.addMember(authorUser, "adult")
+	otherUser := newUser(t, f.st)
+	f.addMember(otherUser, "adult")
+	acc := f.ownedAccount("Karta", "UZS", &author)
+	f.fund(acc.ID, 1_000_000)
+	until := localDay(4)
+	tr, _, err := f.svc.CreateTransaction(ctx, authorUser, f.hh, ledger.NewTransaction{
+		Type: ledger.TypeExpense, AmountMinor: 500, AccountID: acc.ID, CategoryID: f.cats["gifts"], Note: "Uzuk", SecretUntil: &until,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func(user int64) (n int64) {
+		err := f.st.WithUser(ctx, user, func(tx *store.Tx) error {
+			return tx.Raw.QueryRow(ctx, "SELECT count(*) FROM secret_expenses WHERE household_id = $1", f.hh).Scan(&n)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if count(f.user) != 0 || count(otherUser) != 0 || count(authorUser) != 1 {
+		t.Fatalf("secret_expenses rows: owner %d, adult %d, author %d", count(f.user), count(otherUser), count(authorUser))
+	}
+	seen, err := f.svc.GetTransaction(ledger.ShowOwnSecrets(ctx), f.user, f.hh, tr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !seen.Secret || seen.Note != "" || *seen.CategoryID == f.cats["gifts"] || seen.SecretUntil != nil {
+		t.Fatalf("owner sees: %+v", seen)
+	}
+	if _, err := f.svc.UpdateTransaction(ctx, f.user, f.hh, tr.ID, ledger.TransactionPatch{SecretUntil: null[time.Time]()}); !errors.Is(err, access.ErrForbidden) {
+		t.Fatalf("owner opening it: %v", err)
+	}
+}
+
+// A repeated clientId never turns a secret request into a plain "saved" (or
+// back): the secret and its date are part of the request.
+func TestSecretExpenseIdempotency(t *testing.T) {
+	f := newFixture(t, "UZS")
+	ctx := ledger.ShowOwnSecrets(context.Background())
+	f.fund(f.cash, 1_000_000)
+	day, other := localDay(5), localDay(6)
+	in := func(key string, until *time.Time) ledger.NewTransaction {
+		return ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: 700, AccountID: f.cash, CategoryID: f.cats["gifts"], ClientID: key, SecretUntil: until}
+	}
+	create := func(n ledger.NewTransaction) (ledger.Transaction, bool, error) {
+		return f.svc.CreateTransaction(ctx, f.user, f.hh, n)
+	}
+	// Plain first, then the same key asking for a secret: 409, nothing sealed.
+	plain, _, err := create(in("6f1c2a4e-8b7d-4c3a-9e5f-0a1b2c3d4e61", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, created, err := create(in("6f1c2a4e-8b7d-4c3a-9e5f-0a1b2c3d4e61", &day)); !errors.Is(err, access.ErrConflict) || created || got.Secret {
+		t.Fatalf("secret replay of a plain expense: %+v created=%v err=%v", got, created, err)
+	}
+	if n := scalar(t, f.st, "SELECT count(*) FROM secret_expenses WHERE transaction_id = $1", plain.ID); n != 0 {
+		t.Fatal("the plain expense was sealed by a replay")
+	}
+	// Secret first, then a plain replay or another date: 409; the same: 200.
+	secret, _, err := create(in("6f1c2a4e-8b7d-4c3a-9e5f-0a1b2c3d4e62", &day))
+	if err != nil || !secret.Secret {
+		t.Fatal(secret, err)
+	}
+	if _, _, err := create(in("6f1c2a4e-8b7d-4c3a-9e5f-0a1b2c3d4e62", nil)); !errors.Is(err, access.ErrConflict) {
+		t.Fatalf("plain replay of a secret: %v", err)
+	}
+	if _, _, err := create(in("6f1c2a4e-8b7d-4c3a-9e5f-0a1b2c3d4e62", &other)); !errors.Is(err, access.ErrConflict) {
+		t.Fatalf("replay with another date: %v", err)
+	}
+	again, created, err := create(in("6f1c2a4e-8b7d-4c3a-9e5f-0a1b2c3d4e62", &day))
+	if err != nil || created || again.ID != secret.ID || *again.SecretUntil != day.Format(time.DateOnly) {
+		t.Fatalf("identical replay: %+v created=%v err=%v", again, created, err)
+	}
 }
 
 // Only the author changes a sealed expense; the database refuses it too.
@@ -281,6 +397,13 @@ func TestSecretExpenseAuthorEdits(t *testing.T) {
 	if got := s.balances()[s.cash]; got != 10_000_000-3_000_000 {
 		t.Fatalf("balance %d after the amount edit", got)
 	}
+	// The edit of the hidden fields is audited (in the write-only column).
+	if note, cat := s.hidden("transaction.update", s.gift.ID, "before"); note != giftNote || cat != s.cats["gifts"] {
+		t.Fatalf("audit before: %q %d", note, cat)
+	}
+	if note, cat := s.hidden("transaction.update", s.gift.ID, "after"); note != "Soat" || cat != s.cats["clothes"] {
+		t.Fatalf("audit after: %q %d", note, cat)
+	}
 	// Links that could tell what it was are refused while sealed.
 	if _, err := s.svc.UpdateTransaction(ctx, s.user, s.hh, s.gift.ID, ledger.TransactionPatch{UtilityServiceID: optional(int64(1))}); !isValidation(err, "utilityServiceId") {
 		t.Fatalf("utility link on a sealed expense: %v", err)
@@ -311,11 +434,14 @@ func TestSecretExpenseAuthorEdits(t *testing.T) {
 	if n := scalar(t, s.st, "SELECT count(*) FROM secret_expenses WHERE transaction_id = $1", s.gift.ID); n != 0 {
 		t.Fatalf("details row left after opening: %d", n)
 	}
-	// Seal it again with a patch; edit as the adult is refused again.
-	if tr, err = s.svc.UpdateTransaction(ctx, s.user, s.hh, s.gift.ID, ledger.TransactionPatch{SecretUntil: optional(localDay(5))}); err != nil || !tr.Secret || *tr.CategoryID != s.cats["clothes"] {
-		t.Fatalf("seal again: %+v %v", tr, err)
+	// Once everybody has seen it, it cannot be sealed again: only on creation.
+	if _, err := s.svc.UpdateTransaction(ctx, s.user, s.hh, s.gift.ID, ledger.TransactionPatch{SecretUntil: optional(localDay(5))}); !isValidation(err, "secretUntil") {
+		t.Fatalf("seal an open expense: %v", err)
 	}
-	s.expectSealedID(s.get(s.adultUser, true))
+	plain := s.create(ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: 100, AccountID: s.cash, CategoryID: s.cats["food"]})
+	if _, err := s.svc.UpdateTransaction(ctx, s.user, s.hh, plain.ID, ledger.TransactionPatch{SecretUntil: optional(localDay(5))}); !isValidation(err, "secretUntil") {
+		t.Fatalf("seal a plain expense later: %v", err)
+	}
 	// A transfer cannot be secret.
 	acc := s.account("Karta", "card", "UZS", 1000)
 	trf := s.create(ledger.NewTransaction{Type: ledger.TypeTransfer, AmountMinor: 10, AccountID: acc.ID, ToAccountID: s.cash})
@@ -326,7 +452,7 @@ func TestSecretExpenseAuthorEdits(t *testing.T) {
 	// A repeated clientId of a secret expense returns it (compared by the real category).
 	key := "6f1c2a4e-8b7d-4c3a-9e5f-0a1b2c3d4e51"
 	until := localDay(7)
-	in := ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: 500, AccountID: s.cash, CategoryID: s.cats["gifts"], ClientID: key, SecretUntil: &until}
+	in := ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: 500, AccountID: s.cash, CategoryID: s.cats["gifts"], ClientID: key, Note: "Kitob", SecretUntil: &until}
 	first, created, err := s.svc.CreateTransaction(ctx, s.user, s.hh, in)
 	if err != nil || !created {
 		t.Fatal(created, err)
@@ -335,21 +461,18 @@ func TestSecretExpenseAuthorEdits(t *testing.T) {
 	if err != nil || created || again.ID != first.ID || *again.CategoryID != s.cats["gifts"] {
 		t.Fatalf("retry: %+v created=%v err=%v", again, created, err)
 	}
-	// The author deletes a sealed expense; its details go with it.
+	// The author deletes a sealed expense; its details go with it, and the
+	// audit row keeps the full copy (the real category in the hidden column).
 	if err := s.svc.DeleteTransaction(ctx, s.user, s.hh, first.ID); err != nil {
 		t.Fatal(err)
 	}
 	if n := scalar(t, s.st, "SELECT count(*) FROM secret_expenses WHERE transaction_id = $1", first.ID); n != 0 {
 		t.Fatalf("details row left after delete: %d", n)
 	}
-	s.checkInvariants("author edits")
-}
-
-func (s *secretFx) expectSealedID(tr ledger.Transaction) {
-	s.t.Helper()
-	if !tr.Secret || *tr.CategoryID != s.secretCat || tr.Note != "" || tr.SecretUntil != nil {
-		s.t.Fatalf("not sealed: %+v", tr)
+	if note, cat := s.hidden("transaction.delete", first.ID, "before"); cat != s.cats["gifts"] || note != "Kitob" {
+		t.Fatalf("delete audit: %q %d", note, cat)
 	}
+	s.checkInvariants("author edits")
 }
 
 // What a secret expense may not be.
@@ -501,6 +624,64 @@ func TestSecretExpenseReveal(t *testing.T) {
 	}
 	other.expectSealed("other household", other.get(other.adultUser, true))
 	s.checkInvariants("revealed")
+}
+
+// The reveal batch takes only secrets already due in their household's zone
+// (one not due yet never takes a slot), and one failing secret does not stop
+// the others.
+func TestSecretExpenseRevealBatchAndFailures(t *testing.T) {
+	ctx := context.Background()
+	west := newSecretFx(t) // recorded first: it would come first in the batch
+	east := newSecretFx(t)
+	at := openAt(east.until) // 00:01 in Tashkent; still the day before in Los Angeles
+	if _, err := west.st.Pool.Exec(ctx, "UPDATE households SET timezone = 'America/Los_Angeles' WHERE id = $1", west.hh); err != nil {
+		t.Fatal(err)
+	}
+	// Two more of the east household, due at the same moment.
+	failing := east.create(ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: 10, AccountID: east.cash, CategoryID: east.cats["gifts"], Note: "a", SecretUntil: &east.until})
+	passing := east.create(ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: 20, AccountID: east.cash, CategoryID: east.cats["gifts"], Note: "b", SecretUntil: &east.until})
+
+	ledger.SetRevealBatch(1)
+	defer ledger.SetRevealBatch(0)
+	ledger.SetRevealHook(func(id int64) error {
+		if id == failing.ID {
+			return errors.New("boom")
+		}
+		return nil
+	})
+	defer ledger.SetRevealHook(nil)
+	sealed := func(id int64) bool {
+		return scalar(t, east.st, "SELECT count(*) FROM secret_expenses WHERE transaction_id = $1", id) == 1
+	}
+	// One slot per run: the west household's secret (not due there) never takes it.
+	for range 5 {
+		if _, err := ledger.RevealSecrets(ctx, east.st, at); err != nil && !strings.Contains(err.Error(), "boom") {
+			t.Fatal(err)
+		}
+		if !sealed(east.gift.ID) {
+			break
+		}
+	}
+	if sealed(east.gift.ID) || !sealed(west.gift.ID) {
+		t.Fatalf("batch of one: east sealed=%v, west sealed=%v", sealed(east.gift.ID), sealed(west.gift.ID))
+	}
+	// A failure is reported with its transaction, and the rest go on.
+	ledger.SetRevealBatch(0)
+	n, err := ledger.RevealSecrets(ctx, east.st, at)
+	if err == nil || !strings.Contains(err.Error(), "reveal transaction "+strconv.FormatInt(failing.ID, 10)) {
+		t.Fatalf("failure not reported: %d %v", n, err)
+	}
+	if !sealed(failing.ID) || sealed(passing.ID) {
+		t.Fatalf("after a failure: failing sealed=%v, passing sealed=%v", sealed(failing.ID), sealed(passing.ID))
+	}
+	ledger.SetRevealHook(nil)
+	if _, err := ledger.RevealSecrets(ctx, east.st, at); err != nil || sealed(failing.ID) {
+		t.Fatalf("retry: %v, sealed=%v", err, sealed(failing.ID))
+	}
+	// Los Angeles reaches the date later.
+	if _, err := ledger.RevealSecrets(ctx, east.st, at.Add(14*time.Hour)); err != nil || sealed(west.gift.ID) {
+		t.Fatalf("west after its midnight: %v, sealed=%v", err, sealed(west.gift.ID))
+	}
 }
 
 // Isolation of the new database functions: another household's secret

@@ -1349,6 +1349,8 @@ export function createMockFetch(options: MockOptions = {}) {
             found.accountId === (body.accountId ?? null) &&
             (present(found).categoryId ?? undefined) === body.categoryId &&
             (found.type.startsWith('debt_') ? found.debtId === body.debtId : true) &&
+            // The secret is part of the request: secret or not, and its day.
+            (l.secrets.get(found.id)?.until ?? null) === ((body.secretUntil as string | undefined) ?? null) &&
             sameTo;
           return same ? json(200, present(found)) : error(409, 'conflict', 'clientId boshqa amalga tegishli');
         }
@@ -1450,7 +1452,8 @@ export function createMockFetch(options: MockOptions = {}) {
         const secret = l.secrets.get(tx.id);
         const until = body.secretUntil === undefined ? (secret?.until ?? null) : (body.secretUntil as string | null);
         if (body.secretUntil !== undefined && body.secretUntil !== null) {
-          if (tx.type !== 'expense') return invalid('secretUntil', 'not_allowed');
+          // Only on creation: a secret's day may move, a plain expense is not sealed later.
+          if (!secret) return invalid('secretUntil', 'not_allowed');
           if (!isDate(body.secretUntil)) return invalid('secretUntil');
           if (!secretDayOk(body.secretUntil)) return outOfRange('secretUntil');
         }

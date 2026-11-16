@@ -3,8 +3,11 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../../app/App';
 import { uz } from '../../i18n/uz';
+import type { FetchLike } from '../../api/client';
 import type { MockOptions } from '../../api/mock';
+import { BANK_SAMPLES, bankClientId } from '../../api/mockSmart';
 import type { Transaction } from '../../api/types';
+import { offlineEligible } from '../../offline/queue';
 import { makeTx } from '../../test/fixtures';
 import { recordingMock, renderWithApp } from '../../test/render';
 import { buildCreateBody, buildUpdateBody, secretOffered, stateFromTransactionWithMeaning, validateTxForm, type TxContext, type TxFormState } from './form';
@@ -137,10 +140,72 @@ describe('secret expense — form rules', () => {
     const seen = stateFromTransactionWithMeaning(theirs, 'Asia/Tashkent', null);
     expect(seen.secretUntil).toBeUndefined();
     expect(secretOffered(seen, theirs, 7)).toBe(false);
-    // Not offered on another member's plain expense, nor where a link would be refused.
+    // Only on creation: never offered on an expense that is not secret already — mine or another's.
     const plain = makeTx({ type: 'expense', categoryId: 5, createdBy: 8 });
     expect(secretOffered(stateFromTransactionWithMeaning(plain, 'Asia/Tashkent', null), plain, 7)).toBe(false);
-    const withReceipt = makeTx({ type: 'expense', categoryId: 5, createdBy: 7, receiptRef: 'UZ1:1:20261115143205:1' });
-    expect(secretOffered(stateFromTransactionWithMeaning(withReceipt, 'Asia/Tashkent', null), withReceipt, 7)).toBe(false);
+    const myPlain = makeTx({ type: 'expense', categoryId: 5, createdBy: 7 });
+    expect(secretOffered(stateFromTransactionWithMeaning(myPlain, 'Asia/Tashkent', null), myPlain, 7)).toBe(false);
+    expect(buildUpdateBody(myPlain, { ...stateFromTransactionWithMeaning(myPlain, 'Asia/Tashkent', null), note: 'x' }, ctx).body).toEqual({ note: 'x' });
+  });
+
+  it('a secret expense never waits in the offline queue', () => {
+    const body = buildCreateBody(state, ctx, '0b9c3f9e-5d2a-4c1b-8a3e-2f1d4c5b6a71').body!;
+    expect(offlineEligible(body)).toBe(false);
+    expect(offlineEligible(buildCreateBody({ ...state, secretUntil: null, expenseLoan: false }, ctx, '0b9c3f9e-5d2a-4c1b-8a3e-2f1d4c5b6a71').body!)).toBe(true);
+  });
+});
+
+describe('secret expense — a bank message', () => {
+  it('"Sirli" is offered at once; turned on after a failed save it gets a new key and is never queued offline', async () => {
+    const user = userEvent.setup();
+    const mock = recordingMock({ smartSeed: true });
+    const keys: string[] = [];
+    let failures = 2;
+    const fetch: FetchLike = async (request) => {
+      if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/transactions')) {
+        keys.push(((await request.clone().json()) as { clientId: string }).clientId);
+        if (failures-- > 0) throw new TypeError('Failed to fetch');
+      }
+      return mock.fetch(request);
+    };
+    renderWithApp(<App />, fetch, undefined, '/tx/bank');
+    await user.click(await screen.findByLabelText(uz['smart.bank.label']));
+    await user.paste(BANK_SAMPLES.known);
+    await user.click(screen.getByRole('button', { name: uz['smart.bank.parse'] }));
+    await screen.findByLabelText(uz['tx.amount']);
+    const secret = await screen.findByRole('checkbox', { name: new RegExp(uz['tx.secret']) });
+
+    // A plain attempt fails: it may wait in the outbox.
+    await user.click(screen.getByRole('button', { name: uz['common.save'] }));
+    expect(await screen.findByText(uz['error.network'])).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: uz['tx.toOutbox'] })).toBeInTheDocument();
+    // Turned secret: the plain body is no longer offered for the outbox; a failed secret save is not either.
+    await user.click(secret);
+    expect(screen.queryByRole('button', { name: uz['tx.toOutbox'] })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: uz['common.save'] }));
+    await waitFor(() => expect(keys).toHaveLength(2));
+    expect(await screen.findByText(uz['error.network'])).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: uz['tx.toOutbox'] })).not.toBeInTheDocument();
+    // Saved at last — under a key of its own, not the message's (that would be a plain expense's).
+    await user.click(screen.getByRole('button', { name: uz['common.save'] }));
+    await waitFor(() => expect(mock.find('POST', /\/transactions$/)[0]?.status).toBe(201));
+    expect(keys[0]).toBe(bankClientId(BANK_SAMPLES.known));
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(mock.find('POST', /\/transactions$/)[0]!.body).toMatchObject({ secretUntil: '2026-11-27' });
+    expect(mock.find('POST', /\/transactions$/)[0]!.body).not.toHaveProperty('rememberPhrase');
+  });
+
+  it('a replay of a plain key asking for a secret is a conflict, never "saved"', async () => {
+    const mock = recordingMock();
+    const api = (path: string, init?: RequestInit) => mock.fetch(new Request(`http://app.test/api/v1${path}`, init));
+    const me = (await (await api('/me')).json()) as { households: { id: number }[] };
+    const hid = me.households[0]!.id;
+    const accounts = ((await (await api(`/households/${hid}/accounts`)).json()) as { items: { id: number; currency: string }[] }).items;
+    const categories = ((await (await api(`/households/${hid}/categories`)).json()) as { items: { id: number; name: string }[] }).items;
+    const body = { type: 'expense', amountMinor: 100, accountId: accounts.find((a) => a.currency === 'UZS')!.id, categoryId: categories.find((c) => c.name === 'Sovgʻalar')!.id, clientId: '0b9c3f9e-5d2a-4c1b-8a3e-2f1d4c5b6a72' };
+    const post = (b: object) => api(`/households/${hid}/transactions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    expect((await post(body)).status).toBe(201);
+    expect((await post({ ...body, secretUntil: '2026-12-25' })).status).toBe(409);
+    expect((await post(body)).status).toBe(200);
   });
 });

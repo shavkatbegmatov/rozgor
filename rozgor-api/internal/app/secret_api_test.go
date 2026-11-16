@@ -11,6 +11,7 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 )
 
 var tashkentZone = func() *time.Location {
@@ -283,6 +284,24 @@ func TestSecretExpenseChangesAndIsolationAPI(t *testing.T) {
 		"type": "expense", "amountMinor": 1, "accountId": w.cashA, "categoryId": w.secretCat,
 	}, nil), 422, httpx.CodeArchived)
 	expect(t, "bucket patch", w.owner.do("PATCH", w.pa+"/categories/"+strconv.FormatInt(w.secretCat, 10), map[string]any{"archived": false}, nil), 403, httpx.CodeForbidden)
+	// Only on creation: an expense everybody has seen is not sealed later, not even by its author.
+	r0 := w.author.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 1, "accountId": w.cashA, "categoryId": w.gifts}, nil)
+	expect(t, "plain expense", r0, 201, "")
+	expect(t, "seal it later", w.author.do("PATCH", w.pa+"/transactions/"+strconv.FormatInt(num(r0, "id"), 10),
+		map[string]any{"secretUntil": w.until.Format(time.DateOnly)}, nil), 422, httpx.CodeValidationFailed)
+	// The database closes the hidden fields to the owner and the others, as the API does.
+	for name, a := range map[string]actor{"owner": w.owner, "proxy": w.roles["proxy"], "viewer": w.roles["viewer"], "author": w.author} {
+		var n int64
+		err := w.st.WithUser(context.Background(), a.userID, func(tx *store.Tx) error {
+			return tx.Raw.QueryRow(context.Background(), "SELECT count(*) FROM secret_expenses WHERE household_id = $1", w.a).Scan(&n)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]int64{true: 1, false: 0}[name == "author"]; n != want {
+			t.Fatalf("%s reads %d secret_expenses rows, want %d", name, n, want)
+		}
+	}
 
 	// The author edits and moves the date; the others still see the sealed form.
 	r := w.author.do("PATCH", w.txPath(), map[string]any{"note": "Soat", "secretUntil": w.until.AddDate(0, 0, 1).Format(time.DateOnly)}, nil)

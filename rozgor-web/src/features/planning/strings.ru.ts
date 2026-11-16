@@ -166,12 +166,16 @@ export const ruPlan: Record<keyof typeof uzPlan, string> = {
   'an.weekday.5': 'пт',
   'an.weekday.6': 'сб',
   'an.weekday.7': 'вс',
-  'an.export': 'Скачать операции (CSV)',
+  'an.export': 'Скачать операции (Excel, CSV)',
 
   // Export
   'export.title': 'Экспорт',
-  'export.csv': 'Операции (CSV, открывается в Excel)',
-  'export.csvHint': 'Все операции за выбранный период в одной таблице. Не больше 400 дней.',
+  'export.csv': 'Таблица операций (Excel или CSV)',
+  'export.csvHint':
+    'Все операции за выбранный период в одной таблице, не больше 400 дней. Файл Excel правильно открывается и на телефоне, и на компьютере; CSV — для загрузки в другие программы.',
+  'export.format': 'Тип файла',
+  'export.format.xlsx': 'Excel (.xlsx)',
+  'export.format.csv': 'CSV',
   'export.from': 'С какого дня',
   'export.to': 'По какой день',
   'export.preset': 'Быстрый выбор',

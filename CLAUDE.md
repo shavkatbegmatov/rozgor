@@ -208,5 +208,10 @@ GitHub Actions (test + image) → `ghcr.io/shavkatbegmatov/rozgor` → Coolify w
   faqat oʻz papkasida ishlaydi (`rozgor-api`, `rozgor-web`, infra fayllari).
 - Har bosqich alohida tarmoqda (`bosqich-N-...`). Commit va push faqat egasi soʻraganda.
 - Bajarilgan deb aytishdan oldin: `go vet`, `go test`, `npm run typecheck/lint/test/build` oʻtgan boʻlsin.
+- Web testlarida soxta serverning namunaviy xonadoni (`rozgor-web/src/api/mock.ts`) joriy sanaga
+  nisbatan quriladi. Unga tayanadigan test soatni qotiradi
+  (`vi.useFakeTimers({ toFake: ['Date'], now: NOW })`, namuna: `features/planning/Planning.test.tsx`)
+  yoki kerakli qatorni filtr bilan aniq soʻraydi — "roʻyxatdagi birinchi qator" va "shu oyda nima
+  bor" kunga qarab oʻzgaradi, test esa kalendar boʻyicha yiqiladi.
 - Holat oʻzgarganda (ish tugadi, deploy boʻldi, biror narsa haqiqiy muhitda sinaldi yoki keyinga
   qoldirildi) `docs/HOLAT.md` va PLAN.md'dagi holat ustuni shu oʻzgarish bilan birga yangilanadi.

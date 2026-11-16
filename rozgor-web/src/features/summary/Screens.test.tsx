@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../../app/App';
@@ -7,6 +7,20 @@ import { uz } from '../../i18n/uz';
 import { monthBounds, monthOf, shiftMonth } from '../../lib/dates';
 import { formatDirected } from '../../lib/money';
 import { jsonResponse, recordingMock, renderWithApp } from '../../test/render';
+
+/**
+ * A fixed moment: the seeded household is laid out relative to "now" (its one dollar expense is
+ * 18 days old), so what a month's summary holds would otherwise follow the calendar — from the
+ * 19th on, this month gets a second currency and a second "by category" section.
+ */
+const NOW = new Date('2026-11-15T07:00:00Z');
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('home and month summary', () => {
   it('home asks for this month with bounds in the household zone and shows totals per currency', async () => {

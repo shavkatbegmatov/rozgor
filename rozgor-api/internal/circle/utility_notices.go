@@ -28,8 +28,13 @@ import (
 //     owners and adults of the other household, active in the circle (the
 //     household not archived), never the caller;
 //   - payloads carry what the circle shows: labels, the circle's name, the
-//     shared service's kind, name and property name, the author's display
-//     name, the period, amount and note.
+//     shared service's kind, name and property name AS THEY WERE WHEN B PAID
+//     (the payment's own snapshot — never read from the household's tables, so
+//     a rename after unsharing does not reach the other household), the
+//     author's display name, the period, amount and note.
+//
+// The removal notice (a confirmed payment deleted) is enqueued by the
+// database trigger circle_utility_payments_removed from the same snapshot.
 //
 // Dedupe keys carry the payment's version: a retried write enqueues nothing new.
 
@@ -40,13 +45,12 @@ var errUtilityNoticeRefused = errors.New("circle: notice about a payment the cal
 // service's household ($2 true) in a circle they see.
 const utilityNoticeSQL = `
 SELECT p.id, p.share_id, p.circle_id, c.name, p.service_household_id, sh.label, p.payer_household_id, ph.label,
-       p.period, p.paid_on, p.amount_minor, p.currency, p.note, p.updated_at, us.kind, us.name, pr.name
+       p.period, p.paid_on, p.amount_minor, p.currency, p.note, p.updated_at,
+       p.service_kind, p.service_name, p.property_name
 FROM circle_utility_payments p
 JOIN circles c ON c.id = p.circle_id
 JOIN circle_households sh ON sh.circle_id = p.circle_id AND sh.household_id = p.service_household_id
 JOIN circle_households ph ON ph.circle_id = p.circle_id AND ph.household_id = p.payer_household_id
-JOIN utility_services us ON us.id = p.service_id AND us.household_id = p.service_household_id
-JOIN properties pr ON pr.id = us.property_id AND pr.household_id = us.household_id
 WHERE p.id = $1
   AND p.circle_id IN (SELECT app_circle_ids())
   AND CASE WHEN $2::bool THEN p.service_household_id IN (SELECT app_manage_household_ids())

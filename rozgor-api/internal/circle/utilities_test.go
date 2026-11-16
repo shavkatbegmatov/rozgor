@@ -80,7 +80,7 @@ func (s *shared) parentsHelp(household int64) (n, id int64) {
 
 func (s *shared) share(service int64) ServiceShare {
 	s.t.Helper()
-	out, err := s.svc.ShareService(context.Background(), s.owner["A"], s.hh["A"], service, s.circle)
+	out, err := s.svc.ShareService(context.Background(), s.owner["A"], s.hh["A"], service, s.circle, nil)
 	if err != nil {
 		s.t.Fatalf("share: %v", err)
 	}
@@ -88,6 +88,11 @@ func (s *shared) share(service int64) ServiceShare {
 }
 
 func (s *shared) list(user int64) []SharedUtility {
+	s.t.Helper()
+	return s.listAll(user).Items
+}
+
+func (s *shared) listAll(user int64) SharedUtilities {
 	s.t.Helper()
 	out, err := s.svc.ListSharedUtilities(context.Background(), user, s.circle)
 	if err != nil {
@@ -306,21 +311,21 @@ func TestSharedUtilityPrivacy(t *testing.T) {
 	wantErr(t, "B reads A's readings", err, access.ErrNotFound)
 	_, err = s.svc.ListServiceShares(ctx, s.owner["B"], s.hh["A"], s.gas)
 	wantErr(t, "B reads A's sharing", err, access.ErrNotFound)
-	_, err = s.svc.ShareService(ctx, s.owner["B"], s.hh["A"], s.power, s.circle)
+	_, err = s.svc.ShareService(ctx, s.owner["B"], s.hh["A"], s.power, s.circle, nil)
 	wantErr(t, "B shares A's service", err, access.ErrNotFound)
 	err = s.svc.UnshareService(ctx, s.owner["B"], s.hh["A"], s.gas, s.circle)
 	wantErr(t, "B unshares A's service", err, access.ErrNotFound)
 	// A cannot share another household's service through its own id.
 	bProp := q(t, s.st, "INSERT INTO properties (household_id, name) VALUES ($1, 'Kvartira') RETURNING id", s.hh["B"])
 	bSvc := q(t, s.st, `INSERT INTO utility_services (household_id, property_id, kind, name, currency) VALUES ($1, $2, 'internet', 'Internet', 'UZS') RETURNING id`, s.hh["B"], bProp)
-	_, err = s.svc.ShareService(ctx, s.owner["A"], s.hh["A"], bSvc, s.circle)
+	_, err = s.svc.ShareService(ctx, s.owner["A"], s.hh["A"], bSvc, s.circle, nil)
 	wantErr(t, "A shares B's service", err, access.ErrNotFound)
 	// A cannot share with a circle it is not in.
 	other, err := s.svc.Create(ctx, s.owner["C"], CreateInput{Name: "Boshqa", HouseholdID: s.hh["C"]})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.svc.ShareService(ctx, s.owner["A"], s.hh["A"], s.gas, other.ID)
+	_, err = s.svc.ShareService(ctx, s.owner["A"], s.hh["A"], s.gas, other.ID, nil)
 	wantErr(t, "a circle A is not in", err, access.ErrNotFound)
 	// A share id of this circle under another circle: not found.
 	_, _, err = s.svc.PaySharedUtility(ctx, s.owner["C"], other.ID, shareID, UtilityPaymentCreate{
@@ -344,7 +349,7 @@ func TestSharedUtilityPrivacy(t *testing.T) {
 		addMember(t, s.st, s.hh["A"], ua, role, role)
 		_, err = s.svc.ListServiceShares(ctx, ua, s.hh["A"], s.gas)
 		wantErr(t, "A's "+role+" reads sharing", err, access.ErrForbidden)
-		_, err = s.svc.ShareService(ctx, ua, s.hh["A"], s.gas, s.circle)
+		_, err = s.svc.ShareService(ctx, ua, s.hh["A"], s.gas, s.circle, nil)
 		wantErr(t, "A's "+role+" shares", err, access.ErrForbidden)
 		err = s.svc.UnshareService(ctx, ua, s.hh["A"], s.gas, s.circle)
 		wantErr(t, "A's "+role+" unshares", err, access.ErrForbidden)
@@ -561,7 +566,7 @@ func TestSharedUtilityRejectAndLimits(t *testing.T) {
 	}
 	_, _, err = pay(UtilityPaymentCreate{})
 	wantErr(t, "pay an archived service", err, access.ErrNotFound)
-	_, err = s.svc.ShareService(ctx, s.owner["A"], s.hh["A"], s.gas, s.circle)
+	_, err = s.svc.ShareService(ctx, s.owner["A"], s.hh["A"], s.gas, s.circle, nil)
 	var ae *access.ArchivedError
 	if !errors.As(err, &ae) || ae.Field != "serviceId" {
 		t.Fatalf("share an archived service: %v", err)

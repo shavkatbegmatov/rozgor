@@ -171,18 +171,28 @@ npm run typecheck && npm run lint && npm test && npm run build
   Xonadon (owner/adult) oʻz xizmatlaridan birini oʻzi aʼzo boʻlgan doiraga ulashadi; doiradagi
   boshqa xonadon shu oyni (yoki oʻtgan oyni) toʻlaydi, xizmat egasi tasdiqlaydi yoki rad etadi.
 - Doiraga faqat shular koʻrinadi (`SharedUtility`): xizmat turi va nomi, obyekt nomi, hisob
-  raqamining oxirgi 4 belgisi, toʻlov kuni, joriy oy, kutilgan summa va oy toʻlanganmi. Ularni
+  raqamining oxirgi 4 belgisi (raqam 4 belgidan uzun boʻlsa), toʻlov kuni, joriy oy, kutilgan summa
+  (egasi `show_amount` bilan yashira oladi — summa sarfni bildiradi) va oy toʻlanganmi. Ularni
   ilova tor tizim qadamida (`sharedDetails`) RLS ostida koʻrsatilgan ulashishlar boʻyicha oʻqiydi;
   koʻrsatkich va tarif qadamdan chiqmaydi (faqat hisoblangan summa). Yangi maydon qoʻshish — shu
   roʻyxatni kengaytirish, maxfiylik testlari bilan.
 - Toʻlov toʻlovchi ledgerida oddiy `expense` (`internal/ledger` orqali; standart toifa
   "Ota-onaga yordam" — `parents_help`, birinchi toʻlovda `app_parents_help_category` bilan ochiladi)
-  va doirada `circle_utility_payments` yozuvi. Xizmat egasining ledgeriga hech narsa yozilmaydi.
-  Toʻlovchi xarajatni oʻchirsa, yozuv kaskad bilan ketadi; summa tuzatilsa — yozuv oʻzgarmaydi.
+  va doirada `circle_utility_payments` yozuvi (bitta xarajat — bitta yozuv; xizmat nomlari toʻlov
+  paytidagidek nusxalanadi va xabarlar faqat shu nusxani koʻrsatadi). Xizmat egasining ledgeriga
+  hech narsa yozilmaydi. Toʻlovchi `pending` toʻlovni qaytarib oladi (xarajat qoladi) yoki
+  xarajatni oʻchiradi (yozuv kaskad bilan ketadi); bunday xarajatni faqat toʻlovchining owner/adult
+  aʼzosi tahrirlaydi va oʻchiradi (`transactions_circle_payment_guard`). Yozuv oʻchsa A jurnalida
+  iz qoladi, tasdiqlangani oʻchsa A ga xabar boradi (`circle_utility_payments_removed` trigger —
+  tizim yoʻli). Summa tuzatilsa — yozuv oʻzgarmaydi.
+- RLS: xom toʻlov qatorlarini faqat doiradagilar koʻradi; A ning viewer/proxy aʼzolari holat
+  yigʻindisini `app_shared_utility_paid` orqali oladi. Yozish faqat faol ulashishga
+  (`app_share_payable`).
 - Tasdiqlangan toʻlov xizmat egasida oy hisobini yopadi: `UtilityStatus.sharedPaidThisMonthMinor`
   va bill eslatmasi (`notify.utilityBillOpen`). Kutayotgan yoki rad etilgani — yopmaydi.
-- Xabarlar (`circle_utility_payment`, `..._rejected`) faqat tizim qadamida navbatga qoʻyiladi
-  (`utility_notices.go`), payload faqat doirada koʻrinadigan narsalardan; botda tasdiqlash tugmalari.
+- Xabarlar (`circle_utility_payment`, `..._rejected`, `..._removed`) faqat tizim yoʻlida navbatga
+  qoʻyiladi (`utility_notices.go`, oʻchirilgani — trigger), payload faqat doirada koʻrinadigan
+  narsalardan; botda tasdiqlash tugmalari.
 - Ulashish toʻxtatilsa yoki xonadon doiradan chiqsa, xizmat darhol yashiriladi (`404`); qayta
   qoʻshilgan xonadonning eski ulashishlari qaytmaydi (`shared_at >= joined_at`).
 

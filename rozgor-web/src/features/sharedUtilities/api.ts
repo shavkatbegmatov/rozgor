@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { useApi } from '../../api/ApiContext';
 import { ApiError, unwrap } from '../../api/errors';
 import { ledgerKeys } from '../../api/ledger';
-import type { ServiceCircleShare, SharedUtility, SharedUtilityPayment, SharedUtilityPaymentCreate } from '../../api/types';
+import type { ServiceCircleShare, SharedUtilitiesList, SharedUtilityPayment, SharedUtilityPaymentCreate } from '../../api/types';
 import { utilityKeys } from '../../api/utilities';
 
 /**
@@ -26,8 +26,8 @@ export function useSharedUtilities(circleId: number, enabled = true) {
   const { client } = useApi();
   return useQuery({
     queryKey: sharedKeys.circle(circleId),
-    queryFn: async (): Promise<SharedUtility[]> =>
-      unwrap(await client.GET('/api/v1/circles/{circleId}/shared-utilities', { params: { path: { circleId } } })).items,
+    queryFn: async (): Promise<SharedUtilitiesList> =>
+      unwrap(await client.GET('/api/v1/circles/{circleId}/shared-utilities', { params: { path: { circleId } } })),
     staleTime: 15_000,
     enabled,
   });
@@ -48,15 +48,21 @@ export function useServiceShares(hid: number, serviceId: number, enabled = true)
   });
 }
 
-/** Share (`shared: true`) or stop sharing a service with a circle. */
+/** Share (`shared: true`, optionally with `showAmount`) or stop sharing a service with a circle. */
 export function useSetServiceShared(hid: number, serviceId: number) {
   const { client } = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ circleId, shared }: { circleId: number; shared: boolean }) => {
+    mutationFn: async ({ circleId, shared, showAmount }: { circleId: number; shared: boolean; showAmount?: boolean }) => {
       const params = { params: { path: { householdId: hid, serviceId, circleId } } };
-      if (shared) unwrap(await client.PUT('/api/v1/households/{householdId}/utility-services/{serviceId}/circle-shares/{circleId}', params));
-      else unwrap(await client.DELETE('/api/v1/households/{householdId}/utility-services/{serviceId}/circle-shares/{circleId}', params));
+      if (shared) {
+        unwrap(
+          await client.PUT('/api/v1/households/{householdId}/utility-services/{serviceId}/circle-shares/{circleId}', {
+            ...params,
+            ...(showAmount !== undefined ? { body: { showAmount } } : {}),
+          }),
+        );
+      } else unwrap(await client.DELETE('/api/v1/households/{householdId}/utility-services/{serviceId}/circle-shares/{circleId}', params));
     },
     onSettled: (_v, _e, { circleId }) => {
       void queryClient.invalidateQueries({ queryKey: sharedKeys.service(hid, serviceId) });
@@ -79,6 +85,22 @@ export function usePaySharedUtility(circleId: number, shareId: number) {
     onError: (error) => {
       if (error instanceof ApiError && (error.status === 404 || error.code === 'archived')) void queryClient.invalidateQueries({ queryKey: sharedKeys.circle(circleId) });
     },
+  });
+}
+
+/** Withdraw a pending payment of mine: only the circle record goes, the expense stays in my ledger. */
+export function useWithdrawUtilityPayment() {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payment: SharedUtilityPayment) => {
+      unwrap(
+        await client.DELETE('/api/v1/circles/{circleId}/utility-payments/{paymentId}', {
+          params: { path: { circleId: payment.circleId, paymentId: payment.id } },
+        }),
+      );
+    },
+    onSettled: (_r, _e, payment) => refreshAfterDecision(queryClient, payment),
   });
 }
 

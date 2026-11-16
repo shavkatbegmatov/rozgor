@@ -408,6 +408,7 @@ func TestChildEveryOperation(t *testing.T) {
 		"confirmSharedUtilityPayment": {want: 404, prep: func() request {
 			return request{"POST", cx + "/utility-payments/1/confirm", map[string]any{"accept": true}}
 		}},
+		"withdrawSharedUtilityPayment": {want: 404, prep: func() request { return request{"DELETE", cx + "/utility-payments/1", nil} }},
 
 		"listGifts": {want: 403, prep: func() request { return request{"GET", pa + "/gifts", nil} }},
 		"createGift": {want: 403, prep: func() request {

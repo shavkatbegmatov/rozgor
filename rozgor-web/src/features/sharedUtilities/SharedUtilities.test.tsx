@@ -6,7 +6,7 @@ import type { SharedUtility, SharedUtilityPaymentCreate } from '../../api/types'
 import { uz } from '../../i18n/uz';
 import { recordingMock, renderWithApp } from '../../test/render';
 import { uzUtil } from '../utilities/strings';
-import { buildPayBody, periodLabel, previousPeriod } from './model';
+import { buildPayBody, earliestPaidOn, periodLabel, previousPeriod } from './model';
 import { uzShared } from './strings';
 
 /**
@@ -103,6 +103,22 @@ describe('the circle sees what is shared, and nothing more', () => {
     expect(within(item('Gaz')).getByRole('link', { name: U['su.openExpense'] })).toHaveAttribute('href', `/tx/${(post!.response as { transactionId: number }).transactionId}`);
   });
 
+  it('takes back our own pending payment: only the circle record goes', async () => {
+    const { user, mock } = await openCircle();
+    await user.click(within(item('Gaz')).getByRole('link', { name: fill('su.payFor', { name: 'Gaz' }) }));
+    const form = await screen.findByRole('form', { name: U['su.pay.title'] });
+    await within(form).findByRole('combobox', { name: U['su.pay.category'] });
+    await user.click(within(form).getByRole('button', { name: U['su.pay.submit'] }));
+    await screen.findByRole('heading', { level: 1, name: 'Katta oila' });
+    await waitFor(() => expect(within(item('Gaz')).getByRole('button', { name: U['su.withdraw'] })).toBeInTheDocument());
+    await user.click(within(item('Gaz')).getByRole('button', { name: U['su.withdraw'] }));
+    await waitFor(() => expect(item('Gaz')).not.toHaveTextContent(fill('su.payment.by', { label: 'Dilnoza va Jasur', status: U['su.status.pending'] })));
+    const [del] = mock.find('DELETE', /\/utility-payments\/\d+$/);
+    expect(del!.status).toBe(204);
+    // Not someone else's: the brother's confirmed power payment offers no withdrawal.
+    expect(within(item('Elektr')).queryByRole('button', { name: U['su.withdraw'] })).toBeNull();
+  });
+
   it('confirms the brother’s payment of our internet: the month counts as paid', async () => {
     const { user, mock } = await openCircle();
     await user.click(within(item('Internet')).getByRole('button', { name: U['su.confirm'] }));
@@ -146,6 +162,17 @@ describe('the service’s own screen', () => {
     expect(list.items.map((s) => s.name)).not.toContain('Internet');
   });
 
+  it('the owner may hide the expected amount from the circle', async () => {
+    const { user, mock } = await openInternet();
+    const section = (await screen.findByRole('heading', { name: U['su.service.title'] })).closest('section')!;
+    const show = within(section).getByRole('checkbox', { name: new RegExp(U['su.service.showAmount']) });
+    expect(show).toBeChecked();
+    await user.click(show);
+    await waitFor(() => expect(mock.find('PUT', /\/circle-shares\/\d+$/)).toHaveLength(1));
+    expect(mock.find('PUT', /\/circle-shares\/\d+$/)[0]!.body).toEqual({ showAmount: false });
+    await waitFor(() => expect(show).not.toBeChecked());
+  });
+
   it('a confirmed payment by the circle makes the month paid here too', async () => {
     const { user } = await openInternet();
     const section = (await screen.findByRole('heading', { name: U['su.service.title'] })).closest('section')!;
@@ -173,6 +200,10 @@ describe('model', () => {
       body: null,
       errors: { amount: true, account: true, paidOn: true },
     });
+    // Not long before the month it pays: from the first of the month before.
+    expect(earliestPaidOn('2026-11')).toBe('2026-10-01');
+    expect(buildPayBody({ ...base, paidOn: '2026-09-30' }, 'UZS', '2026-11-15').errors).toEqual({ paidOn: true });
+    expect(buildPayBody({ ...base, paidOn: '2026-10-01' }, 'UZS', '2026-11-15').errors).toEqual({});
   });
 
   it('names months and steps back a month', () => {

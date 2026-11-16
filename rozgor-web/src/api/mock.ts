@@ -1102,7 +1102,7 @@ export function createMockFetch(options: MockOptions = {}) {
       return json(200, { ...p, currency: 'UZS', duplicate: !!dup, existingTransactionId: dup && visible(dup) ? dup.id : null });
     }
 
-    const sharedRoutes = sharedUtil.householdRoutes(h, rest, method);
+    const sharedRoutes = sharedUtil.householdRoutes(h, rest, method, body);
     if (sharedRoutes) return sharedRoutes;
     const giftRoutes = circles.giftRoutes(h, rest, method, body, url);
     if (giftRoutes) return giftRoutes;

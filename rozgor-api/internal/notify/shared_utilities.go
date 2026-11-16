@@ -24,6 +24,12 @@ const (
 	// KindCircleUtilityPaymentRejected tells the paying household (owners and
 	// adults) that the service's household rejected its payment.
 	KindCircleUtilityPaymentRejected = "circle_utility_payment_rejected"
+	// KindCircleUtilityPaymentRemoved tells the service's household (owners
+	// and adults) that a payment it had confirmed is gone (the payer deleted
+	// its expense): the month is unpaid again. Enqueued by the database
+	// trigger circle_utility_payments_removed (0012), the payload built there
+	// from the deleted row alone.
+	KindCircleUtilityPaymentRemoved = "circle_utility_payment_removed"
 )
 
 // CircleUtilityPaymentPayload describes a payment of a shared service. It
@@ -60,7 +66,7 @@ const utilityPaymentStatusSQL = `SELECT COALESCE((SELECT confirm_status FROM cir
 
 // utilityPaymentCurrent re-checks a payment notice (after circleCurrent's
 // recipient check): a request is sent while the payment is still pending, a
-// rejection while it is still rejected.
+// rejection while it is still rejected, a removal while it is still gone.
 func utilityPaymentCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsRow) (bool, error) {
 	var p struct {
 		PaymentID int64 `json:"paymentId"`
@@ -72,8 +78,11 @@ func utilityPaymentCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotif
 	if err := tx.Raw.QueryRow(ctx, utilityPaymentStatusSQL, p.PaymentID).Scan(&status); err != nil {
 		return false, err
 	}
-	if r.Kind == KindCircleUtilityPayment {
+	switch r.Kind {
+	case KindCircleUtilityPayment:
 		return status == "pending", nil
+	case KindCircleUtilityPaymentRemoved:
+		return status == "", nil
 	}
 	return status == "rejected", nil
 }
@@ -82,7 +91,7 @@ func utilityPaymentCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotif
 const sharedBillPaidSQL = `
 SELECT EXISTS (
   SELECT 1 FROM circle_utility_payments
-  WHERE service_id = $1 AND period = date_trunc('month', $2::date)::date AND confirm_status = 'confirmed'
+  WHERE service_id = $1 AND period = date_trunc('month', $2::date::timestamp)::date AND confirm_status = 'confirmed'
 )`
 
 // utilityBillOpen is UtilityBillOpen that also counts the bill paid when

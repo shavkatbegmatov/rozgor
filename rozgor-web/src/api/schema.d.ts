@@ -875,10 +875,12 @@ export interface paths {
         get?: never;
         /**
          * Xizmatni doiraga ulashish (owner, adult)
-         * @description Takror chaqirilsa hech narsa oʻzgarmaydi. Arxivlangan xizmat yoki obyekt — `422 archived`
-         *     (`serviceId`); arxivlangan doira — `422 archived` (`circleId`); xonadon doirada boʻlmasa —
-         *     `404`. Xonadon bitta doiraga koʻpi bilan 20 ta xizmat ulashadi (`409 limit_reached`,
-         *     `shared_utilities`).
+         * @description Takror chaqirilsa faqat `showAmount` (berilgan boʻlsa) oʻzgaradi. `showAmount` — doiraga
+         *     kutilgan summa koʻrinadimi (standart `true`); summa sarfni (summa ÷ tarif) va koʻrsatkich
+         *     yozilganini bildirishi mumkin, shuning uchun egasi uni yashira oladi. Arxivlangan xizmat yoki
+         *     obyekt — `422 archived` (`serviceId`); arxivlangan doira — `422 archived` (`circleId`);
+         *     xonadon doirada boʻlmasa — `404`. Xonadon bitta doiraga koʻpi bilan 20 ta xizmat ulashadi
+         *     (`409 limit_reached`, `shared_utilities`).
          */
         put: operations["shareServiceWithCircle"];
         post?: never;
@@ -1526,8 +1528,11 @@ export interface paths {
         /**
          * Doiraga ulashilgan kommunal xizmatlar
          * @description Doiradagi xonadonlar ulashgan xizmatlar (soʻrovchining oʻz xonadonlariniki ham — `isMine`).
-         *     Har biri bilan joriy va oʻtgan oy uchun doiradan kelgan toʻlovlar. Arxivlangan xizmat va
-         *     doiradan chiqqan xonadonning xizmati koʻrinmaydi.
+         *     Har biri bilan joriy va oʻtgan oy uchun doiradan kelgan toʻlovlar hamda soʻrovchi
+         *     xonadonlarining istalgan oy uchun tasdiq kutayotgan toʻlovlari. Arxivlangan xizmat va
+         *     doiradan chiqqan xonadonning xizmati koʻrinmaydi; soʻrovchining shunday (endi koʻrinmaydigan)
+         *     xizmatlarga qilgan, tasdiq kutayotgan toʻlovlari `myOtherPending`da — ularni qaytarib olish
+         *     mumkin.
          */
         get: operations["listSharedUtilities"];
         put?: never;
@@ -1559,7 +1564,10 @@ export interface paths {
          *     boʻlsa shu birinchi toʻlovda ochiladi (`systemKey: parents_help`), arxivlangan boʻlsa
          *     "Kommunal toʻlovlar") va doirada `pending` toʻlov yozuvi; xizmat egasiga botda tasdiqlash soʻrovi
          *     boradi. `period` — joriy yoki oʻtgan oy (xizmat egasining vaqt mintaqasida), aks holda
-         *     `422 out_of_range`. `clientId` takror yuborilsa avvalgi toʻlov `200` bilan qaytadi.
+         *     `422 out_of_range`. `paidOn` — kelajak emas (`in_future`) va `period` oyidan bir oy
+         *     oldingidan erta emas (`out_of_range`). `clientId` takror yuborilsa avvalgi toʻlov `200` bilan
+         *     qaytadi (ulashish toʻxtatilgan boʻlsa ham); soʻrovning summasi, oyi, sanasi, izohi yoki hisobi
+         *     boshqacha boʻlsa — `409 conflict`.
          */
         post: operations["paySharedUtility"];
         delete?: never;
@@ -1589,6 +1597,31 @@ export interface paths {
          */
         post: operations["confirmSharedUtilityPayment"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/utility-payments/{paymentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                paymentId: components["parameters"]["PaymentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Oʻz tasdiq kutayotgan toʻlovini qaytarib olish
+         * @description Faqat toʻlovchi xonadonning owner yoki adult aʼzosi (boshqasi — `403`) va faqat `pending`
+         *     holatida (aks holda `409 conflict`). Faqat doiradagi yozuv oʻchadi — toʻlovchi ledgeridagi
+         *     xarajat qoladi (uni tarixdan alohida oʻchirish mumkin). Xizmat egasining jurnalida iz qoladi.
+         */
+        delete: operations["withdrawSharedUtilityPayment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2938,6 +2971,10 @@ export interface components {
              * @description Xizmat egasi xonadon
              */
             serviceHouseholdId: number;
+            /** @description Xizmat nomi — toʻlov paytidagidek (keyin oʻzgarsa ham) */
+            serviceName: string;
+            /** @description Obyekt nomi — toʻlov paytidagidek */
+            propertyName: string;
             /** Format: int64 */
             payerHouseholdId: number;
             /** @description Toʻlagan xonadonning doiradagi nomi */
@@ -2985,7 +3022,10 @@ export interface components {
             kind: components["schemas"]["UtilityKind"];
             name: string;
             propertyName: string;
-            /** @description Shaxsiy hisob raqamining oxirgi 4 belgisi (raqam yoʻq boʻlsa `null`) */
+            /**
+             * @description Shaxsiy hisob raqamining oxirgi 4 belgisi; raqam yoʻq yoki 4 belgidan uzun boʻlmasa `null`
+             *     (aks holda butun raqam koʻrinib qolardi)
+             */
             accountLast4: string | null;
             currency: string;
             billingDay: number | null;
@@ -2993,12 +3033,16 @@ export interface components {
             period: string;
             /**
              * Format: int64
-             * @description Xizmat egasi ilovasi hisoblagan taxminiy summa (oxirgi davr sarfi boʻyicha); boʻlmasa `null`
+             * @description Xizmat egasi ilovasi hisoblagan taxminiy summa (oxirgi davr sarfi boʻyicha); boʻlmasa yoki
+             *     egasi summani koʻrsatmaslikni tanlagan boʻlsa (`showAmount: false`) — `null`
              */
             expectedCostMinor: number | null;
             /** @description Joriy oy toʻlangan — egasi oʻzi toʻlagan yoki doiradan tasdiqlangan toʻlov bor */
             periodPaid: boolean;
-            /** @description Joriy va oʻtgan oy uchun doiradan kelgan toʻlovlar, yangilari avval */
+            /**
+             * @description Joriy va oʻtgan oy uchun doiradan kelgan toʻlovlar va soʻrovchi xonadonlarining istalgan oy
+             *     uchun tasdiq kutayotgan toʻlovlari, yangilari avval
+             */
             payments: components["schemas"]["SharedUtilityPayment"][];
         };
         ServiceCircleShare: {
@@ -3009,6 +3053,8 @@ export interface components {
             /** @description Xonadonning shu doiradagi nomi */
             label: string;
             shared: boolean;
+            /** @description Doiraga kutilgan summa koʻrinadimi (standart `true`) */
+            showAmount: boolean;
             /** Format: int64 */
             shareId: number | null;
             payments: components["schemas"]["SharedUtilityPayment"][];
@@ -3033,7 +3079,7 @@ export interface components {
             period?: string;
             /**
              * Format: date
-             * @description Berilmasa bugun; kelajak sana boʻlmaydi
+             * @description Berilmasa bugun; kelajak sana va `period` oyidan bir oy oldingidan erta sana boʻlmaydi
              */
             paidOn?: string;
             note?: string;
@@ -4772,7 +4818,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    showAmount?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Ulashildi */
             200: {
@@ -6030,6 +6082,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["SharedUtility"][];
+                        myOtherPending: components["schemas"]["SharedUtilityPayment"][];
                     };
                 };
             };
@@ -6112,6 +6165,31 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    withdrawSharedUtilityPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                paymentId: components["parameters"]["PaymentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Qaytarib olindi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     listGifts: {

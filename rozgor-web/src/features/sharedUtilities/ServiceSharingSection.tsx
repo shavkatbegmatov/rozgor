@@ -27,8 +27,8 @@ export function ServiceSharingSection({ service, archived, here }: { service: Ut
     );
   }
   if (shares.data.length === 0) return null;
-  const toggle = (s: ServiceCircleShare, shared: boolean) =>
-    set.mutate({ circleId: s.circleId, shared }, { onSuccess: () => haptic('success'), onError: () => haptic('error') });
+  const toggle = (s: ServiceCircleShare, shared: boolean, showAmount?: boolean) =>
+    set.mutate({ circleId: s.circleId, shared, showAmount }, { onSuccess: () => haptic('success'), onError: () => haptic('error') });
   return (
     <Section title={t('su.service.title')} footer={t('su.service.footer')}>
       <ul aria-label={t('su.service.title')}>
@@ -50,6 +50,21 @@ export function ServiceSharingSection({ service, archived, here }: { service: Ut
                   <span className="text-[13px] text-ink-muted">{s.circleArchived ? t('su.service.archivedCircle') : t('su.service.shareHint', { label: s.label })}</span>
                 </span>
               </label>
+              {s.shared ? (
+                <label className="flex min-h-12 cursor-pointer items-start gap-3 py-2 pr-4 pl-12">
+                  <input
+                    type="checkbox"
+                    checked={s.showAmount}
+                    disabled={set.isPending || s.circleArchived}
+                    onChange={(e) => toggle(s, true, e.target.checked)}
+                    className="mt-0.5 size-5 shrink-0 accent-[var(--accent)]"
+                  />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-[14px]">{t('su.service.showAmount')}</span>
+                    <span className="text-[13px] text-ink-muted">{t('su.service.showAmountHint')}</span>
+                  </span>
+                </label>
+              ) : null}
               {s.payments.length > 0 ? (
                 <ul>
                   {s.payments.map((p) => (

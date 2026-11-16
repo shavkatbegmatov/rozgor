@@ -531,13 +531,12 @@ type sharedPayment struct {
 }
 
 // sharedPaymentsSQL: the confirmed circle payments of the household's services
-// for the bill of $3 or paid after $4 (NULL: none). Row-level security lets
-// every ledger reader of the household read the payments of its own services.
+// for the bill of $3 or paid after $4 (NULL: none). The raw rows are for the
+// circle's members only; app_shared_utility_paid gives any ledger reader of the
+// household (viewer and proxy too) just the amount, currency and dates.
 const sharedPaymentsSQL = `
 SELECT service_id, period, paid_on, amount_minor, currency
-FROM circle_utility_payments
-WHERE service_household_id = $1 AND service_id = ANY($2::bigint[]) AND confirm_status = 'confirmed'
-  AND (period = $3::date OR ($4::date IS NOT NULL AND paid_on > $4::date))`
+FROM app_shared_utility_paid($1, $2::bigint[], $3::date, $4::date)`
 
 func sharedPayments(ctx context.Context, tx *store.Tx, householdID int64, ids []int64, period time.Time, since *time.Time) (map[int64][]sharedPayment, error) {
 	rows, err := tx.Raw.Query(ctx, sharedPaymentsSQL, householdID, ids, period, since)

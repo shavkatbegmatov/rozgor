@@ -21,7 +21,7 @@ func TestSharedUtilityNotices(t *testing.T) {
 	prop := dbScalar(t, f.st, "INSERT INTO properties (household_id, name) VALUES ($1, 'Hovli') RETURNING id", parents.hh)
 	gas := dbScalar(t, f.st, `INSERT INTO utility_services (household_id, property_id, kind, name, account_number, currency, billing_day)
 		VALUES ($1, $2, 'gas', 'Gaz', '0012345678', 'UZS', 5) RETURNING id`, parents.hh, prop)
-	share, err := f.csvc.ShareService(ctx, parents.user, parents.hh, gas, cid)
+	share, err := f.csvc.ShareService(ctx, parents.user, parents.hh, gas, cid, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +82,16 @@ func TestSharedUtilityNotices(t *testing.T) {
 	if hasCallback(r.Markup, cbUtilityAccept) {
 		t.Fatalf("a rejection with decide buttons: %v", kbd(r.Markup))
 	}
+	// The child's household deletes the confirmed payment's expense: the parents are told.
+	if err := f.lsvc.DeleteTransaction(ctx, child.user, child.hh, *p.TransactionID); err != nil {
+		t.Fatal(err)
+	}
+	r = f.notice(f.lastPayload(parents, notify.KindCircleUtilityPaymentRemoved))
+	mustContain(t, r.Text, "olib tashlandi", "«Oʻgʻlim» xonadoni «Gaz» (Hovli) uchun", "150 000", "yana toʻlanmagan")
+	if hasCallback(r.Markup, cbUtilityAccept) || strings.Contains(r.Text, "Maxfiy") {
+		t.Fatalf("removal notice: %s %v", r.Text, kbd(r.Markup))
+	}
+
 	// A crafted payment id: not found.
 	if res := f.press(parents, "kv:"+b36(cid)+":"+b36(*share.ShareID)+":"+b36(p2.ID+1000)+":1"); res.Outcome != T("uz", msgSharedGone) {
 		t.Fatalf("crafted: %+v", res)

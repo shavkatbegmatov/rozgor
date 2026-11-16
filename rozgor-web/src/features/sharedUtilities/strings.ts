@@ -28,6 +28,11 @@ export const uzShared = {
   'su.confirmHint': 'Pul yetkazib beruvchiga tushgan boʻlsa — tasdiqlang: shu oy hisobi toʻlangan hisoblanadi. Sizning hisoblaringizga hech narsa yozilmaydi.',
   'su.openExpense': 'Xarajatni ochish',
   'su.rejectedHint': 'Rad etildi. Xato yozilgan boʻlsa, xarajatni tarixdan oʻchiring — doiradagi yozuv ham oʻchadi.',
+  'su.withdraw': 'Qaytarib olish',
+  'su.withdrawHint': 'Faqat doiradagi yozuv oʻchadi — xarajat hisobingizda qoladi (uni tarixdan alohida oʻchirasiz).',
+  'su.otherPending': 'Kutayotgan boshqa toʻlovlaringiz',
+  'su.otherPendingHint': 'Bu xizmatlar endi doirada koʻrinmaydi. Toʻlovni qaytarib olishingiz mumkin.',
+  'su.paymentFor': '{name} ({property})',
 
   // Paying
   'su.pay.title': 'Kommunalni toʻlash',
@@ -55,6 +60,8 @@ export const uzShared = {
   'su.service.share': '«{circle}» doirasiga ulashish',
   'su.service.shareHint': 'Doirada «{label}» xonadonining xizmati boʻlib koʻrinadi',
   'su.service.archivedCircle': 'Doira arxivlangan',
+  'su.service.showAmount': 'Taxminiy summani koʻrsatish',
+  'su.service.showAmountHint': 'Summa va tarifdan sarfni (va koʻrsatkich yozilganini) chamalash mumkin. Oʻchirsangiz, doira faqat oy toʻlanganmi — shuni koʻradi.',
 
   // Errors
   'su.err.generic': 'Saqlab boʻlmadi. Qayta urinib koʻring.',
@@ -68,5 +75,6 @@ export const uzShared = {
   'su.err.amount': 'Summani toʻgʻri kiriting.',
   'su.err.account': 'Hisobni tanlang.',
   'su.err.future': 'Kelajakdagi sana boʻlmaydi.',
+  'su.err.paidOn': 'Sana kelajakda yoki toʻlanayotgan oydan bir oy oldingidan ham erta boʻlmasin.',
   'su.err.period': 'Faqat shu yoki oʻtgan oyni toʻlash mumkin.',
 } as const;

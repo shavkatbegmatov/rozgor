@@ -114,6 +114,7 @@ export type SharedUtility = Schemas['SharedUtility'];
 export type SharedUtilityPayment = Schemas['SharedUtilityPayment'];
 export type SharedUtilityPaymentCreate = Schemas['SharedUtilityPaymentCreate'];
 export type ServiceCircleShare = Schemas['ServiceCircleShare'];
+export type SharedUtilitiesList = operations['listSharedUtilities']['responses'][200]['content']['application/json'];
 export type Gift = Schemas['Gift'];
 export type GiftInput = Schemas['GiftInput'];
 export type GiftDirection = Gift['direction'];

@@ -170,7 +170,7 @@ describe('transfers between members', () => {
     renderWithApp(<App />, mock.fetch, undefined, '/tx/new?type=expense');
     const amount = await screen.findByLabelText(uz['tx.amount']);
     await user.click(within(screen.getByRole('radiogroup', { name: uz['tx.account'] })).getByRole('radio', { name: /^Humo karta/ }));
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument(); // my own expense
+    expect(screen.queryByRole('checkbox', { name: /Bu qarz/ })).not.toBeInTheDocument(); // my own expense
     await user.click(within(screen.getByRole('radiogroup', { name: uz['tx.member'] })).getByRole('radio', { name: 'Onam' }));
     const loan = screen.getByRole('checkbox', { name: /Bu qarz: Onam Dilnozaga qaytaradi/ });
     await user.click(loan);

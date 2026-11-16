@@ -41,7 +41,8 @@ export function CategoriesScreen() {
   const [showArchived, setShowArchived] = useState(false);
   const canManage = current.can('ledger.manage');
 
-  const all = (categories.data ?? []).filter((c) => c.kind === kind);
+  // "Sirli xarajat" (systemKey secret) belongs to the system: never listed, edited or restored here.
+  const all = (categories.data ?? []).filter((c) => c.kind === kind && c.systemKey !== 'secret');
   const tops = all.filter((c) => c.parentId === null && !c.archived);
   const archivedGroups = archivedTree(all);
   const archivedCount = all.filter((c) => c.archived).length;

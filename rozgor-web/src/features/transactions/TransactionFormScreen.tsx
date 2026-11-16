@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, CircleX, Hourglass, Info, Trash } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, CircleX, Hourglass, Info, Lock, Trash } from 'lucide-react';
 import { ApiError } from '../../api/errors';
 import { isOnline } from '../../offline/online';
 import { isNetworkError, offlineEligible, useQueueTransaction } from '../../offline/queue';
@@ -16,8 +16,8 @@ import { ScreenHeader, StickyActions } from '../../app/layout';
 import { iconButton, useGoBack } from '../../app/navigation';
 import type { MessageKey } from '../../i18n';
 import { useT } from '../../i18n/context';
-import { monthName } from '../../lib/dateLabels';
-import { dayKey, monthKey, parseMonthKey, shiftMonth } from '../../lib/dates';
+import { formatDay, monthName } from '../../lib/dateLabels';
+import { dayKey, monthKey, parseMonthKey, shiftDay, shiftMonth } from '../../lib/dates';
 import { minorToInput } from '../../lib/amount';
 import { archivedKey, errorKey, isFeeCurrency, isOutOfRange } from '../../lib/errorMessage';
 import { formatMoney } from '../../lib/money';
@@ -50,6 +50,7 @@ import {
   isDebtMovement,
   isEntryType,
   isLoanChoice,
+  isSecret,
   linkedLoan,
   loanOffered,
   loanOutcome,
@@ -57,6 +58,8 @@ import {
   mismatchedService,
   needsToAmount,
   purposeOffered,
+  SECRET_MAX_DAYS,
+  secretOffered,
   serviceOptions,
   stateFromTransactionWithMeaning,
   toCurrencyMoved,
@@ -69,7 +72,7 @@ import {
   type TransferChoice,
   type TxFormState,
 } from './form';
-import { debtPartyName, useLookups, type Lookups } from './lookups';
+import { debtPartyName, sealedForMe, useLookups, type Lookups } from './lookups';
 import { ConfirmActions } from './ConfirmActions';
 import { CategoryPicker, CheckRow, DayPicker, FieldError, Notice } from './formParts';
 import { defaultAccountId, rememberAccount } from './accountMemory';
@@ -87,6 +90,7 @@ const REQUIRED: Record<TxField, MessageKey> = {
   day: 'tx.err.dayRequired',
   note: 'tx.err.noteTooLong',
   fee: 'amount.err.invalid',
+  secretUntil: 'tx.err.secretRequired',
 };
 
 const BY_CODE: Record<Exclude<TxErrorCode, 'required'>, MessageKey> = {
@@ -101,6 +105,7 @@ const BY_CODE: Record<Exclude<TxErrorCode, 'required'>, MessageKey> = {
   future: 'tx.err.future',
   too_long: 'tx.err.noteTooLong',
   currency: 'tx.err.currencyMismatch',
+  secret_range: 'tx.err.secretRange',
 };
 
 function txErrorKey(field: TxField, code: TxErrorCode): MessageKey {
@@ -189,6 +194,7 @@ export function NewTransactionScreen() {
     expenseLoan: false,
     utilityServiceId: linkedService?.id ?? null,
     utilityPeriod: duePeriod,
+    secretUntil: null,
   };
   return <TransactionForm original={null} initial={initial} lookups={lookups} />;
 }
@@ -256,7 +262,8 @@ function withSmart(body: TransactionCreate, state: TxFormState, smart: SmartDraf
   if (smart.receiptRef && body.type === 'expense') out.receiptRef = smart.receiptRef;
   if (smart.occurredAt && state.day === dayKey(smart.occurredAt, timezone)) out.occurredAt = smart.occurredAt;
   const phrase = smart.remember?.phrase.trim().slice(0, 60);
-  if (remember && phrase && (body.type === 'expense' || body.type === 'income') && body.categoryId !== undefined) out.rememberPhrase = phrase;
+  // A secret expense teaches nothing (the server ignores it too).
+  if (remember && phrase && (body.type === 'expense' || body.type === 'income') && body.categoryId !== undefined && body.secretUntil === undefined) out.rememberPhrase = phrase;
   return out;
 }
 
@@ -317,8 +324,14 @@ export function TransactionForm({
   const [failedOnce, setFailedOnce] = useState(false);
   const [bankKeyDropped, setBankKeyDropped] = useState(false);
   const [recordedAs, setRecordedAs] = useState<number | null>(null);
+  // A secret is part of the request too: turning it on (or changing its day) after a failed attempt
+  // must not reuse the message key of a plain one (the server would answer 409, never "saved").
   const changedFromDraft =
-    state.type !== initial.type || state.amount !== initial.amount || state.accountId !== initial.accountId || state.categoryId !== initial.categoryId;
+    state.type !== initial.type ||
+    state.amount !== initial.amount ||
+    state.accountId !== initial.accountId ||
+    state.categoryId !== initial.categoryId ||
+    (state.secretUntil ?? null) !== (initial.secretUntil ?? null);
   const bankKey = smart?.clientId && !bankKeyDropped && !(failedOnce && changedFromDraft) ? smart.clientId : null;
   // Idempotency keys per exact form content: an identical retry (the response was lost) reuses its
   // key, so the server returns the saved transaction instead of a duplicate; any change gets a new key.
@@ -333,8 +346,10 @@ export function TransactionForm({
   // transfer even when it is nowhere in the loaded history.
   const related = useRelatedTransactions(hid, original?.id ?? 0, original?.type === 'transfer');
   const fee = related.data?.find((x) => x.type === 'expense' && x.relatedId === original?.id);
-  // A proxy records transactions but does not edit or delete opening / adjustment rows.
-  const readOnly = !canEditTransaction(household.myRole, original?.type ?? state.type);
+  // A proxy records transactions but does not edit or delete opening / adjustment rows; another
+  // member's secret expense is changed only by its author until it opens.
+  const readOnly = !canEditTransaction(household.myRole, original?.type ?? state.type) || (original !== null && sealedForMe(original));
+  const secret = isSecret(state);
   const balanceEntry = isBalanceEntry(state.type);
   const debtMovement = isDebtMovement(state.type);
   const utilityServices = useUtilityServices(hid, current.can('ledger.read'));
@@ -355,7 +370,12 @@ export function TransactionForm({
     const code = errors[field];
     return code ? t(txErrorKey(field, code)) : null;
   };
-  const set = (patch: Partial<TxFormState>) => setState((s) => ({ ...s, ...patch }));
+  // A change after a failed save drops the offer to queue the body that failed (it is no longer
+  // what the form says, e.g. "Sirli" was turned on since).
+  const set = (patch: Partial<TxFormState>) => {
+    setState((s) => ({ ...s, ...patch }));
+    setQueueable(null);
+  };
   const pending = create.isPending || update.isPending;
   const mutationError = original ? update.error : create.error;
 
@@ -374,6 +394,7 @@ export function TransactionForm({
       expenseLoan: false,
       utilityServiceId: null,
       utilityPeriod: null,
+      secretUntil: null,
     });
   };
 
@@ -545,7 +566,7 @@ export function TransactionForm({
             />
           ) : null}
 
-          {serviceOptions(state, ctx).length > 0 ? (
+          {!secret && serviceOptions(state, ctx).length > 0 ? (
             <ServicePicker
               services={serviceOptions(state, ctx)}
               properties={properties.data ?? []}
@@ -554,7 +575,7 @@ export function TransactionForm({
             />
           ) : null}
 
-          {effectiveServiceId(state, ctx) !== null ? (
+          {!secret && effectiveServiceId(state, ctx) !== null ? (
             <PeriodPicker value={effectivePeriod(state, ctx)} current={currentPeriod(ctx)} onChange={(utilityPeriod) => set({ utilityPeriod })} />
           ) : null}
 
@@ -634,7 +655,7 @@ export function TransactionForm({
             <MemberPicker members={lookups.members} value={state.memberId} onChange={(memberId) => set({ memberId })} />
           ) : null}
 
-          {expenseLoanOffered(state, ctx) && fromAccount ? (
+          {!secret && expenseLoanOffered(state, ctx) && fromAccount ? (
             <CheckRow
               checked={!!state.expenseLoan}
               onChange={(expenseLoan) => set({ expenseLoan })}
@@ -656,7 +677,16 @@ export function TransactionForm({
             error={err('note')}
           />
 
-          {smart?.remember && (state.type === 'expense' || state.type === 'income') && state.categoryId !== null ? (
+          {secretOffered(state, original, household.myMemberId) ? (
+            <SecretPicker
+              value={state.secretUntil ?? null}
+              today={dayKey(ctx.now, timezone)}
+              onChange={(secretUntil) => set({ secretUntil })}
+              error={err('secretUntil')}
+            />
+          ) : null}
+
+          {smart?.remember && !secret && (state.type === 'expense' || state.type === 'income') && state.categoryId !== null ? (
             <CheckRow
               checked={remember}
               onChange={setRemember}
@@ -844,7 +874,7 @@ function PurposePicker({
  */
 function TransactionContext({ tx, lookups, fee }: { tx: Transaction; lookups: Lookups; fee?: Transaction }) {
   const { t } = useT();
-  const { household } = useCurrentHousehold();
+  const { household, timezone } = useCurrentHousehold();
   const nameOf = (memberId: number | null | undefined) => lookups.member(memberId)?.displayName ?? '…';
   const debt = lookups.debt(tx.debtId);
   // A 409 on confirm / reject: decided elsewhere meanwhile. The refetched state replaces the buttons;
@@ -894,6 +924,13 @@ function TransactionContext({ tx, lookups, fee }: { tx: Transaction; lookups: Lo
       ),
     });
   }
+  if (tx.secret) {
+    const text =
+      tx.secretUntil !== null
+        ? t('tx.secretInfoMine', { date: formatDay(t, tx.secretUntil, dayKey(new Date(), timezone)) })
+        : t('tx.secretInfoOther', { name: nameOf(tx.createdBy) });
+    lines.push({ key: 'secret', node: <Notice icon={<Lock size={18} aria-hidden="true" />}>{text}</Notice> });
+  }
   if (tx.type === 'debt_opening') lines.push({ key: 'opening', node: <Notice icon={<Info size={18} aria-hidden="true" />}>{t('tx.openingDebtInfo')}</Notice> });
   if (tx.purpose) lines.push({ key: 'purpose', node: <Notice icon={<Info size={18} aria-hidden="true" />}>{t('tx.purposeInfo', { purpose: t(`purpose.${tx.purpose}`) })}</Notice> });
   if (fee) {
@@ -922,6 +959,30 @@ function TransactionContext({ tx, lookups, fee }: { tx: Transaction; lookups: Lo
   }
   if (lines.length === 0) return null;
   return <div className="mb-4 flex flex-col gap-2">{lines.map((l) => <div key={l.key}>{l.node}</div>)}</div>;
+}
+
+/**
+ * "Sirli": the expense's category and note are hidden from the others until the chosen day (the
+ * amount and the account stay visible). The day defaults to a week ahead.
+ */
+function SecretPicker({ value, today, onChange, error }: { value: string | null; today: string; onChange: (day: string | null) => void; error: string | null }) {
+  const { t } = useT();
+  return (
+    <div className="flex flex-col gap-3">
+      <CheckRow checked={value !== null} onChange={(on) => onChange(on ? shiftDay(today, 7) : null)} label={t('tx.secret')} hint={t('tx.secretHint')} />
+      {value !== null ? (
+        <Field
+          label={t('tx.secretUntil')}
+          type="date"
+          min={shiftDay(today, 1)}
+          max={shiftDay(today, SECRET_MAX_DAYS)}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          error={error}
+        />
+      ) : null}
+    </div>
+  );
 }
 
 /** Active services (their property active too), plus the one this expense is already linked to. */

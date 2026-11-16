@@ -413,7 +413,8 @@ export interface paths {
          * @description Turi (`kind`) oʻzgarmaydi. Ichki toifalari bor toifaga (arxivlanganlari ham hisobga
          *     olinadi) `parentId` berib boʻlmaydi. Ota toifa arxivlansa, ichki toifalari ham
          *     arxivlanadi. Ota toifasi arxivda boʻlgan ichki toifani arxivdan chiqarib boʻlmaydi
-         *     (`422 archived`) — avval ota toifa chiqariladi.
+         *     (`422 archived`) — avval ota toifa chiqariladi. "Sirli xarajat" tizim toifasini
+         *     (`systemKey: secret`) oʻzgartirib boʻlmaydi (`403`).
          */
         patch: operations["updateCategory"];
         trace?: never;
@@ -486,6 +487,10 @@ export interface paths {
          *       foydalanadi. Bola yuborsa eʼtiborga olinmaydi. Xonadonda koʻpi bilan 500 ibora saqlanadi:
          *       toʻlganda eng uzoq vaqt ishlatilmagani oʻrnini yangisi egallaydi.
          *     - Bola (`child`) uchun cheklovlar — sarlavhadagi "Bolalar rejimi" boʻlimida.
+         *
+         *     Sirli xarajat:
+         *     - `secretUntil` (faqat `expense`) — sarlavhadagi "Sirli xarajat" boʻlimi. Takroriy `clientId`
+         *       haqiqiy toifa, sirlilik va sana bilan solishtiriladi (farq qilsa — `409 conflict`).
          */
         post: operations["createTransaction"];
         delete?: never;
@@ -513,7 +518,8 @@ export interface paths {
          * @description Amal va yozuvlari oʻchiriladi; toʻliq nusxasi audit jurnalida qoladi.
          *     `opening` va `adjustment`ni faqat owner/adult oʻchira oladi (`403`). Takrorlanuvchi
          *     qoidaning oxirgi toʻlovi oʻchirilsa va qoida oʻshandan beri surilmagan boʻlsa, qoida
-         *     oʻsha muddatga qaytadi (toʻlovni qayta yozish mumkin boʻlishi uchun).
+         *     oʻsha muddatga qaytadi (toʻlovni qayta yozish mumkin boʻlishi uchun). Sirli xarajatni
+         *     ochilgunga qadar faqat muallif oʻchiradi (boshqalar — `403`).
          */
         delete: operations["deleteTransaction"];
         options?: never;
@@ -529,6 +535,11 @@ export interface paths {
          *     koʻchadi; yangi hisob boshqa valyutada boʻlsa — `422 validation_failed`
          *     (`accountId: fee_currency`): avval komissiya oʻchiriladi. Eski va yangi holat audit
          *     jurnaliga yoziladi.
+         *
+         *     Sirli xarajatni ochilgunga qadar faqat muallif tahrirlaydi (boshqalar — `403`); uning
+         *     `categoryId` va `note`si yashirin maʼlumotni oʻzgartiradi, audit jurnalida esa amal sirli
+         *     holida qoladi. Sirli xarajatga kommunal xizmat yoki ichki qarz bogʻlab boʻlmaydi
+         *     (`not_allowed`).
          */
         patch: operations["updateTransaction"];
         trace?: never;
@@ -543,7 +554,8 @@ export interface paths {
         /**
          * Davr xulosasi (valyuta, toifa va aʼzo kesimida)
          * @description Oʻtkazma, `opening` va `adjustment` xarajat ham, daromad ham emas — xulosaga kirmaydi.
-         *     Valyutalar aralashtirilmaydi: har valyuta alohida qatorda.
+         *     Valyutalar aralashtirilmaydi: har valyuta alohida qatorda. Ochilmagan sirli xarajatlar
+         *     hamma uchun "Sirli xarajat" toifasi (`systemKey: secret`) qatorida keladi.
          */
         get: operations["getSummary"];
         put?: never;
@@ -2163,7 +2175,8 @@ export interface components {
          * @description Ikonka kaliti (kutubxona nomi emas — web oʻzi moslaydi; nomaʼlum kalit uchun `tag`).
          *     Maʼlum kalitlar: basket, restaurant, bus, car, bolt, wifi, home, shirt, health, baby,
          *     education, party, gift, charity, fun, beauty, credit, bank, more, salary, business,
-         *     pension, tag, plane, paw, book, tools, sport, phone, fuel, coins, wallet.
+         *     pension, tag, plane, paw, book, tools, sport, phone, fuel, coins, wallet, lock (faqat
+         *     "Sirli xarajat" tizim toifasi).
          */
         IconKey: string;
         Category: {
@@ -2205,6 +2218,17 @@ export interface components {
          */
         TransactionType: "expense" | "income" | "transfer" | "opening" | "adjustment" | "debt_out" | "debt_in" | "debt_charge" | "debt_opening";
         Transaction: {
+            /**
+             * @description Sirli xarajat (ochilish sanasigacha). Muallifdan boshqalar uchun `categoryId` — "Sirli
+             *     xarajat" tizim toifasi, `note` — boʻsh; muallif haqiqiysini koʻradi.
+             */
+            secret: boolean;
+            /**
+             * Format: date
+             * @description Sirli xarajat shu sanada (xonadon vaqtida) hammaga ochiladi. Faqat muallifga
+             *     koʻrinadi; boshqalar uchun va oddiy amalda `null`.
+             */
+            secretUntil: string | null;
             /** @description Soliq cheki identifikatori (QR'dan); chek bilan yozilmagan amalda `null` */
             receiptRef: string | null;
             /**
@@ -2375,6 +2399,12 @@ export interface components {
             /** @description Faqat `expense` / `income` — shu ibora keyingi safar shu toifaga tushsin */
             rememberPhrase?: string;
             /**
+             * Format: date
+             * @description Faqat `expense` — sirli xarajat: shu sanagacha (xonadon vaqtida) toifa va izoh
+             *     boshqalardan yashirin. Bugundan keyin, koʻpi bilan 366 kun ichida.
+             */
+            secretUntil?: string;
+            /**
              * Format: uuid
              * @description Mijoz yaratgan kalit; takroriy yuborishdan himoya
              */
@@ -2419,6 +2449,14 @@ export interface components {
             utilityServiceId?: number | null;
             /** @description Toʻlov qaysi oy uchun; faqat xizmatga bogʻlangan amalda */
             utilityPeriod?: string;
+            /**
+             * Format: date
+             * @description Faqat amal muallifi va faqat sirli xarajatda: sana — ochilish sanasini oʻzgartiradi;
+             *     `null` — sirni olib tashlaydi (amal darhol hammaga ochiladi). Sirli boʻlmagan amalga
+             *     sana berilsa — `422` (`secretUntil: not_allowed`): sir faqat yaratilganda qoʻyiladi.
+             *     Boshqa aʼzo yuborsa — `403`.
+             */
+            secretUntil?: string | null;
         };
         TransactionPage: {
             items: components["schemas"]["Transaction"][];

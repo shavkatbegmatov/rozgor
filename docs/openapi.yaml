@@ -54,7 +54,8 @@ info:
       avvalgidek `404`).
     - Bolaning yozish qoidalari: faqat `expense`, `income` va oʻz hisoblari orasidagi `transfer`;
       `accountId` (va `toAccountId`) — oʻz hisobi; `memberId` — oʻzi (berilmaydi yoki oʻziga teng).
-      `debtId`, `internalDebt`, `feeMinor`, `utilityServiceId`, `recurringRuleId` berilsa — `403`.
+      `debtId`, `internalDebt`, `feeMinor`, `utilityServiceId`, `recurringRuleId`, `secretUntil`
+      berilsa — `403`.
       Faqat oʻzi yozgan amalni tahrirlaydi va oʻchiradi (boshqasi — `403`).
     - Begona hisob, amal va maqsad bolaga koʻrinmaydi: `404` (soʻrov tanasida koʻrsatilgan begona
       `accountId` — `422 validation_failed`, `accountId: not_found`). Roʻyxat va xulosa filtrlari
@@ -67,6 +68,33 @@ info:
     - Bola hisob ochmaydi va oʻzgartirmaydi: unga hamyonni ota-ona ochadi (aʼzo qoʻshilganda
       shaxsiy "Naqd pul" hisobi oʻzi ochiladi). Ota-ona (owner, adult) bolaning hamyonini va
       amallarini odatdagidek toʻliq koʻradi.
+
+    Sirli xarajat: aʼzo xarajatni (masalan, boshqa aʼzoga sovgʻa) belgilangan sanagacha
+    (`secretUntil`, xonadon vaqt mintaqasidagi sana) boshqalardan yashira oladi.
+    - Summa, sana, hisob, aʼzo va hisob balansi hammaga avvalgidek koʻrinadi — balanslar hamma
+      uchun bir xil. Yashirinadi: toifa va izoh. Muallifdan boshqa hamma (boshliq ham) bunday amalda
+      `secret: true`, `categoryId` — xonadonning "Sirli xarajat" tizim toifasi (`systemKey:
+      secret`), `note` — boʻsh, `secretUntil` — `null` koʻradi.
+    - Haqiqiy toifa, izoh va `secretUntil`ni faqat muallif (`createdBy`) va faqat amal
+      endpointlarida (`listTransactions`, `getTransaction`, `createTransaction`,
+      `updateTransaction`) koʻradi. Xulosa, tahlil, byudjet, eksport, bot va guruhga hisobotlarda
+      hamma uchun, muallif uchun ham, summa "Sirli xarajat" toifasida turadi: toifa byudjeti uni
+      hisobga olmaydi, umumiy byudjet oladi; haqiqiy toifa yoki izoh boʻyicha qidiruv uni topmaydi.
+    - `secretUntil` sanasi kelganda (xonadon vaqtida, 00:00 dan keyin bir necha daqiqa ichida)
+      amal hammaga odatdagidek ochiladi: toifa va izoh joyiga qaytadi, yigʻindilar ham shunga
+      koʻra oʻzgaradi. Pul harakatlanmaydi.
+    - Ochilgunga qadar amalni faqat muallif tahrirlaydi va oʻchiradi (boshqalar — `403`).
+      Sir faqat amal **yaratilganda** qoʻyiladi: hammaga koʻringan amalni keyin sirli qilib boʻlmaydi
+      (`422`, `secretUntil: not_allowed`). Sirli amalning sanasini muallif oʻzgartiradi yoki sirni
+      olib tashlaydi (`null` — darhol ochiladi).
+    - Takroriy `clientId`: sir ham soʻrovning bir qismi — saqlangan amal sirliligi yoki sanasi bilan
+      farq qilsa, `409 conflict` (mijoz yangi kalit bilan yuboradi).
+    - Faqat `expense`; chek (`receiptRef`), kommunal xizmat, takrorlanuvchi qoida va ichki qarz
+      bilan birga boʻlmaydi (`422`, `secretUntil: not_allowed`). Sana bugundan keyin va koʻpi bilan
+      366 kun ichida (`out_of_range`). Bola sirli xarajat yozmaydi (`403`). `rememberPhrase` sirli
+      xarajatda eʼtiborga olinmaydi.
+    - "Sirli xarajat" toifasi arxivlangan holda turadi: unga oddiy amal yozib boʻlmaydi
+      (`422 archived`) va uni oʻzgartirib boʻlmaydi (`403`).
 
     Aqlli kiritish (6-bosqichdan): `parseBankMessage` — bank xabarnomasi matnidan, `parseReceipt`
     — soliq cheki QR kodidan amal qoralamasini tayyorlaydi. Ikkalasi hech narsa yozmaydi va
@@ -867,7 +895,8 @@ paths:
         Turi (`kind`) oʻzgarmaydi. Ichki toifalari bor toifaga (arxivlanganlari ham hisobga
         olinadi) `parentId` berib boʻlmaydi. Ota toifa arxivlansa, ichki toifalari ham
         arxivlanadi. Ota toifasi arxivda boʻlgan ichki toifani arxivdan chiqarib boʻlmaydi
-        (`422 archived`) — avval ota toifa chiqariladi.
+        (`422 archived`) — avval ota toifa chiqariladi. "Sirli xarajat" tizim toifasini
+        (`systemKey: secret`) oʻzgartirib boʻlmaydi (`403`).
       parameters:
         - $ref: '#/components/parameters/HouseholdId'
         - name: categoryId
@@ -982,6 +1011,10 @@ paths:
           foydalanadi. Bola yuborsa eʼtiborga olinmaydi. Xonadonda koʻpi bilan 500 ibora saqlanadi:
           toʻlganda eng uzoq vaqt ishlatilmagani oʻrnini yangisi egallaydi.
         - Bola (`child`) uchun cheklovlar — sarlavhadagi "Bolalar rejimi" boʻlimida.
+
+        Sirli xarajat:
+        - `secretUntil` (faqat `expense`) — sarlavhadagi "Sirli xarajat" boʻlimi. Takroriy `clientId`
+          haqiqiy toifa, sirlilik va sana bilan solishtiriladi (farq qilsa — `409 conflict`).
       requestBody:
         required: true
         content:
@@ -1038,6 +1071,11 @@ paths:
         koʻchadi; yangi hisob boshqa valyutada boʻlsa — `422 validation_failed`
         (`accountId: fee_currency`): avval komissiya oʻchiriladi. Eski va yangi holat audit
         jurnaliga yoziladi.
+
+        Sirli xarajatni ochilgunga qadar faqat muallif tahrirlaydi (boshqalar — `403`); uning
+        `categoryId` va `note`si yashirin maʼlumotni oʻzgartiradi, audit jurnalida esa amal sirli
+        holida qoladi. Sirli xarajatga kommunal xizmat yoki ichki qarz bogʻlab boʻlmaydi
+        (`not_allowed`).
       requestBody:
         required: true
         content:
@@ -1061,7 +1099,8 @@ paths:
         Amal va yozuvlari oʻchiriladi; toʻliq nusxasi audit jurnalida qoladi.
         `opening` va `adjustment`ni faqat owner/adult oʻchira oladi (`403`). Takrorlanuvchi
         qoidaning oxirgi toʻlovi oʻchirilsa va qoida oʻshandan beri surilmagan boʻlsa, qoida
-        oʻsha muddatga qaytadi (toʻlovni qayta yozish mumkin boʻlishi uchun).
+        oʻsha muddatga qaytadi (toʻlovni qayta yozish mumkin boʻlishi uchun). Sirli xarajatni
+        ochilgunga qadar faqat muallif oʻchiradi (boshqalar — `403`).
       responses:
         '204': {description: Oʻchirildi}
         '401': {$ref: '#/components/responses/Error'}
@@ -1075,7 +1114,8 @@ paths:
       summary: Davr xulosasi (valyuta, toifa va aʼzo kesimida)
       description: |
         Oʻtkazma, `opening` va `adjustment` xarajat ham, daromad ham emas — xulosaga kirmaydi.
-        Valyutalar aralashtirilmaydi: har valyuta alohida qatorda.
+        Valyutalar aralashtirilmaydi: har valyuta alohida qatorda. Ochilmagan sirli xarajatlar
+        hamma uchun "Sirli xarajat" toifasi (`systemKey: secret`) qatorida keladi.
       parameters:
         - $ref: '#/components/parameters/HouseholdId'
         - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
@@ -3740,7 +3780,8 @@ components:
         Ikonka kaliti (kutubxona nomi emas — web oʻzi moslaydi; nomaʼlum kalit uchun `tag`).
         Maʼlum kalitlar: basket, restaurant, bus, car, bolt, wifi, home, shirt, health, baby,
         education, party, gift, charity, fun, beauty, credit, bank, more, salary, business,
-        pension, tag, plane, paw, book, tools, sport, phone, fuel, coins, wallet.
+        pension, tag, plane, paw, book, tools, sport, phone, fuel, coins, wallet, lock (faqat
+        "Sirli xarajat" tizim toifasi).
 
     Category:
       type: object
@@ -3817,7 +3858,20 @@ components:
         - recurringRuleId
         - receiptRef
         - receiptUrl
+        - secret
+        - secretUntil
       properties:
+        secret:
+          type: boolean
+          description: |
+            Sirli xarajat (ochilish sanasigacha). Muallifdan boshqalar uchun `categoryId` — "Sirli
+            xarajat" tizim toifasi, `note` — boʻsh; muallif haqiqiysini koʻradi.
+        secretUntil:
+          type: [string, 'null']
+          format: date
+          description: |
+            Sirli xarajat shu sanada (xonadon vaqtida) hammaga ochiladi. Faqat muallifga
+            koʻrinadi; boshqalar uchun va oddiy amalda `null`.
         receiptRef:
           type: [string, 'null']
           description: Soliq cheki identifikatori (QR'dan); chek bilan yozilmagan amalda `null`
@@ -3967,6 +4021,12 @@ components:
           minLength: 1
           maxLength: 60
           description: Faqat `expense` / `income` — shu ibora keyingi safar shu toifaga tushsin
+        secretUntil:
+          type: string
+          format: date
+          description: |
+            Faqat `expense` — sirli xarajat: shu sanagacha (xonadon vaqtida) toifa va izoh
+            boshqalardan yashirin. Bugundan keyin, koʻpi bilan 366 kun ichida.
         clientId:
           type: string
           format: uuid
@@ -4006,6 +4066,14 @@ components:
           type: string
           pattern: '^[0-9]{4}-[0-9]{2}$'
           description: Toʻlov qaysi oy uchun; faqat xizmatga bogʻlangan amalda
+        secretUntil:
+          type: [string, 'null']
+          format: date
+          description: |
+            Faqat amal muallifi va faqat sirli xarajatda: sana — ochilish sanasini oʻzgartiradi;
+            `null` — sirni olib tashlaydi (amal darhol hammaga ochiladi). Sirli boʻlmagan amalga
+            sana berilsa — `422` (`secretUntil: not_allowed`): sir faqat yaratilganda qoʻyiladi.
+            Boshqa aʼzo yuborsa — `403`.
 
     TransactionPage:
       type: object

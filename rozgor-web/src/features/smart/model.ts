@@ -49,6 +49,8 @@ export function bankToForm(draft: BankDraft, ctx: { accounts: readonly Account[]
     expenseLoan: false,
     utilityServiceId: null,
     utilityPeriod: null,
+    // "Sirli" is offered as on any new expense (a receipt is not: one with a receipt cannot be secret).
+    secretUntil: null,
   };
 }
 

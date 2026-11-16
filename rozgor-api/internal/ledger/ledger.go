@@ -189,6 +189,14 @@ type Transaction struct {
 	// ReceiptURL is the receipt's link on the tax site, built by the server
 	// from ReceiptRef on the fixed host; nil without a receipt.
 	ReceiptURL *string `json:"receiptUrl"`
+	// Secret: a sealed secret expense (secret.go). Its CategoryID is the
+	// household's "Sirli xarajat" category and its Note is empty — except for
+	// its author in the app's transaction views (ShowOwnSecrets), who gets the
+	// real ones and SecretUntil.
+	Secret bool `json:"secret"`
+	// SecretUntil is the household-local date (YYYY-MM-DD) a secret expense
+	// opens to everyone; set only for its author, nil otherwise.
+	SecretUntil *string `json:"secretUntil"`
 }
 
 // Account returns the account id, 0 for a debt_charge or debt_opening (which have none).

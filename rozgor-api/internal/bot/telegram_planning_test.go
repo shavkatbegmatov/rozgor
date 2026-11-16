@@ -49,10 +49,20 @@ func (a *formAPI) handler(w http.ResponseWriter, r *http.Request) {
 		mr := multipart.NewReader(r.Body, params["boundary"])
 		for {
 			p, err := mr.NextPart()
-			if err != nil {
+			if errors.Is(err, io.EOF) {
 				break
 			}
-			b, _ := io.ReadAll(p)
+			var b []byte
+			if err == nil {
+				b, err = io.ReadAll(p)
+			}
+			if err != nil {
+				// The body was cut short: sendDocument aborts an upload whose file
+				// failed to render, and Telegram then delivers nothing. Not recorded:
+				// this handler may still be running long after the bot gave up, and
+				// a late record would land in whatever the test takes next.
+				return
+			}
 			if p.FileName() != "" {
 				c.fileName, c.file = p.FileName(), string(b)
 			} else {
@@ -291,7 +301,7 @@ func TestSendDocumentStreams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("refused export: %v", err)
 	}
-	if c := api.take("sendDocument"); len(c) == 1 && c[0].fileName != "" && c[0].file != "" {
+	if c := api.take("sendDocument"); len(c) != 0 {
 		t.Fatalf("a refused export was delivered: %+v", c)
 	}
 	// /nusxa through the webhook: queued, answered at once, no upload in the update.
@@ -303,7 +313,7 @@ func TestSendDocumentStreams(t *testing.T) {
 	var answers []apiCall
 	for _, c := range calls {
 		switch {
-		case c.method == "sendDocument" && c.file != "": // the refused export's empty body may arrive late
+		case c.method == "sendDocument":
 			t.Fatalf("/nusxa uploaded inline: %+v", c)
 		case c.method == "sendMessage":
 			answers = append(answers, c)

@@ -9,8 +9,9 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
 ## Qisqacha
 
 - 0–6 bosqichlar va baza uchun cheklangan rol `master`da (PR #1–#7, hammasi birlashtirilgan).
-- `master`da CI yashil: backend testlari PostgreSQL 16 da, web testlari, image
-  `ghcr.io/shavkatbegmatov/rozgor` ga yuklangan (`latest` va `<commit sha>`).
+  Keyin: PR #8 — shu fayl, PR #9 — beqaror web testi tuzatildi (pastda, "Testlar haqida").
+- CI: backend testlari PostgreSQL 16 da, web testlari; `master`ga har push image'ni
+  `ghcr.io/shavkatbegmatov/rozgor` ga yuklaydi (`latest` va `<commit sha>`). PR #9 ning CI'si yashil edi.
 - **Deploy qilinmagan.** GitHub'da `DEPLOY_ENABLED` va Coolify sirlari yoʻq, shuning uchun `master`ga
   har push faqat image yigʻadi, serverga hech narsa bormaydi.
 - **Haqiqiy muhitda hech narsa sinalmagan:** Coolify, Telegram bot, bank xabarlari, soliq cheki,
@@ -41,7 +42,7 @@ Deploydan keyin DEPLOY.md 6-boʻlimidagi roʻyxat bajariladi. Birinchi marta alo
 
 | Nima | Hozirgacha qanday tekshirilgan | Qachon tekshiriladi |
 |---|---|---|
-| Coolify'da ishga tushish va cheklangan baza roli | rol mantigʻi lokal PostgreSQL 17 va CI'dagi 16 da; prod compose faqat YAML sifatida | birinchi deployda |
+| Coolify'da ishga tushish va cheklangan baza roli | rol mantigʻi lokal PostgreSQL 17 (uy), 18 (ishxona) va CI'dagi 16 da; prod compose faqat YAML sifatida | birinchi deployda |
 | Telegram bot: webhook, Mini App `initData`, guruh xabarlari, rasm, tasdiqlash tugmalari | faqat testlarda (soxta Telegram), bot tokeni boʻlmagan | token kiritilgach |
 | Bank xabarlarini tahlil qilish | oʻylab topilgan namunalar bilan | haqiqiy xabar matnlari kelganda — `internal/smartentry` jadval testlariga qoʻshiladi |
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
@@ -76,7 +77,8 @@ Deploydan keyin DEPLOY.md 6-boʻlimidagi roʻyxat bajariladi. Birinchi marta alo
 
 ## Yangi kompyuterda boshlash
 
-Kerak: Git, Go 1.27, Node 24, PostgreSQL 16 (Docker bilan yoki oʻrnatilgan).
+Kerak: Git, Go 1.27, Node 24, PostgreSQL 16 yoki yangiroq (Docker bilan yoki oʻrnatilgan; 17 va 18
+da ham testlar oʻtadi).
 
 ```bash
 git clone https://github.com/shavkatbegmatov/rozgor.git
@@ -112,7 +114,37 @@ createdb -h 127.0.0.1 -p 5439 -U rozgor rozgor
 ```
 
 Windows'da `postgres.exe` administrator huquqli oynadan ishlamaydi — `pg_ctl` orqali ishga
-tushiriladi. **5432-portdagi PostgreSQL boshqa loyihalarniki: unga tegilmaydi.**
+tushiriladi. **5432-portdagi PostgreSQL boshqa loyihalarniki: unga tegilmaydi.** Bunday klaster
+Windows xizmati emas: kompyuter qayta yoqilgach, yuqoridagi `pg_ctl ... start` qaytadan beriladi.
+
+### Kompyuterlar
+
+| | Uy | Ishxona |
+|---|---|---|
+| Repozitoriy | (yozilmagan) | `D:\PROJECTS\rozgor` |
+| Baza (5439) | alohida klaster, PostgreSQL 17 | alohida klaster, PostgreSQL 18: `D:\PROJECTS\rozgor-pgdata`, `C:\Program Files\PostgreSQL\18\bin` |
+| Docker | Docker Desktop ishlamaydi | oʻrnatilmagan |
+| Tegilmaydigan bazalar | 5432 | 5432, 5433 (boshqa loyihalar) |
+
+Ishxona kompyuterida yangi jarayon juda sekin ishga tushadi, shuning uchun standart buyruqlar vaqt
+chegarasiga uriladi:
+
+- `go test ./...` — paketlar parallel baza yaratib, 60 soniyalik ulanish chegarasidan oshadi.
+  Yechim: `CI=true go test -p 1 ./...` (paketlar ketma-ket).
+- `npm test` — vitest `Timeout starting forks runner` bilan toʻxtaydi. Yechim:
+  `npx vitest run --pool=threads`. Shunda ham `Utilities.test.tsx` dagi bitta test 5 soniyalik
+  chegaradan oshishi mumkin; alohida yurgizilsa oʻtadi, CI'da ham oʻtadi:
+  `npx vitest run src/features/utilities/Utilities.test.tsx --pool=threads --testTimeout=30000`.
+- `npm run lint` va `npm run build` oʻtadi, faqat sekin (bir necha daqiqa).
+
+### Testlar haqida
+
+- Web testlaridagi soxta server (`src/api/mock.ts`) maʼlumotlarini **joriy vaqtga nisbatan** yaratadi:
+  tarixdagi birinchi qator kun va soatga qarab oʻzgaradi (masalan, dushanba 13:00 gacha — haftalik
+  oʻtkazma, soʻngra — boshqa amal). Test "birinchi qator"ning turiga tayanmasin: kerak boʻlsa
+  `?type=` filtri bilan aniq turni oladi. PR #9 dagi yiqilish shundan edi.
+- Kutishni "qandaydir soʻrov keldi" bilan emas, natija bilan qiling (masalan, roʻyxatda qator
+  paydo boʻldi yoki yoʻqoldi): bir ekran bir xil yoʻlga bir nechta soʻrov yuborishi mumkin.
 
 ## Claude Code bilan davom ettirish
 
@@ -122,9 +154,15 @@ tushiriladi. **5432-portdagi PostgreSQL boshqa loyihalarniki: unga tegilmaydi.**
   shu faylda va repozitoriyda; yangi sessiyani "docs/HOLAT.md ni oʻqi" deb boshlash yetarli.
 - `.claude/launch.json` — preview serverlari: `rozgor-api` (:8080, dev-kirish yoqilgan) va
   `rozgor-web` (:5173). `rozgor-api` buyrugʻi PowerShell orqali yozilgan (Windows).
+- **Ikki kompyuterdan ishlash** (uy va ishxona, bir vaqtda ham). Sessiyalar bir-birini koʻrmaydi, shuning
+  uchun:
+  - bitta vazifa — bitta sessiya; bir xil taklifni ikki joyda tasdiqlamang (PR #9 dagi testni ikki
+    sessiya bir vaqtda tuzata boshlagan edi);
+  - yangi ishdan oldin `git fetch` va `gh pr list` — boshqa joyda nima ochiq ekanini koʻrish uchun;
+  - ish tugagach holat shu faylga yoziladi va `master`ga tushadi.
 
 ## Repozitoriy holati
 
-- PR #1–#7 birlashtirilgan, ochiq PR yoʻq (shu faylni qoʻshgan PR'dan tashqari).
-- `bosqich-0-poydevor` … `bosqich-6-aqlli` va `db-cheklangan-rol` tarmoqlari `master`ga toʻliq
-  kirgan; oʻchirish mumkin, hozircha oʻchirilmagan.
+- PR #1–#9 birlashtirilgan, ochiq PR yoʻq (shu faylni yangilagan PR'dan tashqari).
+- `bosqich-0-poydevor` … `bosqich-6-aqlli`, `db-cheklangan-rol`, `hujjat-holat` va
+  `test-staggered-barqaror` tarmoqlari `master`ga toʻliq kirgan; oʻchirish mumkin, hozircha oʻchirilmagan.

@@ -52,6 +52,7 @@ type ReceiptDraft struct {
 	URL                   string    `json:"url"`
 	Duplicate             bool      `json:"duplicate"`
 	ExistingTransactionID *int64    `json:"existingTransactionId"`
+	FetchAvailable        bool      `json:"fetchAvailable"` // FetchReceipt is configured
 }
 
 // errUnrecognized: the text is not a notification or receipt we can read
@@ -223,7 +224,7 @@ func (s *Service) DraftReceipt(ctx context.Context, userID, householdID int64, t
 		if !ok {
 			return errUnrecognized
 		}
-		out = ReceiptDraft{ReceiptRef: r.Ref(), Currency: r.Currency, OccurredAt: r.OccurredAt, URL: r.URL}
+		out = ReceiptDraft{ReceiptRef: r.Ref(), Currency: r.Currency, OccurredAt: r.OccurredAt, URL: r.URL, FetchAvailable: s.ReceiptFetchEnabled()}
 		out.Duplicate, out.ExistingTransactionID, err = ReceiptRecorded(ctx, tx, m, out.ReceiptRef)
 		return err
 	})

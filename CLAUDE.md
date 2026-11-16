@@ -137,14 +137,14 @@ npm run typecheck && npm run lint && npm test && npm run build
   pulni koʻradi, lekin manba hisobni emas. Yangi endpoint bolaga ochilsa — shartnomadagi roʻyxatga
   qoʻshiladi va "bola begona hamyonni koʻrmasligi" testi yoziladi; aks holda bola uchun `403`.
 - Bank xabari va chek QR kodi faqat **qoralama** beradi: hech narsa oʻzi yozilmaydi, xom matn
-  saqlanmaydi va logga tushmaydi, tashqi tarmoqqa murojaat yoʻq. Tahlil — sof funksiyalar
+  saqlanmaydi va logga tushmaydi. Bank xabari va QR kodni tahlil qilishda tashqi tarmoqqa murojaat
+  yoʻq (yagona istisno — pastda, "Chekdagi mahsulotlar"). Tahlil — sof funksiyalar
   (`internal/smartentry`), haqiqiy namunalar kelganda jadval testlariga qoʻshiladi.
 - Bitta chek — bitta amal (`transactions.receipt_ref`, noyob indeks); bitta bank xabari — bitta
   amal (mazmundan hosil qilingan `clientId`).
 - Soliq cheki QR kodida **summa yoʻq**: `t` — terminal, `r` — chek raqami, `c` — vaqt, `s` —
-  fiskal belgi. Summani foydalanuvchi kiritadi; chek havolasini faqat server tuzadi
-  (`Transaction.receiptUrl`). Summa va mahsulotlarni chek sahifasidan olish — keyingi ish
-  (rasmiy API yoʻq; egasi qaror qilgach va haqiqiy namunalar bilan).
+  fiskal belgi. Summani foydalanuvchi kiritadi yoki soʻrasa chekdan olinadi (pastda); chek
+  havolasini faqat server tuzadi (`Transaction.receiptUrl`).
 - Bank xabari matni URL'ga tushmaydi: PWA "ulashish" POST orqali, service worker ichida.
 - PWA oflayn: service worker qoʻlda yozilgan (bogʻliqliksiz), faqat ilova qobigʻini keshlaydi —
   API javoblari (moliyaviy maʼlumot) keshga tushmaydi. Oflayn kiritilgan xarajat navbatda turadi
@@ -319,6 +319,50 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Ulashish toʻxtatilsa yoki xonadon doiradan chiqsa, xizmat darhol yashiriladi (`404`); qayta
   qoʻshilgan xonadonning eski ulashishlari qaytmaydi (`shared_at >= joined_at`).
 
+## Chekdagi mahsulotlar (summa va qatorlar soliq tizimidan)
+
+- Model `rozgor-api/migrations/0013_receipt_items.sql` boshida.
+- **Ochiq aytilgan holat:** parser (`smartentry.ParseReceiptPayment`) faqat ochiq manbalar (rasmiy
+  sahifaning ochiq JS kodi, ochiq loyihalardagi namunalar) asosida yozilgan va **haqiqiy chek bilan
+  hech qachon sinalmagan**. Rasmiy sahifa (`ofd.soliq.uz/check` — maʼlumotsiz JavaScript ilovasi)
+  maʼlumotni `POST https://new-ofd.soliq.uz/api/payment` dan oladi va bu soʻrovni oʻz kodiga
+  tikilgan kalit bilan **imzolaydi**; biz imzo qoʻymaymiz va uni chetlab oʻtmaymiz, shuning uchun
+  imzosiz soʻrovimizni manba **katta ehtimol bilan rad etadi**. Funksiya standart holda **oʻchiq**
+  (`RECEIPT_FETCH_URL` boʻsh) va egasi haqiqiy chek bilan tekshirmaguncha oʻchiq qoladi. Rad
+  etilsa — eski yoʻl: summani foydalanuvchi kiritadi.
+- Bu ilovaning foydalanuvchi nomidan tashqi xizmatga yagona murojaati (`internal/receiptfetch`):
+  faqat foydalanuvchi qoralamada tugmani bosganda (hech qachon fonda emas), faqat sozlangan bitta
+  https manzilga, boshqa hostga yoki http'ga yoʻnaltirish rad etiladi, 10 s, javob ≤ 512 KB.
+  Chegaralar: har foydalanuvchiga 10 ta ketma-ket va keyin daqiqasiga 1 ta; butun server boʻyicha
+  bir vaqtda ≤ 4 ta va oʻrtacha soniyasiga 1 ta (bir zumda ≤ 5) — koʻp hisob birgalikda ham soliq
+  tizimini server IP'sidan "bosib" yubora olmaydi. Server band yoki umumiy chegara toʻlgani uchun
+  rad etilgan soʻrov foydalanuvchi ulushini sarflamaydi. Soʻrovda faqat chekning oʻz qismlari
+  (terminal, raqam, vaqt, fiskal belgi). Javob matni, havola parametrlari va chek maʼlumoti logga
+  yozilmaydi va saqlanmaydi — logda faqat xato turi ("status 403", "timeout").
+- Natija yana **qoralama**: summa ochiq formaga qoʻshiladi (tanlangan toifa va hisob saqlanadi,
+  boʻsh izohga doʻkon nomi), qatorlar koʻrsatiladi, foydalanuvchi tekshirib saqlaydi. Qaytarish
+  cheki (`isRefund` rost yoki `refundPaymentId` bor) va avans/kredit cheki (`receiptType` ≠ 0) —
+  qoralama emas. Matnlardan Unicode formatlash belgilari (Cf) olib tashlanadi. Testlar sintetik
+  namunalar bilan; haqiqiy javob kelganda (shaxsiy maʼlumotsiz) qoʻshiladi.
+- Qatorlar (`receipt_items`) amal bilan bitta tranzaksiyada `createTransaction.receiptItems`
+  orqali, faqat `ledger` paketi yozadi. Ular pul emas: `postings`ga tegmaydi. Lekin yaratishda
+  summani tushuntirishi shart: yigʻindisi summadan ≤ 1% (kamida 1 soʻm) farq qiladi
+  (`lines_total`); matni birgalikda ≤ 64 KB; hisob chek valyutasida (UZS, `receipt_currency`).
+  Mijozlar (web, bot) mos kelmagan qatorlarni yubormaydi — faqat summa yoziladi. Birlik narxini
+  server hisoblaydi (summa ÷ miqdor, yarimdan yuqoriga). Qatorlar amal bilan birga oʻchadi (audit
+  nusxasida qoladi), tahrirda tegilmaydi; qatorli amalni boshqa valyutadagi hisobga koʻchirib
+  boʻlmaydi (`accountId: receipt_currency`) — qatorlar jim tashlab yuborilmaydi.
+  `listReceiptItems` qatorlar saqlangan valyutani qaytaradi; mijoz uni faqat
+  `Transaction.hasReceiptItems` rost boʻlsa chaqiradi.
+- RLS: oʻqish — ledgerni oʻqiydiganlar, yozish — amal yozuvchilar; bola faqat oʻz hamyonidagi amal
+  qatorlarini koʻradi va faqat oʻzi yozgan amalga qoʻshadi. Toʻgʻridan-toʻgʻri oʻzgartirish va
+  oʻchirish huquqi yoʻq.
+- Bot: `RECEIPT_FETCH_URL` berilgan boʻlsa summa soʻralgan xabarda "📥 Summani chekdan olish"
+  tugmasi; doʻkon nomi izoh boʻladi, lekin ibora sifatida oʻrganilmaydi.
+- Hali yoʻq: shaxsiy inflyatsiya hisobi (qatorlar — uning asosi; MXIK kodi va shtrix kod
+  saqlanadi), qatorlarni tahrirlash, qaytarish va avans/kredit cheklari, imzoli soʻrov (egasining
+  qarori bilan, rasmiy kirish orqali).
+
 ## Resurs byudjeti
 
 | Narsa | Chegara |
@@ -356,6 +400,7 @@ npm run typecheck && npm run lint && npm test && npm run build
 | `TRUST_PROXY_HEADERS` | `false` | Traefik ortida `true` (mijoz IP'si `X-Forwarded-For`dan) |
 | `LOG_LEVEL` | `info` | |
 | `RATES_URL` | boʻsh | Markaziy bank kurslari manzili (JSON); boʻsh boʻlsa kurslar olinmaydi. Prod: `https://cbu.uz/uz/arkhiv-kursov-valyut/json/` |
+| `RECEIPT_FETCH_URL` | boʻsh | Chek summasi va mahsulotlarini soliq tizimidan olish manzili (faqat https); boʻsh boʻlsa oʻchiq. TEKSHIRILMAGAN — yoqilsa: `https://new-ofd.soliq.uz/api/payment` ("Chekdagi mahsulotlar") |
 | `BACKUP_CHAT_ID` | boʻsh | Tungi zaxira yuboriladigan Telegram foydalanuvchi ID'si (musbat son — faqat shaxsiy chat). `BACKUP_PASSPHRASE` bilan birga beriladi; ikkalasi boʻsh boʻlsa zaxira oʻchiq |
 | `BACKUP_PASSPHRASE` | boʻsh | Zaxira faylini shifrlash paroli: kamida 20 belgi, `$` belgisisiz (`openssl rand -base64 32`). Yoʻqolsa nusxalar ochilmaydi |
 

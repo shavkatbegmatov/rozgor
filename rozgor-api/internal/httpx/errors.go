@@ -25,6 +25,9 @@ const (
 	CodeArchived              = "archived"
 	CodeLimitReached          = "limit_reached"
 	CodeDuplicateReceipt      = "duplicate_receipt" // 6-bosqich
+	// Chekdagi mahsulotlar: fetchReceipt is off (503) or got no usable answer (502).
+	CodeReceiptFetchDisabled = "receipt_fetch_disabled"
+	CodeReceiptFetchFailed   = "receipt_fetch_failed"
 )
 
 // Error is an API error that maps directly onto the contract's error body.

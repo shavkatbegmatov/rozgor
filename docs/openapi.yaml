@@ -50,8 +50,8 @@ info:
       `listCategories`; `listTransactions`, `getTransaction`, `createTransaction`,
       `updateTransaction`, `deleteTransaction`, `confirmTransaction`; `getSummary` (faqat oʻz
       hamyoni boʻyicha); `listGoals`, `createGoal`, `updateGoal` (faqat oʻz hisobiga bogʻlangan
-      maqsad); `parseReceipt`, `parseBankMessage`. Qolgan hammasi — `403 forbidden` (doiralar —
-      avvalgidek `404`).
+      maqsad); `parseReceipt`, `parseBankMessage`; `fetchReceipt`, `listReceiptItems` (faqat oʻz
+      hamyonidagi amal). Qolgan hammasi — `403 forbidden` (doiralar — avvalgidek `404`).
     - Bolaning yozish qoidalari: faqat `expense`, `income` va oʻz hisoblari orasidagi `transfer`;
       `accountId` (va `toAccountId`) — oʻz hisobi; `memberId` — oʻzi (berilmaydi yoki oʻziga teng).
       `debtId`, `internalDebt`, `feeMinor`, `utilityServiceId`, `recurringRuleId`, `secretUntil`
@@ -101,6 +101,16 @@ info:
     tashqi tarmoqqa chiqmaydi; xom matn saqlanmaydi va logga yozilmaydi. Qoralamani foydalanuvchi
     koʻrib, `createTransaction` bilan yozadi. Ruxsat: amal yozuvchilar (owner, adult, proxy) va
     bola (oʻz hamyoni uchun).
+
+    Chekdagi mahsulotlar: `fetchReceipt` — yagona tashqi murojaat. Foydalanuvchi chek qoralamasida
+    soʻragandagina (hech qachon fonda emas) server sozlangan bitta manzilga (`RECEIPT_FETCH_URL`,
+    faqat https, boshqa hostga yoʻnaltirish rad etiladi) murojaat qilib, chekning jami summasi,
+    vaqti, sotuvchisi va mahsulot qatorlarini QORALAMA sifatida qaytaradi — hech narsa oʻzi
+    yozilmaydi. Sozlanmagan boʻlsa `ReceiptDraft.fetchAvailable: false` va eski yoʻl ishlaydi
+    (summani foydalanuvchi kiritadi). Qatorlar `createTransaction`ning `receiptItems` maydoni
+    bilan amalga yoziladi va `listReceiptItems` bilan oʻqiladi. Javob matni va havola
+    parametrlari saqlanmaydi va logga yozilmaydi. Manbaning tuzilishi rasmiy hujjatlashtirilmagan
+    (TEKSHIRILMAGAN) — `fetchReceipt` tavsifida.
 
     Oila doirasi (5-bosqichdan): doira — bir nechta xonadonning ittifoqi. Doira xonadonlarning ichki
     maʼlumotini (hisob, amal, qarz) hech qachon koʻrsatmaydi: unda faqat aʼzo xonadonlarning
@@ -1010,6 +1020,16 @@ paths:
           nuqtasi nomi) keyingi safar shu toifaga tushsin — bot va `parseBankMessage` shu lugʻatdan
           foydalanadi. Bola yuborsa eʼtiborga olinmaydi. Xonadonda koʻpi bilan 500 ibora saqlanadi:
           toʻlganda eng uzoq vaqt ishlatilmagani oʻrnini yangisi egallaydi.
+        - `receiptItems` (faqat `receiptRef` bilan): chek qatorlari (`fetchReceipt` bergani,
+          foydalanuvchi koʻrgani) amal bilan bitta tranzaksiyada yoziladi; koʻpi bilan 500 ta.
+          Qatorlar pul emas: balansga taʼsir qilmaydi. Lekin ular summani tushuntirishi kerak:
+          qatorlar `totalMinor` yigʻindisi `amountMinor`dan koʻpi bilan 1% (kamida 1 soʻm = 100
+          minor birlik) farq qiladi, aks holda `422` (`receiptItems: lines_total`); bu faqat
+          yaratishda tekshiriladi. Qatorlar matni (nom, birlik, kodlar) birgalikda ≤ 64 KB
+          (`receiptItems: too_long`). Qatorlar chek valyutasida (UZS): hisob boshqa valyutada
+          boʻlsa — `422` (`receiptItems: receipt_currency`). `unitPriceMinor`ni server oʻzi
+          hisoblaydi (qator summasi ÷ miqdor, yarimdan yuqoriga yaxlitlab). Xato qatorda — `422`
+          (`receiptItems.<n>.<maydon>`). `clientId` takrorida qatorlar qayta yozilmaydi.
         - Bola (`child`) uchun cheklovlar — sarlavhadagi "Bolalar rejimi" boʻlimida.
 
         Sirli xarajat:
@@ -1069,8 +1089,10 @@ paths:
         (oʻtkazmada kerak boʻlsa `toAmountMinor`) ham berilishi shart, aks holda
         `422 currency_mismatch`. Oʻtkazmaning manba hisobi oʻzgarsa, komissiyasi ham shu hisobga
         koʻchadi; yangi hisob boshqa valyutada boʻlsa — `422 validation_failed`
-        (`accountId: fee_currency`): avval komissiya oʻchiriladi. Eski va yangi holat audit
-        jurnaliga yoziladi.
+        (`accountId: fee_currency`): avval komissiya oʻchiriladi. Chek qatorlari yozilgan amalni
+        boshqa valyutadagi hisobga koʻchirib boʻlmaydi — `422 validation_failed`
+        (`accountId: receipt_currency`); qatorlar tahrirda oʻzgarmaydi va oʻzi oʻchirilmaydi.
+        Eski va yangi holat audit jurnaliga yoziladi.
 
         Sirli xarajatni ochilgunga qadar faqat muallif tahrirlaydi (boshqalar — `403`); uning
         `categoryId` va `note`si yashirin maʼlumotni oʻzgartiradi, audit jurnalida esa amal sirli
@@ -1096,13 +1118,39 @@ paths:
       operationId: deleteTransaction
       summary: Amalni oʻchirish
       description: |
-        Amal va yozuvlari oʻchiriladi; toʻliq nusxasi audit jurnalida qoladi.
+        Amal va yozuvlari oʻchiriladi; toʻliq nusxasi audit jurnalida qoladi (chek qatorlari
+        boʻlsa — ular ham nusxada, amal bilan birga oʻchadi).
         `opening` va `adjustment`ni faqat owner/adult oʻchira oladi (`403`). Takrorlanuvchi
         qoidaning oxirgi toʻlovi oʻchirilsa va qoida oʻshandan beri surilmagan boʻlsa, qoida
         oʻsha muddatga qaytadi (toʻlovni qayta yozish mumkin boʻlishi uchun). Sirli xarajatni
         ochilgunga qadar faqat muallif oʻchiradi (boshqalar — `403`).
       responses:
         '204': {description: Oʻchirildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/transactions/{transactionId}/receipt-items:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - name: transactionId
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    get:
+      tags: [smart]
+      operationId: listReceiptItems
+      summary: Amalga yozilgan chek qatorlari
+      description: |
+        Amal bilan saqlangan chek qatorlari (`receiptItems`), `position` tartibida. Qatorlari
+        yoʻq amal uchun boʻsh roʻyxat. Ruxsat — `getTransaction` bilan bir xil: ledgerni
+        oʻqiydigan rollar; bola faqat oʻz hamyonidagi amal uchun (begonasi — `404`).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReceiptItemList'}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
@@ -3373,8 +3421,9 @@ paths:
         (yoki `/epi?...`) koʻrinishidagi havola. Faqat havolaning oʻzidagi maʼlumot oʻqiladi:
         terminal (`t`), chek raqami (`r`), vaqt (`c`, YYYYMMDDHHMMSS, Toshkent vaqti) va fiskal
         belgi (`s`). **QR kodda summa yoʻq** — `amountMinor` har doim `null`, summani
-        foydalanuvchi kiritadi (chekni `url` orqali ochib koʻrishi mumkin). Server soliq saytiga
-        murojaat qilmaydi; summa va mahsulotlar roʻyxatini chekdan olish bu bosqichda yoʻq. Faqat
+        foydalanuvchi kiritadi (chekni `url` orqali ochib koʻrishi mumkin). Bu soʻrovda server
+        soliq saytiga murojaat qilmaydi. `fetchAvailable: true` boʻlsa, foydalanuvchi soʻrasa
+        summa va mahsulotlarni `fetchReceipt` bilan olish mumkin. Faqat
         `ofd.soliq.uz` havolalari (`/check` yoki `/epi`) qabul qilinadi; boshqasi yoki
         parametrlari yetishmasa — `422 validation_failed` (`text: unrecognized`).
         `receiptRef`ni `createTransaction`ga bering: bitta chek xonadonda bir marta yoziladi.
@@ -3401,6 +3450,74 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/receipts/fetch:
+    post:
+      tags: [smart]
+      operationId: fetchReceipt
+      summary: Chekning summasi va mahsulotlarini soliq tizimidan olish (qoralama)
+      description: |
+        Foydalanuvchi chek qoralamasida soʻraganda chaqiriladi (fonda hech qachon). Server
+        `receiptRef` qismlarini (terminal, chek raqami, vaqt, fiskal belgi) sozlangan bitta
+        manzilga (`RECEIPT_FETCH_URL`) yuboradi va javobdan jami summa, vaqt, sotuvchi nomi, QQS
+        va mahsulot qatorlarini ajratib, QORALAMA qaytaradi. Hech narsa yozilmaydi va javob matni
+        saqlanmaydi; foydalanuvchi qoralamani koʻrib `createTransaction` (`amountMinor`,
+        `receiptRef`, `receiptItems`) bilan yozadi. Chek allaqachon yozilganini bu soʻrov
+        tekshirmaydi (`parseReceipt` aytadi).
+        - `totalMinor` — chekdagi "Jami toʻlov" (naqd + karta). `itemsTotalMinor` — qatorlar
+          summalari yigʻindisi; u summadan 1% dan (kamida 1 soʻmdan) koʻp farq qilsa, qatorlar
+          `createTransaction` da qabul qilinmaydi (`lines_total`) — mijoz ularni yubormaydi va
+          buni aytadi.
+        - Qator `totalMinor` — qator uchun toʻlangan summa (narx − chegirma − boshqa);
+          `discountMinor` — chegirma va boshqa ayirmalar yigʻindisi (har biri manfiy boʻlmasligi
+          shart, aks holda javob oʻqilmagan hisoblanadi). Matnlardan formatlash belgilari (Unicode
+          Cf: nol kenglikdagi belgilar, yoʻnalish boshqaruvi) olib tashlanadi.
+        - Ruxsat va izolyatsiya — `parseReceipt` bilan bir xil: viewer `403`, begona xonadon
+          `404`. Har foydalanuvchiga chegara: ketma-ket 10 ta, keyin daqiqasiga 1 ta; butun
+          server boʻyicha: bir vaqtda koʻpi bilan 4 ta soʻrov va oʻrtacha soniyasiga 1 ta (bir
+          zumda 5 tagacha) — `429 rate_limited`, `Retry-After`. Server band yoki umumiy chegara
+          toʻlgani uchun rad etilgan soʻrov foydalanuvchining ulushini sarflamaydi.
+        - Sozlanmagan (`RECEIPT_FETCH_URL` boʻsh): `503 receipt_fetch_disabled`. Manba javob
+          bermasa, 10 soniyadan oshsa, 512 KB dan katta boʻlsa, boshqa hostga yoki http'ga
+          yoʻnaltirsa (`details.reason: unavailable`), javobni oʻqib boʻlmasa yoki u boshqa
+          chekniki boʻlsa (`unreadable`), qaytarish cheki boʻlsa — `isRefund` rost/noldan farqli
+          yoki `refundPaymentId` boʻsh va nol emas (`refund`), avans yoki kredit cheki
+          (`receiptType` ≠ 0, `not_sale`) — `502 receipt_fetch_failed`. Har holda mijoz eski
+          yoʻlga qaytadi: summani foydalanuvchi kiritadi.
+
+        TEKSHIRILMAGAN: soliq tizimining rasmiy API'si yoʻq. 2026-yil noyabrida `ofd.soliq.uz/check`
+        sahifasi faqat JavaScript ilovasi; maʼlumotni u `POST https://new-ofd.soliq.uz/api/payment`
+        dan JSON koʻrinishida oladi (javob tuzilishi ochiq manbalardan va rasmiy mijoz kodidan
+        aniqlangan) va haqiqiy chek bilan hech qachon sinalmagan. Rasmiy mijoz soʻrovni imzolaydi;
+        server imzo qoʻymaydi, shuning uchun manba imzosiz soʻrovni katta ehtimol bilan rad etadi —
+        u holda `502` va eski yoʻl. Egasi haqiqiy chek bilan tekshirmaguncha funksiya oʻchiq.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [receiptRef]
+              properties:
+                receiptRef:
+                  type: string
+                  pattern: '^[A-Za-z0-9]{1,40}:[0-9]{1,20}:[0-9]{14}:[0-9]{1,20}(:epi)?$'
+                  description: '`parseReceipt` bergan chek identifikatori'
+      responses:
+        '200':
+          description: Qoralama
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReceiptContent'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '502': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
 
 components:
   parameters:
@@ -3497,7 +3614,9 @@ components:
                 `validation_failed`, `rate_limited`, `invalid_init_data`,
                 `telegram_not_configured`, `internal`; 1-bosqichdan: `last_owner` (409),
                 `limit_reached` (409), `currency_mismatch` (422), `archived` (422);
-                6-bosqichdan: `duplicate_receipt` (409).
+                6-bosqichdan: `duplicate_receipt` (409); chekdagi mahsulotlar:
+                `receipt_fetch_disabled` (503), `receipt_fetch_failed` (502,
+                `details.reason`: `unavailable`, `unreadable`, `refund`, `not_sale`).
             message:
               type: string
               description: Odam oʻqiydigan qisqa izoh (oʻzbekcha)
@@ -3881,6 +4000,12 @@ components:
             Chekni soliq saytida ochish uchun havola (`receiptRef`dan server tuzadi; har doim
             `https://ofd.soliq.uz/` bilan boshlanadi); cheksiz amalda `null`. Mijoz havolani oʻzi
             tuzmaydi.
+        hasReceiptItems:
+          type: boolean
+          description: |
+            Faqat chekli amalda va faqat `getTransaction`, `createTransaction`, `updateTransaction`
+            javoblarida (roʻyxatlarda yoʻq): amalga chek qatorlari yozilganmi. `true` boʻlsagina
+            `listReceiptItems`ni chaqirish mantiqli.
         utilityServiceId:
           type: [integer, 'null']
           format: int64
@@ -4016,6 +4141,11 @@ components:
           type: string
           pattern: '^[A-Za-z0-9]{1,40}:[0-9]{1,20}:[0-9]{14}:[0-9]{1,20}(:epi)?$'
           description: Faqat `expense` — `parseReceipt` bergan chek identifikatori
+        receiptItems:
+          type: array
+          maxItems: 500
+          items: {$ref: '#/components/schemas/ReceiptItemInput'}
+          description: Faqat `receiptRef` bilan — chek qatorlari (`fetchReceipt` bergani)
         rememberPhrase:
           type: string
           minLength: 1
@@ -5346,7 +5476,7 @@ components:
 
     ReceiptDraft:
       type: object
-      required: [receiptRef, amountMinor, currency, occurredAt, url, duplicate, existingTransactionId]
+      required: [receiptRef, amountMinor, currency, occurredAt, url, duplicate, existingTransactionId, fetchAvailable]
       properties:
         receiptRef:
           type: string
@@ -5354,9 +5484,77 @@ components:
         amountMinor:
           type: [integer, 'null']
           format: int64
-          description: Bu bosqichda har doim `null` — QR kodda summa yoʻq
+          description: Har doim `null` — QR kodda summa yoʻq (uni `fetchReceipt` yoki foydalanuvchi beradi)
         currency: {type: string, enum: [UZS]}
         occurredAt: {type: string, format: date-time}
         url: {type: string, description: Chekni soliq saytida ochish uchun havola (server tuzadi)}
         duplicate: {type: boolean}
         existingTransactionId: {type: [integer, 'null'], format: int64}
+        fetchAvailable:
+          type: boolean
+          description: Serverda `fetchReceipt` sozlangan — "Chekdan olish" tugmasini koʻrsatish mumkin
+
+    ReceiptContent:
+      type: object
+      description: Soliq tizimidan olingan chek (qoralama, hech narsa yozilmagan)
+      required: [receiptRef, totalMinor, currency, occurredAt, merchant, vatMinor, itemsTotalMinor, items]
+      properties:
+        receiptRef: {type: string}
+        totalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Chekdagi "Jami toʻlov" (naqd + karta)
+        currency: {type: string, enum: [UZS]}
+        occurredAt:
+          type: string
+          format: date-time
+          description: Chekdagi vaqt (boʻlmasa — QR koddagi)
+        merchant: {type: [string, 'null'], maxLength: 80, description: Sotuvchi nomi}
+        vatMinor: {type: [integer, 'null'], format: int64, description: Umumiy QQS}
+        itemsTotalMinor: {type: integer, format: int64, description: Qatorlar `totalMinor` yigʻindisi}
+        items:
+          type: array
+          maxItems: 500
+          items: {$ref: '#/components/schemas/ReceiptItem'}
+
+    ReceiptItem:
+      type: object
+      description: Chekning bitta qatori. Summalar amal (chek) valyutasida, minor birlikda.
+      required: [position, name, quantity, unit, unitPriceMinor, totalMinor, discountMinor, vatMinor, vatPercent, productCode, barcode]
+      properties:
+        position: {type: integer, minimum: 1, maximum: 500}
+        name: {type: string, minLength: 1, maxLength: 200}
+        quantity: {type: number, description: 'Miqdor (pul emas), 3 kasr xonagacha, > 0'}
+        unit: {type: [string, 'null'], maxLength: 80, description: 'Oʻlchov birligi yoki qadoq (masalan "kg", "dona")'}
+        unitPriceMinor: {type: integer, format: int64, description: '`totalMinor` ÷ `quantity`, yarimdan yuqoriga yaxlitlangan'}
+        totalMinor: {type: integer, format: int64, description: Qator uchun toʻlangan summa (chegirmadan keyin)}
+        discountMinor: {type: integer, format: int64, description: Chegirma va boshqa ayirmalar}
+        vatMinor: {type: [integer, 'null'], format: int64}
+        vatPercent: {type: [integer, 'null'], minimum: 0, maximum: 100}
+        productCode: {type: [string, 'null'], description: MXIK (IKPU) kodi}
+        barcode: {type: [string, 'null'], description: Shtrix kod}
+
+    ReceiptItemInput:
+      type: object
+      required: [name, quantity, totalMinor]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 200}
+        quantity: {type: number, exclusiveMinimum: 0, description: 3 kasr xonagacha}
+        unit: {type: [string, 'null'], maxLength: 80}
+        totalMinor: {type: integer, format: int64, minimum: 0, maximum: 10000000000000}
+        discountMinor: {type: integer, format: int64, minimum: 0, maximum: 10000000000000, default: 0}
+        vatMinor: {type: [integer, 'null'], format: int64, minimum: 0, maximum: 10000000000000}
+        vatPercent: {type: [integer, 'null'], minimum: 0, maximum: 100}
+        productCode: {type: [string, 'null'], pattern: '^[0-9]{1,20}$'}
+        barcode: {type: [string, 'null'], pattern: '^[0-9A-Za-z]{1,40}$'}
+
+    ReceiptItemList:
+      type: object
+      required: [transactionId, currency, items]
+      properties:
+        transactionId: {type: integer, format: int64}
+        currency: {type: string, description: 'Qatorlar saqlangan valyuta (chek valyutasi; qatorlar boʻlmasa — amal valyutasi)'}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/ReceiptItem'}

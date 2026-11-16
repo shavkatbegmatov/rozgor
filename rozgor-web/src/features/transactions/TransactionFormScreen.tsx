@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -6,7 +6,7 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, CircleX, Hou
 import { ApiError } from '../../api/errors';
 import { isOnline } from '../../offline/online';
 import { isNetworkError, offlineEligible, useQueueTransaction } from '../../offline/queue';
-import { safeReceiptUrl } from '../../lib/receipt';
+import { receiptLinesFit, safeReceiptUrl } from '../../lib/receipt';
 import { ExternalLink } from '../../ui/ExternalLink';
 import { DuplicateReceiptLink, SmartEntryLinks } from '../smart/SmartLinks';
 import { isTransactionDeleted, useCreateTransaction, useDeleteTransaction, useRelatedTransactions, useTransaction, useUpdateTransaction } from '../../api/ledger';
@@ -78,6 +78,10 @@ import { CategoryPicker, CheckRow, DayPicker, FieldError, Notice } from './formP
 import { defaultAccountId, rememberAccount } from './accountMemory';
 import { internalWording } from '../debts/wording';
 import { activeServices, servicePayState } from '../utilities/due';
+import type { ReceiptItemInput } from '../smart/api';
+
+/** The receipt's saved lines on a receipt transaction: its own chunk, loaded only for receipts. */
+const ReceiptItemsPanel = lazy(() => import('../smart/ReceiptItemsPanel').then((m) => ({ default: m.ReceiptItemsPanel })));
 
 // ── Error texts ────────────────────────────────────────────────────────────
 
@@ -259,7 +263,11 @@ const EDIT_TITLE: Record<Transaction['type'], MessageKey> = {
 function withSmart(body: TransactionCreate, state: TxFormState, smart: SmartDraft | undefined, remember: boolean, timezone: string): TransactionCreate {
   if (!smart) return body;
   const out: TransactionCreate = { ...body };
-  if (smart.receiptRef && body.type === 'expense') out.receiptRef = smart.receiptRef;
+  if (smart.receiptRef && body.type === 'expense') {
+    out.receiptRef = smart.receiptRef;
+    // The lines go along only while they explain the amount (the user may have changed it).
+    if (smart.receiptItems?.length && receiptLinesFit(body.amountMinor, smart.receiptItems)) out.receiptItems = smart.receiptItems;
+  }
   if (smart.occurredAt && state.day === dayKey(smart.occurredAt, timezone)) out.occurredAt = smart.occurredAt;
   const phrase = smart.remember?.phrase.trim().slice(0, 60);
   // A secret expense teaches nothing (the server ignores it too).
@@ -276,6 +284,13 @@ export interface SmartDraft {
   clientId?: string;
   /** Receipt identifier (expense only): one receipt, one transaction in the household. */
   receiptRef?: string;
+  /** The receipt's lines fetched from the tax system (with receiptRef): saved with the expense. */
+  receiptItems?: ReceiptItemInput[];
+  /**
+   * A receipt's content fetched after the form opened (a new object each time): its total replaces
+   * the amount and its shop fills an empty note; what the user picked (category, account) stays.
+   */
+  prefill?: { amount: string; note: string };
   /** The exact time from the message or receipt, used while the day is left as it was. */
   occurredAt?: string | null;
   /** Only accounts in this currency are offered (when there is one). */
@@ -315,6 +330,13 @@ export function TransactionForm({
   const navigate = useNavigate();
   const queue = useQueueTransaction(current.me.user.id);
   const [state, setState] = useState(initial);
+  // A prefill that arrived after the form opened merges into it (the form is not started again).
+  const [prefillSeen, setPrefillSeen] = useState(smart?.prefill);
+  if (smart?.prefill !== prefillSeen) {
+    const p = smart?.prefill;
+    setPrefillSeen(p);
+    if (p) setState((s) => ({ ...s, amount: p.amount, note: s.note.trim() ? s.note : p.note }));
+  }
   const [submitted, setSubmitted] = useState(false);
   const [remember, setRemember] = useState(smart?.remember?.on ?? false);
   // No connection on save: a plain expense or income can wait in the outbox (offered after a failure).
@@ -946,6 +968,17 @@ function TransactionContext({ tx, lookups, fee }: { tx: Transaction; lookups: Lo
   }
   const receipt = safeReceiptUrl(tx.receiptUrl);
   if (receipt) lines.push({ key: 'receipt', node: <ExternalLink href={receipt}>{t('tx.openReceipt')}</ExternalLink> });
+  if (tx.receiptRef && tx.hasReceiptItems) {
+    // The receipt's saved lines: a small lazy chunk, asked for only when the server says there are some.
+    lines.push({
+      key: 'receiptItems',
+      node: (
+        <Suspense fallback={null}>
+          <ReceiptItemsPanel hid={household.id} transactionId={tx.id} />
+        </Suspense>
+      ),
+    });
+  }
   if (tx.relatedId !== null) {
     lines.push({
       key: 'fee',

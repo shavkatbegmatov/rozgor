@@ -3,7 +3,9 @@
 //
 //   - ParseBank: a bank card notification, as an SMS or a bank bot's message
 //     forwarded to us (Uzcard, Humo and similar);
-//   - ParseReceipt: the QR code of a fiscal receipt (an ofd.soliq.uz link).
+//   - ParseReceipt: the QR code of a fiscal receipt (an ofd.soliq.uz link);
+//   - ParseReceiptPayment: the tax system's answer about that receipt (its
+//     total and lines), fetched by internal/receiptfetch on the user's request.
 //
 // Everything here is a pure function: no database, no network, no logging,
 // and the input is never stored. A draft is only a suggestion the user

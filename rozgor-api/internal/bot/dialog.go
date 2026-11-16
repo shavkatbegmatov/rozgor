@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/meter"
 )
 
@@ -213,6 +214,11 @@ type smartDraft struct {
 	clientID     string // bank: the content-derived idempotency key
 	receiptRef   string // receipt: transactions.receipt_ref
 	url          string // receipt: the link rebuilt from its parts
+	// Receipt fetched from the tax system on the user's request: the shop
+	// (the note when saved; never a remembered phrase) and its lines.
+	fetched bool
+	shop    string
+	items   []ledger.ReceiptItemInput
 }
 
 // Draft limits: a draft is kept draftTTL (time enough to check it against

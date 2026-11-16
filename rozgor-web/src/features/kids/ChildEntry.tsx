@@ -185,6 +185,13 @@ export function ChildEntryForm({
   const navigate = useNavigate();
   const queue = useQueueTransaction(current.me.user.id);
   const [state, setState] = useState(initial);
+  // A receipt fetched after the form opened merges in; the picked category and account stay.
+  const [prefillSeen, setPrefillSeen] = useState(draft?.prefill);
+  if (draft?.prefill !== prefillSeen) {
+    const p = draft?.prefill;
+    setPrefillSeen(p);
+    if (p) setState((s) => ({ ...s, amount: p.amount, note: s.note.trim() ? s.note : p.note }));
+  }
   const [submitted, setSubmitted] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [queueable, setQueueable] = useState<TransactionCreate | null>(null);

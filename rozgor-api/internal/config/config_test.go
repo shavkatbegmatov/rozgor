@@ -62,6 +62,21 @@ func TestRatesURL(t *testing.T) {
 	}
 }
 
+func TestReceiptFetchURL(t *testing.T) {
+	if c, err := load(nil); err != nil || c.ReceiptFetchURL != "" {
+		t.Fatalf("default (off): %q %v", c.ReceiptFetchURL, err)
+	}
+	if c, err := load(map[string]string{"RECEIPT_FETCH_URL": " https://new-ofd.soliq.uz/api/payment "}); err != nil ||
+		c.ReceiptFetchURL != "https://new-ofd.soliq.uz/api/payment" {
+		t.Fatalf("set: %q %v", c.ReceiptFetchURL, err)
+	}
+	for _, bad := range []string{"http://new-ofd.soliq.uz/api/payment", "new-ofd.soliq.uz/api/payment", "https://x/api?t=1", "https://a:b@x/api"} {
+		if _, err := load(map[string]string{"RECEIPT_FETCH_URL": bad}); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+}
+
 func TestDatabaseAdministrator(t *testing.T) {
 	// Off by default: the server just connects as DB_USERNAME.
 	if c, err := load(nil); err != nil || c.DBAdminPassword != "" || c.DBAdminUser != "postgres" {

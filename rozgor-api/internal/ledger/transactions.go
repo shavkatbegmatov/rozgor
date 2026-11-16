@@ -11,6 +11,7 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/smartentry"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
 )
@@ -76,6 +77,10 @@ type NewTransaction struct {
 	// recorded from (ValidReceiptRef). A receipt is recorded once per
 	// household: a second time is access.ErrDuplicateReceipt.
 	ReceiptRef string
+	// ReceiptItems (with ReceiptRef only): the receipt's lines the user saw
+	// (FetchReceipt), stored in receipt_items with the transaction. Not money:
+	// their sum need not equal AmountMinor. At most smartentry.MaxReceiptItems.
+	ReceiptItems []ReceiptItemInput
 	// RememberPhrase (6-bosqich, expense or income): the phrase (e.g. a bank
 	// message's merchant) is learned for the transaction's category, so the
 	// bot and smart entry suggest it next time. Ignored for a child and for a
@@ -243,6 +248,7 @@ type rowMeta struct {
 	RecurringRuleID  *int64
 	RecurringDueOn   *time.Time
 	ReceiptRef       *string
+	ReceiptItems     []smartentry.ReceiptLine // written with the row (receipt_items)
 	// Secret (a secret expense): the real category, note and reveal date,
 	// written to secret_expenses; the header is already sealed.
 	Secret *secretDetails
@@ -293,7 +299,14 @@ func (s *Service) record(ctx context.Context, tx *store.Tx, m access.Membership,
 			return row, false, err
 		}
 	}
-	err = auditSecret(ctx, tx, m.HouseholdID, m.ID, "transaction.create", row.ID, nil, snapshot{transactionFrom(row), ps}, nil, meta.Secret)
+	var after any = snapshot{transactionFrom(row), ps}
+	if len(meta.ReceiptItems) > 0 {
+		if err := insertReceiptItems(ctx, tx, m.HouseholdID, row.ID, row.Currency, meta.ReceiptItems); err != nil {
+			return row, false, err
+		}
+		after = receiptSnapshot{snapshot{transactionFrom(row), ps}, linesSnapshot(meta.ReceiptItems)}
+	}
+	err = auditSecret(ctx, tx, m.HouseholdID, m.ID, "transaction.create", row.ID, nil, after, nil, meta.Secret)
 	return row, true, err
 }
 
@@ -373,6 +386,9 @@ func (s *Service) CreateTransaction(ctx context.Context, userID, householdID int
 			}
 		}
 		created = isNew
+		if err == nil {
+			err = markReceiptItems(ctx, tx, householdID, &out)
+		}
 		return err
 	})
 	switch {
@@ -568,6 +584,16 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 			secretUntil = &u
 		}
 	}
+	var lines []smartentry.ReceiptLine
+	switch {
+	case len(in.ReceiptItems) == 0:
+	case in.ReceiptRef == "":
+		f.Set("receiptItems", access.ReasonNotAllowed)
+	case len(in.ReceiptItems) > smartentry.MaxReceiptItems:
+		f.Set("receiptItems", access.ReasonOutOfRange)
+	default:
+		lines = receiptLines(f, in.ReceiptItems, in.AmountMinor)
+	}
 	var phrase string
 	switch {
 	case in.RememberPhrase == "" || m.IsChild() || in.SecretUntil != nil: // a child's phrase and a secret's are ignored
@@ -625,6 +651,12 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 		return db.Transaction{}, false, access.Archived("toAccountId")
 	case cat.ArchivedAt != nil:
 		return db.Transaction{}, false, access.Archived("categoryId")
+	}
+	if len(lines) > 0 {
+		// The lines are in the receipt's currency; so must the expense be.
+		if r, _ := smartentry.ParseRef(*receipt); acc.Currency != r.Currency {
+			return db.Transaction{}, false, access.Invalid("receiptItems", ReasonReceiptCurrency)
+		}
 	}
 
 	// 3-bosqich: the recurring rule paid and the utility service linked.
@@ -731,7 +763,7 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	meta := rowMeta{
 		OccurredAt: occurredAt, MemberID: memberID, Note: note, Source: source, ClientID: clientID,
 		Purpose: purpose, ConfirmMemberID: confirm, UtilityServiceID: serviceID, UtilityPeriod: period,
-		ReceiptRef: receipt, Secret: secret,
+		ReceiptRef: receipt, ReceiptItems: lines, Secret: secret,
 	}
 	if pay.rule.ID != 0 {
 		meta.RecurringRuleID, meta.RecurringDueOn = &pay.rule.ID, &pay.due
@@ -839,8 +871,10 @@ func (s *Service) GetTransaction(ctx context.Context, userID, householdID, id in
 		if err != nil {
 			return err
 		}
-		out, err = presentOne(ctx, tx, m, row)
-		return err
+		if out, err = presentOne(ctx, tx, m, row); err != nil {
+			return err
+		}
+		return markReceiptItems(ctx, tx, householdID, &out)
 	})
 	return out, err
 }
@@ -1069,6 +1103,12 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 			}
 			if acc, err = walletRef(ctx, tx, m, w, accountID, "accountId"); err != nil {
 				return err
+			}
+			if old.ReceiptRef != nil && acc.Currency != old.Currency {
+				// Receipt lines stay in their currency: no move to another one.
+				if err := keepReceiptCurrency(ctx, tx, householdID, id, acc.Currency); err != nil {
+					return err
+				}
 			}
 			if acc.Currency != old.Currency && p.AmountMinor == nil {
 				return access.ErrCurrencyMismatch // the old amount is in the old currency
@@ -1369,8 +1409,10 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 		if err := auditSecret(ctx, tx, householdID, m.ID, "transaction.update", id, before, snapshot{transactionFrom(row), ps}, was, now); err != nil {
 			return err
 		}
-		out, err = presentOne(ctx, tx, m, row)
-		return err
+		if out, err = presentOne(ctx, tx, m, row); err != nil {
+			return err
+		}
+		return markReceiptItems(ctx, tx, householdID, &out)
 	})
 	return out, err
 }
@@ -1493,7 +1535,11 @@ func (s *Service) DeleteTransaction(ctx context.Context, userID, householdID, id
 				return err
 			}
 		}
-		before, err := loadSnapshot(ctx, tx, old)
+		snap, err := loadSnapshot(ctx, tx, old)
+		if err != nil {
+			return err
+		}
+		before, err := withReceiptItems(ctx, tx, old, snap)
 		if err != nil {
 			return err
 		}

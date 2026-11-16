@@ -104,6 +104,10 @@ func fill(t *testing.T, st *store.Store, name string) {
 			VALUES ($1, $2, 'transaction.delete', 7, NULL, $3::jsonb, $4::jsonb)`, hh, member,
 			`{"note": "a\tb\nc \\ \"q\" oʻ", "n": 1.50, "nested": {"x": [null, true, false]}}`,
 			`{"before": {"secretUntil": "2026-12-25", "categoryId": 1, "note": "Velosiped\n\\."}, "after": null}`)
+		// Chekdagi mahsulotlar: a weighed line with a fractional quantity, NULLs and an awkward name.
+		ex(`INSERT INTO receipt_items (household_id, transaction_id, position, name, quantity, unit, unit_price_minor, total_minor,
+			discount_minor, vat_minor, vat_percent, currency, product_code, barcode)
+			VALUES ($1, $2, 1, $3, 0.290, 'килограмм', 8098997, 2348709, 1, NULL, 12, 'UZS', '04060001001000000', NULL)`, hh, txid, awkward[2])
 		ex(`INSERT INTO notifications (household_id, user_id, kind, payload, dedupe_key) VALUES ($1, $2, 'debt_new', '{"k":"\\\\."}', 'k1')`, hh, users[1])
 		ex(`INSERT INTO exchange_rates (rate_on, currency, uzs_per_unit) VALUES ('2026-11-15', 'USD', 12850.1234), ('2026-11-15', 'EUR', 0.0001)`)
 		ex(`INSERT INTO backup_log (taken_at, sent_at, size_bytes, table_count, row_count) VALUES ('2026-11-14T22:00:00Z', '2026-11-14T22:00:01.25Z', 100, 3, 4)`)

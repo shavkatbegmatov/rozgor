@@ -46,7 +46,9 @@ Brauzer / PWA ──────────────────────
   kira olmaslik" testi.
 - **Navbat va eslatmalar** Postgres jadvalida (`SKIP LOCKED`).
 - **Chek rasmlari** Telegram'da qoladi, bizda faqat `file_id`.
-- **Backup:** tungi `pg_dump` shifrlanib, egasining Telegram'iga fayl boʻlib yuboriladi.
+- **Backup:** har tun butun bazaning maʼlumoti shifrlanib, egasining Telegram'iga fayl boʻlib yuboriladi.
+  Nusxani ilovaning oʻzi oladi (distroless image'da `pg_dump` yoʻq); fayl `openssl` va `psql` bilan
+  ochiladi va tiklanadi ([DEPLOY.md](../DEPLOY.md), "Zaxira nusxa").
 
 ## 3. Oilalar modeli
 

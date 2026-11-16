@@ -29,10 +29,13 @@ func (e *errRender) Unwrap() error { return e.err }
 // or the server answered); a write failing with it is not a render error.
 var errUploadEnded = errors.New("bot: upload ended")
 
-// renderFailure returns the writer's own error, if it failed by itself.
+// renderFailure returns the writer's own error, if it failed by itself. A
+// write that failed because the upload ended (errUploadEnded) or because the
+// HTTP transport closed the request body (io.ErrClosedPipe: a timeout, a
+// network error) is not one: the request's own error is the cause.
 func renderFailure(werr error) error {
 	var re *errRender
-	if errors.As(werr, &re) && !errors.Is(re, errUploadEnded) {
+	if errors.As(werr, &re) && !errors.Is(re, errUploadEnded) && !errors.Is(re, io.ErrClosedPipe) {
 		return re
 	}
 	return nil
@@ -113,6 +116,9 @@ func (b *Bot) sendDocument(ctx context.Context, chatID int64, d *document) error
 	return telegramResult("sendDocument", resp.StatusCode, body)
 }
 
+// errEntityTooLarge marks Telegram's 413: the uploaded file is too large.
+var errEntityTooLarge = errors.New("request entity too large")
+
 // telegramResult decodes a Bot API answer into nil or an error of the
 // go-telegram library's kinds.
 func telegramResult(method string, status int, body []byte) error {
@@ -134,7 +140,11 @@ func telegramResult(method string, status int, body []byte) error {
 	switch r.ErrorCode {
 	case http.StatusForbidden:
 		return fmt.Errorf("%w, %s", tgbot.ErrorForbidden, r.Description)
-	case http.StatusBadRequest, http.StatusRequestEntityTooLarge:
+	case http.StatusRequestEntityTooLarge:
+		// Still a bad request for the callers that classify by that; the
+		// backup tells it apart (errEntityTooLarge).
+		return fmt.Errorf("%w, %w, %s", tgbot.ErrorBadRequest, errEntityTooLarge, r.Description)
+	case http.StatusBadRequest:
 		if r.Parameters.MigrateToChatID != 0 {
 			return &tgbot.MigrateError{Message: fmt.Sprintf("%s: %s", tgbot.ErrorBadRequest, r.Description), MigrateToChatID: r.Parameters.MigrateToChatID}
 		}

@@ -239,5 +239,8 @@ birlashtirilgan lokal tarmoq esa `git branch -D` bilan oʻchiriladi (`-d` uni "b
   (`vi.useFakeTimers({ toFake: ['Date'], now: NOW })`, namuna: `features/planning/Planning.test.tsx`)
   yoki kerakli qatorni filtr bilan aniq soʻraydi — "roʻyxatdagi birinchi qator" va "shu oyda nima
   bor" kunga qarab oʻzgaradi, test esa kalendar boʻyicha yiqiladi.
+- Backend testlarida ham qoʻlda yozilgan sana bugungi sana bilan solishtirilmaydi (qarz muddati, eksport
+  oraligʻi, "kelajakdagi" sana): sana bugundan hisoblanadi yoki servisga soat (`Now`) beriladi. Bunday
+  toʻrtta test 2027–2030 yillarda yiqila boshlardi (HOLAT.md, "Testlar haqida").
 - Holat oʻzgarganda (ish tugadi, deploy boʻldi, biror narsa haqiqiy muhitda sinaldi yoki keyinga
   qoldirildi) `docs/HOLAT.md` va PLAN.md'dagi holat ustuni shu oʻzgarish bilan birga yangilanadi.

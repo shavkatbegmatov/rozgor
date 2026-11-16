@@ -14,16 +14,20 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   "Testlar haqida").
 - CI: backend testlari PostgreSQL 16 da, web testlari; `master`ga har push image'ni
   `ghcr.io/shavkatbegmatov/rozgor` ga yuklaydi (`latest` va `<commit sha>`) va prod'ga deploy qiladi.
-  `master` CI'si yashil (oxirgi tekshiruv: `c81ca28`, PR #14 dan keyin, deploy bilan).
+  `master` CI'si yashil (oxirgi tekshiruv: `6eb9816`, PR #16 dan keyin, deploy bilan; zaxira testlari
+  u yerda PostgreSQL 16 va Ubuntu'dagi `psql`/`openssl` bilan oʻtdi).
 - **Prod'da ishlayapti** (2026-11-16 dan): https://rozgor.noesis.uz, bot **@rozgor_oila_bot**.
   `master`ga har push: testlar → image → Coolify deploy, toʻliq avtomatik (pastda, "Prod").
-- **Tungi zaxira yozilgan, prod'da hali yoqilmagan** (2026-11-17): ilova har tun 03:00 da butun
-  bazaning shifrlangan nusxasini egasining Telegram'iga yuboradi (`internal/backup`, migratsiya 0008).
-  Yoqish uchun Coolify'da `BACKUP_CHAT_ID` va `BACKUP_PASSPHRASE` kerak — DEPLOY.md, "Zaxira nusxa".
-  Ular kiritilmaguncha zaxira oʻchiq, bazani tiklaydigan nusxa yoʻq.
+- **Tungi zaxira prod'da ishlayapti** (PR #16, 2026-11-17, versiya `6eb9816`): ilova har tun 03:00 da
+  butun bazaning shifrlangan nusxasini egasining Telegram'iga yuboradi (`internal/backup`, migratsiya
+  0008). `BACKUP_CHAT_ID` va `BACKUP_PASSPHRASE` Coolify'ga kiritildi va birinchi fayl egasiga yetib
+  keldi (2026-11-17). Fayl hali ochib va tiklab koʻrilmagan — DEPLOY.md, "Zaxira nusxa".
+- **Real ishlatish boshlandi** (2026-11-16 kechqurundan): egasi brauzerdan bot orqali kirdi, xonadon
+  ochdi, hisoblar va amallar kiritdi. Bazada endi haqiqiy maʼlumot bor.
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
-  RAM va image hajmi. Hali sinalmagani: Mini App, brauzerdan kirish, guruhlar, bank xabarlari,
-  soliq cheki, telefondagi PWA — pastdagi jadval.
+  RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
+  Telegram'ga yetib borishi. Hali sinalmagani: Mini App, guruhlar, bank xabarlari, soliq cheki,
+  telefondagi PWA, zaxira faylini ochish va undan tiklash — pastdagi jadval.
 
 ## Prod
 
@@ -36,7 +40,7 @@ Toʻliq qoʻllanma — [DEPLOY.md](../DEPLOY.md).
 | Coolify | https://coolify.noesis.uz — loyiha `rozgor` → `production` → resurs `rozgor` (Docker Compose, `infra/coolify/docker-compose.yml`). Server — Protektor va boshqa loyihalar bilan bir xil VPS (`170.168.6.82`) |
 | DNS | Eskiz, `noesis.uz` zonasi: `rozgor` va `coolify` → A `170.168.6.82` |
 | Deploy | CI `COOLIFY_WEBHOOK_URL` ni `COOLIFY_API_TOKEN` bilan chaqiradi; token faqat `deploy` huquqli va faqat `rozgor / production / rozgor` resursiga. Coolify'da Auto deploy: "Manual deployments only" |
-| Sirlar | Coolify'da 5 ta (`DB_ADMIN_PASSWORD`, `DB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `PUBLIC_BASE_URL` — oxirgisi sir emas), GitHub'da 2 ta secret va `DEPLOY_ENABLED=true`. Chatga ham, repoga ham yozilmagan; `DB_ADMIN_PASSWORD` egasining parol menejerida |
+| Sirlar | Coolify'da 7 ta (`DB_ADMIN_PASSWORD`, `DB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BACKUP_PASSPHRASE`; `PUBLIC_BASE_URL` va `BACKUP_CHAT_ID` sir emas), GitHub'da 2 ta secret va `DEPLOY_ENABLED=true`. Chatga ham, repoga ham yozilmagan; `DB_ADMIN_PASSWORD` va `BACKUP_PASSPHRASE` egasining parol menejerida turishi kerak — ikkinchisisiz zaxira nusxalari ochilmaydi |
 
 Birinchi deploydagi oʻlchovlar (2026-11-16, ilova ishga tushganidan bir necha daqiqa keyin):
 
@@ -64,10 +68,11 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
-1. **Zaxirani yoqish** — oila haqiqiy maʼlumot kirita boshlashidan oldin: Coolify'ga `BACKUP_CHAT_ID`
-   va `BACKUP_PASSPHRASE` (parol menejerida ham saqlanadi) → Redeploy → birinchi fayl Telegram'ga
-   kelganini koʻrish → uni bir marta ochib, lokal bazaga tiklab koʻrish (DEPLOY.md, "Zaxira nusxa").
-2. Mini App (botdagi menyu tugmasi) va brauzerdan bot orqali kirishni sinash.
+1. **Zaxira faylini bir marta ochib, lokal bazaga tiklab koʻrish** (DEPLOY.md, "Zaxira nusxa" → "Faylni
+   ochish", "Tiklash"): zaxira yoqilgan va birinchi fayl kelgan, lekin u parol bilan ochilishi va
+   tiklanishi haqiqiy faylda hali sinalmagan. Parol faqat egasida (parol menejerida) — usiz nusxalar
+   ochilmaydi. Keyin har ertalab botdan yangi fayl kelayotganiga qarab turish.
+2. Mini App'ni (botdagi menyu tugmasi) sinash; brauzerdan bot orqali kirish 2026-11-17 da ishladi.
 3. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
    ishlatadi" mezoni.
 4. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich).
@@ -86,7 +91,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |
 | API p95 va yuklama ostidagi RAM | RAM boʻsh holatda oʻlchangan (yuqorida) | real ishlatishda |
-| Tungi zaxira: faylning haqiqiy Telegram'ga yetib borishi, serverda tiklash, nusxa olinayotgandagi RAM, Telegram'ning aniq hajm chegarasi | testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish, soxta Telegram; lokal PostgreSQL 17 da DEPLOY.md'dagi buyruqlar bilan qoʻlda ochib-tiklab koʻrilgan (2026-11-17) | Coolify'da yoqilgach |
+| Tungi zaxira: haqiqiy faylni parol bilan ochish, undan tiklash (lokalda va serverda), nusxa olinayotgandagi RAM, Telegram'ning aniq hajm chegarasi, 03:00 dagi navbatdagi nusxa | prod'da yoqilgan, birinchi fayl egasiga keldi (2026-11-17); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham oʻtdi); lokal PostgreSQL 17 da DEPLOY.md'dagi buyruqlar sinov maʼlumoti bilan qoʻlda oʻtkazilgan | egasi faylni ochib koʻrganda; keyingi ertalablar |
 
 ## Rejada bor, lekin yozilmagan
 
@@ -217,8 +222,8 @@ chegarasiga uriladi:
 
 ## Repozitoriy holati
 
-- PR #1–#15 birlashtirilgan, ochiq PR yoʻq (tungi zaxirani qoʻshgan va shu faylni yangilagan PR'dan
-  tashqari).
+- PR #1–#16 birlashtirilgan (PR #16 — tungi zaxira, 2026-11-17), ochiq PR yoʻq (shu faylni yangilagan
+  PR'dan tashqari).
 - Birlashtirilgan tarmoqlar oʻchiriladi: 2026-11-16 da hammasi oʻchirildi, GitHub'da faqat `master`
   turadi (kerak boʻlsa, PR sahifasidagi "Restore branch" bilan qaytariladi). Uy kompyuteridagi eski
   lokal tarmoqlar ham oʻchirilgan (2026-11-17).

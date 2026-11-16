@@ -106,7 +106,7 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 | # | Bosqich | Tayyor mezoni | Holat |
 |---|---|---|---|
 | 0 | Poydevor: repo, sxema, OpenAPI, CI/CD, Telegram orqali kirish | VPS'da boʻsh ilova ochiladi, RAM oʻlchangan | **Tayyor** (2026-11-16): https://rozgor.noesis.uz da ishlayapti, `master`ga push avtomatik deploy qiladi; RAM: ilova 7,3 MiB, baza 24,7 MiB; image 20,1 MB |
-| 1 | MVP: xonadon, aʼzolar, hisoblar, kirim/chiqim/oʻtkazma, bot orqali kiritish, tarix | Oila bir hafta real ishlatadi | `master`da (PR #1), prod'da ishlayapti (bot @rozgor_oila_bot); oilaning real ishlatishi kutilmoqda |
+| 1 | MVP: xonadon, aʼzolar, hisoblar, kirim/chiqim/oʻtkazma, bot orqali kiritish, tarix | Oila bir hafta real ishlatadi | `master`da (PR #1), prod'da ishlayapti (bot @rozgor_oila_bot); real ishlatish 2026-11-16 da boshlandi (egasi), bir haftalik mezon hali toʻlmagan |
 | 2 | Oldi-berdi va qarzlar, tasdiqlash, eslatmalar | Qarz balansi ikki tomonda bir xil | `master`da (PR #2); mezon testlarda tekshirilgan; haqiqiy Telegram'da sinalmagan |
 | 3 | Kommunal va takrorlanuvchi toʻlovlar | Bir oylik toʻlov sikli botda oʻtadi | `master`da (PR #3); haqiqiy Telegram'da sinalmagan |
 | 4 | Byudjet, maqsadlar, tahlil, valyuta, eksport | Oylik hisobot guruhga keladi | `master`da (PR #4); haqiqiy Telegram'da sinalmagan |
@@ -117,8 +117,9 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 bilan ishlamaydigan qilindi (PR #7, cheklangan egalik roli). Kod tayyor va CI yashil, lekin "tayyor
 mezoni" ustunidagi shartlarning koʻpi (VPS'da ochilishi, oilaning real ishlatishi, haqiqiy namunalar)
 deploy va real ishlatishni talab qiladi. 2026-11-16 da prod'ga deploy qilindi va 0-bosqich mezoni
-bajarildi; qolganlari real ishlatishni kutmoqda. Sinalmagan joylar, rejada bor, lekin yozilmagan
-funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
+bajarildi; shu kuni kechqurundan egasi ilovani real ishlata boshladi. 2026-11-17 da tungi zaxira
+qoʻshildi va yoqildi (PR #16). Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
+bor, lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 
 ## 6. Ish tartibi
 

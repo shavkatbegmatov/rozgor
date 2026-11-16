@@ -288,15 +288,28 @@ ilova ishga tushmaydi):
 | `BACKUP_CHAT_ID` | Telegram raqamli ID'ingiz | Faqat shaxsiy chat (musbat son): faylda **hamma xonadonlar** maʼlumoti bor, guruhga yuborilmaydi. Shu hisobdan botga avval `/start` yozilgan boʻlsin |
 | `BACKUP_PASSPHRASE` | `openssl rand -base64 32` | Kamida 20 belgi, `$` belgisisiz (Compose uni oʻzgaruvchi deb oʻqiydi). **Parol menejerida saqlang**: usiz nusxani hech kim ocha olmaydi, serverdagi qiymat esa server bilan birga yoʻqoladi |
 
-Telegram ID'ni bazadan olish mumkin (botga `/start` yozganingizdan keyin):
+Telegram ID'ni bazadan olish mumkin. Foydalanuvchi qatori botga `/start` yozilganda emas, ilovaga
+**birinchi marta kirilganda** (Mini App yoki brauzerdan bot orqali) paydo boʻladi — avval bir marta kiring,
+keyin serverda (Coolify → Terminal):
 
 ```bash
 docker exec $(docker ps --format '{{.Names}}' | grep '^rozgor-db') psql -U postgres -d rozgor -Atc \
   "select telegram_id, first_name from users order by id"
 ```
 
+Boshqa yoʻl — Telegram'da ID'ni koʻrsatadigan botlardan biri (masalan, @userinfobot): unga istalgan xabar
+yozilsa, `Id` qatorida shu son keladi.
+
+Parolni Windows'da `openssl`siz ham yaratish mumkin (PowerShell):
+
+```powershell
+$b = New-Object byte[] 32; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+```
+
 Redeploy'dan keyin birinchi fayl bir-ikki daqiqada keladi (yoqilgandan keyingi birinchi nusxa 03:00 ni
-kutmaydi). Kelmasa — `rozgor-app` logida `backup` soʻzini qidiring.
+kutmaydi). Bazada hali foydalanuvchi boʻlmasa (ilovaga hech kim kirmagan), nusxa yuborilmaydi va logda
+`database backup skipped: the database has no users yet` chiqadi; birinchi kirishdan keyin fayl bir soat
+ichida keladi. Boshqa holda kelmasa — `rozgor-app` logida `backup` soʻzini qidiring.
 
 ### Faylni ochish
 
@@ -309,7 +322,23 @@ gunzip rozgor.sql.gz
 head -4 rozgor.sql      # olingan vaqt, ilova versiyasi (commit SHA), migratsiyalar roʻyxati
 ```
 
-Parol notoʻgʻri boʻlsa `openssl` `bad decrypt` deydi yoki `gunzip` faylni tanimaydi.
+Windows PowerShell'da `openssl` va `gunzip` yoʻq — Git bilan kelganlari toʻliq yoʻli bilan chaqiriladi
+(fayl turgan papkada, masalan `Downloads\Telegram Desktop`; eng yangi fayl olinadi):
+
+```powershell
+$f = Get-ChildItem rozgor-*.sql.gz.enc | Sort-Object Name | Select-Object -Last 1
+& 'C:\Program Files\Git\mingw64\bin\openssl.exe' enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in $f.FullName -out rozgor.sql.gz
+& 'C:\Program Files\Git\usr\bin\gzip.exe' -d rozgor.sql.gz
+Get-Content rozgor.sql -TotalCount 4 -Encoding UTF8
+```
+
+Parol notoʻgʻri boʻlsa `openssl` `bad decrypt` deydi yoki `gunzip` faylni tanimaydi. Parolni buyruq
+qatoriga yozmang va ekranini hech kimga koʻrsatmang: `openssl` uni oʻzi soʻraydi.
+
+**Parolni almashtirish** (masalan, u biror joyda koʻrinib qolgan boʻlsa): yangi parol yarating, parol
+menejeriga saqlang, Coolify'da `BACKUP_PASSPHRASE` ni almashtiring → Redeploy. Keyingi nusxalar yangi
+parol bilan shifrlanadi; avvalgi fayllar faqat eski parol bilan ochiladi — ularni Telegram'dan oʻchiring
+yoki eski parolni ham saqlab qoʻying.
 
 ### Tiklash
 
@@ -346,5 +375,6 @@ nusxadan keyin kiritilgan amallar yoʻq — ularni qayta kiritish kerak.
 > Nusxa olish va tiklash CI'da har push'da sinaladi (nusxa → boʻsh bazaga `psql` bilan tiklash → hamma
 > jadvalni solishtirish; faylni `openssl` bilan ochish). 2026-11-17 da shu boʻlimdagi buyruqlar lokal
 > PostgreSQL 17 da qoʻlda ham oʻtkazildi: fayl ochildi, ilova yaratgan boʻsh bazaga tiklandi, jadvallar
-> manba bilan bir xil chiqdi. Serverda haqiqiy tiklash hali qilinmagan — birinchi nusxa kelgach, uni bir
-> marta lokal bazaga tiklab koʻrish tavsiya etiladi.
+> manba bilan bir xil chiqdi. Shu kuni zaxira prod'da yoqildi va birinchi fayl egasining Telegram'iga
+> keldi. Haqiqiy faylni ochish va undan tiklash hali qilinmagan — uni bir marta ochib, lokal bazaga
+> tiklab koʻrish tavsiya etiladi.

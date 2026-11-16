@@ -41,6 +41,18 @@ export const ruSmart: Record<keyof typeof uzSmart, string> = {
   'smart.receipt.duplicate': 'Этот чек уже записан — один чек записывается только один раз.',
   'smart.receipt.duplicateHidden': 'Этот чек уже записал кто-то в семье — один чек записывается только один раз.',
   'smart.receipt.another': 'Другой чек',
+  'smart.receipt.fetch': 'Взять сумму и товары из чека',
+  'smart.receipt.fetchHint': 'Данные чека берутся из налоговой системы. Ничего не записывается само — вы проверите перед сохранением.',
+  'smart.receipt.fetched': 'Чек: {date}, {shop}. Сумма взята из чека — проверьте и сохраните.',
+  'smart.receipt.fetchedNoShop': 'Чек: {date}. Сумма взята из чека — проверьте и сохраните.',
+  'smart.receipt.fetchFailed': 'Не удалось получить данные чека из налоговой системы. Введите сумму по чеку сами.',
+  'smart.receipt.fetchBusy': 'Слишком много запросов. Попробуйте чуть позже или введите сумму сами.',
+  'smart.receipt.items': 'Товары в чеке ({count})',
+  'smart.receipt.itemsSaved': 'Товары сохранятся вместе с операцией (если сумма отличается от чека не больше чем на 1%).',
+  'smart.receipt.itemsMismatch':
+    'Сумма товаров ({items}) отличается от итога чека ({total}) — они не сохранятся, будет записана только сумма.',
+  'smart.receipt.itemPrice': '{quantity} × {price}',
+  'smart.receipt.itemDiscount': 'скидка {amount}',
 
   'smart.camera.view': 'Камера',
   'smart.camera.hint': 'Поместите QR-код в рамку',

@@ -92,11 +92,22 @@ func Store(t testing.TB) *store.Store {
 }
 
 func setup(label string) (string, error) {
+	name, st, err := create(label)
+	if err != nil {
+		return "", err
+	}
+	shared = st
+	return name, nil
+}
+
+// create makes a freshly migrated database and connects to it as the
+// restricted owner role (when the admin is a superuser).
+func create(label string) (string, *store.Store, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	admin, err := pgx.Connect(ctx, URL())
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer admin.Close(context.Background())
 
@@ -105,43 +116,94 @@ func setup(label string) (string, error) {
 	name := fmt.Sprintf("rozgor_test_%s_%d_%s", sanitize(label), os.Getpid(), hex.EncodeToString(b[:]))
 
 	if _, err := admin.Exec(ctx, "SELECT pg_advisory_lock($1)", setupLockKey); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer admin.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", setupLockKey) //nolint:errcheck
 
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
-		return "", fmt.Errorf("create database: %w", err)
+		return "", nil, fmt.Errorf("create database: %w", err)
 	}
-	u, err := url.Parse(URL())
+	u, err := url.Parse(AdminURL(name))
 	if err != nil {
 		_ = drop(name)
-		return "", err
+		return "", nil, err
 	}
-	u.Path = "/" + name
 	var super bool
 	if err := admin.QueryRow(ctx, "SELECT rolsuper FROM pg_roles WHERE rolname = current_user").Scan(&super); err != nil {
 		_ = drop(name)
-		return "", err
+		return "", nil, err
 	}
 	if super {
 		if _, err := store.ProvisionAs(ctx, u.String(), ownerRole, ownerPassword); err != nil {
 			_ = drop(name)
-			return "", err
+			return "", nil, err
 		}
 		u.User = url.UserPassword(ownerRole, ownerPassword)
 	}
 	st, err := store.Open(ctx, u.String(), 8)
 	if err != nil {
 		_ = drop(name)
-		return "", err
+		return "", nil, err
 	}
 	if _, err := store.Migrate(ctx, st.Pool, migrations.FS); err != nil {
 		st.Close()
 		_ = drop(name)
-		return "", fmt.Errorf("migrate: %w", err)
+		return "", nil, fmt.Errorf("migrate: %w", err)
 	}
-	shared = st
-	return name, nil
+	return name, st, nil
+}
+
+// AdminURL is the admin connection URL (URL) pointed at database name.
+func AdminURL(name string) string {
+	u, err := url.Parse(URL())
+	if err != nil {
+		return ""
+	}
+	u.Path = "/" + name
+	return u.String()
+}
+
+// Name returns the name of the database st is connected to.
+func Name(t testing.TB, st *store.Store) string {
+	t.Helper()
+	return st.Pool.Config().ConnConfig.Database
+}
+
+// Another creates one more freshly migrated database for t (connected as
+// the same restricted role as Store) and drops it when t ends. It returns
+// the store and the database name (AdminURL(name) reaches it as the admin).
+func Another(t testing.TB, label string) (*store.Store, string) {
+	t.Helper()
+	Store(t) // skip or fail like the package database
+	name, st, err := create(label)
+	if err != nil {
+		t.Fatalf("testdb: another database: %v", err)
+	}
+	t.Cleanup(func() {
+		st.Close()
+		if err := drop(name); err != nil {
+			t.Errorf("testdb: drop %s: %v", name, err)
+		}
+	})
+	return st, name
+}
+
+// AdminIsSuperuser reports whether the admin connection (URL) is a
+// superuser; tests that need one skip otherwise (and fail when CI=true).
+func AdminIsSuperuser(t testing.TB) bool {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	admin, err := pgx.Connect(ctx, URL())
+	if err != nil {
+		t.Fatalf("testdb: admin connection: %v", err)
+	}
+	defer admin.Close(context.Background())
+	var super bool
+	if err := admin.QueryRow(ctx, "SELECT rolsuper FROM pg_roles WHERE rolname = current_user").Scan(&super); err != nil {
+		t.Fatalf("testdb: admin role: %v", err)
+	}
+	return super
 }
 
 func drop(name string) error {

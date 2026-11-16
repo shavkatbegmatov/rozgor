@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-11-16.
+Yangilangan: 2026-11-17.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi Claude Code sessiyasida davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -17,6 +17,10 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   `master` CI'si yashil (oxirgi tekshiruv: `c81ca28`, PR #14 dan keyin, deploy bilan).
 - **Prod'da ishlayapti** (2026-11-16 dan): https://rozgor.noesis.uz, bot **@rozgor_oila_bot**.
   `master`ga har push: testlar → image → Coolify deploy, toʻliq avtomatik (pastda, "Prod").
+- **Tungi zaxira yozilgan, prod'da hali yoqilmagan** (2026-11-17): ilova har tun 03:00 da butun
+  bazaning shifrlangan nusxasini egasining Telegram'iga yuboradi (`internal/backup`, migratsiya 0008).
+  Yoqish uchun Coolify'da `BACKUP_CHAT_ID` va `BACKUP_PASSPHRASE` kerak — DEPLOY.md, "Zaxira nusxa".
+  Ular kiritilmaguncha zaxira oʻchiq, bazani tiklaydigan nusxa yoʻq.
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi. Hali sinalmagani: Mini App, brauzerdan kirish, guruhlar, bank xabarlari,
   soliq cheki, telefondagi PWA — pastdagi jadval.
@@ -60,13 +64,16 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
-1. Mini App (botdagi menyu tugmasi) va brauzerdan bot orqali kirishni sinash.
-2. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
+1. **Zaxirani yoqish** — oila haqiqiy maʼlumot kirita boshlashidan oldin: Coolify'ga `BACKUP_CHAT_ID`
+   va `BACKUP_PASSPHRASE` (parol menejerida ham saqlanadi) → Redeploy → birinchi fayl Telegram'ga
+   kelganini koʻrish → uni bir marta ochib, lokal bazaga tiklab koʻrish (DEPLOY.md, "Zaxira nusxa").
+2. Mini App (botdagi menyu tugmasi) va brauzerdan bot orqali kirishni sinash.
+3. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
    ishlatadi" mezoni.
-3. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich).
-4. Backend testlarini ham sanaga bogʻliqlikka tekshirish: web testlarida shunday xatolar topildi
+4. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich).
+5. Backend testlarini ham sanaga bogʻliqlikka tekshirish: web testlarida shunday xatolar topildi
    (pastda, "Testlar haqida"), backend testlari bu jihatdan hali koʻrilmagan.
-5. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
+6. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
    manzilini yopish (avval boshqa loyihalarning GitHub App webhook'i va CI secret'larini
    `https://coolify.noesis.uz` ga oʻtkazib).
 
@@ -79,6 +86,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |
 | API p95 va yuklama ostidagi RAM | RAM boʻsh holatda oʻlchangan (yuqorida) | real ishlatishda |
+| Tungi zaxira: faylning haqiqiy Telegram'ga yetib borishi, serverda tiklash, nusxa olinayotgandagi RAM, Telegram'ning aniq hajm chegarasi | testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish, soxta Telegram; lokal PostgreSQL 17 da DEPLOY.md'dagi buyruqlar bilan qoʻlda ochib-tiklab koʻrilgan (2026-11-17) | Coolify'da yoqilgach |
 
 ## Rejada bor, lekin yozilmagan
 
@@ -87,9 +95,9 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
   yoʻq; egasi qaror qilgach va haqiqiy namunalar bilan. **Shaxsiy inflyatsiya** shunga bogʻliq.
 - **Sirli xarajat** (sovgʻa belgilangan sanagacha boshqalardan yashirin).
 - **Takrorlanuvchi choʻntak puli** — hozir ota-ona har safar oʻzi oʻtkazadi.
-- **Butun bazaning tungi nusxasi** (`pg_dump`). Distroless image'da `pg_dump` yoʻq, alohida yechim
-  kerak. Hozir bori: bot har oyning 1-kuni boshliqlarga xonadon nusxasini (JSON) fayl qilib yuboradi,
-  `/nusxa` bilan istalgan payt olinadi — bu bazani tiklash vositasi emas.
+- **Zaxira faylini boʻlaklarga boʻlish.** Telegram bot orqali 50 MB gacha fayl qabul qiladi; shifrlangan
+  nusxa 49 MB dan oshsa yuborilmaydi va egasiga ogohlantirish keladi. Oilaviy hisobda bu chegaraga
+  yillar bor.
 - **Xonadonlararo kommunal:** farzand ota-ona kommunalini toʻlasa, ikki xonadonda ham aks etishi.
 - **`uz-Cyrl` va `ru` lugʻatlari** — hozir faqat `uz` (lotin).
 - **`.xlsx` eksport** — hozir CSV (Excel ochadi).
@@ -152,8 +160,8 @@ Windows xizmati emas: kompyuter qayta yoqilgach, yuqoridagi `pg_ctl ... start` q
 
 | | Uy | Ishxona |
 |---|---|---|
-| Repozitoriy | (yozilmagan) | `D:\PROJECTS\rozgor` |
-| Baza (5439) | alohida klaster, PostgreSQL 17 | alohida klaster, PostgreSQL 18: `D:\PROJECTS\rozgor-pgdata`, `C:\Program Files\PostgreSQL\18\bin` |
+| Repozitoriy | `D:\Projects\ROZGOR\rozgor` | `D:\PROJECTS\rozgor` |
+| Baza (5439) | alohida klaster, PostgreSQL 17 (`C:\Program Files\PostgreSQL\17\bin`); papkasi vaqtinchalik — yoʻqolgan boʻlsa `initdb` bilan qaytadan ochiladi | alohida klaster, PostgreSQL 18: `D:\PROJECTS\rozgor-pgdata`, `C:\Program Files\PostgreSQL\18\bin` |
 | Docker | Docker Desktop ishlamaydi | oʻrnatilmagan |
 | Tegilmaydigan bazalar | 5432 | 5432, 5433 (boshqa loyihalar) |
 
@@ -182,6 +190,13 @@ chegarasiga uriladi:
 - Go testlaridagi soxta Telegram server (`formAPI`) oxirigacha kelmagan multipart yuklashni yozmaydi:
   bot voz kechgan yuklashning handler'i kechikib tugashi mumkin, uning yozuvi keyingi tekshiruvga
   tushib qolardi (PR #12, `TestSendDocumentStreams`).
+- Zaxira testlari (`internal/backup`) nusxani haqiqiy `psql` bilan tiklaydi va faylni haqiqiy `openssl`
+  bilan ochadi: ikkalasi `PATH`da boʻlishi kerak (`psql` — PostgreSQL'ning `bin` papkasida, `openssl` —
+  Git Bash'da bor). Topilmasa bu testlar `skip` boʻladi, `CI=true` bilan esa yiqiladi. Tiklash qadami
+  baza administratori nomidan yuradi (`session_replication_role` superuser talab qiladi), qolgan
+  hammasi — cheklangan rol bilan.
+- Zaxira testi har jadvalda kamida bitta qator boʻlishini talab qiladi: yangi migratsiya jadval qoʻshsa,
+  `dump_db_test.go` dagi `fill` ga shu jadval uchun qator qoʻshiladi — aks holda test yiqiladi.
 - Kutishni "qandaydir soʻrov keldi" bilan emas, natija bilan qiling (masalan, roʻyxatda qator
   paydo boʻldi yoki yoʻqoldi): bir ekran bir xil yoʻlga bir nechta soʻrov yuborishi mumkin.
 
@@ -202,9 +217,13 @@ chegarasiga uriladi:
 
 ## Repozitoriy holati
 
-- PR #1–#14 birlashtirilgan, ochiq PR yoʻq (shu faylni yangilagan PR'dan tashqari). PR #11 (uy
-  kompyuterida ochilgan) ham birlashtirilgan — uydagi sessiyaning "PR #11 ni birlashtiraymi?" savoli eskirgan.
+- PR #1–#15 birlashtirilgan, ochiq PR yoʻq (tungi zaxirani qoʻshgan va shu faylni yangilagan PR'dan
+  tashqari).
 - Birlashtirilgan tarmoqlar oʻchiriladi: 2026-11-16 da hammasi oʻchirildi, GitHub'da faqat `master`
-  turadi (kerak boʻlsa, PR sahifasidagi "Restore branch" bilan qaytariladi). Boshqa kompyuterda eski
-  lokal tarmoqlar qolgan boʻlsa: `git switch master && git pull && git fetch --prune`, keyin
-  `git branch -d <nom>` (uy kompyuterida kamida `web-test-kalendar` qolgan).
+  turadi (kerak boʻlsa, PR sahifasidagi "Restore branch" bilan qaytariladi). Uy kompyuteridagi eski
+  lokal tarmoqlar ham oʻchirilgan (2026-11-17).
+- 2026-11-17 dan PR'lar faqat **Squash and merge** bilan birlashtiriladi (GitHub'da merge commit va
+  rebase oʻchirilgan): har PR `master`da bitta commit. Squash qilingan lokal tarmoqni `git branch -d`
+  "birlashtirilmagan" deydi — `git switch master && git pull && git fetch --prune`, keyin
+  `git branch -D <nom>`. Yangi tarmoq har doim yangilangan `master`dan ochiladi: squash qilingan tarmoq
+  ustiga qurilgan tarmoq `master` bilan toʻqnashadi.

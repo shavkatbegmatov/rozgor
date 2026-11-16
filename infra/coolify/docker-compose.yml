@@ -90,6 +90,10 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Markaziy bank kurslari (kuniga bir marta olinadi). Boʻsh qoldirilsa kurslar olinmaydi.
       RATES_URL: ${RATES_URL:-https://cbu.uz/uz/arkhiv-kursov-valyut/json/}
+      # Tungi zaxira (DEPLOY.md, "Zaxira nusxa"): butun bazaning shifrlangan nusxasi har tun shu
+      # Telegram foydalanuvchisiga yuboriladi. Ikkalasi birga beriladi; boʻsh — zaxira oʻchiq.
+      BACKUP_CHAT_ID: ${BACKUP_CHAT_ID:-}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
       # Go GC yumshoq chegarasi; konteyner limiti 96 MB.
       GOMEMLIMIT: 64MiB
       TZ: Asia/Tashkent

@@ -104,6 +104,7 @@ shu manzil orqali HTTPS'da yuradi. Quyidagi qadamlar Coolify 4.7.5 boʻyicha (20
 | `SESSION_TTL_HOURS` | `720` | ixtiyoriy |
 | `LOG_LEVEL` | `info` | ixtiyoriy |
 | `IMAGE_TAG` | `latest` | ixtiyoriy, faqat rollback uchun (pastda) |
+| `BACKUP_CHAT_ID` / `BACKUP_PASSPHRASE` | Telegram ID / `openssl rand -base64 32` | tungi zaxira; boʻsh boʻlsa oʻchiq. Haqiqiy maʼlumot kiritilishidan oldin yoqing — "Zaxira nusxa" boʻlimi |
 
    Compose'da qatʼiy yozilganlar (UI'da berish shart emas, bersangiz ham oʻzgarmaydi):
    `APP_ENV=production`, `TELEGRAM_MODE=webhook`, `TRUST_PROXY_HEADERS=true`, `AUTH_DEV_LOGIN=false`,
@@ -197,6 +198,8 @@ tushirish kifoya (webhook yangi sir bilan qayta oʻrnatiladi).
 - [ ] Botga `/start` yozing → javob keladi; menyu tugmasi Mini App'ni ochadi.
 - [ ] Ilova logida mijoz IP'si haqiqiy manzil (Traefik'ning `172.x` manzili emas) —
       `TRUST_PROXY_HEADERS=true` ishlayapti.
+- [ ] Zaxira yoqilgan (`BACKUP_CHAT_ID`, `BACKUP_PASSPHRASE`): birinchi shifrlangan fayl Telegram'ga keldi
+      va parol bilan ochildi ("Zaxira nusxa" boʻlimi).
 
 Har deployda sayt taxminan 20–40 soniya `503` qaytaradi: Coolify compose resursida eski konteynerni
 toʻxtatib, keyin yangisini ishga tushiradi. Telegram yetkaza olmagan yangilanishlarni keyin qayta yuboradi.
@@ -250,8 +253,98 @@ bunday holatda ehtiyot boʻling.
 
 ## Zaxira nusxa (backup)
 
-Butun bazaning avtomatik nusxasi (`pg_dump`) hozircha **yoʻq** — qolgan ishlar roʻyxatida
-([docs/HOLAT.md](docs/HOLAT.md)).
+Ilova har tun **03:00** da (Toshkent vaqti) butun bazaning maʼlumotini oʻqiydi, siqadi, shifrlaydi va
+faylni bot orqali tizim egasining Telegram'iga yuboradi. Alohida konteyner ham, `pg_dump` ham yoʻq:
+nusxani ilovaning oʻzi oladi (`internal/backup`). Fayl serverda saqlanmaydi — nusxalar faqat Telegram'da
+turadi.
 
-Bori: bot har oyning 1-kuni boshliqlarga xonadon nusxasini (JSON) fayl qilib yuboradi, `/nusxa`
-buyrugʻi bilan istalgan payt olinadi. Bu xonadon maʼlumotining nusxasi — bazani tiklash vositasi emas.
+- Oʻtkazib yuborilgan tun (deploy, uzilish) ilova koʻtarilishi bilan toʻldiriladi; qayta ishga tushish
+  nusxani takrorlamaydi (`backup_log` jadvali).
+- Nusxada faqat maʼlumot bor. Sxema migratsiyalardan tiklanadi, shuning uchun tiklashda nusxa olingan
+  paytdagi ilova versiyasi kerak — u fayl boshida yozilgan.
+- Telegram bot orqali 50 MB gacha fayl qabul qiladi, ilova esa shifrlangan fayl 49 MB dan oshsa
+  yubormaydi: egasiga ogohlantirish keladi va keyingi tungacha qayta urinilmaydi. Oʻshanda faylni
+  boʻlaklarga boʻlish kerak boʻladi (hali yozilmagan).
+- Nusxa olinmasa (baza yoki tarmoq xatosi), ilova 1, 2, 4 … daqiqadan (koʻpi bilan soatiga bir marta)
+  qayta urinadi va egasiga bir marta qisqa ogohlantirish yuboradi. Telegram chatni rad etsa
+  (`BACKUP_CHAT_ID` notoʻgʻri yoki botga `/start` yozilmagan), keyingi tungacha kutadi.
+  **Ertalab fayl kelmagan boʻlsa — zaxira ishlamayapti**: `rozgor-app` logida `backup` soʻzini qidiring.
+- Bazada hali birorta foydalanuvchi boʻlmasa (yangi oʻrnatilgan yoki tiklash uchun tayyorlangan boʻsh
+  baza), nusxa yuborilmaydi: boʻsh bazaning nusxasi chatdagi eng yangi fayl boʻlib qolmasin. Birinchi
+  foydalanuvchi paydo boʻlgach, nusxa bir soat ichida yuboriladi.
+- Nusxa olinayotganda jadvallar oʻqish uchun qulflanadi: oddiy yozuvlarga xalaqit bermaydi, lekin
+  sxemani oʻzgartiradigan buyruq (migratsiya, `ALTER TABLE`, `TRUNCATE`) nusxa tugashini kutadi.
+
+Bundan tashqari bot har oyning 1-kuni boshliqlarga oʻz xonadonining nusxasini (JSON) yuboradi va
+`/nusxa` bilan istalgan payt beradi. U xonadon uchun; bazani tiklash vositasi emas.
+
+### Yoqish
+
+Coolify → Environment Variables (ikkalasi birga; boʻsh boʻlsa zaxira oʻchiq, faqat bittasi berilsa
+ilova ishga tushmaydi):
+
+| ENV | Qiymat | Izoh |
+|---|---|---|
+| `BACKUP_CHAT_ID` | Telegram raqamli ID'ingiz | Faqat shaxsiy chat (musbat son): faylda **hamma xonadonlar** maʼlumoti bor, guruhga yuborilmaydi. Shu hisobdan botga avval `/start` yozilgan boʻlsin |
+| `BACKUP_PASSPHRASE` | `openssl rand -base64 32` | Kamida 20 belgi, `$` belgisisiz (Compose uni oʻzgaruvchi deb oʻqiydi). **Parol menejerida saqlang**: usiz nusxani hech kim ocha olmaydi, serverdagi qiymat esa server bilan birga yoʻqoladi |
+
+Telegram ID'ni bazadan olish mumkin (botga `/start` yozganingizdan keyin):
+
+```bash
+docker exec $(docker ps --format '{{.Names}}' | grep '^rozgor-db') psql -U postgres -d rozgor -Atc \
+  "select telegram_id, first_name from users order by id"
+```
+
+Redeploy'dan keyin birinchi fayl bir-ikki daqiqada keladi (yoqilgandan keyingi birinchi nusxa 03:00 ni
+kutmaydi). Kelmasa — `rozgor-app` logida `backup` soʻzini qidiring.
+
+### Faylni ochish
+
+Fayl nomi: `rozgor-YYYYMMDD-HHMM.sql.gz.enc`. Istalgan kompyuterda (Windows'da Git Bash):
+
+```bash
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
+  -in rozgor-20261118-0300.sql.gz.enc -out rozgor.sql.gz    # parolni soʻraydi
+gunzip rozgor.sql.gz
+head -4 rozgor.sql      # olingan vaqt, ilova versiyasi (commit SHA), migratsiyalar roʻyxati
+```
+
+Parol notoʻgʻri boʻlsa `openssl` `bad decrypt` deydi yoki `gunzip` faylni tanimaydi.
+
+### Tiklash
+
+Tiklash mavjud maʼlumotni **oʻchirib**, oʻrniga nusxadagini yozadi. Hammasi bitta tranzaksiyada: xato
+boʻlsa baza oʻzgarishsiz qoladi. Sxema versiyasi nusxadagidan farq qilsa, skript hech narsaga tegmasdan
+toʻxtaydi.
+
+1. **Sxemani tayyorlang.** Boʻsh bazada (yangi server yoki yangi volume) ilova bir marta ishga tushsa,
+   sxema yaratiladi. Sxema nusxadagi bilan bir xil boʻlishi kerak:
+   - nusxa hozirgi versiyada olingan boʻlsa — oddiy deploy yetarli;
+   - nusxa eskiroq versiyada olingan boʻlsa — Coolify'da `IMAGE_TAG=<fayl boshidagi app version>` bilan
+     deploy qiling (boʻsh volume'da), tiklang, keyin `IMAGE_TAG` ni olib tashlab qayta deploy qiling:
+     ilova qolgan migratsiyalarni oʻzi qoʻllaydi.
+2. **Ilovani toʻxtating**, yozuvlar aralashmasin:
+   ```bash
+   docker stop $(docker ps --format '{{.Names}}' | grep '^rozgor-app')
+   ```
+3. **Yuklang** (`rozgor.sql` serverga koʻchirilgan boʻlsin; administrator nomidan, chunki tiklash
+   paytida triggerlar oʻchiriladi):
+   ```bash
+   docker exec -i $(docker ps --format '{{.Names}}' | grep '^rozgor-db') \
+     psql -X -U postgres -d rozgor -v ON_ERROR_STOP=1 < rozgor.sql
+   ```
+   Oxirida `COMMIT` chiqsa — tiklandi. `schema mismatch` xatosi — sxema versiyasi boshqa: 1-qadamga
+   qayting (xatoda nusxaga kerakli va bazadagi migratsiyalar roʻyxati yoziladi).
+4. **Ilovani ishga tushiring** (Coolify'da Redeploy yoki `docker start <rozgor-app konteyneri>`) va
+   tekshiring: `/healthz`, botda `/start`, hisoblar balansi.
+
+Tiklangandan keyin: nusxa olingan paytda navbatda turgan xabarnomalar qayta yuborilishi mumkin;
+nusxadan keyin kiritilgan amallar yoʻq — ularni qayta kiritish kerak.
+
+`rozgor.sql` ichida ochiq moliyaviy maʼlumot bor: ish tugagach serverdan ham, kompyuterdan ham oʻchiring.
+
+> Nusxa olish va tiklash CI'da har push'da sinaladi (nusxa → boʻsh bazaga `psql` bilan tiklash → hamma
+> jadvalni solishtirish; faylni `openssl` bilan ochish). 2026-11-17 da shu boʻlimdagi buyruqlar lokal
+> PostgreSQL 17 da qoʻlda ham oʻtkazildi: fayl ochildi, ilova yaratgan boʻsh bazaga tiklandi, jadvallar
+> manba bilan bir xil chiqdi. Serverda haqiqiy tiklash hali qilinmagan — birinchi nusxa kelgach, uni bir
+> marta lokal bazaga tiklab koʻrish tavsiya etiladi.

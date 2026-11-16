@@ -150,6 +150,21 @@ npm run typecheck && npm run lint && npm test && npm run build
   API javoblari (moliyaviy maʼlumot) keshga tushmaydi. Oflayn kiritilgan xarajat navbatda turadi
   va `clientId` bilan bir marta yoziladi; chiqishda (logout) navbat va kesh tozalanadi.
 
+## Tungi zaxira
+
+- Model `rozgor-api/migrations/0008_backup.sql` boshida. Nusxani ilovaning oʻzi oladi
+  (`internal/backup`): alohida konteyner ham, `pg_dump` ham yoʻq (distroless image).
+- Nusxada faqat maʼlumot bor; sxema migratsiyalardan tiklanadi. Jadvallar roʻyxati kodga yozilmaydi —
+  katalogdan olinadi. Yangi turdagi obyekt (boʻlaklangan jadval, materialized view) qoʻshilsa,
+  nusxa olish xato bilan toʻxtaydi: jim tashlab ketilmaydi.
+- Fayl har doim shifrlangan va faqat `BACKUP_CHAT_ID` ga (shaxsiy chat) ketadi: unda hamma
+  xonadonlarning maʼlumoti bor. Maʼlumot logga va xato matniga tushmaydi, fayl serverda saqlanmaydi.
+- Fayl standart vositalar bilan ochiladi (`openssl enc`, `gunzip`, `psql`); format oʻzgarsa,
+  DEPLOY.md'dagi ochish va tiklash buyruqlari ham shu oʻzgarish bilan birga yangilanadi.
+- CI har safar nusxani haqiqiy `psql` bilan boʻsh bazaga tiklab, hamma jadvalni solishtiradi va
+  faylni haqiqiy `openssl` bilan ochadi. Bu test yiqilsa — zaxira ishonchsiz: sababi topiladi,
+  test chetlab oʻtilmaydi.
+
 ## Resurs byudjeti
 
 | Narsa | Chegara |
@@ -187,6 +202,8 @@ npm run typecheck && npm run lint && npm test && npm run build
 | `TRUST_PROXY_HEADERS` | `false` | Traefik ortida `true` (mijoz IP'si `X-Forwarded-For`dan) |
 | `LOG_LEVEL` | `info` | |
 | `RATES_URL` | boʻsh | Markaziy bank kurslari manzili (JSON); boʻsh boʻlsa kurslar olinmaydi. Prod: `https://cbu.uz/uz/arkhiv-kursov-valyut/json/` |
+| `BACKUP_CHAT_ID` | boʻsh | Tungi zaxira yuboriladigan Telegram foydalanuvchi ID'si (musbat son — faqat shaxsiy chat). `BACKUP_PASSPHRASE` bilan birga beriladi; ikkalasi boʻsh boʻlsa zaxira oʻchiq |
+| `BACKUP_PASSPHRASE` | boʻsh | Zaxira faylini shifrlash paroli: kamida 20 belgi, `$` belgisisiz (`openssl rand -base64 32`). Yoʻqolsa nusxalar ochilmaydi |
 
 Boshqa belgilangan nuqtalar: HTTP port `8080`; webhook `POST /tg/webhook`
 (`X-Telegram-Bot-Api-Secret-Token`); `server -healthcheck` — konteyner healthcheck'i uchun
@@ -202,6 +219,10 @@ GitHub Actions (test + image) → `ghcr.io/shavkatbegmatov/rozgor` → Coolify w
 https://coolify.noesis.uz. **`master`ga har birlashtirish CI yashil boʻlsa avtomatik prod'ga deploy
 qiladi** (har deployda ~20–40 soniya uzilish), shuning uchun birlashtirish faqat egasi aytganda va CI
 yashil boʻlgandan keyin. Prod holati va oʻlchovlar — `docs/HOLAT.md`, "Prod".
+
+PR'lar faqat **Squash and merge** bilan birlashtiriladi (repozitoriy sozlamasi, 2026-11-17): har PR
+`master`da bitta commit boʻladi. Shuning uchun yangi tarmoq har doim yangilangan `master`dan ochiladi,
+birlashtirilgan lokal tarmoq esa `git branch -D` bilan oʻchiriladi (`-d` uni "birlashtirilmagan" deydi).
 
 ## Ish tartibi
 

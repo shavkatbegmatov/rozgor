@@ -17,6 +17,7 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/app"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/backup"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/bot"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/circle"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
@@ -150,6 +151,15 @@ func run(cfg config.Config, log *slog.Logger) error {
 		deps.Notifier = tg // enabled once the bot has resolved its identity
 	} else {
 		log.Info("telegram bot disabled")
+	}
+	switch {
+	case !cfg.BackupEnabled():
+		log.Info("database backup disabled (BACKUP_CHAT_ID and BACKUP_PASSPHRASE are empty)")
+	case tg == nil:
+		log.Error("database backup configured but the telegram bot is disabled: no backup will be sent")
+	default:
+		deps.Backup = backup.NewJob(st, tg, cfg.BackupChatID, cfg.BackupPassphrase.Value(), version, log)
+		log.Info("database backup enabled", "chat_id", cfg.BackupChatID)
 	}
 	a := app.New(deps)
 

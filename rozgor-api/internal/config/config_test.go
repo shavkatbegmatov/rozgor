@@ -1,6 +1,10 @@
 package config
 
 import (
+	"bytes"
+	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -73,6 +77,58 @@ func TestDatabaseAdministrator(t *testing.T) {
 	}
 	// Without an administrator password the names may coincide (nothing is provisioned).
 	if _, err := load(map[string]string{"DB_ADMIN_USERNAME": "rozgor", "DB_USERNAME": "rozgor"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBackup(t *testing.T) {
+	const pass = "correct-horse-battery-staple-42"
+	// Off by default.
+	if c, err := load(nil); err != nil || c.BackupEnabled() || c.BackupChatID != 0 || c.BackupPassphrase != "" {
+		t.Fatalf("default: %+v %v", c, err)
+	}
+	c, err := load(map[string]string{"BACKUP_CHAT_ID": " 123456789 ", "BACKUP_PASSPHRASE": pass})
+	if err != nil || !c.BackupEnabled() || c.BackupChatID != 123456789 || c.BackupPassphrase.Value() != pass {
+		t.Fatalf("set: %v %v", c.BackupChatID, err)
+	}
+	// The passphrase never shows in printed configuration.
+	for _, s := range []string{fmt.Sprintf("%v", c), fmt.Sprintf("%+v", c), fmt.Sprintf("%#v", c), fmt.Sprint(c.BackupPassphrase)} {
+		if strings.Contains(s, pass) {
+			t.Fatalf("passphrase printed: %s", s)
+		}
+	}
+	var buf bytes.Buffer
+	slog.New(slog.NewJSONHandler(&buf, nil)).Info("x", "cfg", c, "pass", c.BackupPassphrase)
+	slog.New(slog.NewTextHandler(&buf, nil)).Info("x", "cfg", c, "pass", c.BackupPassphrase)
+	if strings.Contains(buf.String(), pass) {
+		t.Fatalf("passphrase logged: %s", buf.String())
+	}
+
+	bad := []map[string]string{
+		{"BACKUP_CHAT_ID": "123"},                                        // one without the other
+		{"BACKUP_PASSPHRASE": pass},                                      // one without the other
+		{"BACKUP_CHAT_ID": "-1001234", "BACKUP_PASSPHRASE": pass},        // a group
+		{"BACKUP_CHAT_ID": "0", "BACKUP_PASSPHRASE": pass},               // not a user
+		{"BACKUP_CHAT_ID": "abc", "BACKUP_PASSPHRASE": pass},             // not a number
+		{"BACKUP_CHAT_ID": "123", "BACKUP_PASSPHRASE": "short-pass-123"}, // too short
+		{"BACKUP_CHAT_ID": "123", "BACKUP_PASSPHRASE": " " + pass},       // space at the start
+		{"BACKUP_CHAT_ID": "123", "BACKUP_PASSPHRASE": pass + " "},       // space at the end
+		{"BACKUP_CHAT_ID": "123", "BACKUP_PASSPHRASE": pass + "oʻ"},      // not ASCII
+		{"BACKUP_CHAT_ID": "123", "BACKUP_PASSPHRASE": pass + "\tx"},     // control character
+		{"BACKUP_CHAT_ID": "123", "BACKUP_PASSPHRASE": pass + "$HOME"},   // Compose would substitute it
+		{"BACKUP_CHAT_ID": "123", "BACKUP_PASSPHRASE": "$$" + pass},      // an escaped $ too
+	}
+	for _, env := range bad {
+		_, err := load(env)
+		if err == nil {
+			t.Fatalf("accepted: %q", env["BACKUP_CHAT_ID"])
+		}
+		if p := env["BACKUP_PASSPHRASE"]; p != "" && strings.Contains(err.Error(), p) {
+			t.Fatalf("error shows the passphrase: %v", err)
+		}
+	}
+	// Inner spaces are fine.
+	if _, err := load(map[string]string{"BACKUP_CHAT_ID": "123", "BACKUP_PASSPHRASE": "four words of passphrase"}); err != nil {
 		t.Fatal(err)
 	}
 }

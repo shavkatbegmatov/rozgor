@@ -56,7 +56,42 @@ type Config struct {
 	// RatesURL is the Central Bank's exchange-rate JSON; empty disables the
 	// daily fetch (GET /api/v1/rates then serves what is stored).
 	RatesURL string
+
+	// BackupChatID is the Telegram user id of the instance operator, who
+	// receives the nightly encrypted backup of the whole database in a
+	// private chat; BackupPassphrase encrypts it. Both empty: no backup.
+	BackupChatID     int64
+	BackupPassphrase Secret
 }
+
+// Secret is a configuration value that must never be printed: fmt and slog
+// show it as "***" (also inside a printed Config). Value returns it.
+type Secret string
+
+// Value returns the secret itself.
+func (s Secret) Value() string { return string(s) }
+
+func (s Secret) String() string {
+	if s == "" {
+		return ""
+	}
+	return "***"
+}
+
+// GoString keeps %#v from printing the value.
+func (s Secret) GoString() string { return `"` + s.String() + `"` }
+
+// MarshalText keeps encoding/json (slog's JSON handler) from printing the value.
+func (s Secret) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
+
+// LogValue keeps slog from printing the value.
+func (s Secret) LogValue() slog.Value { return slog.StringValue(s.String()) }
+
+// MinBackupPassphrase is the shortest BACKUP_PASSPHRASE accepted.
+const MinBackupPassphrase = 20
+
+// BackupEnabled reports whether the nightly backup is configured.
+func (c Config) BackupEnabled() bool { return c.BackupChatID != 0 && c.BackupPassphrase != "" }
 
 // Production reports whether APP_ENV=production.
 func (c Config) Production() bool { return c.AppEnv == "production" }
@@ -167,6 +202,7 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("RATES_URL must be an absolute http(s) URL, got %q", c.RatesURL))
 		}
 	}
+	errs = append(errs, c.loadBackup(getenv)...)
 	if _, _, err := net.SplitHostPort(c.HTTPAddr); err != nil {
 		errs = append(errs, fmt.Errorf("HTTP_ADDR: %v", err))
 	}
@@ -183,6 +219,48 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, fmt.Errorf("LOG_LEVEL: %v", err))
 	}
 	return c, errors.Join(errs...)
+}
+
+// loadBackup reads BACKUP_CHAT_ID and BACKUP_PASSPHRASE: both or neither.
+// Error messages never contain the passphrase.
+func (c *Config) loadBackup(getenv func(string) string) []error {
+	chat := strings.TrimSpace(getenv("BACKUP_CHAT_ID"))
+	pass := getenv("BACKUP_PASSPHRASE")
+	if chat == "" && pass == "" {
+		return nil
+	}
+	if chat == "" || pass == "" {
+		return []error{errors.New("BACKUP_CHAT_ID and BACKUP_PASSPHRASE must be set together (or both left empty to disable the backup)")}
+	}
+	var errs []error
+	id, err := strconv.ParseInt(chat, 10, 64)
+	if err != nil || id <= 0 {
+		// A group's id is negative: the file holds every household's data and
+		// goes to one person's private chat only.
+		errs = append(errs, errors.New("BACKUP_CHAT_ID must be a positive Telegram user id (a private chat, never a group)"))
+	}
+	if !backupPassphraseOK(pass) {
+		errs = append(errs, fmt.Errorf("BACKUP_PASSPHRASE must be at least %d characters of printable ASCII without \"$\" "+
+			"(Compose/Coolify would substitute it) and without spaces at the ends", MinBackupPassphrase))
+	}
+	if len(errs) == 0 {
+		c.BackupChatID, c.BackupPassphrase = id, Secret(pass)
+	}
+	return errs
+}
+
+func backupPassphraseOK(s string) bool {
+	if len(s) < MinBackupPassphrase || s[0] == ' ' || s[len(s)-1] == ' ' {
+		return false
+	}
+	for i := range len(s) {
+		// $ is refused: Compose and Coolify interpolate it, so the value the
+		// app gets would silently differ from the one in the password manager.
+		if s[i] < 0x20 || s[i] > 0x7e || s[i] == '$' {
+			return false
+		}
+	}
+	return true
 }
 
 // PublicOrigin returns scheme://host[:port] of PUBLIC_BASE_URL.

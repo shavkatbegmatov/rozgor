@@ -47,6 +47,13 @@ jobs:
         with:
           go-version: "1.27"
           cache-dependency-path: rozgor-api/go.sum
+      # The backup tests restore a dump with the real psql and decrypt it with the real
+      # openssl (with CI=true a missing tool fails the test instead of skipping it).
+      - name: Backup interop tools
+        run: |
+          command -v psql >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client; }
+          psql --version
+          openssl version
       - run: go vet ./...
       - run: go test ./...
 

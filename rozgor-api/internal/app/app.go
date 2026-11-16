@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/backup"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/circle"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/gift"
@@ -38,6 +39,8 @@ type Deps struct {
 	// Services are created by New when nil (tests may inject their own).
 	Sessions   *auth.Sessions
 	LoginLinks *auth.LoginLinks
+	// Backup sends the nightly database backup; nil when not configured.
+	Backup *backup.Job
 }
 
 // App is the assembled HTTP application.
@@ -49,6 +52,8 @@ type App struct {
 	Notifier   notify.Notifier
 	// Rates fetches the exchange rates daily; nil when RATES_URL is empty.
 	Rates *rates.Job
+	// Backup sends the nightly database backup; nil when not configured.
+	Backup *backup.Job
 }
 
 // Limiters are the per-client rate limiters of /api/v1/auth/*.
@@ -176,12 +181,13 @@ func New(d Deps) *App {
 	)
 	return &App{
 		Handler: h, Sessions: d.Sessions, LoginLinks: d.LoginLinks, Limiters: lim, Notifier: d.Notifier,
-		Rates: rates.NewJob(cfg.RatesURL, d.Store, d.Log),
+		Rates: rates.NewJob(cfg.RatesURL, d.Store, d.Log), Backup: d.Backup,
 	}
 }
 
 // RunBackground runs the periodic jobs (housekeeping, rate-limiter cleanup,
-// reminders and notification delivery, the daily exchange-rate fetch) and returns only after all of them
+// reminders and notification delivery, the daily exchange-rate fetch, the
+// nightly database backup) and returns only after all of them
 // have stopped, so the caller may close the pool afterwards.
 func (a *App) RunBackground(ctx context.Context, s *store.Store, log *slog.Logger) {
 	var wg sync.WaitGroup
@@ -192,6 +198,9 @@ func (a *App) RunBackground(ctx context.Context, s *store.Store, log *slog.Logge
 	wg.Go(func() { sched.Run(ctx, time.Minute) })
 	if a.Rates != nil {
 		wg.Go(func() { a.Rates.Run(ctx, rates.DefaultInterval) })
+	}
+	if a.Backup != nil {
+		wg.Go(func() { a.Backup.Run(ctx, backup.DefaultInterval) })
 	}
 	RunHousekeeping(ctx, s, log, time.Hour)
 	wg.Wait()

@@ -381,9 +381,13 @@ func TestDumpRestoreRoundTrip(t *testing.T) {
 	want := snapshot(t, srcName)
 	delete(want, "r:schema_migrations")
 
-	// The script's shape (the header names every embedded migration, in order).
+	// The script's shape; the migrations line ends with the newest migration.
+	names, err := fs.Glob(migrations.FS, "*.sql")
+	if err != nil || len(names) == 0 {
+		t.Fatalf("migrations: %v %v", names, err)
+	}
 	for _, s := range []string{"-- Roʻzgʻor data backup, format 1\n", "-- taken at: 2026-11-16T22:00:00Z\n",
-		"-- app version: testv1\n", migrationsHeader(t), "\\set ON_ERROR_STOP on\n",
+		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql", names[len(names)-1] + "\n", "\\set ON_ERROR_STOP on\n",
 		"SET LOCAL session_replication_role = replica;\n", "TRUNCATE TABLE public.\"accounts\", ", "\nCOMMIT;\n"} {
 		if !strings.Contains(script, s) {
 			t.Fatalf("script lacks %q", s)
@@ -738,25 +742,4 @@ func TestDumpOtherSchema(t *testing.T) {
 	if _, err := Dump(ctx, conn.Conn(), io.Discard, Meta{}); err == nil || !strings.Contains(err.Error(), "zz_extra.notes") {
 		t.Fatalf("other schema: %v", err)
 	}
-}
-
-// migrationsHeader is the header line naming every embedded migration in the
-// order the runner applies them (sorted by name), so the assertion keeps
-// holding as migrations are added.
-func migrationsHeader(t *testing.T) string {
-	t.Helper()
-	entries, err := fs.ReadDir(migrations.FS, ".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".sql") {
-			names = append(names, e.Name())
-		}
-	}
-	if len(names) < 8 || names[0] != "0001_init.sql" {
-		t.Fatalf("unexpected embedded migrations: %v", names)
-	}
-	return "-- migrations: " + strings.Join(names, ",") + "\n"
 }

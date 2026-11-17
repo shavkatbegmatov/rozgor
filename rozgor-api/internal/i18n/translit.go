@@ -19,7 +19,12 @@ import (
 // words with letters Uzbek Latin does not use (c without h, w: Excel), and
 // everything that is not a Latin letter (digits, emoji, Cyrillic).
 // Exceptions (translit.json) fix loanwords the letter rules get wrong
-// (sentabr → сентябрь, obyekt → объект) and keep acronyms (QR, SMS).
+// (sentabr → сентябрь, obyekt → объект) and keep acronyms (QR, SMS). Two
+// loanword rules live only there, never in the letter rules: "ts" is "тс"
+// (Internetsiz, tuzatsa) and becomes "ц" only for a listed stem (litsenziya
+// → лицензия); a soft sign is written only in a listed word's own form
+// (sentabr → сентябрь, parol → пароль), a word with a suffix has none
+// (parolni → паролни, ноябргача).
 //
 // rozgor-web/src/i18n/translit.ts is the same algorithm; translit.json's
 // vectors are checked against both.
@@ -154,7 +159,7 @@ func protected(rs []rune, i int) int {
 			}
 			j = k + 1
 		}
-		for strings.ContainsRune("-+# 0", at(rs, j)) && at(rs, j) != 0 {
+		for strings.ContainsRune("-+#0", at(rs, j)) && at(rs, j) != 0 {
 			j++
 		}
 		for at(rs, j) >= '0' && at(rs, j) <= '9' {
@@ -247,9 +252,6 @@ func foreign(w []rune) bool {
 
 func word(w []rune) string {
 	s := string(w)
-	if foreign(w) {
-		return s
-	}
 	if v, ok := exceptions.exact[s]; ok {
 		return v
 	}
@@ -259,6 +261,9 @@ func word(w []rune) string {
 			return s
 		}
 		return withCase(w, v)
+	}
+	if foreign(w) {
+		return s
 	}
 	for _, st := range exceptions.stems {
 		if strings.HasPrefix(low, st.from) {

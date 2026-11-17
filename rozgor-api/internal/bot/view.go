@@ -116,6 +116,16 @@ func monthAfterDay(locale string, m time.Month) string {
 	return monthName(locale, m)
 }
 
+// beforeSuffix is s as the template glues an Uzbek suffix to it ("%sgacha"):
+// in Cyrillic a final soft sign goes ("15-ноябрь" → "15-ноябргача"), the
+// same rule as the transliteration's (i18n/translit.go).
+func beforeSuffix(locale, s string) string {
+	if locale == i18n.UZCyrl {
+		return strings.TrimSuffix(s, "ь")
+	}
+	return s
+}
+
 // dayMonth is "15-noyabr", "15-ноябрь", "15 ноября".
 func dayMonth(locale string, day int, m time.Month) string {
 	return i18n.DayMonth(locale, day, monthName(locale, m))

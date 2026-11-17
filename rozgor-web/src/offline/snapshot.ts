@@ -96,6 +96,12 @@ export function snapshotUserId(): number | null {
   return readStore()?.userId ?? null;
 }
 
+/** The language of the user last signed in on this device (any of their snapshots), if kept. */
+export function snapshotLocale(): Locale | null {
+  const store = readStore();
+  return (store && Object.values(store.byHousehold)[0]?.locale) ?? null;
+}
+
 /** A household left, or the role there changed: its snapshot goes. */
 export function dropSnapshot(householdId: number): void {
   const store = readStore();

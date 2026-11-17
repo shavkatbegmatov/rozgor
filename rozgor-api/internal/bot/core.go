@@ -66,8 +66,12 @@ type reply struct {
 	// or nothing (a notification).
 	Doc *document
 	// Scope (6-bosqich) sets the command hints of the user's private chat
-	// after sending: the child's short list, or back to the default one.
+	// after sending: the child's short list, or the whole list (the default
+	// one, or the user's language's when it is not Uzbek).
 	Scope cmdScope
+	// ScopeNow sets them even when they look set already (/til; /start
+	// always does).
+	ScopeNow bool
 }
 
 // cmdScope is what a reply does to its chat's command hints.
@@ -76,7 +80,7 @@ type cmdScope uint8
 const (
 	scopeKeep  cmdScope = iota // leave them
 	scopeChild                 // a child: only its own commands
-	scopeAdult                 // anyone else: the bot's default list
+	scopeAdult                 // anyone else: the whole list
 )
 
 // startReply greets the user, explains how to record and offers the Mini

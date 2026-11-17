@@ -386,7 +386,7 @@ func (c *Money) anomalyNotice(ctx context.Context, userID int64, m Membership, p
 	lines := []string{
 		T(locale, msgAnomalyTitle, esc(svc.Name), esc(m.HouseholdName)), "",
 		T(locale, msgLineProperty, esc(propName)), "",
-		T(locale, msgAnomalyLead, dateLabel(locale, on, now), p.Days, esc(qtyUnit(locale, p.DailyAverage, svc.Unit)),
+		T(locale, msgAnomalyLead, beforeSuffix(locale, dateLabel(locale, on, now)), p.Days, esc(qtyUnit(locale, p.DailyAverage, svc.Unit)),
 			esc(qtyUnit(locale, p.PreviousDailyAverage, svc.Unit)), p.Percent),
 		T(locale, msgAnomalyTotal, esc(qtyUnit(locale, p.Consumption, svc.Unit))),
 	}

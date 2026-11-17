@@ -9,7 +9,6 @@ import (
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 
-	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 )
 
@@ -157,7 +156,8 @@ func (b *Bot) onGroupCallback(ctx context.Context, cq *models.CallbackQuery, msg
 			b.log.Error("bot group callback failed", "error", err)
 		}
 	} else {
-		res.Toast = T(i18n.FromTelegram(cq.From.LanguageCode), msgStaleButton)
+		_, locale := b.senderLocale(ctx, &cq.From)
+		res.Toast = T(locale, msgStaleButton)
 	}
 	if _, err := b.api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{CallbackQueryID: cq.ID, Text: clip(res.Toast, 200)}); err != nil {
 		b.log.Warn("telegram answerCallbackQuery failed", "error", err)

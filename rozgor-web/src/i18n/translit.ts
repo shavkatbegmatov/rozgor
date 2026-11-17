@@ -8,7 +8,9 @@
  * x→х, the rest letter by letter; a digraph takes the case of its first letter (Sh, SH → Ш). Never
  * changed: placeholders ({name}, {name|dat}), format verbs (%s), HTML tags and entities, URLs and
  * domains, /commands, @usernames, code-like tokens (with _), words with letters Uzbek Latin does not
- * use (c without h, w), and anything that is not a Latin letter.
+ * use (c without h, w), and anything that is not a Latin letter. Loanwords only through EXCEPTIONS:
+ * "ts" stays "тс" unless a listed stem says "ц" (litsenziya → лицензия); a soft sign only in a listed
+ * word's own form (sentabr → сентябрь), never before a suffix (parolni → паролни).
  */
 
 /** Must equal translit.json's "exceptions" (checked by translit.test.ts). New ones go to both. */
@@ -36,6 +38,8 @@ export const EXCEPTIONS: Record<string, string> = {
   'obyekt*': 'объект',
   'kvitansiya*': 'квитанция',
   'telegramʼ*': 'телеграм',
+  forward: 'форвард',
+  'litsenziya*': 'лицензия',
   google: 'google',
   sheets: 'sheets',
   QR: 'QR',
@@ -130,7 +134,7 @@ function protectedAt(rs: string[], i: number): number {
         if (k === j + 1 || rs[k] !== ']') return 0;
         j = k + 1;
       }
-      while (rs[j] !== undefined && '-+# 0'.includes(rs[j]!)) j++;
+      while (rs[j] !== undefined && '-+#0'.includes(rs[j]!)) j++;
       while (isDigit(rs[j])) j++;
       if (rs[j] === '.') {
         j++;
@@ -197,12 +201,12 @@ function withCase(src: string[], replacement: string): string {
 
 function word(w: string[]): string {
   const s = w.join('');
-  if (foreign(w)) return s;
   const ex = exact.get(s);
   if (ex !== undefined) return ex;
   const low = s.toLowerCase();
   const v = words.get(low);
   if (v !== undefined) return v === low ? s : withCase(w, v);
+  if (foreign(w)) return s;
   for (const [from, to] of stems) {
     if (low.startsWith(from)) {
       const n = Array.from(from).length;

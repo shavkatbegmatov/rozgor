@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-telegram/bot/models"
 
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 )
@@ -110,12 +111,24 @@ func languageReply(locale string) reply {
 }
 
 // languageCommand is /til for a registered user (anyone else is sent to
-// register first, like every other command).
+// register first, like every other command). It also sets the chat's
+// command hints in the user's language.
 func (c *Money) languageCommand(ctx context.Context, in Incoming, locale string) (reply, bool, error) {
 	if _, rep, ok, err := c.user(ctx, in.From.ID, locale); !ok {
 		return rep, true, err
 	}
-	return languageReply(locale), true, nil
+	rep := languageReply(locale)
+	rep.Scope, rep.ScopeNow = c.hintsScope(ctx, in.From.ID), true
+	return rep, true, nil
+}
+
+// hintsScope is the kind of command hints the user's private chat gets: a
+// child's short list or the whole one.
+func (c *Money) hintsScope(ctx context.Context, telegramID int64) cmdScope {
+	if _, m, ok := c.quietMembership(ctx, telegramID); ok && m.Role == access.RoleChild {
+		return scopeChild
+	}
+	return scopeAdult
 }
 
 // languageCallback saves the pressed language as the user's (the app uses it
@@ -138,5 +151,6 @@ func (c *Money) languageCallback(ctx context.Context, cb Callback) (callbackResu
 	}
 	edit := languageReply(chosen)
 	edit.Text = T(chosen, msgLanguageChanged)
-	return callbackResult{Toast: T(chosen, msgLanguageToast), Edit: &edit}, true, nil
+	return callbackResult{Toast: T(chosen, msgLanguageToast), Edit: &edit,
+		Scope: c.hintsScope(ctx, cb.From.ID), ScopeLocale: chosen}, true, nil
 }

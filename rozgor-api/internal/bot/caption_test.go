@@ -32,9 +32,11 @@ func TestChildHintsHaveMonth(t *testing.T) {
 	if !slices.Contains(childCommands, "oy") {
 		t.Fatalf("child commands: %v", childCommands)
 	}
-	for _, k := range []string{msgHelpChild, msgStartChild, msgChildNotForYou} {
-		if s := T("uz", k); !strings.Contains(s, "/oy") {
-			t.Fatalf("%s lacks /oy: %q", k, s)
+	for _, locale := range []string{"uz", "uz-Cyrl", "ru"} {
+		for _, k := range []string{msgHelpChild, msgStartChild, msgChildNotForYou} {
+			if s := T(locale, k); !strings.Contains(s, "/oy") {
+				t.Fatalf("%s %s lacks /oy: %q", locale, k, s)
+			}
 		}
 	}
 }

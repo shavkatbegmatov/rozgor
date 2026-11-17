@@ -199,44 +199,6 @@ npm run typecheck && npm run lint && npm test && npm run build
   `index.html` dagi `icon`/`apple-touch-icon` havolalaridan oladi va keshga qoʻshadi. Nomlangan fayl
   yoʻq boʻlsa yoki PNG oʻlchami `sizes` bilan mos kelmasa — build yiqiladi.
 
-## Tillar
-
-- Uch til: `uz` (lotin) — manba, `ru` — qoʻlda tarjima, `uz-Cyrl` — **hech qayerda yozilmaydi**:
-  `uz` dan transliteratsiya bilan hosil qilinadi (Go: `internal/i18n`, web: `src/i18n/translit.ts`).
-  Yangi matn **`uz` va `ru` da** qoʻshiladi; kirillchasi oʻzi chiqadi. `ru` da boʻlmagan matn `uz` ga
-  qaytadi, lekin testlar `ru` da har bir `uz` kaliti va bir xil oʻrin toʻldiruvchilar boʻlishini talab
-  qiladi (web: `i18n/locales.test.ts`, bot: `catalog_ru_test.go`, eksport: `texts_internal_test.go`).
-- Transliteratsiya xato chiqargan soʻz (ruscha oʻzlashma: `sentabr` → `сентябрь`, `obyekt` →
-  `объект`; qisqartma: `QR`) **istisnolar jadvaliga** qoʻshiladi: `rozgor-api/internal/i18n/translit.json`
-  va `src/i18n/translit.ts` dagi `EXCEPTIONS` — ikkalasi bir xil (testlar tekshiradi), shu fayldagi
-  vektorlarga misol ham qoʻshiladi. Go va TS bitta qoidani bajaradi, vektorlarni ikkala test toʻplami oʻqiydi.
-  Oʻzlashmalar faqat jadval orqali: `ts` doim `тс`, `ц` boʻlishi — faqat jadvaldagi oʻzak uchun
-  (`litsenziya` → `лицензия`); `ь` faqat jadvaldagi soʻzning oʻz shaklida (`sentabr` → `сентябрь`),
-  qoʻshimchadan oldin yozilmaydi (`паролни`, botdagi `%sgacha` → `ноябргача`: `beforeSuffix`).
-- Oʻrin toʻldiruvchilar, `%s`, HTML, URL/domen, `/buyruq`, `@nom` transliteratsiya qilinmaydi;
-  foydalanuvchi kiritgan nom va matnlar hech qachon oʻgirilmaydi.
-- **Deploy hech kimning tilini oʻzi oʻzgartirmaydi.** Tillar ishga tushguncha saqlangan `ru`/`uz-Cyrl`
-  taʼsirsiz edi, shuning uchun 0014 migratsiya hammani `uz` ga qaytargan; mavjud oʻzbek (lotin)
-  foydalanuvchi uchun hech narsa oʻzgarmaydi, toki oʻzi boshqa til tanlamaguncha.
-- Ruscha koʻplik: web `{count:запись|записи|записей}`, bot `{{N:день|дня|дней}}` (N — argument tartibi).
-  Kun bilan oy: web `{month|gen}`, bot `monthAfterDay`/`dayMonth` ("15 ноября"). Ruschada odam
-  nomi turlanmaydi: gap nom bosh kelishikda qoladigan qilib tuziladi (`{name|dat}` oʻrniga `{name}`).
-- Til — foydalanuvchiniki (`users.locale`): ilova sozlamalari va botdagi `/til` bir maydonni yozadi.
-  Yangi foydalanuvchi Telegram ilovasi tilida boshlaydi (ruscha → `ru`, boshqasi → `uz`); bot hali
-  tanimagan odamga Telegram tilida javob beradi. Xabarnoma oluvchining tilida chiziladi.
-- Bot buyruqlari roʻyxati global — faqat oʻzbekcha (Telegram'ning ilova tiliga qarab roʻyxati
-  ishlatilmaydi: ruscha Telegram oʻzbek foydalanuvchining menyusini ruschaga aylantirmasin). Tili `uz`
-  boʻlmagan foydalanuvchining shaxsiy chatiga `/start` va `/til` da oʻz tilidagi roʻyxat qoʻyiladi
-  (`applyScope`), bolaga — qisqa roʻyxat uning tilida.
-- Kirmagan holatdagi web (kirish, Telegram orqali kirish xatosi): shu qurilmada oxirgi kirgan
-  foydalanuvchi tili (oflayn nusxada), boʻlmasa qurilma ruscha boʻlsa `ru`, aks holda `uz`.
-- Guruhda: buyruqqa javob — yozgan odamning tilida; bot oʻzi yuboradigan xabar (xulosa, hisobot,
-  byudjet ogohlantirishi) — xonadonning amaldagi boshligʻi (`ActingOwner`) tilida; guruhga qoʻshilgandagi
-  salom — qoʻshgan odamning tilida. Operatorga ketadigan tungi zaxira xabari — `uz`.
-- Web: boshlangʻich bundle'da faqat `uz`. `ru` paketi (`i18n/ru.ts`) va transliterator — tanlanganda
-  yuklanadigan lazy chunk'lar; paket kelguncha splash turadi. Til nomlari har doim oʻz tilida
-  ("Oʻzbekcha", "Ўзбекча", "Русский"). Soʻm nomi (`soʻm`/`сўм`/`сум`) `i18n/active.ts` orqali.
-
 ## Gap — navbatli jamgʻarma
 
 - Model `rozgor-api/migrations/0009_gap.sql` boshida. Gap — `circle_pots` qatori (`kind = 'gap'`,
@@ -399,6 +361,44 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Hali yoʻq: shaxsiy inflyatsiya hisobi (qatorlar — uning asosi; MXIK kodi va shtrix kod
   saqlanadi), qatorlarni tahrirlash, qaytarish va avans/kredit cheklari, imzoli soʻrov (egasining
   qarori bilan, rasmiy kirish orqali).
+
+## Tillar
+
+- Uch til: `uz` (lotin) — manba, `ru` — qoʻlda tarjima, `uz-Cyrl` — **hech qayerda yozilmaydi**:
+  `uz` dan transliteratsiya bilan hosil qilinadi (Go: `internal/i18n`, web: `src/i18n/translit.ts`).
+  Yangi matn **`uz` va `ru` da** qoʻshiladi; kirillchasi oʻzi chiqadi. `ru` da boʻlmagan matn `uz` ga
+  qaytadi, lekin testlar `ru` da har bir `uz` kaliti va bir xil oʻrin toʻldiruvchilar boʻlishini talab
+  qiladi (web: `i18n/locales.test.ts`, bot: `catalog_ru_test.go`, eksport: `texts_internal_test.go`).
+- Transliteratsiya xato chiqargan soʻz (ruscha oʻzlashma: `sentabr` → `сентябрь`, `obyekt` →
+  `объект`; qisqartma: `QR`) **istisnolar jadvaliga** qoʻshiladi: `rozgor-api/internal/i18n/translit.json`
+  va `src/i18n/translit.ts` dagi `EXCEPTIONS` — ikkalasi bir xil (testlar tekshiradi), shu fayldagi
+  vektorlarga misol ham qoʻshiladi. Go va TS bitta qoidani bajaradi, vektorlarni ikkala test toʻplami oʻqiydi.
+  Oʻzlashmalar faqat jadval orqali: `ts` doim `тс`, `ц` boʻlishi — faqat jadvaldagi oʻzak uchun
+  (`litsenziya` → `лицензия`); `ь` faqat jadvaldagi soʻzning oʻz shaklida (`sentabr` → `сентябрь`),
+  qoʻshimchadan oldin yozilmaydi (`паролни`, botdagi `%sgacha` → `ноябргача`: `beforeSuffix`).
+- Oʻrin toʻldiruvchilar, `%s`, HTML, URL/domen, `/buyruq`, `@nom` transliteratsiya qilinmaydi;
+  foydalanuvchi kiritgan nom va matnlar hech qachon oʻgirilmaydi.
+- **Deploy hech kimning tilini oʻzi oʻzgartirmaydi.** Tillar ishga tushguncha saqlangan `ru`/`uz-Cyrl`
+  taʼsirsiz edi, shuning uchun 0014 migratsiya hammani `uz` ga qaytargan; mavjud oʻzbek (lotin)
+  foydalanuvchi uchun hech narsa oʻzgarmaydi, toki oʻzi boshqa til tanlamaguncha.
+- Ruscha koʻplik: web `{count:запись|записи|записей}`, bot `{{N:день|дня|дней}}` (N — argument tartibi).
+  Kun bilan oy: web `{month|gen}`, bot `monthAfterDay`/`dayMonth` ("15 ноября"). Ruschada odam
+  nomi turlanmaydi: gap nom bosh kelishikda qoladigan qilib tuziladi (`{name|dat}` oʻrniga `{name}`).
+- Til — foydalanuvchiniki (`users.locale`): ilova sozlamalari va botdagi `/til` bir maydonni yozadi.
+  Yangi foydalanuvchi Telegram ilovasi tilida boshlaydi (ruscha → `ru`, boshqasi → `uz`); bot hali
+  tanimagan odamga Telegram tilida javob beradi. Xabarnoma oluvchining tilida chiziladi.
+- Bot buyruqlari roʻyxati global — faqat oʻzbekcha (Telegram'ning ilova tiliga qarab roʻyxati
+  ishlatilmaydi: ruscha Telegram oʻzbek foydalanuvchining menyusini ruschaga aylantirmasin). Tili `uz`
+  boʻlmagan foydalanuvchining shaxsiy chatiga `/start` va `/til` da oʻz tilidagi roʻyxat qoʻyiladi
+  (`applyScope`), bolaga — qisqa roʻyxat uning tilida.
+- Kirmagan holatdagi web (kirish, Telegram orqali kirish xatosi): shu qurilmada oxirgi kirgan
+  foydalanuvchi tili (oflayn nusxada), boʻlmasa qurilma ruscha boʻlsa `ru`, aks holda `uz`.
+- Guruhda: buyruqqa javob — yozgan odamning tilida; bot oʻzi yuboradigan xabar (xulosa, hisobot,
+  byudjet ogohlantirishi) — xonadonning amaldagi boshligʻi (`ActingOwner`) tilida; guruhga qoʻshilgandagi
+  salom — qoʻshgan odamning tilida. Operatorga ketadigan tungi zaxira xabari — `uz`.
+- Web: boshlangʻich bundle'da faqat `uz`. `ru` paketi (`i18n/ru.ts`) va transliterator — tanlanganda
+  yuklanadigan lazy chunk'lar; paket kelguncha splash turadi. Til nomlari har doim oʻz tilida
+  ("Oʻzbekcha", "Ўзбекча", "Русский"). Soʻm nomi (`soʻm`/`сўм`/`сум`) `i18n/active.ts` orqali.
 
 ## Resurs byudjeti
 

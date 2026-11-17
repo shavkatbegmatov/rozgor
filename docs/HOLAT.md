@@ -21,13 +21,24 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
 - **Tungi zaxira prod'da ishlayapti** (PR #16, 2026-11-17, versiya `6eb9816`): ilova har tun 03:00 da
   butun bazaning shifrlangan nusxasini egasining Telegram'iga yuboradi (`internal/backup`, migratsiya
   0008). `BACKUP_CHAT_ID` va `BACKUP_PASSPHRASE` Coolify'ga kiritildi va birinchi fayl egasiga yetib
-  keldi (2026-11-17). Fayl hali ochib va tiklab koʻrilmagan — DEPLOY.md, "Zaxira nusxa".
+  keldi (2026-11-17). Shu fayl parol bilan ochildi va lokal PostgreSQL 17 dagi boʻsh bazaga (sxema —
+  ilovaning oʻsha versiyasidan) `psql` bilan toʻliq tiklandi: 31 jadval, har birida qatorlar soni fayl
+  bilan bir xil; ikki yoqlama yozuv, 89 tashqi kalit va 27 ketma-ketlik toʻgʻri; hisob balanslari
+  ilovada koʻringanlari bilan bir xil. Vaqtinchalik baza va ochiq fayl oʻchirildi.
 - **Real ishlatish boshlandi** (2026-11-16 kechqurundan): egasi brauzerdan bot orqali kirdi, xonadon
   ochdi, hisoblar va amallar kiritdi. Bazada endi haqiqiy maʼlumot bor.
+- **2026-11-17 kechasi yozilgan funksiyalar** (egasining topshirigʻi bilan, har biri alohida PR va
+  mustaqil review'dan oʻtgan; hammasi birga — integratsiya PR #27): gap (#24, migratsiya 0009), sirli
+  xarajat (#21, 0010), takrorlanuvchi choʻntak puli (#23, 0011), xonadonlararo kommunal (#25, 0012),
+  chekdan summa va mahsulotlar (#22, 0013 — **standart holda oʻchiq**, haqiqiy chekda sinalmagan),
+  oʻzbek kirill va rus tillari (#26, 0014 — mavjud foydalanuvchilar tili `uz` ga qaytariladi), `.xlsx`
+  eksport (#19), PNG ikonkalar (#20). Testlar (lokal va CI) yashil; real ishlatishda, haqiqiy
+  Telegram'da va telefonda hech biri sinalmagan. Mahsulot qarorlari har PR'ning "Egasi koʻrib chiqadi"
+  boʻlimida.
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
-  Telegram'ga yetib borishi. Hali sinalmagani: Mini App, guruhlar, bank xabarlari, soliq cheki,
-  telefondagi PWA, zaxira faylini ochish va undan tiklash — pastdagi jadval.
+  Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
+  xabarlari, soliq cheki, telefondagi PWA — pastdagi jadval.
 
 ## Prod
 
@@ -68,17 +79,21 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
-1. **Zaxira faylini bir marta ochib, lokal bazaga tiklab koʻrish** (DEPLOY.md, "Zaxira nusxa" → "Faylni
-   ochish", "Tiklash"): zaxira yoqilgan va birinchi fayl kelgan, lekin u parol bilan ochilishi va
-   tiklanishi haqiqiy faylda hali sinalmagan. Parol faqat egasida (parol menejerida) — usiz nusxalar
-   ochilmaydi. Keyin har ertalab botdan yangi fayl kelayotganiga qarab turish.
-2. Mini App'ni (botdagi menyu tugmasi) sinash; brauzerdan bot orqali kirish 2026-11-17 da ishladi.
-3. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
+1. **Zaxira parolini almashtirish:** 2026-11-17 da u ekran rasmida koʻrinib qolgan (DEPLOY.md, "Zaxira
+   nusxa" → "Parolni almashtirish"). Yangi parol faqat egasining parol menejerida turadi — usiz nusxalar
+   ochilmaydi. Har ertalab botdan yangi fayl kelayotganiga qarab turish.
+2. **Yangi funksiyalarni koʻrib chiqish va real sinash** (PR #19–#26): har PR'ning "Egasi koʻrib
+   chiqadi" qarorlarini tasdiqlash yoki oʻzgartirish; birlashtirilgach har birini telefonda va haqiqiy
+   Telegram'da bir marta oʻtkazish (gap — ikki xonadon bilan, kommunal — doiradagi ikki xonadon bilan,
+   choʻntak puli — bola aʼzo bilan). Rus tarjimasini rus tilini biladigan kishi bir marta koʻrib chiqsin.
+3. **Chek funksiyasi** (#22): soliq tizimi soʻrovlarni imzolaydi, imzosiz soʻrov rad etilishi kutiladi.
+   Yoqishdan oldin bitta haqiqiy chek bilan sinash (`RECEIPT_FETCH_URL`, DEPLOY.md) yoki soliq
+   qoʻmitasidan rasmiy ruxsat soʻrash; boʻlmasa oʻchiq qoladi.
+4. Mini App'ni (botdagi menyu tugmasi) sinash; brauzerdan bot orqali kirish 2026-11-17 da ishladi.
+5. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
    ishlatadi" mezoni.
-4. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich).
-5. Backend testlarini ham sanaga bogʻliqlikka tekshirish: web testlarida shunday xatolar topildi
-   (pastda, "Testlar haqida"), backend testlari bu jihatdan hali koʻrilmagan.
-6. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
+6. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich).
+7. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
    manzilini yopish (avval boshqa loyihalarning GitHub App webhook'i va CI secret'larini
    `https://coolify.noesis.uz` ga oʻtkazib).
 
@@ -91,23 +106,25 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |
 | API p95 va yuklama ostidagi RAM | RAM boʻsh holatda oʻlchangan (yuqorida) | real ishlatishda |
-| Tungi zaxira: haqiqiy faylni parol bilan ochish, undan tiklash (lokalda va serverda), nusxa olinayotgandagi RAM, Telegram'ning aniq hajm chegarasi, 03:00 dagi navbatdagi nusxa | prod'da yoqilgan, birinchi fayl egasiga keldi (2026-11-17); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham oʻtdi); lokal PostgreSQL 17 da DEPLOY.md'dagi buyruqlar sinov maʼlumoti bilan qoʻlda oʻtkazilgan | egasi faylni ochib koʻrganda; keyingi ertalablar |
+| Gap, sirli xarajat, choʻntak puli, xonadonlararo kommunal (2026-11-17) | lokal va CI testlarida (bot — soxta Telegram bilan), har biri mustaqil review'dan oʻtgan, birgalikda integratsiya PR #27 da | real ishlatishda |
+| Kirill va rus tillari | Go va TS transliteratsiyasi umumiy test vektorlari bilan, rus matnlari toʻliqligi testda; ona tilida soʻzlashuvchi koʻrmagan; `/til` va buyruqlar menyusi haqiqiy Telegram'da sinalmagan | real ishlatishda |
+| Chekdan summa va mahsulotlar | faqat ochiq manbalardan tuzilgan oʻylab topilgan namunalar va soxta server bilan; haqiqiy soliq tizimiga birorta soʻrov yuborilmagan | yoqishdan oldin, haqiqiy chek bilan |
+| `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
+| Tungi zaxira: serverning oʻzida tiklash, nusxa olinayotgandagi RAM, Telegram'ning aniq hajm chegarasi | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham) | kerak boʻlganda; RAM — keyingi oʻlchovda |
 
 ## Rejada bor, lekin yozilmagan
 
-- **Gap** (navbatli jamgʻarma) — 5-bosqichdan qoldirilgan.
-- **Chekdan summa va mahsulotlar roʻyxati.** QR kodda summa yoʻq, soliq sahifasining rasmiy API'si
-  yoʻq; egasi qaror qilgach va haqiqiy namunalar bilan. **Shaxsiy inflyatsiya** shunga bogʻliq.
-- **Sirli xarajat** (sovgʻa belgilangan sanagacha boshqalardan yashirin).
-- **Takrorlanuvchi choʻntak puli** — hozir ota-ona har safar oʻzi oʻtkazadi.
+Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqacha"). Qolgani:
+
+- **Shaxsiy inflyatsiya** (goʻsht, yogʻ, un narxining oʻzgarishi): chek mahsulotlari endi `receipt_items`
+  jadvalida saqlanadi (#22), lekin chek funksiyasi yoqilib, maʼlumot yigʻilgandan keyin quriladi.
+- **Gap va choʻntak puli boʻyicha ochiq qarorlar:** gap badalini ledger'ga yozishning toʻgʻri usuli
+  (hozir yozilmaydi — badal xarajat emas); eʼtiborsiz qolgan choʻntak puli qoidasining oʻtgan davrlarini
+  avtomatik oʻtkazib yuborish (hozir har bosish bitta davrni toʻlaydi).
+- **Botdan sirli xarajat yaratish** — hozir faqat ilovada.
 - **Zaxira faylini boʻlaklarga boʻlish.** Telegram bot orqali 50 MB gacha fayl qabul qiladi; shifrlangan
   nusxa 49 MB dan oshsa yuborilmaydi va egasiga ogohlantirish keladi. Oilaviy hisobda bu chegaraga
   yillar bor.
-- **Xonadonlararo kommunal:** farzand ota-ona kommunalini toʻlasa, ikki xonadonda ham aks etishi.
-- **`uz-Cyrl` va `ru` lugʻatlari** — hozir faqat `uz` (lotin).
-- **`.xlsx` eksport** — hozir CSV (Excel ochadi).
-- **PWA ikonkalari PNG'da** — hozir faqat SVG; ayrim qurilmalarga PNG kerak boʻlishi mumkin
-  (telefonda sinalganda aniqlanadi).
 
 ## Maʼlum kamchiliklar va murosalar
 
@@ -118,6 +135,14 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
   `404` emas, `422` qaytaradi (validatsiya ruxsat tekshiruvidan oldin; maʼlumot sizmaydi).
 - Doiradan chiqib ketgan xonadon qabul qiluvchi boʻlgan tasdiqlanmagan oʻtkazmalar yopiq ishda
   qolib ketadi — ularni tasdiqlash hech kimga taklif qilinmaydi.
+- Rus va kirill tilidagi foydalanuvchiga ham standart hisob va toifa nomlari ("Naqd pul",
+  "Oziq-ovqat", "Sirli xarajat") oʻzbek lotinida koʻrinadi: ular bazada saqlanadigan nomlar.
+- Xonadonlararo kommunalda kutilgan summa koʻrsatilsa, ochiq tarif boʻyicha isteʼmolni hisoblab
+  topish mumkin; har ulashishda "summani koʻrsatish" tugmasi bor (standart holda yoqiq).
+- Sirli xarajat yozish paytida muhrlanadi: ochilish sanasigacha toifa va izoh hammaga (muallifga
+  hisobotlarda ham) "Sirli xarajat" boʻlib koʻrinadi, haqiqiysi faqat muallifga ilovadagi roʻyxat va
+  amal sahifasida; sana kelganda ilova oʻzi ochadi. Haqiqiy qiymatlar `audit_log.hidden` ustunida —
+  ilova roli uni oʻqiy olmaydi (CLAUDE.md).
 
 ## Yangi kompyuterda boshlash
 
@@ -202,6 +227,20 @@ chegarasiga uriladi:
   hammasi — cheklangan rol bilan.
 - Zaxira testi har jadvalda kamida bitta qator boʻlishini talab qiladi: yangi migratsiya jadval qoʻshsa,
   `dump_db_test.go` dagi `fill` ga shu jadval uchun qator qoʻshiladi — aks holda test yiqiladi.
+- **Backend testlari sanaga tekshirildi** (2026-11-17). Go'ning devor soati `go test -overlay` bilan
+  surildi: GOROOT'dagi `time/time.go` ning nusxasida `Now()` `FAKE_NOW_UNIX` muhit oʻzgaruvchisidagi
+  vaqtdan boshlanadi, monoton soat (taymerlar, `time.Since`) oʻzgarmaydi; nusxa repozitoriyga kirmaydi.
+  Butun toʻplam 16 ta xatarli vaqtda yurgizildi (19-sana, oy oxiri/boshi, Toshkent yarim tuni — UTC'da
+  hali kecha, yil almashishi, 29-fevral, yakshanba kechqurun, 03:00 va 09:00 oldi, +1 va +2 yil) va
+  tuzatishdan keyin 2027–2033 yillarda. Topilgan va tuzatilgan toʻrtta "vaqt bombasi" — qoʻlda yozilgan
+  sana bugungi sana bilan solishtirilgan: `TestPlanningAPIContract` (eksport oraligʻi 2026-yil —
+  2027-01-01 dan yiqilardi), `TestDebtBorrowFlow` (qarz muddati 2027-06-01 — ochilish sanasi bugun),
+  `TestDebtAPIContract` va `TestRolesAndIsolationEveryEndpoint` (muddat 2030-yil). Qoida — CLAUDE.md.
+- Bu usul PostgreSQL'ning `now()` ini surmaydi, shuning uchun Go va baza soatlari ajralganda yetti test
+  faqat shu farqdan yiqiladi va kalendar boʻyicha tekshirilmay qoladi: `TestSessionLifecycle`,
+  `TestSessionExpiryAndSliding` (auth), `TestNotices`, `TestTransferRemovedAndEditNotices` (circle),
+  `TestDocumentsDoNotDelayMessages`, `TestCleanup`, `TestExportCSVOnePending` (notify). Prod'da ilova va
+  baza bir xil soatda, bu xato emas.
 - Kutishni "qandaydir soʻrov keldi" bilan emas, natija bilan qiling (masalan, roʻyxatda qator
   paydo boʻldi yoki yoʻqoldi): bir ekran bir xil yoʻlga bir nechta soʻrov yuborishi mumkin.
 
@@ -222,8 +261,12 @@ chegarasiga uriladi:
 
 ## Repozitoriy holati
 
-- PR #1–#16 birlashtirilgan (PR #16 — tungi zaxira, 2026-11-17), ochiq PR yoʻq (shu faylni yangilagan
-  PR'dan tashqari).
+- PR #1–#17 birlashtirilgan (PR #16 — tungi zaxira, #17 — uning hujjatlari, 2026-11-17).
+- 2026-11-17 kechasi ochilgan PR'lar: #18 (sanaga bogʻliq testlar), #19–#26 (funksiyalar, yuqorida) va
+  #27 — integratsiya: hammasi birga, toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili,
+  sirli xarajat × chek) shu tarmoqda hal qilingan. Alohida birlashtirilsa, tavsiya etilgan tartib —
+  #27 tavsifida; har birlashtirishdan keyin qolganlari `master` bilan yangilanadi. Shu fayl #27 bilan
+  birga keladi. Ochiq PR'lar `gh pr list` da.
 - Birlashtirilgan tarmoqlar oʻchiriladi: 2026-11-16 da hammasi oʻchirildi, GitHub'da faqat `master`
   turadi (kerak boʻlsa, PR sahifasidagi "Restore branch" bilan qaytariladi). Uy kompyuteridagi eski
   lokal tarmoqlar ham oʻchirilgan (2026-11-17).

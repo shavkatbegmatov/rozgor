@@ -18,6 +18,7 @@ import {
   HeartPulse,
   House,
   Landmark,
+  Lock,
   PartyPopper,
   PawPrint,
   Plane,
@@ -71,11 +72,14 @@ export const CATEGORY_ICONS = {
   wallet: Wallet,
   tag: Tag,
   more: Ellipsis,
+  // The system category "Sirli xarajat" only; not offered in the icon picker.
+  lock: Lock,
 } satisfies Record<string, LucideIcon>;
 
 export type KnownIconKey = keyof typeof CATEGORY_ICONS;
 
-export const ICON_KEYS = Object.keys(CATEGORY_ICONS) as KnownIconKey[];
+/** The icon picker's keys (every known key but `lock`, which marks secret expenses). */
+export const ICON_KEYS = (Object.keys(CATEGORY_ICONS) as KnownIconKey[]).filter((k) => k !== 'lock');
 
 export function isKnownIcon(key: string): key is KnownIconKey {
   return Object.prototype.hasOwnProperty.call(CATEGORY_ICONS, key);

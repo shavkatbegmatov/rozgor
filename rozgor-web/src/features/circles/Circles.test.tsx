@@ -180,7 +180,7 @@ describe('circles', () => {
     await waitFor(() => expect(sectionOf(U['circle.invites.active'])).toHaveTextContent('0/2'));
   });
 
-  it('leaving: the last admin cannot; removing a household with an open position is explained', async () => {
+  it('leaving: the last admin cannot; removing a household of an open gap is explained (that reason first)', async () => {
     const { user } = await openCircle();
     await user.click(screen.getByRole('button', { name: fill('circle.hh.actions', { label: 'Dilnoza va Jasur' }) }));
     await user.click(within(await screen.findByRole('dialog', { name: 'Dilnoza va Jasur' })).getByRole('button', { name: U['circle.hh.leave'] }));
@@ -194,13 +194,14 @@ describe('circles', () => {
     await user.click(within(await screen.findByRole('dialog', { name: 'Akamlar' })).getByRole('button', { name: U['circle.hh.remove'] }));
     const remove = await screen.findByRole('alertdialog', { name: U['circle.remove.title'] });
     await user.click(within(remove).getByRole('button', { name: U['circle.hh.remove'] }));
-    expect(await within(remove).findByRole('alert')).toHaveTextContent(U['circle.err.openPosition']);
+    expect(await within(remove).findByRole('alert')).toHaveTextContent(U['circle.err.gap']);
   });
 
   it('each reason a household cannot leave yet has its own explanation', async () => {
     for (const [reason, key] of [
       ['has_entries', 'circle.err.hasEntries'],
       ['custodian', 'circle.err.custodian'],
+      ['gap', 'circle.err.gap'],
       ['open_position', 'circle.err.openPosition'],
     ] as const) {
       document.body.innerHTML = '';

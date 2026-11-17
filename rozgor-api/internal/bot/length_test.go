@@ -7,14 +7,28 @@ import (
 	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 )
 
 // Reports that grow with data stay within one Telegram message (4096 UTF-16
 // code units) — a longer one is refused and nothing is sent — and say how
-// much was left out.
+// much was left out; in every language (Russian texts are longer, Cyrillic
+// letters are one unit like Latin ones).
 func TestReportsFitOneMessage(t *testing.T) {
+	for _, locale := range i18n.Locales {
+		t.Run(locale, func(t *testing.T) { reportsFitOneMessage(t, locale) })
+	}
+}
+
+func reportsFitOneMessage(t *testing.T, locale string) {
 	f := newFamily(t) // today: 15 November 2026
+	f.w.users[f.tg].Locale = locale
+	// prefix is a catalog text up to its first argument ("… va yana ", "Jami: ").
+	prefix := func(key string) string {
+		s, _ := i18n.Lookup(catalog, locale, key)
+		return s[:strings.Index(s, "%")]
+	}
 	lent, borrowed := ledger.DebtLent, ledger.DebtBorrowed
 	// Long names and titles, with characters outside the BMP (two UTF-16
 	// units each).
@@ -38,8 +52,8 @@ func TestReportsFitOneMessage(t *testing.T) {
 	}
 	r := f.send("/qarz")
 	checkFits(t, "/qarz", r.Text)
-	mustContain(t, r.Text, "<b>Bizga qarzdor</b>", "<b>Biz qarzdormiz</b>", "<b>Oila ichida</b>", "… va yana ")
-	if strings.Count(r.Text, "Jami:") != 2 {
+	mustContain(t, r.Text, T(locale, msgDebtsOwedToUs), T(locale, msgDebtsWeOwe), T(locale, msgDebtsFamily), prefix(msgMoreEntries))
+	if strings.Count(r.Text, prefix(msgDebtsTotal)) != 2 {
 		t.Fatalf("/qarz lost a group total:\n%s", r.Text)
 	}
 
@@ -55,7 +69,7 @@ func TestReportsFitOneMessage(t *testing.T) {
 	}
 	r = f.send("/bugun")
 	checkFits(t, "/bugun", r.Text)
-	mustContain(t, r.Text, "Xarajat: ", "<b>Qarz harakatlari</b>", "… va yana ")
+	mustContain(t, r.Text, prefix(msgExpenseTotal), T(locale, msgTodayDebtsTitle), prefix(msgMoreEntries))
 
 	// /balans: a hundred accounts with long names.
 	for i := range 100 {
@@ -63,7 +77,7 @@ func TestReportsFitOneMessage(t *testing.T) {
 	}
 	r = f.send("/balans")
 	checkFits(t, "/balans", r.Text)
-	mustContain(t, r.Text, "… va yana ")
+	mustContain(t, r.Text, prefix(msgMoreEntries))
 }
 
 func checkFits(t *testing.T, what, text string) {

@@ -26,6 +26,9 @@ type Circles interface {
 	Overview(ctx context.Context, userID int64) (circle.Overview, error)
 	ConfirmEntry(ctx context.Context, userID, circleID, potID, id int64, d circle.Decision) (circle.Entry, error)
 	ContributeDue(ctx context.Context, userID, circleID, potID, householdID int64, dueOn time.Time, source string) (circle.Entry, bool, error)
+	OpenGaps(ctx context.Context, userID int64) ([]circle.GapDetail, error)
+	PayRound(ctx context.Context, userID, circleID, gapID int64, in circle.GapPay) (circle.Entry, bool, error)
+	ConfirmUtilityPayment(ctx context.Context, userID, circleID, paymentID int64, d circle.UtilityDecision) (circle.UtilityPayment, error)
 }
 
 // Callback data of the circle buttons. The numbers are base 36 (an int64 is
@@ -36,6 +39,7 @@ type Circles interface {
 //	"ka:<circle>:<pot>:<entry>:<version>"    confirm a transfer (circle_transfer_request)
 //	"kr:<circle>:<pot>:<entry>:<version>"    reject it
 //	"kf:<circle>:<pot>:<household>:<date>"   "Berdim": record the fund contribution due on date (YYYYMMDD)
+//	"kg:<circle>:<gap>:<round>:<household>:<to>"  "Toʻladim": record the gap round's payment to <to> (gap.go)
 //
 // <token> is the invite's 32-character base64url token (kj is then at most
 // 3+32+1+13 = 49 bytes; ka/kr/kf at most 3+4·13+3 = 58). <version> is the
@@ -75,7 +79,7 @@ type circleAction struct {
 
 func isCircleOp(op string) bool {
 	switch op {
-	case cbCircleJoin, cbCircleDecline, cbCircleAccept, cbCircleReject, cbCirclePaid:
+	case cbCircleJoin, cbCircleDecline, cbCircleAccept, cbCircleReject, cbCirclePaid, cbGapPaid, cbUtilityAccept, cbUtilityReject:
 		return true
 	}
 	return false
@@ -105,6 +109,9 @@ func parseCircleAction(data string) (a circleAction, known, valid bool) {
 	}
 	parts := strings.Split(rest, ":")
 	want := 4
+	if op == cbGapPaid {
+		want = 5
+	}
 	if op == cbCircleJoin {
 		if len(parts) != 2 || !plausibleInviteToken(parts[0]) {
 			return a, true, false
@@ -187,7 +194,7 @@ func (c *Money) CircleCallback(ctx context.Context, from auth.TelegramUser, chat
 	if !known {
 		return res, false, nil
 	}
-	locale := localeFor(from.LanguageCode)
+	ctx, locale := c.sender(ctx, from)
 	switch {
 	case chatID != from.ID:
 		// Only the user the message was sent to (their private chat) decides.
@@ -211,6 +218,10 @@ func (c *Money) CircleCallback(ctx context.Context, from auth.TelegramUser, chat
 		res, err = c.circleDecide(ctx, u, a, locale)
 	case cbCirclePaid:
 		res, err = c.circlePaid(ctx, u, a, locale)
+	case cbGapPaid:
+		res, err = c.gapPaid(ctx, u, a, locale)
+	case cbUtilityAccept, cbUtilityReject:
+		res, err = c.utilityDecide(ctx, u, a, locale)
 	}
 	return res, true, err
 }
@@ -249,11 +260,11 @@ func circleInviteText(locale string, err error) (string, bool) {
 // app to register and create a household first (a circle is joined by a
 // household's owner), after the invite itself has been checked.
 func (c *Money) StartCircle(ctx context.Context, from auth.TelegramUser, token string) (reply, error) {
-	locale := localeFor(from.LanguageCode)
+	ctx, locale := c.sender(ctx, from)
 	if !plausibleInviteToken(token) || len(circleData(cbCircleJoin)+":"+token+":")+maxBase36 > maxCallbackData {
 		return reply{Text: T(locale, msgCircleInviteNotFound)}, nil
 	}
-	u, err := c.Data.User(ctx, from.ID)
+	u, err := c.lookupUser(ctx, from.ID)
 	switch {
 	case errors.Is(err, ErrUnknownUser):
 		// The invite's own state first: a dead link is said so at once.

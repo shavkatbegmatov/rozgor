@@ -109,6 +109,19 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, circleID, potID, id i
 			ToHouseholdID: e.ToHouseholdID, AmountMinor: e.AmountMinor, OccurredOn: e.OccurredOn, Note: e.Note,
 			ID: id, PotID: potID,
 		}
+		if pot.Kind == KindGap {
+			// The round fixes a gap payment's amount and receiver.
+			if p.AmountMinor != nil && *p.AmountMinor != e.AmountMinor {
+				f.Set("amountMinor", access.ReasonNotAllowed)
+			}
+			if p.ToHouseholdID != nil && (e.ToHouseholdID == nil || *p.ToHouseholdID != *e.ToHouseholdID) {
+				f.Set("toHouseholdId", access.ReasonNotAllowed)
+			}
+			if err := f.Err(); err != nil {
+				return err
+			}
+			p.AmountMinor, p.ToHouseholdID = nil, nil
+		}
 		if p.AmountMinor != nil {
 			if *p.AmountMinor < 1 || *p.AmountMinor > MaxAmountMinor {
 				f.Set("amountMinor", access.ReasonOutOfRange)
@@ -158,6 +171,11 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, circleID, potID, id i
 				return err
 			}
 		}
+		if next.Reset && pot.Kind == KindGap {
+			if err := checkRepend(ctx, tx, potID, e); err != nil {
+				return err
+			}
+		}
 		if transfer && retarget && e.ConfirmStatus != StatusRejected {
 			// Built from the entry as it is now, before the change.
 			if err := s.noticeRemoved(ctx, tx, id, notify.ReasonRetargeted); err != nil {
@@ -171,7 +189,7 @@ func (s *Service) UpdateEntry(ctx context.Context, userID, circleID, potID, id i
 		if err != nil {
 			return err
 		}
-		if err := checkBounds(ctx, tx, potID); err != nil {
+		if err := boundsOf(ctx, tx, pot); err != nil {
 			return err
 		}
 		switch {

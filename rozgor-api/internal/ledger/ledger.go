@@ -112,6 +112,9 @@ const MaxNoteRunes = 500
 type Service struct {
 	Store *store.Store
 	Now   func() time.Time // nil: time.Now
+	// Receipts fetches a receipt's content on the user's request (nil: off,
+	// the user types the amount). See receipts.go.
+	Receipts ReceiptSource
 }
 
 func (s *Service) now() time.Time {
@@ -189,6 +192,18 @@ type Transaction struct {
 	// ReceiptURL is the receipt's link on the tax site, built by the server
 	// from ReceiptRef on the fixed host; nil without a receipt.
 	ReceiptURL *string `json:"receiptUrl"`
+	// Secret: a sealed secret expense (secret.go). Its CategoryID is the
+	// household's "Sirli xarajat" category and its Note is empty — except for
+	// its author in the app's transaction views (ShowOwnSecrets), who gets the
+	// real ones and SecretUntil.
+	Secret bool `json:"secret"`
+	// SecretUntil is the household-local date (YYYY-MM-DD) a secret expense
+	// opens to everyone; set only for its author, nil otherwise.
+	SecretUntil *string `json:"secretUntil"`
+	// HasReceiptItems (receipts only, in the answers of getTransaction,
+	// createTransaction and updateTransaction): lines are stored with it, so
+	// listReceiptItems is worth calling. Absent elsewhere (lists).
+	HasReceiptItems *bool `json:"hasReceiptItems,omitempty"`
 }
 
 // Account returns the account id, 0 for a debt_charge or debt_opening (which have none).

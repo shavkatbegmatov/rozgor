@@ -94,8 +94,9 @@ func (c *Money) Group(ctx context.Context, in GroupIncoming) (reply, bool, error
 	if !c.Limit.Allow(in.From.ID) {
 		return reply{}, false, nil
 	}
-	locale := defaultLocale // a shared space: the default language
-	u, err := c.Data.User(ctx, in.From.ID)
+	// A reply in a group is in the language of whoever asked (locale.go).
+	u, err := c.lookupUser(ctx, in.From.ID)
+	locale := userLocale(u, err, in.From)
 	switch {
 	case errors.Is(err, ErrUnknownUser):
 		if cmd == "ulash" {
@@ -133,9 +134,10 @@ func (c *Money) Group(ctx context.Context, in GroupIncoming) (reply, bool, error
 	return rep, true, nil
 }
 
-// groupWelcome is what the bot says when it is added to a group.
-func groupWelcome() reply {
-	return reply{Text: T(defaultLocale, msgGroupWelcome), HTML: true}
+// groupWelcome is what the bot says when it is added to a group (in the
+// language of whoever added it).
+func groupWelcome(locale string) reply {
+	return reply{Text: T(locale, msgGroupWelcome), HTML: true}
 }
 
 func owned(hs []Membership) []Membership {
@@ -276,7 +278,7 @@ func (c *Money) groupMonth(ctx context.Context, u BotUser, m Membership, locale 
 	}
 	period := dateLabel(locale, now, now)
 	if now.Day() > 1 {
-		period = T(locale, msgMonthPeriod, now.Day(), monthName(locale, now.Month()))
+		period = T(locale, msgMonthPeriod, now.Day(), monthAfterDay(locale, now.Month()))
 	}
 	head := []string{T(locale, msgMonthTitle, period, esc(m.HouseholdName)), ""}
 	exp, inc := digestTotals(d)
@@ -324,12 +326,12 @@ func parseGroupLink(data string) (int64, bool) {
 // /ulash. Anything else is answered as stale and changes nothing (ledger
 // buttons are never shown in groups). ok is always true for a group press.
 func (c *Money) GroupCallback(ctx context.Context, cb GroupCallback) (callbackResult, error) {
-	locale := defaultLocale
+	u, err := c.lookupUser(ctx, cb.From.ID)
+	locale := userLocale(u, err, cb.From)
 	hh, valid := parseGroupLink(cb.Data)
 	if !valid || c.Planning == nil {
 		return callbackResult{Toast: T(locale, msgStaleButton)}, nil
 	}
-	u, err := c.Data.User(ctx, cb.From.ID)
 	switch {
 	case errors.Is(err, ErrUnknownUser):
 		return callbackResult{Toast: T(locale, msgGroupNotOwner)}, nil

@@ -38,6 +38,8 @@
  *    eleven months of older history for the charts (balances unchanged).
  *  - phase 5 (mockCircles.ts): family circles, invites, shared pots with entries and positions, and
  *    the gift ledger.
+ *  - pocket money (mockPocket.ts): recurring pocket-money rules for a child's wallet, one transfer
+ *    per due date ("Oʻtkazish"), skip; the seed has a weekly rule for Sardor due today.
  *  - phase 6: `role: 'child'` (`?mock-role=child`) — the user is Sardor, a child in the Karimovs'
  *    household: a wallet and a "Kopilka" with the goal "Velosiped", entries of his own and one made
  *    by his mother, and pocket money from Jasur waiting for his "Oldim". `secondHousehold`
@@ -50,9 +52,12 @@
 import { can, type Capability } from '../features/households/permissions';
 import { createCirclesMock } from './mockCircles';
 import { createPlanningMock } from './mockPlanning';
+import { createPocketMock } from './mockPocket';
 import { createUtilitiesMock, periodOf } from './mockUtilities';
+import { createSharedUtilitiesMock } from './mockSharedUtilities';
 import type { components } from './schema';
-import { BANK_SAMPLES, bankClientId, parseBankText, parseReceiptLink, receiptSample, receiptUrlOf } from './mockSmart';
+import { receiptLinesFit } from '../lib/receipt';
+import { BANK_SAMPLES, bankClientId, parseBankText, parseReceiptLink, receiptContentOf, receiptItemsOf, receiptSample, receiptUrlOf } from './mockSmart';
 
 type S = components['schemas'];
 type Role = S['Role'];
@@ -76,7 +81,14 @@ export interface MockOptions {
    * tests: off unless asked, so the older phases' figures stay as they were).
    */
   smartSeed?: boolean;
+  /**
+   * Seed Jasur's secret expense (a gift for the user, sealed until ten days ahead): the user sees it
+   * as "Sirli xarajat". Dev mock: on; tests: off unless asked (the other figures stay as they were).
+   */
+  secretSeed?: boolean;
   signedIn?: boolean;
+  /** The signed-in user's language (users.locale). */
+  locale?: S['Locale'];
   now?: () => Date;
   /** Phase 4: `none` — the server has no Central Bank rates yet (also `?mock-rates=none`). */
   rates?: 'seeded' | 'none';
@@ -103,11 +115,31 @@ interface Ledger {
   internalModes: Map<number, InternalMode>;
   /** rememberPhrase: merchant (lower case) → category. */
   phrases: Map<string, number>;
+  /**
+   * Secret expenses, as the server keeps them: the stored transaction is sealed (category "Sirli
+   * xarajat", empty note) and the real category, note and reveal day live here, shown to the author only.
+   */
+  secrets: Map<number, { author: number; categoryId: number; note: string; until: string }>;
+  /** receiptItems stored with a transaction (contract: listReceiptItems). */
+  receiptItems: Map<number, S['ReceiptItem'][]>;
 }
 
 type InternalMode = 'lend' | 'repay';
 
-type TxExtra = 'debtId' | 'debtDeltaMinor' | 'relatedId' | 'purpose' | 'confirmStatus' | 'confirmMemberId' | 'utilityServiceId' | 'utilityPeriod' | 'recurringRuleId' | 'receiptRef' | 'receiptUrl';
+type TxExtra =
+  | 'debtId'
+  | 'debtDeltaMinor'
+  | 'relatedId'
+  | 'purpose'
+  | 'confirmStatus'
+  | 'confirmMemberId'
+  | 'utilityServiceId'
+  | 'utilityPeriod'
+  | 'recurringRuleId'
+  | 'receiptRef'
+  | 'receiptUrl'
+  | 'secret'
+  | 'secretUntil';
 type TxInsert = Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | TxExtra> & Partial<Pick<S['Transaction'], TxExtra>>;
 const TX_DEFAULTS: Pick<S['Transaction'], TxExtra> = {
   debtId: null,
@@ -121,6 +153,8 @@ const TX_DEFAULTS: Pick<S['Transaction'], TxExtra> = {
   recurringRuleId: null,
   receiptRef: null,
   receiptUrl: null,
+  secret: false,
+  secretUntil: null,
 };
 
 /** Account effects of one transaction (what its account postings do to balances). */
@@ -232,7 +266,7 @@ export function createMockFetch(options: MockOptions = {}) {
       lastName: 'Karimova',
       username: 'dilnoza',
       photoUrl: null,
-      locale: 'uz',
+      locale: options.locale ?? 'uz',
       timezone: 'Asia/Tashkent',
       defaultHouseholdId: null,
     } as S['User'],
@@ -248,7 +282,7 @@ export function createMockFetch(options: MockOptions = {}) {
   function ledgerOf(hid: number): Ledger {
     let l = state.ledgers.get(hid);
     if (!l) {
-      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map() };
+      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map(), secrets: new Map(), receiptItems: new Map() };
       state.ledgers.set(hid, l);
     }
     return l;
@@ -260,6 +294,35 @@ export function createMockFetch(options: MockOptions = {}) {
     txs: (hid) => ledgerOf(hid).txs,
     categories: (hid) => ledgerOf(hid).categories,
     accounts: (hid) => ledgerOf(hid).accounts,
+    // `sharedUtil` is created below; this runs only on requests.
+    sharedPaid: (hid, serviceId, period) => sharedUtil.sharedPaid(hid, serviceId, period),
+  });
+
+  // Pocket money (mockPocket.ts): a payment is an ordinary transfer, as the signed-in member.
+  const pocket = createPocketMock({
+    id,
+    clock,
+    accounts: (hid) => ledgerOf(hid).accounts,
+    txs: (hid) => ledgerOf(hid).txs,
+    transfer: (h, rule) =>
+      insertTx(h.id, {
+        type: 'transfer',
+        occurredAt: nowIso(),
+        amountMinor: rule.amountMinor,
+        currency: rule.currency,
+        accountId: rule.accountId,
+        toAccountId: rule.toAccountId,
+        toAmountMinor: rule.amountMinor,
+        toCurrency: rule.currency,
+        categoryId: null,
+        memberId: h.myMemberId,
+        note: rule.note,
+        source: 'app',
+        createdBy: h.myMemberId,
+        purpose: 'allowance',
+        confirmStatus: 'none',
+        confirmMemberId: null,
+      }),
   });
 
   const ratesParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mock-rates') : null;
@@ -276,6 +339,25 @@ export function createMockFetch(options: MockOptions = {}) {
 
   const circleParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mock-circle') : null;
   const circleMode = options.circle ?? (circleParam === 'two' ? 'two' : circleParam === 'none' ? 'none' : 'seeded');
+  /** An expense or income written into a household's ledger by a circle action (`record`, a shared utility payment). */
+  const recordTx = (hid: number, tx: { type: 'expense' | 'income'; accountId: number; categoryId: number; amountMinor: number; currency: string; occurredOn: string; note: string }) => {
+    const h = state.households.find((x) => x.id === hid)!;
+    return insertTx(hid, {
+      type: tx.type,
+      occurredAt: `${tx.occurredOn}T07:00:00.000Z`,
+      amountMinor: tx.amountMinor,
+      currency: tx.currency,
+      accountId: tx.accountId,
+      toAccountId: null,
+      toAmountMinor: null,
+      toCurrency: null,
+      categoryId: tx.categoryId,
+      memberId: h.myMemberId,
+      note: tx.note,
+      source: 'app',
+      createdBy: h.myMemberId,
+    }).id;
+  };
   const circles = createCirclesMock({
     id,
     clock,
@@ -285,24 +367,23 @@ export function createMockFetch(options: MockOptions = {}) {
     categories: (hid) => ledgerOf(hid).categories,
     counterparties: (hid) => ledgerOf(hid).counterparties,
     addCounterparty: (hid, c) => addCounterparty(hid, c),
-    record: (hid, tx) => {
-      const h = state.households.find((x) => x.id === hid)!;
-      return insertTx(hid, {
-        type: tx.type,
-        occurredAt: `${tx.occurredOn}T07:00:00.000Z`,
-        amountMinor: tx.amountMinor,
-        currency: tx.currency,
-        accountId: tx.accountId,
-        toAccountId: null,
-        toAmountMinor: null,
-        toCurrency: null,
-        categoryId: tx.categoryId,
-        memberId: h.myMemberId,
-        note: tx.note,
-        source: 'app',
-        createdBy: h.myMemberId,
-      }).id;
+    record: recordTx,
+  });
+  const sharedUtil = createSharedUtilitiesMock({
+    id,
+    clock,
+    households: () => state.households,
+    userName: () => state.user.firstName,
+    circle: circles.access.circle,
+    circlesOf: circles.access.circlesOf,
+    canAct: circles.access.canAct,
+    service: (hid, serviceId) => {
+      const h = state.households.find((x) => x.id === hid);
+      return h ? util.serviceInfo(h, serviceId) : null;
     },
+    accounts: (hid) => ledgerOf(hid).accounts,
+    categories: (hid) => ledgerOf(hid).categories,
+    record: recordTx,
   });
 
   function addDefaultCategories(hid: number) {
@@ -318,6 +399,24 @@ export function createMockFetch(options: MockOptions = {}) {
       for (const child of children ?? []) push('expense', null, child, icon, parent.id);
     }
     for (const [key, name, icon] of DEFAULT_INCOME) push('income', key, name, icon, null);
+  }
+
+  /** The household's "Sirli xarajat" category (archived), created on first use as on the server. */
+  function secretCategory(hid: number): S['Category'] {
+    const l = ledgerOf(hid);
+    let c = l.categories.find((x) => x.systemKey === 'secret');
+    if (!c) {
+      c = { id: id(), kind: 'expense', parentId: null, name: 'Sirli xarajat', icon: 'lock', systemKey: 'secret', sortOrder: 0, archived: true };
+      l.categories.push(c);
+    }
+    return c;
+  }
+
+  /** A secret's reveal day: after today (Asia/Tashkent) and at most 366 days ahead. */
+  function secretDayOk(day: string): boolean {
+    const today = new Date(clock().getTime() + TASHKENT_OFFSET_MS).toISOString().slice(0, 10);
+    const last = new Date(Date.parse(`${today}T00:00:00Z`) + 366 * 864e5).toISOString().slice(0, 10);
+    return day > today && day <= last;
   }
 
   function addAccount(hid: number, a: Omit<S['Account'], 'id' | 'balanceMinor' | 'sortOrder' | 'archived' | 'createdAt'> & { archived?: boolean }) {
@@ -680,6 +779,14 @@ export function createMockFetch(options: MockOptions = {}) {
 
     // ── Phase 5: a family circle with shared pots, and the gift ledger ──
     const daysAgo = (n: number) => dayStr(-n);
+    // ── Secret expense: Jasur's gift for the user, sealed for her ──
+    if (options.secretSeed) {
+      const gift = insertTx(hid, {
+        ...base, type: 'expense', occurredAt: at(1, 18), amountMinor: 75_000_000, currency: 'UZS', accountId: uzcard.id,
+        categoryId: secretCategory(hid).id, memberId: jasur.id, createdBy: jasur.id, secret: true,
+      });
+      l.secrets.set(gift.id, { author: jasur.id, categoryId: cat('Sovgʻalar'), note: 'Dilnozaga tugʻilgan kun sovgʻasi', until: dayStr(10) });
+    }
     // ── Phase 6: a taught merchant, a bank message and a receipt already recorded ──
     if (options.smartSeed) seedSmart();
     function seedSmart() {
@@ -698,8 +805,14 @@ export function createMockFetch(options: MockOptions = {}) {
         if (!(second instanceof Response)) parentsId = second.id;
       }
       circles.seed({ household: detail, parentsId, daysAgo, two: circleMode === 'two' });
+      // Xonadonlararo kommunal: the parents' gas and power, and our internet that the brother paid.
+      const circleId = circles.access.circlesOf(hid)[0]?.id;
+      const internet = util.billedServices(hid).find((s) => s.kind === 'internet')?.id ?? null;
+      if (circleId !== undefined) sharedUtil.seed({ circleId, ours: hid, parentsId, brother: 9001, ourService: internet, daysAgo });
     }
     circles.seedGifts(detail, daysAgo);
+    // ── Pocket money: a weekly rule for Sardor, due today (last, so the older seeds keep their ids) ──
+    pocket.seed({ household: detail, me, from: humo, to: sardorCash });
   }
 
   /** Phase 6: the seeded user becomes Sardor, the child of the household (see the header). */
@@ -754,7 +867,24 @@ export function createMockFetch(options: MockOptions = {}) {
     internalDebt?: unknown;
     purpose?: unknown;
   };
-  type Checked = Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | 'source' | 'createdBy' | 'relatedId' | 'confirmStatus' | 'confirmMemberId' | 'utilityServiceId' | 'utilityPeriod' | 'recurringRuleId' | 'receiptRef' | 'receiptUrl'> & {
+  type Checked = Omit<
+    S['Transaction'],
+    | 'id'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'source'
+    | 'createdBy'
+    | 'relatedId'
+    | 'confirmStatus'
+    | 'confirmMemberId'
+    | 'utilityServiceId'
+    | 'utilityPeriod'
+    | 'recurringRuleId'
+    | 'receiptRef'
+    | 'receiptUrl'
+    | 'secret'
+    | 'secretUntil'
+  > & {
     /** Who would have to confirm a transaction like this one (null: nobody). */
     confirmCandidate: number | null;
     /** Its link to an internal debt, if any. */
@@ -1025,15 +1155,22 @@ export function createMockFetch(options: MockOptions = {}) {
     // wallet (contract: "Bolalar rejimi"); everything else is 403.
     const child = h.myRole === 'child';
     const own = new Set(l.accounts.filter((a) => a.ownerMemberId === h.myMemberId).map((a) => a.id));
-    const shown = (tx: S['Transaction']): S['Transaction'] => (child ? { ...tx, debtId: null, debtDeltaMinor: null } : tx);
+    // A secret expense: its author sees the real category, note and reveal day; everyone else the
+    // sealed row as it is stored ("Sirli xarajat", no note, no day).
+    const present = (tx: S['Transaction']): S['Transaction'] => {
+      const d = l.secrets.get(tx.id);
+      return d && d.author === h.myMemberId ? { ...tx, categoryId: d.categoryId, note: d.note, secretUntil: d.until } : tx;
+    };
+    const shown = (tx: S['Transaction']): S['Transaction'] => present(child ? { ...tx, debtId: null, debtDeltaMinor: null } : tx);
+    const sealedByOther = (tx: S['Transaction']) => tx.secret && l.secrets.get(tx.id)?.author !== h.myMemberId;
     const visible = (tx: S['Transaction']) => !child || (tx.accountId !== null && own.has(tx.accountId)) || (tx.toAccountId !== null && own.has(tx.toAccountId));
     if (child) {
       const open =
         ((rest === '/accounts' || rest === '/categories' || rest === '/summary') && method === 'GET') ||
         rest === '/transactions' ||
-        /^\/transactions\/\d+(\/confirm)?$/.test(rest) ||
+        /^\/transactions\/\d+(\/confirm|\/receipt-items)?$/.test(rest) ||
         /^\/goals(\/\d+)?$/.test(rest) ||
-        ((rest === '/bank-messages/parse' || rest === '/receipts/parse') && method === 'POST');
+        ((rest === '/bank-messages/parse' || rest === '/receipts/parse' || rest === '/receipts/fetch') && method === 'POST');
       if (!open) return forbidden();
     } else {
       const read = need('ledger.read');
@@ -1074,13 +1211,27 @@ export function createMockFetch(options: MockOptions = {}) {
       const p = parseReceiptLink(body.text);
       if (!p) return invalid('text', 'unrecognized');
       const dup = l.txs.find((x) => x.receiptRef === p.receiptRef);
-      return json(200, { ...p, currency: 'UZS', duplicate: !!dup, existingTransactionId: dup && visible(dup) ? dup.id : null });
+      return json(200, { ...p, currency: 'UZS', duplicate: !!dup, existingTransactionId: dup && visible(dup) ? dup.id : null, fetchAvailable: true });
+    }
+    // Chekdagi mahsulotlar: a synthetic receipt for any reference (the /epi sample: the tax system
+    // gives no usable answer). Nothing is written.
+    if (rest === '/receipts/fetch' && method === 'POST') {
+      const denied = need('smart.entry');
+      if (denied) return denied;
+      if (!isStr(body.receiptRef) || !/^[A-Za-z0-9]{1,40}:[0-9]{1,20}:[0-9]{14}:[0-9]{1,20}(:epi)?$/.test(body.receiptRef)) return invalid('receiptRef');
+      const content = receiptContentOf(body.receiptRef);
+      if (!content) return error(502, 'receipt_fetch_failed', 'Chek maʼlumotini olib boʻlmadi', { reason: 'unavailable' });
+      return json(200, content);
     }
 
+    const sharedRoutes = sharedUtil.householdRoutes(h, rest, method, body);
+    if (sharedRoutes) return sharedRoutes;
     const giftRoutes = circles.giftRoutes(h, rest, method, body, url);
     if (giftRoutes) return giftRoutes;
     const utilities = util.routes(h, rest, method, body, url);
     if (utilities) return utilities;
+    const pocketMoney = pocket.routes(h, rest, method, body, url);
+    if (pocketMoney) return pocketMoney;
     const planning = plan.routes(h, rest, method, body, url, child ? own : undefined);
     if (planning) return planning;
 
@@ -1250,7 +1401,7 @@ export function createMockFetch(options: MockOptions = {}) {
       if (child) {
         // Contract: a child records only plain movements of their own wallet, as themselves.
         if (body.type !== 'expense' && body.type !== 'income' && body.type !== 'transfer') return forbidden();
-        if (['debtId', 'internalDebt', 'feeMinor', 'utilityServiceId', 'recurringRuleId'].some((k) => body[k] !== undefined)) return forbidden();
+        if (['debtId', 'internalDebt', 'feeMinor', 'utilityServiceId', 'recurringRuleId', 'secretUntil'].some((k) => body[k] !== undefined)) return forbidden();
         if (body.memberId !== undefined && body.memberId !== h.myMemberId) return forbidden();
         if (!own.has(body.accountId as number)) return invalid('accountId', 'not_found');
         if (body.type === 'transfer' && !own.has(body.toAccountId as number)) return invalid('toAccountId', 'not_found');
@@ -1272,10 +1423,12 @@ export function createMockFetch(options: MockOptions = {}) {
             found.type === body.type &&
             found.amountMinor === body.amountMinor &&
             found.accountId === (body.accountId ?? null) &&
-            (found.categoryId ?? undefined) === body.categoryId &&
+            (present(found).categoryId ?? undefined) === body.categoryId &&
             (found.type.startsWith('debt_') ? found.debtId === body.debtId : true) &&
+            // The secret is part of the request: secret or not, and its day.
+            (l.secrets.get(found.id)?.until ?? null) === ((body.secretUntil as string | undefined) ?? null) &&
             sameTo;
-          return same ? json(200, found) : error(409, 'conflict', 'clientId boshqa amalga tegishli');
+          return same ? json(200, present(found)) : error(409, 'conflict', 'clientId boshqa amalga tegishli');
         }
       }
       // Phase 3: a rule's due date already paid answers with that transaction.
@@ -1289,10 +1442,26 @@ export function createMockFetch(options: MockOptions = {}) {
         const dup = l.txs.find((x) => x.receiptRef === body.receiptRef);
         if (dup) return error(409, 'duplicate_receipt', 'Chek allaqachon yozilgan', visible(dup) ? { transactionId: dup.id } : undefined);
       }
+      let items: S['ReceiptItem'][] | null = null;
+      if (body.receiptItems !== undefined) {
+        if (body.receiptRef === undefined) return invalid('receiptItems', 'not_allowed');
+        items = receiptItemsOf(body.receiptItems);
+        if (!items) return invalid('receiptItems');
+        if (!isInt(body.amountMinor) || !receiptLinesFit(body.amountMinor, items)) return invalid('receiptItems', 'lines_total');
+      }
       if (body.rememberPhrase !== undefined) {
         if ((body.type !== 'expense' && body.type !== 'income') || !isStr(body.rememberPhrase) || !body.rememberPhrase.trim() || body.rememberPhrase.length > 60) return invalid('rememberPhrase');
       }
       if (body.feeMinor !== undefined && (!isInt(body.feeMinor) || body.feeMinor < 1 || body.feeMinor > LIMITS.txAmount)) return invalid('feeMinor');
+      // A secret expense: nothing linked that could tell what it was.
+      const secretUntil = body.secretUntil;
+      if (secretUntil !== undefined) {
+        if (body.type !== 'expense' || ['receiptRef', 'internalDebt', 'utilityServiceId', 'utilityPeriod', 'recurringRuleId'].some((k) => body[k] !== undefined)) {
+          return invalid('secretUntil', 'not_allowed');
+        }
+        if (!isDate(secretUntil)) return invalid('secretUntil');
+        if (!secretDayOk(secretUntil)) return outOfRange('secretUntil');
+      }
       const checked = checkTx(h, body as TxDraft, null);
       if (checked instanceof Response) return checked;
       const { confirmCandidate, internalMode, ...fields } = checked;
@@ -1307,8 +1476,12 @@ export function createMockFetch(options: MockOptions = {}) {
         confirmMemberId: confirmCandidate,
         ...linked.link,
         receiptRef: isStr(body.receiptRef) ? body.receiptRef : null,
+        // Stored sealed; the real category and note are kept for the author (l.secrets).
+        ...(isStr(secretUntil) ? { categoryId: secretCategory(hid).id, note: '', secret: true } : {}),
       });
-      if (isStr(body.rememberPhrase) && !child && tx.categoryId !== null) l.phrases.set(body.rememberPhrase.trim().toLowerCase(), tx.categoryId);
+      if (isStr(secretUntil)) l.secrets.set(tx.id, { author: h.myMemberId, categoryId: fields.categoryId!, note: fields.note, until: secretUntil });
+      else if (isStr(body.rememberPhrase) && !child && tx.categoryId !== null) l.phrases.set(body.rememberPhrase.trim().toLowerCase(), tx.categoryId);
+      if (items && items.length > 0) l.receiptItems.set(tx.id, items);
       util.afterCreate(h, linked.rule, tx, linked.due);
       if (internalMode) l.internalModes.set(tx.id, internalMode);
       if (fee) {
@@ -1316,7 +1489,12 @@ export function createMockFetch(options: MockOptions = {}) {
         insertTx(hid, { ...fee, occurredAt: tx.occurredAt, currency: tx.currency, toCurrency: null, categoryId: feeCategory.id, memberId: tx.memberId, note: '', source: 'app', createdBy: h.myMemberId, relatedId: tx.id });
       }
       if (clientId !== null) l.clientIds.set(clientId, tx.id);
-      return json(201, tx);
+      return json(201, tx.receiptRef ? { ...present(tx), hasReceiptItems: l.receiptItems.has(tx.id) } : present(tx));
+    }
+    if ((m = /^\/transactions\/(\d+)\/receipt-items$/.exec(rest)) && method === 'GET') {
+      const tx = l.txs.find((x) => x.id === Number(m![1]));
+      if (!tx || !visible(tx)) return notFound();
+      return json(200, { transactionId: tx.id, currency: tx.currency, items: l.receiptItems.get(tx.id) ?? [] });
     }
     if ((m = /^\/transactions\/(\d+)\/confirm$/.exec(rest)) && method === 'POST') {
       const tx = l.txs.find((x) => x.id === Number(m![1]));
@@ -1331,13 +1509,15 @@ export function createMockFetch(options: MockOptions = {}) {
     if ((m = /^\/transactions\/(\d+)$/.exec(rest))) {
       const tx = l.txs.find((x) => x.id === Number(m![1]));
       if (!tx || !visible(tx)) return notFound();
-      if (method === 'GET') return json(200, shown(tx));
+      if (method === 'GET') return json(200, tx.receiptRef ? { ...shown(tx), hasReceiptItems: l.receiptItems.has(tx.id) } : shown(tx));
       const denied = child
         ? tx.createdBy === h.myMemberId && (tx.type === 'expense' || tx.type === 'income' || tx.type === 'transfer')
           ? null
           : forbidden()
         : (need('tx.write') ?? (tx.type === 'opening' || tx.type === 'adjustment' ? need('ledger.manage') : null));
       if (denied) return denied;
+      // Until it opens, a secret expense is changed only by its author, who alone sets its day.
+      if (sealedByOther(tx) || (method === 'PATCH' && body.secretUntil !== undefined && (child || tx.createdBy !== h.myMemberId))) return forbidden();
       if (child && method === 'PATCH') {
         if (['debtId', 'internalDebt', 'memberId'].some((k) => body[k] !== undefined && body[k] !== h.myMemberId)) return forbidden();
         if (body.accountId !== undefined && !own.has(body.accountId as number)) return invalid('accountId', 'not_found');
@@ -1347,6 +1527,7 @@ export function createMockFetch(options: MockOptions = {}) {
         // A transfer's fee goes with it.
         l.txs = l.txs.filter((x) => x.id !== tx.id && x.relatedId !== tx.id);
         l.internalModes.delete(tx.id);
+        l.secrets.delete(tx.id);
         return json(204, undefined);
       }
       if (method === 'PATCH') {
@@ -1356,6 +1537,22 @@ export function createMockFetch(options: MockOptions = {}) {
           if (extra.length > 0) return invalid(extra[0]!, 'not_editable');
         }
         if (NO_ACCOUNT.includes(tx.type) && body.accountId !== undefined) return invalid('accountId', 'not_allowed');
+        // The secret: kept, moved to another day, set now, or opened now (null).
+        const secret = l.secrets.get(tx.id);
+        const until = body.secretUntil === undefined ? (secret?.until ?? null) : (body.secretUntil as string | null);
+        if (body.secretUntil !== undefined && body.secretUntil !== null) {
+          // Only on creation: a secret's day may move, a plain expense is not sealed later.
+          if (!secret) return invalid('secretUntil', 'not_allowed');
+          if (!isDate(body.secretUntil)) return invalid('secretUntil');
+          if (!secretDayOk(body.secretUntil)) return outOfRange('secretUntil');
+        }
+        if (until !== null && (tx.utilityServiceId !== null || tx.debtId !== null || tx.receiptRef !== null || tx.recurringRuleId !== null || tx.relatedId !== null)) {
+          return invalid('secretUntil', 'not_allowed');
+        }
+        if (until !== null && ((body.utilityServiceId !== undefined && body.utilityServiceId !== null) || (body.internalDebt !== undefined && body.internalDebt !== null))) {
+          return invalid(body.utilityServiceId !== undefined ? 'utilityServiceId' : 'internalDebt', 'not_allowed');
+        }
+        const current = present(tx); // the real category and note, for the author of a secret
         const merged: TxDraft = {
           // Absent: keep (purpose, loan link, debt); null clears the purpose or unlinks the loan.
           purpose: body.purpose,
@@ -1364,12 +1561,12 @@ export function createMockFetch(options: MockOptions = {}) {
           type: tx.type,
           amountMinor: body.amountMinor ?? tx.amountMinor,
           accountId: body.accountId ?? tx.accountId,
-          categoryId: body.categoryId ?? tx.categoryId,
+          categoryId: body.categoryId ?? current.categoryId,
           toAccountId: body.toAccountId ?? tx.toAccountId,
           toAmountMinor: body.toAmountMinor ?? (tx.type === 'transfer' && tx.currency !== tx.toCurrency ? tx.toAmountMinor : undefined),
           occurredAt: body.occurredAt ?? tx.occurredAt,
           memberId: body.memberId ?? tx.memberId,
-          note: body.note ?? tx.note,
+          note: body.note ?? current.note,
         };
         // Same-currency transfer: a new amount moves both sides.
         if (tx.type === 'transfer' && body.toAmountMinor === undefined) {
@@ -1388,7 +1585,7 @@ export function createMockFetch(options: MockOptions = {}) {
         if (movedTo && movedTo.currency !== tx.currency && body.amountMinor === undefined) {
           return error(422, 'currency_mismatch', 'Valyuta oʻzgardi: summa kerak');
         }
-        const checked = checkTx(h, merged, tx);
+        const checked = checkTx(h, merged, current);
         if (checked instanceof Response) return checked;
         const { confirmCandidate, internalMode, ...fields } = checked;
         const balanceError = checkBalances(hid, fields, tx);
@@ -1409,8 +1606,15 @@ export function createMockFetch(options: MockOptions = {}) {
         if (internalMode) l.internalModes.set(tx.id, internalMode);
         else l.internalModes.delete(tx.id);
         Object.assign(tx, fields, { confirmStatus, confirmMemberId, updatedAt: nowIso() });
+        if (until !== null) {
+          l.secrets.set(tx.id, { author: tx.createdBy, categoryId: tx.categoryId!, note: tx.note, until });
+          Object.assign(tx, { categoryId: secretCategory(hid).id, note: '', secret: true });
+        } else if (secret) {
+          l.secrets.delete(tx.id);
+          tx.secret = false;
+        }
         if (fee && fee.accountId !== tx.accountId) Object.assign(fee, { accountId: tx.accountId, updatedAt: nowIso() });
-        return json(200, tx);
+        return json(200, present(tx));
       }
     }
 
@@ -1707,6 +1911,8 @@ export function createMockFetch(options: MockOptions = {}) {
       const created = createHousehold(body);
       return created instanceof Response ? created : json(201, created);
     }
+    const sharedCircleRoutes = sharedUtil.circleRoutes(path, method, body);
+    if (sharedCircleRoutes) return sharedCircleRoutes;
     const circleRoutes = circles.circleRoutes(path, method, body, url);
     if (circleRoutes) return circleRoutes;
     const match = /^\/api\/v1\/households\/(\d+)(\/.*)?$/.exec(path);

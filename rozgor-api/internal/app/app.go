@@ -20,6 +20,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/planning"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/pocket"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/rates"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
@@ -41,6 +42,9 @@ type Deps struct {
 	LoginLinks *auth.LoginLinks
 	// Backup sends the nightly database backup; nil when not configured.
 	Backup *backup.Job
+	// Receipts fetches a receipt's content on the user's request
+	// (receiptfetch.Fetcher, shared with the bot); nil: off.
+	Receipts ledger.ReceiptSource
 }
 
 // App is the assembled HTTP application.
@@ -122,7 +126,7 @@ func New(d Deps) *App {
 		Other:      lim.Other.Middleware,
 	}, require)
 	(&household.Handlers{Service: &household.Service{Store: d.Store}, Bot: botInfo}).Register(api, require)
-	(&ledger.Handlers{Service: &ledger.Service{Store: d.Store}}).Register(api, require)
+	(&ledger.Handlers{Service: &ledger.Service{Store: d.Store, Receipts: d.Receipts}}).Register(api, require)
 	(&utility.Handlers{Service: &utility.Service{
 		Store: d.Store, BotEnabled: func() bool { return botInfo.Username() != "" },
 	}}).Register(api, require)
@@ -132,6 +136,7 @@ func New(d Deps) *App {
 	(&rates.Handlers{Service: &rates.Service{Store: d.Store}}).Register(api, require)
 	(&circle.Handlers{Service: &circle.Service{Store: d.Store}, Bot: botInfo}).Register(api, require)
 	(&gift.Handlers{Service: &gift.Service{Store: d.Store}}).Register(api, require)
+	(&pocket.Handlers{Service: &pocket.Service{Store: d.Store, Ledger: &ledger.Service{Store: d.Store}}}).Register(api, require)
 
 	cop := http.NewCrossOriginProtection()
 	if origin := cfg.PublicOrigin(); origin != "" {
@@ -196,6 +201,8 @@ func (a *App) RunBackground(ctx context.Context, s *store.Store, log *slog.Logge
 	}
 	sched := &notify.Scheduler{Store: s, Notifier: a.Notifier, Log: log}
 	wg.Go(func() { sched.Run(ctx, time.Minute) })
+	// Secret expenses open on their household-local date (ledger.RevealSecrets).
+	wg.Go(func() { ledger.RunSecretReveal(ctx, s, log, time.Minute) })
 	if a.Rates != nil {
 		wg.Go(func() { a.Rates.Run(ctx, rates.DefaultInterval) })
 	}

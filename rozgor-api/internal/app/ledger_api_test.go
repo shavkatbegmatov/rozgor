@@ -286,7 +286,7 @@ func TestRolesAndIsolationEveryEndpoint(t *testing.T) {
 				"planAmountMinor": 100, "planDay": 5, "initial": map[string]any{"amountMinor": 500, "accountId": w.cashA}}}
 		}},
 		{"update debt", permWrite, 200, func() request {
-			return request{"PATCH", w.pa + "/debts/" + id(w.freshDebt()), map[string]any{"title": "Telefon", "dueOn": "2030-01-01"}}
+			return request{"PATCH", w.pa + "/debts/" + id(w.freshDebt()), map[string]any{"title": "Telefon", "dueOn": laterDay()}}
 		}},
 		{"create debt_out", permWrite, 201, func() request {
 			return request{"POST", w.pa + "/transactions", map[string]any{"type": "debt_out", "amountMinor": 5, "accountId": w.cashA, "debtId": w.freshDebt()}}

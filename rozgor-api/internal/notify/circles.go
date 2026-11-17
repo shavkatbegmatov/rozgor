@@ -114,7 +114,8 @@ type CircleFundDuePayload struct {
 // CircleKinds are the kinds whose recipient is re-checked against the circle.
 func isCircleKind(kind string) bool {
 	switch kind {
-	case KindCircleEntry, KindCircleTransferRequest, KindCircleTransferRejected, KindCircleFundDue, KindCircleTransferRemoved:
+	case KindCircleEntry, KindCircleTransferRequest, KindCircleTransferRejected, KindCircleFundDue, KindCircleTransferRemoved,
+		KindCircleGapDue, KindCircleGapPaid, KindCircleUtilityPayment, KindCircleUtilityPaymentRejected, KindCircleUtilityPaymentRemoved:
 		return true
 	}
 	return false
@@ -140,12 +141,14 @@ func circleCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotifications
 		EntryID              int64 `json:"entryId"`
 		RecipientHouseholdID int64 `json:"recipientHouseholdId"`
 		HouseholdID          int64 `json:"householdId"`
+		Round                int   `json:"round"`
+		ToHouseholdID        int64 `json:"toHouseholdId"`
 	}
 	if err := json.Unmarshal(r.Payload, &p); err != nil {
 		return false, true, nil
 	}
 	household := p.RecipientHouseholdID
-	if r.Kind == KindCircleFundDue {
+	if r.Kind == KindCircleFundDue || r.Kind == KindCircleGapDue {
 		household = p.HouseholdID
 	}
 	if household != r.HouseholdID {
@@ -177,6 +180,10 @@ func circleCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotifications
 		ok = to != household
 	case KindCircleFundDue:
 		ok, err = tx.FundDueCurrent(ctx, db.FundDueCurrentParams{HouseholdID: household, PotID: p.PotID})
+	case KindCircleGapDue, KindCircleGapPaid:
+		ok, err = gapCurrent(ctx, tx, r.Kind, p.PotID, p.Round, household, p.ToHouseholdID)
+	case KindCircleUtilityPayment, KindCircleUtilityPaymentRejected, KindCircleUtilityPaymentRemoved:
+		ok, err = utilityPaymentCurrent(ctx, tx, r)
 	}
 	return ok, true, err
 }

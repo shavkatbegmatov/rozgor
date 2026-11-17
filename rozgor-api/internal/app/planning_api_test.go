@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
 )
@@ -77,6 +78,9 @@ func TestPlanningRolesAndIsolation(t *testing.T) {
 		}},
 		{"csv export", permRead, 200, func() request {
 			return request{"GET", w.pa + "/export/transactions.csv?from=" + febFrom + "&to=" + febTo, nil}
+		}},
+		{"xlsx export", permRead, 200, func() request {
+			return request{"GET", w.pa + "/export/transactions.xlsx?from=" + febFrom + "&to=" + febTo, nil}
 		}},
 		{"get chat", permRead, 200, func() request { return request{"GET", w.pa + "/chat", nil} }},
 
@@ -230,13 +234,29 @@ func TestPlanningAPIContract(t *testing.T) {
 	tx := o.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 12345, "accountId": w.cashA, "categoryId": w.foodA, "note": "=1+1"}, nil)
 	expect(t, "tx", tx, 201, "")
 	when := tx.body["occurredAt"].(string)
-	r = o.do("GET", w.pa+"/export/transactions.csv?from=2026-01-01T00:00:00Z&to=2027-01-01T00:00:00Z", nil, nil)
+	// The range is taken around the transaction itself: it is dated now, so a
+	// fixed year would leave it out once the calendar moves on.
+	txAt, perr := time.Parse(time.RFC3339Nano, when)
+	if perr != nil {
+		t.Fatalf("occurredAt %q: %v", when, perr)
+	}
+	csvRange := "from=" + txAt.Add(-24*time.Hour).UTC().Format(time.RFC3339) + "&to=" + txAt.Add(24*time.Hour).UTC().Format(time.RFC3339)
+	r = o.do("GET", w.pa+"/export/transactions.csv?"+csvRange, nil, nil)
 	if r.status != 200 || r.header.Get("Content-Type") != "text/csv; charset=utf-8" ||
 		!strings.HasPrefix(r.header.Get("Content-Disposition"), `attachment; filename=rozgor-amallar-`) ||
 		!strings.HasPrefix(r.raw, "\xef\xbb\xbfSana;Vaqt;Turi;") || !strings.Contains(r.raw, ";123,45;UZS;") || !strings.Contains(r.raw, ";'=1+1;") {
 		t.Fatalf("csv (%s): %d %v %q", when, r.status, r.header, r.raw)
 	}
 	expect(t, "csv without from", o.do("GET", w.pa+"/export/transactions.csv?to="+febTo, nil, nil), 422, httpx.CodeValidationFailed)
+	r = o.do("GET", w.pa+"/export/transactions.xlsx?from=2026-01-01T00:00:00Z&to=2027-01-01T00:00:00Z", nil, nil)
+	if r.status != 200 || r.header.Get("Content-Type") != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+		!strings.HasPrefix(r.header.Get("Content-Disposition"), `attachment; filename=rozgor-amallar-`) ||
+		!strings.HasSuffix(r.header.Get("Content-Disposition"), ".xlsx") || !strings.HasPrefix(r.raw, "PK\x03\x04") {
+		t.Fatalf("xlsx: %d %v %.100q", r.status, r.header, r.raw)
+	}
+	expect(t, "xlsx without from", o.do("GET", w.pa+"/export/transactions.xlsx?to="+febTo, nil, nil), 422, httpx.CodeValidationFailed)
+	expect(t, "xlsx over 400 days", o.do("GET", w.pa+"/export/transactions.xlsx?from=2025-01-01T00:00:00Z&to=2026-03-01T00:00:00Z", nil, nil),
+		422, httpx.CodeValidationFailed)
 	r = o.do("GET", w.pa+"/export/household.json", nil, nil)
 	if r.status != 200 || !strings.HasPrefix(r.header.Get("Content-Type"), "application/json") || r.body["format"] != "rozgor.household" ||
 		!strings.HasSuffix(r.header.Get("Content-Disposition"), ".json") {

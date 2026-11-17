@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/testdb"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/migrations"
 )
 
 func TestMain(m *testing.M) { os.Exit(testdb.Run(m, "backup")) }
@@ -48,7 +50,7 @@ func fill(t *testing.T, st *store.Store, name string) {
 	t.Helper()
 	ctx := context.Background()
 	var users []int64
-	var hh, member, acc, cat int64
+	var hh, member, acc, cat, txid int64
 	err := st.WithSystem(ctx, func(tx *store.Tx) error {
 		ex := func(sql string, args ...any) int64 {
 			t.Helper()
@@ -85,13 +87,27 @@ func fill(t *testing.T, st *store.Store, name string) {
 		ex(`INSERT INTO memberships (household_id, user_id, role, display_name) VALUES ($1, NULL, 'child', 'Kichik')`, hh)
 		acc = ex(`INSERT INTO accounts (household_id, name, type, currency, card_last4) VALUES ($1, 'Karta', 'card', 'UZS', '1234') RETURNING id`, hh)
 		cat = ex(`INSERT INTO categories (household_id, kind, name, icon) VALUES ($1, 'expense', $2, 'basket') RETURNING id`, hh, "Oziq-ovqat\nva boshqa")
-		txid := ex(`INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id, category_id, member_id, note, created_by)
+		txid = ex(`INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id, category_id, member_id, note, created_by)
 			VALUES ($1, 'expense', '2026-11-15T10:00:00.5+05', 1500000, 'UZS', $2, $3, $4, $5, $4) RETURNING id`, hh, acc, cat, member, awkward[3])
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, account_id, amount_minor, currency) VALUES ($1, $2, 'account', $3, -1500000, 'UZS')`, hh, txid, acc)
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, category_id, amount_minor, currency) VALUES ($1, $2, 'category', $3, 1500000, 'UZS')`, hh, txid, cat)
-		ex(`INSERT INTO audit_log (household_id, actor_member_id, action, entity_id, before, after)
-			VALUES ($1, $2, 'transaction.delete', 7, NULL, $3::jsonb)`, hh, member,
-			`{"note": "a\tb\nc \\ \"q\" oʻ", "n": 1.50, "nested": {"x": [null, true, false]}}`)
+		// A sealed secret expense (0010): the bucket category, the sealed header and its details.
+		secretCat := ex(`INSERT INTO categories (household_id, kind, name, icon, system_key, sort_order, archived_at)
+			VALUES ($1, 'expense', 'Sirli xarajat', 'lock', 'secret', 0, '2026-11-15T10:00:00Z') RETURNING id`, hh)
+		secretTx := ex(`INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id, category_id, member_id, note, created_by)
+			VALUES ($1, 'expense', '2026-11-15T11:00:00Z', 2500000, 'UZS', $2, $3, $4, '', $4) RETURNING id`, hh, acc, secretCat, member)
+		ex(`INSERT INTO postings (household_id, transaction_id, leg, account_id, amount_minor, currency) VALUES ($1, $2, 'account', $3, -2500000, 'UZS')`, hh, secretTx, acc)
+		ex(`INSERT INTO postings (household_id, transaction_id, leg, category_id, amount_minor, currency) VALUES ($1, $2, 'category', $3, 2500000, 'UZS')`, hh, secretTx, secretCat)
+		ex(`INSERT INTO secret_expenses (transaction_id, household_id, author_member_id, secret_until, category_id, note)
+			VALUES ($1, $2, $3, '2026-12-25', $4, $5)`, secretTx, hh, member, cat, awkward[4])
+		ex(`INSERT INTO audit_log (household_id, actor_member_id, action, entity_id, before, after, hidden)
+			VALUES ($1, $2, 'transaction.delete', 7, NULL, $3::jsonb, $4::jsonb)`, hh, member,
+			`{"note": "a\tb\nc \\ \"q\" oʻ", "n": 1.50, "nested": {"x": [null, true, false]}}`,
+			`{"before": {"secretUntil": "2026-12-25", "categoryId": 1, "note": "Velosiped\n\\."}, "after": null}`)
+		// Chekdagi mahsulotlar: a weighed line with a fractional quantity, NULLs and an awkward name.
+		ex(`INSERT INTO receipt_items (household_id, transaction_id, position, name, quantity, unit, unit_price_minor, total_minor,
+			discount_minor, vat_minor, vat_percent, currency, product_code, barcode)
+			VALUES ($1, $2, 1, $3, 0.290, 'килограмм', 8098997, 2348709, 1, NULL, 12, 'UZS', '04060001001000000', NULL)`, hh, txid, awkward[2])
 		ex(`INSERT INTO notifications (household_id, user_id, kind, payload, dedupe_key) VALUES ($1, $2, 'debt_new', '{"k":"\\\\."}', 'k1')`, hh, users[1])
 		ex(`INSERT INTO exchange_rates (rate_on, currency, uzs_per_unit) VALUES ('2026-11-15', 'USD', 12850.1234), ('2026-11-15', 'EUR', 0.0001)`)
 		ex(`INSERT INTO backup_log (taken_at, sent_at, size_bytes, table_count, row_count) VALUES ('2026-11-14T22:00:00Z', '2026-11-14T22:00:01.25Z', 100, 3, 4)`)
@@ -158,6 +174,38 @@ func fill(t *testing.T, st *store.Store, name string) {
 	ex(`INSERT INTO circle_pot_members (pot_id, circle_id, household_id, weight) VALUES ($1, $2, $3, 2)`, pot, circle, hh)
 	ex(`INSERT INTO circle_pot_entries (pot_id, circle_id, kind, from_household_id, amount_minor, currency, occurred_on, note, confirm_status, created_by)
 		VALUES ($1, $2, 'expense', $3, 300000, 'UZS', '2026-11-10', $4, 'none', $5)`, pot, circle, hh, awkward[2], users[0])
+	kidWallet := ex(`INSERT INTO accounts (household_id, name, type, currency) VALUES ($1, 'Choʻntak', 'cash', 'UZS') RETURNING id`, hh)
+	pocketRule := ex(`INSERT INTO pocket_money_rules (household_id, account_id, to_account_id, amount_minor, currency, frequency, weekday,
+			starts_on, ends_on, next_due_on, note, paused_at, created_by)
+		VALUES ($1, $2, $3, 5000000, 'UZS', 'weekly', 5, '2026-11-01', '2027-06-30', '2026-11-20', $4, NULL, $5) RETURNING id`,
+		hh, acc, kidWallet, awkward[4], member)
+	ex(`INSERT INTO pocket_money_payments (household_id, rule_id, due_on, transaction_id, created_by) VALUES ($1, $2, '2026-11-13', $3, $4),
+		($1, $2, '2026-11-06', NULL, $4)`, hh, pocketRule, txid, member)
+	// 0009: a gap of two households; the daughter's household receives round 1.
+	hh2 := ex(`INSERT INTO households (name, created_by) VALUES ('Qiz uyi', $1) RETURNING id`, users[1])
+	ex(`INSERT INTO circle_households (circle_id, household_id, label, is_admin) VALUES ($1, $2, 'Qizlar', false)`, circle, hh2)
+	gap := ex(`INSERT INTO circle_pots (circle_id, kind, title, currency, note, starts_on, created_by_household, created_by)
+		VALUES ($1, 'gap', 'Opa-singillar gapi', 'UZS', $2, '2026-12-05', $3, $4) RETURNING id`, circle, awkward[4], hh, users[0])
+	ex(`INSERT INTO circle_pot_members (pot_id, circle_id, household_id, weight) VALUES ($1, $2, $3, 1), ($1, $2, $4, 1)`, gap, circle, hh, hh2)
+	ex(`INSERT INTO circle_gaps (pot_id, circle_id, contribution_minor, period, remind_days_before)
+		VALUES ($1, $2, 50000000, 'monthly', 3)`, gap, circle)
+	ex(`INSERT INTO circle_gap_rounds (pot_id, circle_id, round_no, household_id, due_on)
+		VALUES ($1, $2, 1, $3, '2026-12-05'), ($1, $2, 2, $4, '2027-01-05')`, gap, circle, hh2, hh)
+	ex(`INSERT INTO circle_pot_entries (pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency,
+		  occurred_on, note, confirm_status, created_by, gap_round)
+		VALUES ($1, $2, 'transfer', $3, $4, 50000000, 'UZS', '2026-12-04', '', 'pending', $5, 1)`, gap, circle, hh, hh2, users[0])
+	// 0012: the parents' household shares its gas with the circle; hh paid November's bill (txid).
+	parents := ex(`INSERT INTO households (name, created_by) VALUES ('Ota-onam', $1) RETURNING id`, users[1])
+	ex(`INSERT INTO circle_households (circle_id, household_id, label) VALUES ($1, $2, 'Ota-onam')`, circle, parents)
+	pprop := ex(`INSERT INTO properties (household_id, name, kind) VALUES ($1, 'Hovli', 'house') RETURNING id`, parents)
+	psvc := ex(`INSERT INTO utility_services (household_id, property_id, kind, name, account_number, unit, has_meter, currency, billing_day)
+		VALUES ($1, $2, 'gas', 'Gaz', '7700 1234', 'm3', true, 'UZS', 5) RETURNING id`, parents, pprop)
+	share := ex(`INSERT INTO circle_shared_services (circle_id, household_id, service_id, show_amount, shared_by) VALUES ($1, $2, $3, false, $4) RETURNING id`,
+		circle, parents, psvc, users[1])
+	ex(`INSERT INTO circle_utility_payments (share_id, circle_id, service_household_id, service_id, service_kind, service_name, property_name,
+		payer_household_id, period, paid_on, amount_minor, currency, note, transaction_id, confirm_status, confirm_decided_at, client_id, created_by)
+		VALUES ($1, $2, $3, $4, 'gas', 'Gaz', 'Hovli', $5, '2026-11-01', '2026-11-15', 1500000, 'UZS', $6, $7, 'confirmed', '2026-11-16T08:00:00Z',
+		'0b6f7c1e-2d3a-4b5c-8d9e-1f2a3b4c5d6e', $8)`, share, circle, parents, psvc, hh, awkward[4], txid, users[0])
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -333,9 +381,13 @@ func TestDumpRestoreRoundTrip(t *testing.T) {
 	want := snapshot(t, srcName)
 	delete(want, "r:schema_migrations")
 
-	// The script's shape.
+	// The script's shape; the migrations line ends with the newest migration.
+	names, err := fs.Glob(migrations.FS, "*.sql")
+	if err != nil || len(names) == 0 {
+		t.Fatalf("migrations: %v %v", names, err)
+	}
 	for _, s := range []string{"-- Roʻzgʻor data backup, format 1\n", "-- taken at: 2026-11-16T22:00:00Z\n",
-		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql\n", "\\set ON_ERROR_STOP on\n",
+		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql", names[len(names)-1] + "\n", "\\set ON_ERROR_STOP on\n",
 		"SET LOCAL session_replication_role = replica;\n", "TRUNCATE TABLE public.\"accounts\", ", "\nCOMMIT;\n"} {
 		if !strings.Contains(script, s) {
 			t.Fatalf("script lacks %q", s)

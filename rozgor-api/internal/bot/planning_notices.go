@@ -97,10 +97,13 @@ func (c *Money) planningNotice(ctx context.Context, n notify.Notification, userI
 		if err := planning.CheckRange(p.From, p.To); err != nil {
 			return reply{}, bad(err)
 		}
+		if p.Format != "" && p.Format != planning.FormatCSV && p.Format != planning.FormatXLSX {
+			return reply{}, bad(fmt.Errorf("format %q", p.Format))
+		}
 		if !(access.Membership{Role: m.Role}).Can(access.ReadLedger) {
 			return reply{}, errNoticeSkip
 		}
-		return reply{Doc: c.csvDoc(userID, m, p.From, p.To, locale)}, nil
+		return reply{Doc: c.exportDoc(userID, m, p.From, p.To, p.Format, locale)}, nil
 	}
 	if errors.Is(err, access.ErrNotFound) || errors.Is(err, access.ErrForbidden) {
 		return reply{}, errNoticeSkip
@@ -165,13 +168,13 @@ func (c *Money) budgetAlert(ctx context.Context, userID int64, m Membership, p n
 	return reply{Text: strings.Join(lines, "\n"), HTML: true}, nil
 }
 
-// periodLabel is "9–15-noyabr" or "27-oktyabr – 2-noyabr" for [from, to).
+// periodLabel is "9–15-noyabr" or "27-oktyabr – 2-noyabr" ("9–15 ноября") for [from, to).
 func periodLabel(locale string, from, to time.Time, loc *time.Location) string {
 	a, b := from.In(loc), to.Add(-time.Nanosecond).In(loc)
 	if a.Month() == b.Month() && a.Year() == b.Year() {
-		return itoa(a.Day()) + "–" + itoa(b.Day()) + "-" + monthName(locale, b.Month())
+		return itoa(a.Day()) + "–" + dayMonth(locale, b.Day(), b.Month())
 	}
-	return itoa(a.Day()) + "-" + monthName(locale, a.Month()) + " – " + itoa(b.Day()) + "-" + monthName(locale, b.Month())
+	return dayMonth(locale, a.Day(), a.Month()) + " – " + dayMonth(locale, b.Day(), b.Month())
 }
 
 // weeklyDigest: the week's spending and income per currency, how spending

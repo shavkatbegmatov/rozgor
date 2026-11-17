@@ -165,12 +165,16 @@ export const uzPlan = {
   'an.weekday.5': 'Ju',
   'an.weekday.6': 'Sh',
   'an.weekday.7': 'Ya',
-  'an.export': 'Amallarni yuklab olish (CSV)',
+  'an.export': 'Amallarni yuklab olish (Excel, CSV)',
 
   // Export
   'export.title': 'Eksport',
-  'export.csv': 'Amallar (CSV, Excel ochadi)',
-  'export.csvHint': 'Tanlangan davrdagi barcha amallar bitta jadvalda. Koʻpi bilan 400 kun.',
+  'export.csv': 'Amallar jadvali (Excel yoki CSV)',
+  'export.csvHint':
+    'Tanlangan davrdagi barcha amallar bitta jadvalda, koʻpi bilan 400 kun. Excel fayli telefonda ham, kompyuterda ham toʻgʻri ochiladi; CSV — boshqa dasturlarga yuklash uchun.',
+  'export.format': 'Fayl turi',
+  'export.format.xlsx': 'Excel (.xlsx)',
+  'export.format.csv': 'CSV',
   'export.from': 'Qaysi kundan',
   'export.to': 'Qaysi kungacha',
   'export.preset': 'Tez tanlash',

@@ -494,28 +494,50 @@ describe('export', () => {
       Object.assign(navigator, { share: undefined, canShare: undefined });
     }
   };
-  const csvNow = 'rozgor-amallar-2026-11-01_2026-11-15.csv';
+  const fileNow = 'rozgor-amallar-2026-11-01_2026-11-15.xlsx';
+  const xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   const csvSection = async () => (await screen.findByRole('heading', { name: U['export.csv'] })).closest('section')!;
 
-  it('browser: fetches the CSV for the chosen days (household zone) and says the download started — not that it was saved', async () => {
+  it('browser: fetches the Excel file for the chosen days (household zone) and says the download started — not that it was saved', async () => {
     const { created, clicks } = stubAnchor();
     const { user, mock } = await open('/export');
     await user.click(await screen.findByRole('radio', { name: U['export.preset.lastMonth'] }));
+    expect(screen.getByRole('radio', { name: U['export.format.xlsx'] })).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByRole('button', { name: U['export.viaBot'] })).toBeNull();
     await user.click(screen.getByRole('button', { name: U['export.download'] }));
     const status = await screen.findByRole('status');
-    expect(status).toHaveTextContent(fill('export.started', { name: 'rozgor-amallar-2026-10-01_2026-10-31.csv' }));
+    expect(status).toHaveTextContent(fill('export.started', { name: 'rozgor-amallar-2026-10-01_2026-10-31.xlsx' }));
     expect(status).toHaveTextContent(U['export.startedHint']);
-    const request = mock.find('GET', /\/export\/transactions\.csv$/)[0]!;
+    const request = mock.find('GET', /\/export\/transactions\.xlsx$/)[0]!;
     expect(request.query.get('from')).toBe('2026-09-30T19:00:00.000Z');
     expect(request.query.get('to')).toBe('2026-10-31T19:00:00.000Z');
+    expect(mock.find('GET', /\/export\/transactions\.csv$/)).toHaveLength(0);
+    expect(clicks).toEqual(['rozgor-amallar-2026-10-01_2026-10-31.xlsx']);
+    expect(created[0]!.type).toBe(xlsxType);
+    expect([...new Uint8Array(await created[0]!.arrayBuffer()).slice(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]); // "PK\3\4"
+    // The owner also gets the full copy, with the note about the monthly bot message.
+    expect(screen.getByText(U['export.householdHint'])).toBeInTheDocument();
+  });
+
+  it('browser: CSV on request — UTF-8 with a BOM, and the choice survives "open in the browser"', async () => {
+    const { created, clicks } = stubAnchor();
+    const { user, mock } = await open('/export?from=2026-10-01&to=2026-10-31&format=csv');
+    expect(await screen.findByRole('radio', { name: U['export.format.csv'] })).toHaveAttribute('aria-checked', 'true');
+    await user.click(screen.getByRole('button', { name: U['export.download'] }));
+    expect(await screen.findByRole('status')).toHaveTextContent(fill('export.started', { name: 'rozgor-amallar-2026-10-01_2026-10-31.csv' }));
+    expect(mock.find('GET', /\/export\/transactions\.csv$/)).toHaveLength(1);
+    expect(mock.find('GET', /\/export\/transactions\.xlsx$/)).toHaveLength(0);
     expect(clicks).toEqual(['rozgor-amallar-2026-10-01_2026-10-31.csv']);
     // UTF-8 with a BOM, so Excel reads the Uzbek letters right.
     const bytes = new Uint8Array(await created[0]!.arrayBuffer());
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(new TextDecoder().decode(bytes)).toMatch(/^Sana;Turi;Summa/);
-    // The owner also gets the full copy, with the note about the monthly bot message.
-    expect(screen.getByText(U['export.householdHint'])).toBeInTheDocument();
+    // Back to Excel: the next download is a workbook.
+    await user.click(screen.getByRole('radio', { name: U['export.format.xlsx'] }));
+    expect(screen.queryByRole('status')).toBeNull();
+    await user.click(screen.getByRole('button', { name: U['export.download'] }));
+    await screen.findByText(fill('export.started', { name: 'rozgor-amallar-2026-10-01_2026-10-31.xlsx' }));
+    expect(mock.find('GET', /\/export\/transactions\.xlsx$/)).toHaveLength(1);
   });
 
   it('a range the server would refuse is stopped before any request', async () => {
@@ -542,13 +564,18 @@ describe('export', () => {
     const posts = mock.find('POST', /\/export\/transactions\/send$/);
     expect(posts).toHaveLength(1);
     expect(posts[0]!.status).toBe(202);
-    expect(posts[0]!.body).toEqual({ from: '2026-09-30T19:00:00.000Z', to: '2026-10-31T19:00:00.000Z' });
+    expect(posts[0]!.body).toEqual({ from: '2026-09-30T19:00:00.000Z', to: '2026-10-31T19:00:00.000Z', format: 'xlsx' });
     expect(mock.find('GET', /\/export\//)).toHaveLength(0);
     await user.click(within(status).getByRole('button', { name: U['export.openBot'] }));
     expect(openTelegramLink).toHaveBeenCalledWith('https://t.me/rozgor_dev_bot');
     const csvSection = (screen.getByRole('heading', { name: U['export.csv'] })).closest('section')!;
     await user.click(within(csvSection).getByRole('button', { name: U['export.openBrowser'] }));
-    expect(openLink).toHaveBeenCalledWith(`${window.location.origin}/export?from=2026-10-01&to=2026-10-31`);
+    expect(openLink).toHaveBeenCalledWith(`${window.location.origin}/export?from=2026-10-01&to=2026-10-31&format=xlsx`);
+    // The bot sends the CSV just as well.
+    await user.click(screen.getByRole('radio', { name: U['export.format.csv'] }));
+    await user.click(screen.getByRole('button', { name: U['export.viaBot'] }));
+    await screen.findByText(fill('export.bot.sent', { bot: 'rozgor_dev_bot' }));
+    expect(mock.find('POST', /\/export\/transactions\/send$/)[1]!.body).toEqual({ from: '2026-09-30T19:00:00.000Z', to: '2026-10-31T19:00:00.000Z', format: 'csv' });
   });
 
   it('"Botda olish": asked too often (429) and bot not configured (503) are explained', async () => {
@@ -586,9 +613,9 @@ describe('export', () => {
       await user.click(within(ready).getByRole('button', { name: U['export.shareNow'] }));
       expect(await screen.findByText(U['export.shared'])).toBeInTheDocument();
       // One fetch: the second tap reused the file.
-      expect(mock.find('GET', /\/export\/transactions\.csv$/)).toHaveLength(1);
+      expect(mock.find('GET', /\/export\/transactions\.xlsx$/)).toHaveLength(1);
       expect(share).toHaveBeenCalledTimes(2);
-      expect(share).toHaveBeenLastCalledWith(expect.objectContaining({ title: csvNow }));
+      expect(share).toHaveBeenLastCalledWith(expect.objectContaining({ title: fileNow }));
     });
   });
 
@@ -614,11 +641,11 @@ describe('export', () => {
     const { user } = await open('/export', {}, undefined, telegram('tdesktop'));
     await user.click(within(await csvSection()).getByRole('button', { name: U['export.saveHere'] }));
     const status = await screen.findByRole('status');
-    expect(status).toHaveTextContent(fill('export.started', { name: csvNow }));
+    expect(status).toHaveTextContent(fill('export.started', { name: fileNow }));
     expect(status).toHaveTextContent(U['export.startedHintTelegram']);
     expect(within(status).getByRole('button', { name: U['export.viaBot'] })).toBeInTheDocument();
     expect(within(status).getByRole('button', { name: U['export.openBrowser'] })).toBeInTheDocument();
-    expect(clicks).toEqual([csvNow]);
+    expect(clicks).toEqual([fileNow]);
   });
 
   it('Telegram: the owner`s full copy points to /nusxa in the bot, and to the browser', async () => {

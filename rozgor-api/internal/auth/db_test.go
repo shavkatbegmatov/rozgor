@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/netip"
 	"os"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/testdb"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/migrations"
 )
 
 func TestMain(m *testing.M) { os.Exit(testdb.Run(m, "auth")) }
@@ -31,6 +33,80 @@ func newUser(t *testing.T, st *store.Store) db.User {
 		t.Fatal(err)
 	}
 	return u
+}
+
+// A new user (after 0014: the test database has every migration) starts in
+// their Telegram app's language; later logins never
+// change it (the choice is the user's: settings, /til).
+func TestNewUserLanguage(t *testing.T) {
+	st := testdb.Store(t)
+	upsert := func(tg TelegramUser) db.User {
+		t.Helper()
+		var u db.User
+		if err := st.WithSystem(context.Background(), func(tx *store.Tx) error {
+			var err error
+			u, err = UpsertTelegramUser(context.Background(), tx, tg)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	ru := TelegramUser{ID: 7_000_000 + tgSeq.Add(1), FirstName: "Ivan", LanguageCode: "ru"}
+	if u := upsert(ru); u.Locale != "ru" {
+		t.Fatalf("new ru user: %q", u.Locale)
+	}
+	for code, want := range map[string]string{"uz": "uz", "en": "uz", "": "uz"} {
+		if u := upsert(TelegramUser{ID: 7_000_000 + tgSeq.Add(1), FirstName: "A", LanguageCode: code}); u.Locale != want {
+			t.Fatalf("new %q user: %q", code, u.Locale)
+		}
+	}
+	// The user chose Uzbek Cyrillic; logging in again from a Russian Telegram keeps it.
+	if _, err := st.Pool.Exec(context.Background(), "UPDATE users SET locale = 'uz-Cyrl' WHERE telegram_id = $1", ru.ID); err != nil {
+		t.Fatal(err)
+	}
+	if u := upsert(ru); u.Locale != "uz-Cyrl" {
+		t.Fatalf("returning user: %q", u.Locale)
+	}
+}
+
+// 0014: languages saved before they had any effect are reset to uz on
+// deploy; nobody's language changes unless they choose again. Run in a
+// transaction that is rolled back, so other tests' users are untouched.
+func TestLocaleResetMigration(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	body, err := fs.ReadFile(migrations.FS, "0014_locale_reset.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var applied bool
+	if err := st.Pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = '0014_locale_reset.sql')").Scan(&applied); err != nil || !applied {
+		t.Fatalf("0014 not applied: %v", err)
+	}
+	tx, err := st.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	ids := map[string]int64{}
+	for _, l := range []string{"uz", "uz-Cyrl", "ru"} {
+		var id int64
+		if err := tx.QueryRow(ctx, "INSERT INTO users (telegram_id, first_name, locale) VALUES ($1, 'L', $2) RETURNING id",
+			7_000_000+tgSeq.Add(1), l).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids[l] = id
+	}
+	if _, err := tx.Exec(ctx, string(body)); err != nil {
+		t.Fatal(err)
+	}
+	for l, id := range ids {
+		var got string
+		if err := tx.QueryRow(ctx, "SELECT locale FROM users WHERE id = $1", id).Scan(&got); err != nil || got != "uz" {
+			t.Fatalf("%s user after 0014: %q %v", l, got, err)
+		}
+	}
 }
 
 func createSession(t *testing.T, st *store.Store, s *Sessions, userID int64) string {

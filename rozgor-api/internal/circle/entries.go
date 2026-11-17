@@ -67,6 +67,9 @@ type EntryCreate struct {
 	ClientID        string // optional UUID, unique per author and pot
 	Record          *Record
 	Source          string // ledger.SourceApp (default) or ledger.SourceBot, for the recorded transaction
+	// gapRound: a gap payment of this round (PayRound only); a gap takes no
+	// other entry.
+	gapRound int
 }
 
 // EntryPatch corrects an entry; nil = unchanged.
@@ -331,6 +334,9 @@ func (s *Service) createEntry(ctx context.Context, tx *store.Tx, userID, circleI
 		if err != nil {
 			return err
 		}
+		if (pot.Kind == KindGap) != (in.gapRound > 0) {
+			return access.Conflict(ConflictGap) // a gap's payments come from PayRound
+		}
 		if err := sc.actFor(in.FromHouseholdID); err != nil {
 			return err
 		}
@@ -443,11 +449,17 @@ func (s *Service) createEntry(ctx context.Context, tx *store.Tx, userID, circleI
 		if err := checkRecord(ctx, tx, in.FromHouseholdID, in.Record, pot.Currency); err != nil {
 			return err
 		}
-		e, err := tx.InsertPotEntry(ctx, db.InsertPotEntryParams{
+		params := db.InsertPotEntryParams{
 			PotID: potID, CircleID: circleID, Kind: in.Kind, FromHouseholdID: in.FromHouseholdID,
 			ToHouseholdID: in.ToHouseholdID, AmountMinor: in.AmountMinor, Currency: pot.Currency, OccurredOn: on,
 			Note: note, ConfirmStatus: status, ClientID: clientID, CreatedBy: userID,
-		})
+		}
+		var e db.CirclePotEntry
+		if in.gapRound > 0 {
+			e, err = insertGapEntry(ctx, tx, params, in.gapRound)
+		} else {
+			e, err = tx.InsertPotEntry(ctx, params)
+		}
 		if errors.Is(err, pgx.ErrNoRows) && clientID.Valid {
 			// The same author committed this key concurrently.
 			if e, err = tx.GetPotEntryByClientID(ctx, db.GetPotEntryByClientIDParams{PotID: potID, CreatedBy: userID, ClientID: clientID}); err != nil {
@@ -462,7 +474,7 @@ func (s *Service) createEntry(ctx context.Context, tx *store.Tx, userID, circleI
 		if err != nil {
 			return err
 		}
-		if err := checkBounds(ctx, tx, potID); err != nil {
+		if err := boundsOf(ctx, tx, pot); err != nil {
 			return err
 		}
 		if in.Record != nil {
@@ -616,8 +628,19 @@ func (s *Service) ConfirmEntry(ctx context.Context, userID, circleID, potID, id 
 		if sc.circle.ArchivedAt != nil {
 			return access.Archived("circleId")
 		}
-		if d.Record != nil && !d.Accept {
+		// A gap's pot received is not an income (no record); the decisions of
+		// a gap are serialised, so of two confirmations of a round's last
+		// payments the second sees the first and tells that the round is paid.
+		if d.Record != nil && (!d.Accept || pot.Kind == KindGap) {
 			return access.Invalid("record", access.ReasonNotAllowed)
+		}
+		if pot.Kind == KindGap {
+			if err := lockPot(ctx, tx, potID); err != nil {
+				return err
+			}
+			if e, err = getEntry(ctx, tx, circleID, potID, id); err != nil {
+				return err
+			}
 		}
 		if e.ConfirmStatus != StatusPending {
 			return access.ErrConflict
@@ -660,6 +683,11 @@ func (s *Service) ConfirmEntry(ctx context.Context, userID, circleID, potID, id 
 		}
 		if *status == StatusRejected {
 			if err := s.noticeRejected(ctx, tx, e.ID); err != nil {
+				return err
+			}
+		}
+		if *status == StatusConfirmed && pot.Kind == KindGap {
+			if err := s.noticeGapPaid(ctx, tx, e.ID); err != nil {
 				return err
 			}
 		}

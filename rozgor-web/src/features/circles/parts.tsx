@@ -143,15 +143,19 @@ export function EntryConfirm({
   title: entryName,
   fromLabel,
   toLabel,
+  noRecord = false,
   onDecidedElsewhere,
 }: {
   circleId: number;
   potId: number;
-  entry: PotEntry;
+  /** The transfer as shown (a gap's payment row carries just these). */
+  entry: Pick<PotEntry, 'id' | 'updatedAt' | 'amountMinor' | 'currency' | 'toHouseholdId'>;
   /** What the entry is called on screen ("Akamlar → Biz"), for the buttons' names. */
   title: string;
   fromLabel: string;
   toLabel: string;
+  /** A gap's payment: the pot received is not an income, so no "also record" (contract: confirmPotEntry). */
+  noRecord?: boolean;
   /** A parent that outlives this item (Home) explains a 409 itself. */
   onDecidedElsewhere?: () => void;
 }) {
@@ -170,7 +174,7 @@ export function EntryConfirm({
   const decide = (accept: boolean) => {
     if (busy.current) return;
     let body: PotRecord | undefined;
-    if (accept && record) {
+    if (accept && record && !noRecord) {
       if (pick.accountId === null || pick.categoryId === null) {
         setMissing(true);
         haptic('error');
@@ -200,8 +204,10 @@ export function EntryConfirm({
 
   return (
     <div className="flex flex-col gap-2">
-      <CheckRow checked={record} onChange={setRecord} label={t('entry.confirm.record')} hint={t('entry.confirm.recordHint', { label: receiver })} />
-      {record && entry.toHouseholdId !== null ? (
+      {noRecord ? null : (
+        <CheckRow checked={record} onChange={setRecord} label={t('entry.confirm.record')} hint={t('entry.confirm.recordHint', { label: receiver })} />
+      )}
+      {record && !noRecord && entry.toHouseholdId !== null ? (
         <RecordFields
           hid={entry.toHouseholdId}
           currency={entry.currency}

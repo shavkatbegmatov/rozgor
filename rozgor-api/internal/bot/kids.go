@@ -31,13 +31,13 @@ const (
 
 // childCommands are the hints of a child's private chat (setMyCommands with
 // a chat scope); the help text lists the same.
-var childCommands = []string{"hamyon", "bugun", "oy", "yordam"}
+var childCommands = []string{"hamyon", "bugun", "oy", "til", "yordam"}
 
 // childRefused: the commands a child is answered with childRefusal before
 // their own handler runs (the reports refuse a child in reportAs).
 func childRefused(cmd string) bool {
 	switch cmd {
-	case "nusxa", "backup", "doira", "doiralar", "circles", "toyona", "gifts":
+	case "nusxa", "backup", "doira", "doiralar", "circles", "toyona", "gifts", "gap", "gaplar", "gaps":
 		return true
 	}
 	return false
@@ -52,7 +52,7 @@ func childRefusal(locale string) reply {
 // question is asked and nothing is changed. ok is false otherwise (unknown
 // or blocked user, no household, a choice to make, an error).
 func (c *Money) quietMembership(ctx context.Context, telegramID int64) (BotUser, Membership, bool) {
-	u, err := c.Data.User(ctx, telegramID)
+	u, err := c.lookupUser(ctx, telegramID)
 	if err != nil || u.Blocked {
 		return u, Membership{}, false
 	}
@@ -96,7 +96,7 @@ func (c *Money) help(ctx context.Context, in Incoming, locale string) reply {
 // Start is /start without a payload: the greeting, for a child with its own
 // short how-to; the reply also sets the chat's command hints.
 func (c *Money) Start(ctx context.Context, from auth.TelegramUser, publicURL string) reply {
-	locale := localeFor(from.LanguageCode)
+	ctx, locale := c.sender(ctx, from)
 	rep := startReply(locale, from.FirstName, publicURL)
 	rep.Scope = scopeAdult
 	if _, m, ok := c.quietMembership(ctx, from.ID); ok && m.Role == access.RoleChild {

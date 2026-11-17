@@ -67,6 +67,11 @@ export type RecurringRule = Schemas['RecurringRule'];
 export type RecurringRuleInput = Schemas['RecurringRuleInput'];
 export type RecurringRulePatch = NonNullable<operations['updateRecurringRule']['requestBody']>['content']['application/json'];
 export type RecurringFrequency = RecurringRule['frequency'];
+export type PocketMoneyRule = Schemas['PocketMoneyRule'];
+export type PocketMoneyRuleInput = Schemas['PocketMoneyRuleInput'];
+export type PocketMoneyRulePatch = NonNullable<operations['updatePocketMoneyRule']['requestBody']>['content']['application/json'];
+export type PocketMoneyPayment = Schemas['PocketMoneyPayment'];
+export type PocketFrequency = PocketMoneyRule['frequency'];
 
 export type Rates = Schemas['Rates'];
 export type Budget = Schemas['Budget'];
@@ -109,6 +114,22 @@ export type PotEntry = Schemas['PotEntry'];
 export type PotEntryCreate = Schemas['PotEntryCreate'];
 export type PotEntryPatch = NonNullable<operations['updatePotEntry']['requestBody']>['content']['application/json'];
 export type PotListState = NonNullable<NonNullable<operations['listPots']['parameters']['query']>['state']>;
+// Gap (navbatli jamgʻarma): a pot of kind `gap`; payments are its transfers.
+export type Gap = Schemas['Gap'];
+export type GapDetail = Schemas['GapDetail'];
+export type GapRound = Schemas['GapRound'];
+export type GapRoundSummary = Schemas['GapRoundSummary'];
+export type GapPayment = Schemas['GapPayment'];
+export type GapCreate = Schemas['GapCreate'];
+export type GapUpdate = Schemas['GapUpdate'];
+export type GapPaymentCreate = Schemas['GapPaymentCreate'];
+export type GapPeriod = Gap['period'];
+// Xonadonlararo kommunal: a household's utility service shared with a circle, paid by another.
+export type SharedUtility = Schemas['SharedUtility'];
+export type SharedUtilityPayment = Schemas['SharedUtilityPayment'];
+export type SharedUtilityPaymentCreate = Schemas['SharedUtilityPaymentCreate'];
+export type ServiceCircleShare = Schemas['ServiceCircleShare'];
+export type SharedUtilitiesList = operations['listSharedUtilities']['responses'][200]['content']['application/json'];
 export type Gift = Schemas['Gift'];
 export type GiftInput = Schemas['GiftInput'];
 export type GiftDirection = Gift['direction'];

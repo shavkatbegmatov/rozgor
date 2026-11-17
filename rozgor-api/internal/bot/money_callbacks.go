@@ -144,15 +144,22 @@ type callbackResult struct {
 	Toast string
 	Edit  *reply
 	Send  *reply
+	// Scope sets the presser's private chat command hints in ScopeLocale
+	// (a new language chosen with /til).
+	Scope       cmdScope
+	ScopeLocale string
 }
 
 // Callback handles a ledger button. ok is false when data is not a ledger button.
 func (c *Money) Callback(ctx context.Context, cb Callback) (res callbackResult, ok bool, err error) {
+	if res, ok, err := c.languageCallback(ctx, cb); ok {
+		return res, true, err
+	}
 	a, known, valid := parseAction(cb.Data)
 	if !known {
 		return res, false, nil
 	}
-	locale := localeFor(cb.From.LanguageCode)
+	ctx, locale := c.sender(ctx, cb.From)
 	if !valid {
 		return callbackResult{Toast: T(locale, msgStaleButton)}, true, nil
 	}
@@ -167,6 +174,8 @@ func (c *Money) Callback(ctx context.Context, cb Callback) (res callbackResult, 
 	switch {
 	case isUtilityOp(a.op):
 		res, err = c.utilityAction(ctx, u, a, cb, locale)
+	case isPocketOp(a.op):
+		res, err = c.pocketAction(ctx, u, a, locale)
 	case isDraftOp(a.op):
 		res, err = c.draftAction(ctx, u, a, cb, locale)
 	case a.op == cbAccept || a.op == cbReject:
@@ -209,7 +218,7 @@ func (c *Money) chooseHousehold(ctx context.Context, u BotUser, a action, cb Cal
 	res := callbackResult{Toast: text, Edit: &reply{Text: text, HTML: true}}
 	// Process the message that prompted the question, now that the household is known.
 	if r := cb.ReplyTo; a.id > 0 && r != nil && r.MessageID == int(a.id) && r.From.ID == cb.From.ID {
-		rep, ok, err := c.Message(ctx, *r)
+		rep, ok, err := c.Message(forgetSender(ctx), *r) // the sender's default changed
 		if ok {
 			res.Send = &rep
 		}

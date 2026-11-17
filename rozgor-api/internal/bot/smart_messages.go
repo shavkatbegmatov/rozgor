@@ -47,6 +47,12 @@ const (
 	msgReceiptAskAmount   = "receipt_ask_amount"
 	msgReceiptNeedAmount  = "receipt_need_amount"
 	msgLinkNotEntry       = "link_not_entry"
+	// Chekdagi mahsulotlar.
+	msgBtnFetchReceipt    = "btn_fetch_receipt"
+	msgReceiptFetched     = "receipt_fetched"
+	msgReceiptFetchFailed = "receipt_fetch_failed"
+	msgReceiptFetchBusy   = "receipt_fetch_busy"
+	msgDraftItems         = "draft_items"
 
 	// Children's mode.
 	msgWalletTitle      = "wallet_title"
@@ -126,6 +132,11 @@ var smartCatalog = map[string]map[string]string{
 			"QR kodda summa yoʻq. Chekdagi summani yozing, masalan: <i>45 000</i>.\n" +
 			"Summani chekning oʻzidan yoki «Chekni ochish» tugmasi bilan soliq saytidan koʻrishingiz mumkin.",
 		msgReceiptNeedAmount:  "Avval chekdagi summani yozing.",
+		msgBtnFetchReceipt:    "📥 Summani chekdan olish",
+		msgReceiptFetched:     "Chekdan olindi — tekshirib, saqlang",
+		msgReceiptFetchFailed: "Chekni soliq tizimidan olib boʻlmadi — summani oʻzingiz yozing.",
+		msgReceiptFetchBusy:   "Soʻrovlar juda koʻp — birozdan keyin urinib koʻring yoki summani yozing.",
+		msgDraftItems:         "🛒 Chekda %d ta mahsulot — amal bilan birga saqlanadi",
 		msgLinkNotEntry:       "Havola xarajat emas — hech narsa yozilmadi. Xarajatni yozing, masalan: «non 5000».",
 		msgReceiptAlready:     "ℹ️ Bu chek allaqachon yozilgan — ikkinchi marta yozilmadi.",
 		msgReceiptAlreadyElse: "ℹ️ Bu chek xonadoningizda allaqachon yozilgan — ikkinchi marta yozilmadi.",
@@ -179,6 +190,7 @@ var smartCatalog = map[string]map[string]string{
 			"/hamyon — hamyoningiz, maqsadingiz va oxirgi yozuvlar\n" +
 			"/bugun — bugungi yozuvlar\n" +
 			"/oy — shu oydagi xarajat va kirimlaringiz\n" +
+			"/til — tilni tanlash\n" +
 			"/bekor — ochiq savolni bekor qilish\n" +
 			"/yordam — shu yordam",
 		msgJoinPromptChild: "Sizni «%s» xonadoniga taklif qilishdi 👋\n\n" +
@@ -207,16 +219,4 @@ var smartCatalog = map[string]map[string]string{
 	},
 }
 
-func init() {
-	for locale, msgs := range smartCatalog {
-		if catalog[locale] == nil {
-			catalog[locale] = map[string]string{}
-		}
-		for k, v := range msgs {
-			if _, dup := catalog[locale][k]; dup {
-				panic("bot: duplicate message key " + k)
-			}
-			catalog[locale][k] = v
-		}
-	}
-}
+func init() { mergeCatalog(smartCatalog[defaultLocale], ruSmartMessages) }

@@ -42,6 +42,7 @@ func newServer(t *testing.T, env map[string]string, bot auth.BotInfo) (*httptest
 	a := New(Deps{
 		Config: cfg, Store: st, Version: "test",
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Bot: bot,
+		Receipts: testReceipts,
 	})
 	srv := httptest.NewServer(a.Handler)
 	t.Cleanup(srv.Close)
@@ -204,6 +205,22 @@ func TestEndToEnd(t *testing.T) {
 		map[string]string{"Origin": "http://localhost:5173", "Sec-Fetch-Site": "same-site"}), 200, "")
 	expect(t, "patch me empty", a.do("PATCH", "/api/v1/me", map[string]any{}, nil), 422, httpx.CodeValidationFailed)
 	expect(t, "patch me bad locale", a.do("PATCH", "/api/v1/me", map[string]any{"locale": "en"}, nil), 422, httpx.CodeValidationFailed)
+
+	// The language is the user's own: it sticks (GET /me) and is nobody else's.
+	for _, locale := range []string{"uz-Cyrl", "ru", "uz"} {
+		r = a.do("PATCH", "/api/v1/me", map[string]any{"locale": locale}, nil)
+		if r.status != 200 || r.body["locale"] != locale {
+			t.Fatalf("patch locale %s: %d %s", locale, r.status, r.raw)
+		}
+		if me := a.do("GET", "/api/v1/me", nil, nil); me.body["user"].(map[string]any)["locale"] != locale {
+			t.Fatalf("GET /me after %s: %s", locale, me.raw)
+		}
+	}
+	a.do("PATCH", "/api/v1/me", map[string]any{"locale": "ru"}, nil)
+	if me := b.do("GET", "/api/v1/me", nil, nil); me.body["user"].(map[string]any)["locale"] != "uz" {
+		t.Fatalf("B's locale changed: %s", me.raw)
+	}
+	a.do("PATCH", "/api/v1/me", map[string]any{"locale": "uz"}, nil)
 
 	// Household limit: A has 1, may create 9 more, the 11th is 409.
 	for i := 2; i <= 10; i++ {

@@ -466,8 +466,9 @@ func stillCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsR
 	switch rm := (access.Membership{Role: role}); {
 	case rm.IsChild():
 		// 6-bosqich: a child receives only the confirmation requests of
-		// transfers into its wallet; nothing else about the household.
-		if r.Kind != KindConfirmRequest {
+		// transfers into its wallet (and, from 0011, the pocket money notices
+		// of such transfers); nothing else about the household.
+		if r.Kind != KindConfirmRequest && r.Kind != KindPocketMoney {
 			return false, nil
 		}
 	case !rm.Can(access.ReadLedger):
@@ -485,6 +486,9 @@ func stillCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsR
 		if !(access.Membership{Role: role}).Can(access.WriteTransactions) {
 			return false, nil
 		}
+	}
+	if current, handled, err := pocketCurrent(ctx, tx, r, uid, role); handled || err != nil {
+		return current, err
 	}
 	if current, handled, err := utilityCurrent(ctx, tx, r); handled || err != nil {
 		return current, err
@@ -632,6 +636,16 @@ func (s *Scheduler) EnqueueReminders(ctx context.Context) (int, error) {
 			return err
 		}
 		n, err = enqueueCircleReminders(ctx, tx, now, lookback)
+		inserted += n
+		if err != nil {
+			return err
+		}
+		n, err = enqueueGapReminders(ctx, tx, now, lookback)
+		inserted += n
+		if err != nil {
+			return err
+		}
+		n, err = enqueuePocketReminders(ctx, tx, now, lookback)
 		inserted += n
 		return err
 	})

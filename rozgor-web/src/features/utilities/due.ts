@@ -31,12 +31,13 @@ export const SOON_DAYS = 3;
 export type PayState = 'paid' | 'overdue' | 'today' | 'soon' | 'upcoming' | 'none';
 
 /**
- * A service's payment this month: paid (something is linked this month), or by its billing day —
- * overdue once the day has passed, due today, soon within SOON_DAYS, otherwise upcoming. Without a
- * billing day nothing is due ('none' — e.g. a prepaid meter topped up when needed).
+ * A service's payment this month: paid (something is linked this month, or another household of a
+ * family circle paid it and we confirmed), or by its billing day — overdue once the day has passed,
+ * due today, soon within SOON_DAYS, otherwise upcoming. Without a billing day nothing is due ('none'
+ * — e.g. a prepaid meter topped up when needed).
  */
 export function servicePayState(service: Pick<UtilityService, 'billingDay' | 'status'>, today: string): { state: PayState; dueOn: string | null; days: number | null } {
-  if (service.status.paidThisMonthMinor > 0) {
+  if (service.status.paidThisMonthMinor > 0 || service.status.sharedPaidThisMonthMinor > 0) {
     const dueOn = service.billingDay ? dayInMonth(today, service.billingDay, 1) : null;
     return { state: 'paid', dueOn, days: dueOn ? daysBetween(today, dueOn) : null };
   }

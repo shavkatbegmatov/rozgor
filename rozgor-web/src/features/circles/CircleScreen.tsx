@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Archive, ArchiveRestore, CalendarHeart, ChevronRight, Copy, Link2, LogOut, Pencil, PiggyBank, Plus, Send, Shield, UserMinus, UserPlus } from 'lucide-react';
-import type { Circle, CircleHousehold, CircleInviteCreated, Pot } from '../../api/types';
+import { Archive, ArchiveRestore, CalendarHeart, ChevronRight, Copy, Link2, LogOut, Pencil, PiggyBank, Plus, Repeat, Send, Shield, UserMinus, UserPlus } from 'lucide-react';
+import type { Circle, CircleHousehold, CircleInviteCreated, Gap, Pot } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
 import { iconButton } from '../../app/navigation';
 import { formatDay } from '../../lib/dateLabels';
@@ -15,12 +15,14 @@ import { Row, Section } from '../../ui/Section';
 import { ConfirmDialog, Sheet } from '../../ui/Sheet';
 import { useCurrentHousehold } from '../households/current';
 import { INVITE_EXPIRY_HOURS, copyText, telegramShareUrl } from '../households/invite';
-import { useCircle, useCircleInvites, useCreateCircleInvite, useLeaveCircle, usePots, useRevokeCircleInvite, useUpdateCircle, useUpdateCircleHousehold } from './api';
+import { useCircle, useCircleInvites, useCreateCircleInvite, useGaps, useLeaveCircle, usePots, useRevokeCircleInvite, useUpdateCircle, useUpdateCircleHousehold } from './api';
 import { NoCircleAccess } from './CirclesScreen';
 import { circleErrorKey } from './errors';
 import { useCt, type CT } from './i18n';
-import { TITLE_MAX, activeHouseholds, canUseCircles, householdActions, isId, potSummaryText } from './model';
+import { TITLE_MAX, activeHouseholds, canUseCircles, householdActions, isId, labelOf, potSummaryText } from './model';
 import { ArchivedBanner, NotFoundScreen, PrivacyNote } from './parts';
+// Xonadonlararo kommunal: part of this (lazy) screen's chunk, so the initial bundle does not grow.
+import { SharedUtilitiesSection } from '../sharedUtilities/SharedUtilitiesSection';
 
 const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
 
@@ -117,6 +119,9 @@ function CircleView({ circle }: { circle: Circle }) {
         )
       ) : null}
 
+      <GapsSection circle={circle} canOpen={canOpenPot} />
+      <SharedUtilitiesSection circle={circle} here={{ householdId: current.household.id, today: dayKey(new Date(), current.timezone) }} />
+
       <Section title={t('circle.households')} footer={t('circle.households.footer')}>
         <ul aria-label={t('circle.households')}>
           {members.map((h) => {
@@ -188,6 +193,60 @@ function PotRow({ t, circleId, pot }: { t: CT; circleId: number; pot: Pot }) {
             <span className={`block text-[14px] tabular ${pot.myNetMinor !== null && pot.myNetMinor < 0 ? 'font-medium text-ink' : pot.myNetMinor !== null && pot.myNetMinor > 0 ? 'font-medium text-accent' : 'text-ink-muted'}`}>
               {potSummaryText(t, pot)}
             </span>
+          </span>
+          <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
+        </Row>
+      </Link>
+    </li>
+  );
+}
+
+/** The circle's open gaps: the round being collected now, its recipient, due date and progress. */
+function GapsSection({ circle, canOpen }: { circle: Circle; canOpen: boolean }) {
+  const { t } = useCt();
+  const { timezone } = useCurrentHousehold();
+  const gaps = useGaps(circle.id, 'open');
+  const today = dayKey(new Date(), timezone);
+  return (
+    <Section title={t('gap.list')}>
+      {gaps.isPending ? <LoadingState /> : null}
+      {gaps.isError ? <ErrorState error={gaps.error} onRetry={() => void gaps.refetch()} /> : null}
+      {gaps.isSuccess && gaps.data.length === 0 ? (
+        <Row>
+          <span className="text-[14px] text-ink-muted">{t('gap.empty')}</span>
+        </Row>
+      ) : null}
+      <ul aria-label={t('gap.list')}>
+        {(gaps.data ?? []).map((g) => (
+          <GapRow key={g.id} t={t} circle={circle} gap={g} today={today} />
+        ))}
+      </ul>
+      {canOpen ? (
+        <Link to={`/circles/${circle.id}/gaps/new`} className={rowLink}>
+          <Row className="text-link">
+            <Plus size={20} aria-hidden="true" />
+            <span className="flex-1">{t('gap.new')}</span>
+          </Row>
+        </Link>
+      ) : null}
+    </Section>
+  );
+}
+
+function GapRow({ t, circle, gap, today }: { t: CT; circle: Circle; gap: Gap; today: string }) {
+  const c = gap.current;
+  const line = c ? t('gap.listLine', { round: c.round, label: labelOf(circle, c.recipientHouseholdId, t), date: formatDay(t, c.dueOn, today) }) : t('gap.listOver');
+  return (
+    <li>
+      <Link to={`/circles/${circle.id}/gaps/${gap.id}`} className={rowLink}>
+        <Row>
+          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-muted text-ink-muted">
+            <Repeat size={20} aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium">{gap.title}</span>
+            <span className="block truncate text-[13px] text-ink-muted">{[line, gap.finished ? t('gap.finished') : null].filter(Boolean).join(' · ')}</span>
+            {c ? <span className="block text-[14px] text-ink-muted tabular">{t('gap.progress', { confirmed: c.confirmedCount, payers: c.payers })}</span> : null}
           </span>
           <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
         </Row>

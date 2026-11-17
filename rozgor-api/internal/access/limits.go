@@ -50,6 +50,8 @@ var (
 	LimitCircleInvites = Limit{"circle_invites", 20, lockClassCircleInvites, `SELECT count(*) FROM circle_invites
 		WHERE circle_id = $1 AND revoked_at IS NULL AND expires_at > now() AND used_count < max_uses`}
 	LimitGifts = Limit{"gifts", 5000, lockClassGifts, `SELECT count(*) FROM gift_records WHERE household_id = $1`}
+	// Pocket money rules per household; archived ones count (they can be restored).
+	LimitPocketRules = Limit{"pocket_money_rules", 50, lockClassPocketRules, `SELECT count(*) FROM pocket_money_rules WHERE household_id = $1`}
 )
 
 // Advisory lock classes (the first key of pg_advisory_xact_lock(int, int)).
@@ -72,6 +74,7 @@ const (
 	lockClassOpenPots         int32 = 0x525a000e
 	lockClassCircleInvites    int32 = 0x525a000f
 	lockClassGifts            int32 = 0x525a0014
+	lockClassPocketRules      int32 = 0x525a0b01
 	// LockClassPot serialises the writes of one circle pot (entries, members)
 	// and the checks that depend on its positions (leaving the circle, the
 	// bounds of its sums).

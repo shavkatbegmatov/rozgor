@@ -162,7 +162,9 @@ func (s *Service) noticeEntry(ctx context.Context, tx *store.Tx, entryID int64, 
 			noticeKey(notify.KindCircleTransferRequest, n), rp, caller); err != nil {
 			return err
 		}
-		if reason != notify.ReasonCreated {
+		if reason != notify.ReasonCreated || n.PotKind == KindGap {
+			// A gap payment concerns its recipient only: the others see the
+			// round's progress in the app.
 			return nil
 		}
 		return s.enqueueTo(ctx, tx, n, others, notify.KindCircleEntry, noticeKey(notify.KindCircleEntry, n), p, caller)

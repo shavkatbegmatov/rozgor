@@ -43,6 +43,9 @@ type BotUser struct {
 	ID                 int64
 	DefaultHouseholdID *int64
 	Blocked            bool
+	// Locale is the user's language (users.locale): every reply and
+	// notification to them is in it ("" in fakes: their Telegram app's).
+	Locale string
 }
 
 // Membership is one active membership of the user.
@@ -65,6 +68,8 @@ type Data interface {
 	User(ctx context.Context, telegramID int64) (BotUser, error) // ErrUnknownUser
 	Households(ctx context.Context, userID int64) ([]Membership, error)
 	SetDefaultHousehold(ctx context.Context, userID int64, householdID *int64) error
+	// SetLocale saves the user's language (/til; the app's settings save the same field).
+	SetLocale(ctx context.Context, userID int64, locale string) error
 	// UseAlias returns the category taught for a normalized phrase and counts the use.
 	UseAlias(ctx context.Context, userID, householdID int64, phrase string) (categoryID int64, ok bool, err error)
 	TeachAlias(ctx context.Context, userID, householdID int64, phrase string, categoryID int64) error
@@ -105,6 +110,9 @@ type Money struct {
 	// Drafts until saved. nil: such texts are treated as quick entries.
 	Smart  Smart
 	Drafts *Drafts
+	// Pocket (choʻntak puli): the pocket money rules. nil: no /chontak and no
+	// pocket money buttons (the child's notice is still rendered).
+	Pocket Pocket
 }
 
 func (c *Money) now() time.Time {
@@ -151,7 +159,7 @@ func (c *Money) Message(ctx context.Context, in Incoming) (rep reply, ok bool, e
 	if in.ChatType != string(models.ChatTypePrivate) {
 		return reply{}, false, nil
 	}
-	locale := localeFor(in.From.LanguageCode)
+	ctx, locale := c.sender(ctx, in.From)
 	if in.PhotoID != "" {
 		return c.photo(ctx, in, locale)
 	}
@@ -248,10 +256,20 @@ func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled 
 		if c.Circles != nil {
 			return c.circlesCommand(ctx, in, locale)
 		}
+	case "gap", "gaplar", "gaps":
+		if c.Circles != nil {
+			return c.gapCommand(ctx, in, locale)
+		}
 	case "toyona", "gifts":
 		if c.Gifts != nil {
 			return c.giftsCommand(ctx, in, locale)
 		}
+	case "chontak", "pocket":
+		if c.Pocket != nil {
+			return c.report(ctx, in, locale, c.pocketReport)
+		}
+	case "til", "language", "lang":
+		return c.languageCommand(ctx, in, locale)
 	case "bekor", "cancel":
 		if cancelled {
 			return reply{Text: T(locale, msgAskCancelled)}, true, nil
@@ -279,7 +297,7 @@ func helpReply(locale string) reply {
 
 // user resolves the sender; ok is false when rep should be sent instead.
 func (c *Money) user(ctx context.Context, telegramID int64, locale string) (BotUser, reply, bool, error) {
-	u, err := c.Data.User(ctx, telegramID)
+	u, err := c.lookupUser(ctx, telegramID)
 	switch {
 	case errors.Is(err, ErrUnknownUser):
 		return u, reply{Text: T(locale, msgUnknownUser), Markup: appButton(locale, c.AppURL)}, false, nil

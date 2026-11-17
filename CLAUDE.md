@@ -137,14 +137,14 @@ npm run typecheck && npm run lint && npm test && npm run build
   pulni koʻradi, lekin manba hisobni emas. Yangi endpoint bolaga ochilsa — shartnomadagi roʻyxatga
   qoʻshiladi va "bola begona hamyonni koʻrmasligi" testi yoziladi; aks holda bola uchun `403`.
 - Bank xabari va chek QR kodi faqat **qoralama** beradi: hech narsa oʻzi yozilmaydi, xom matn
-  saqlanmaydi va logga tushmaydi, tashqi tarmoqqa murojaat yoʻq. Tahlil — sof funksiyalar
+  saqlanmaydi va logga tushmaydi. Bank xabari va QR kodni tahlil qilishda tashqi tarmoqqa murojaat
+  yoʻq (yagona istisno — pastda, "Chekdagi mahsulotlar"). Tahlil — sof funksiyalar
   (`internal/smartentry`), haqiqiy namunalar kelganda jadval testlariga qoʻshiladi.
 - Bitta chek — bitta amal (`transactions.receipt_ref`, noyob indeks); bitta bank xabari — bitta
   amal (mazmundan hosil qilingan `clientId`).
 - Soliq cheki QR kodida **summa yoʻq**: `t` — terminal, `r` — chek raqami, `c` — vaqt, `s` —
-  fiskal belgi. Summani foydalanuvchi kiritadi; chek havolasini faqat server tuzadi
-  (`Transaction.receiptUrl`). Summa va mahsulotlarni chek sahifasidan olish — keyingi ish
-  (rasmiy API yoʻq; egasi qaror qilgach va haqiqiy namunalar bilan).
+  fiskal belgi. Summani foydalanuvchi kiritadi yoki soʻrasa chekdan olinadi (pastda); chek
+  havolasini faqat server tuzadi (`Transaction.receiptUrl`).
 - Bank xabari matni URL'ga tushmaydi: PWA "ulashish" POST orqali, service worker ichida.
 - PWA oflayn: service worker qoʻlda yozilgan (bogʻliqliksiz), faqat ilova qobigʻini keshlaydi —
   API javoblari (moliyaviy maʼlumot) keshga tushmaydi. Oflayn kiritilgan xarajat navbatda turadi
@@ -164,6 +164,241 @@ npm run typecheck && npm run lint && npm test && npm run build
 - CI har safar nusxani haqiqiy `psql` bilan boʻsh bazaga tiklab, hamma jadvalni solishtiradi va
   faylni haqiqiy `openssl` bilan ochadi. Bu test yiqilsa — zaxira ishonchsiz: sababi topiladi,
   test chetlab oʻtilmaydi.
+
+## Amallar eksporti: CSV va Excel
+
+- Ikki format bitta yoʻldan: sahifalash (`exportTransactions`) va qator modeli (`exportRow`)
+  `internal/planning/export_csv.go`da; `export_xlsx.go` faqat Excel koʻrinishini yozadi. Ustunlar,
+  oraliq (≤ 400 kun), ruxsat va izolyatsiya ikkalasida bir xil — yangi ustun ikkalasiga birga qoʻshiladi.
+- `.xlsx` faqat stdlib bilan (`archive/zip`, `compress/flate`, qoʻlda yozilgan XML) va oqim bilan:
+  varaq — oxirgi zip yozuvi, qatorlar sahifa-sahifa siqiladi, har sahifadan keyin sync flush.
+  Umumiy matnlar jadvali (`sharedStrings`) ishlatilmaydi — faqat `inlineStr`; butun varaqni xotiraga
+  yigʻadigan yoʻl qoʻshilmaydi.
+- Katakchalar turlangan: sana — Excel seriya kuni (1900 tizimi), vaqt — kun ulushi, ikkalasi xonadon
+  mintaqasida; summa — asosiy birlikdagi son (ikki kasr, `#,##0.00`), valyuta alohida ustunda.
+  Bu faqat koʻrsatish: ledger summalari oʻzgarmaydi.
+- Formula: inline matn hech qachon formula emas (`<f>` yozilmaydi); `=`, `+`, `-`, `@` bilan
+  boshlangan matn qoʻshimcha `quotePrefix` uslubini oladi. XML 1.0 da yoʻq belgilar tashlanadi,
+  Excelning `_xHHHH_` qochirishi qochiriladi; katakcha haqidagi qarorlar tozalangan matn boʻyicha.
+- Varaq koʻpi bilan `MaxSheetRows` (1 048 575) amal sigʻdiradi: undan koʻpi — validatsiya xatosi
+  (`to: out_of_range`), qatorlari kesilgan "toʻliq" fayl hech qachon chiqmaydi.
+- Bot orqali: turi baribir `export_csv`, payloadda `format` (boʻsh — CSV, `xlsx` — Excel); har format
+  uchun alohida pending kalit. Web'da standart — Excel, `?format=csv` — CSV.
+
+## PWA ikonkalari
+
+- Asl nusxa — SVG (`rozgor-web/public/icon.svg`, `icon-maskable.svg`). PNG'lar undan yasalgan nusxa:
+  `icon-192.png`, `icon-512.png` (any), `icon-maskable-512.png` (maskable), `apple-touch-icon.png`
+  (180 px, `icon.svg` burchaklari yumaloqlanmagan holda: iOS burchakni oʻzi yumaloqlaydi, shaffof
+  joyni qora qiladi). SVG oʻzgarsa, PNG'lar shu PR'ning oʻzida qayta yasaladi.
+- Yasash: headless brauzer (Edge/Chrome, `--default-background-color=00000000`) SVG'ni HTML sahifada
+  aynan kerakli oʻlchamda chizadi, skrinshot oʻsha oʻlchamga qirqiladi va yoʻqotishsiz siqiladi.
+  Natija koʻz bilan SVG bilan solishtiriladi; maskable belgisi markazdan 40% radiusli xavfsiz doiradan
+  chiqmaydi.
+- `scripts/build-sw.mjs` ikonkalar roʻyxatini qoʻlda yuritmaydi: manifest (`icons`, `shortcuts`) va
+  `index.html` dagi `icon`/`apple-touch-icon` havolalaridan oladi va keshga qoʻshadi. Nomlangan fayl
+  yoʻq boʻlsa yoki PNG oʻlchami `sizes` bilan mos kelmasa — build yiqiladi.
+
+## Gap — navbatli jamgʻarma
+
+- Model `rozgor-api/migrations/0009_gap.sql` boshida. Gap — `circle_pots` qatori (`kind = 'gap'`,
+  gap raqami = ish raqami); sozlamalari `circle_gaps`da, navbat `circle_gap_rounds`da; toʻlov —
+  oddiy `transfer` yozuvi `gap_round` bilan. Alohida "gap ledgeri" yoʻq: tasdiqlash, rad etish va
+  xabarlar — umumiy ishdagidek (`internal/circle/gap.go`). Doira maxfiylik qoidasi oʻzgarmaydi.
+- Gap toʻlovi xonadon ledgeriga yozilmaydi (`record` yoʻq, tasdiqlashda ham): badal xarajat emas,
+  navbatda olingan pul daromad emas (qarz qoidasidagidek). Toʻgʻri ledger aksi — keyingi ish.
+- Navbat oluvchisi oʻziga badal bermaydi: navbatda n − 1 toʻlovchi. Badal, valyuta, davr va
+  boshlanish sanasi keyin oʻzgarmaydi; ishtirokchilar toʻplami ham (faqat tartib).
+- Navbat oʻzgarishi faqat kelgusiga: muddati kelgan (bugun yoki oʻtgan, `Asia/Tashkent`) yoki toʻlovi
+  bor navbatning oluvchisi oʻzgarmaydi. Toʻlov navbat oluvchisiga va faqat badal summasida —
+  buni baza ham tekshiradi (tashqi kalit, trigger); bir xonadonning bir navbatda bittadan ortiq rad
+  etilmagan toʻlovi yoʻq. Toʻlovchi koʻrgan oluvchini yuboradi (`toHouseholdId`, botda tugma
+  ichida): navbat oʻzgargan boʻlsa — `409 recipient_changed`; eslatmaning dedupe kaliti va
+  yetkazishdagi tekshiruvi ham oluvchini oʻz ichiga oladi.
+- Gap qarorlari (tasdiqlash) ish qulfi ostida — "navbat yigʻildi" bir vaqtdagi tasdiqlarda yoʻqolmaydi.
+  Tugamagan gap faqat toʻlovsiz boʻlsa yopiladi (bekor qilish), aks holda `409 unfinished`.
+  Haftalik gapda eslatma 6 kundan oldin emas.
+- Gap umumiy ish ekranlari va roʻyxatlariga kirmaydi: `listPots` va bosh sahifa holatlari uni
+  chiqarib tashlaydi; umumiy yozuv qoʻshish va ishni tahrirlash gapda — `409 gap`. Ochiq gap
+  navbatidagi xonadon doiradan chiqa olmaydi (`409 gap`, birinchi sabab).
+- Eslatma (`circle_gap_due`) — rejalashtirgich, toʻlamagan xonadonning owner/adult aʼzolariga;
+  "navbat yigʻildi" (`circle_gap_paid`) — tasdiqlash tranzaksiyasining tor tizim qadami, oluvchi
+  xonadonga. Hech biri pul yozmaydi.
+
+## Sirli xarajat
+
+- Model `rozgor-api/migrations/0010_secret_expense.sql` boshida. Yashirish oʻqishda emas,
+  **yozishda** (muhrlash): ochilgunga qadar amalning toifasi va toifa yozuvi xonadonning
+  "Sirli xarajat" tizim toifasida (`system_key = 'secret'`, arxivlangan), izohi boʻsh. Haqiqiy
+  toifa va izoh `secret_expenses`da, uni RLS faqat muallifga (`created_by`) koʻrsatadi — boshliqqa
+  ham emas. Shuning uchun amal yoki yozuvlarni oʻqiydigan har qanday yoʻl (yangisi ham) sirni
+  oʻzi koʻrmaydi; yangi oʻqish yoʻlida maxsus shart yozilmaydi va `secret_expenses` qoʻshib
+  oʻqilmaydi.
+- Haqiqiy maʼlumotni muallifga faqat `internal/ledger` qaytaradi va faqat
+  `ledger.ShowOwnSecrets` bilan belgilangan kontekstda (amal endpointlari: roʻyxat, bitta amal,
+  yaratish, tahrirlash). Bot, eksport, xulosa, tahlil, byudjet, guruhga hisobot va xabarnomalar
+  muallif uchun ham sirli holda qoladi: bu kontekst u yerlarga berilmaydi.
+- Summa, sana, hisob, aʼzo va hisob balansi hammaga koʻrinadi; yigʻindilarda summa "Sirli
+  xarajat" qatorida (toifa byudjeti hisoblamaydi, umumiy byudjet hisoblaydi).
+- Sir faqat amal **yaratilganda** qoʻyiladi (keyin `secretUntil` — 422): hammaga koʻringan amal
+  hisobot, eksport va oʻrganilgan iboralarga chiqib boʻlgan. Takroriy `clientId` sirlilik va sana
+  bilan ham solishtiriladi (farq — 409). Sirli xarajat oflayn navbatga qoʻyilmaydi.
+- Audit toʻliq: `before/after` — sirli hol, haqiqiy toifa, izoh va sana — `audit_log.hidden`da
+  (`ledger.auditSecret`; yaratish, tahrirlash, oʻchirish, ochilish). Ilova roli `hidden`ni faqat
+  yozadi, oʻqiy olmaydi: `audit_log`ga SELECT ustunlar boʻyicha berilgan. **Hech bir migratsiya
+  `GRANT SELECT ON audit_log` (butun jadval) bermaydi**; audit jurnalini oʻqiydigan yangi yoʻl
+  (API, eksport, bot) `hidden`ni oʻqimaydi va sirli amalni sirli holida koʻrsatadi.
+- Ochilish — rejalashtirgich (`ledger.RevealSecrets`, har daqiqa): xonadon vaqtidagi sana
+  `secret_until`ga yetganda toifa, toifa yozuvi va izoh joyiga qaytadi (audit:
+  `transaction.reveal`). Pul harakatlanmaydi. Muallif sirni oʻzi ham olib tashlaydi.
+- Ochilgunga qadar amalni faqat muallif oʻzgartiradi va oʻchiradi (403; bazada
+  `transactions_guard_secret`). Faqat `expense`; chek, kommunal, takrorlanuvchi qoida, ichki qarz,
+  tasdiqlash va komissiya bogʻlanishi bilan birga boʻlmaydi; bola sirli xarajat yozmaydi.
+  Bazaning commit tekshiruvi (`secret_expense_shape`) ishga tushsa — ledger'da xato bor.
+- "Sirli xarajat" toifasi ilova roli uchun oʻzgarmaydi (403, bazada trigger) va tanlash
+  roʻyxatlariga tushmaydi (arxivlangan). Tungi zaxira (`internal/backup`) `secret_expenses`ni ham
+  oladi — bu bazaning nusxasi, koʻrinish emas.
+
+## Choʻntak puli
+
+- Model `rozgor-api/migrations/0011_pocket_money.sql` boshida: `pocket_money_rules` (ota-onaning
+  hisobidan bolaning hamyoniga haftalik yoki oylik summa) va `pocket_money_payments` (qaysi muddat
+  qaysi oʻtkazma bilan berilgan). `recurring_rules` kengaytirilmagan — sababi migratsiya boshida;
+  kalendar (`recur.Schedule`), xabarnoma navbati va ledger umumiy.
+- Qoida pulni oʻzi oʻtkazmaydi: muddat kuni (va ikki kundan keyin bir marta) qoidani yaratgan
+  aʼzoga, u endi owner/adult boʻlmasa — boshliqlarga eslatma (`pocket_due`, faqat rejalashtirgich).
+  «Oʻtkazish» → `ledger.Service.PayPocketMoney`: bitta `transfer` (`purpose = allowance`), bogʻlanish
+  va muddatni surish bitta tranzaksiyada, qoidaning qator qulfi ostida. Bitta muddat bir marta hal
+  qilinadi (`pocket_money_payments` kaliti): toʻlangan — qayta bosish oʻsha oʻtkazmani qaytaradi;
+  oʻtkazib yuborilgan yoki oʻtkazmasi oʻchirilgan (`transaction_id` NULL) — qaytadan toʻlanmaydi
+  (`moved`), tahrir ham muddatni unga qaytarmaydi. Oʻtkazib yuborish ham toʻxtatilgan, arxivlangan va
+  tugagan qoidani rad etadi.
+- Toʻlashda ikkala hisob qayta tekshiriladi (faol; qabul qiluvchi — bolaniki, manba — bolaniki emas);
+  toʻlab boʻlmaydigan qoidaga eslatma yuborilmaydi (navbatga qoʻyishda ham, yuborishdan oldin ham).
+- Choʻntak puli oʻtkazmasi tasdiq kutmaydi (`confirm_status = none`): bolaga «Choʻntak puli keldi»
+  (`pocket_money`) boradi — oʻtkazma bilan bitta tranzaksiyada, alohida tor `notifications` siyosati
+  bilan; virtual aʼzoga hech narsa. Bola qoidalarni koʻrmaydi (API `403`, RLS ham): qoida manba
+  hisobni nomlaydi.
+- Ruxsat: oʻqish — owner, adult, proxy, viewer; yaratish, tahrirlash, oʻtkazish, oʻtkazib yuborish —
+  faqat owner, adult. Qabul qiluvchi — faol bola aʼzoning hisobi (`toAccountId: not_child`), manba —
+  bolaning hamyoni emas (`accountId: child_wallet`), ikkalasi bir valyutada.
+- Oʻtgan davrlar uchun pul soʻralmaydi: birinchi muddat bugundan (va `startsOn`dan) keyingi mos
+  sana; toʻxtatilgan, arxivlangan yoki tugagan qoida qayta faol boʻlganda ham shunday. Oʻtkazma
+  oʻchirilsa faqat bogʻlanish uziladi, muddat ortga qaytmaydi. Eʼtiborsiz qolgan faol qoida esa eski
+  muddatida turadi: har bosish bitta davrni toʻlaydi (avtomatik oʻtkazib yuborish yoʻq).
+
+## Xonadonlararo kommunal
+
+- Model `rozgor-api/migrations/0012_shared_utilities.sql` boshida, kod — `internal/circle/utilities.go`.
+  Xonadon (owner/adult) oʻz xizmatlaridan birini oʻzi aʼzo boʻlgan doiraga ulashadi; doiradagi
+  boshqa xonadon shu oyni (yoki oʻtgan oyni) toʻlaydi, xizmat egasi tasdiqlaydi yoki rad etadi.
+- Doiraga faqat shular koʻrinadi (`SharedUtility`): xizmat turi va nomi, obyekt nomi, hisob
+  raqamining oxirgi 4 belgisi (raqam 4 belgidan uzun boʻlsa), toʻlov kuni, joriy oy, kutilgan summa
+  (egasi `show_amount` bilan yashira oladi — summa sarfni bildiradi) va oy toʻlanganmi. Ularni
+  ilova tor tizim qadamida (`sharedDetails`) RLS ostida koʻrsatilgan ulashishlar boʻyicha oʻqiydi;
+  koʻrsatkich va tarif qadamdan chiqmaydi (faqat hisoblangan summa). Yangi maydon qoʻshish — shu
+  roʻyxatni kengaytirish, maxfiylik testlari bilan.
+- Toʻlov toʻlovchi ledgerida oddiy `expense` (`internal/ledger` orqali; standart toifa
+  "Ota-onaga yordam" — `parents_help`, birinchi toʻlovda `app_parents_help_category` bilan ochiladi)
+  va doirada `circle_utility_payments` yozuvi (bitta xarajat — bitta yozuv; xizmat nomlari toʻlov
+  paytidagidek nusxalanadi va xabarlar faqat shu nusxani koʻrsatadi). Xizmat egasining ledgeriga
+  hech narsa yozilmaydi. Toʻlovchi `pending` toʻlovni qaytarib oladi (xarajat qoladi) yoki
+  xarajatni oʻchiradi (yozuv kaskad bilan ketadi); bunday xarajatni faqat toʻlovchining owner/adult
+  aʼzosi tahrirlaydi va oʻchiradi (`transactions_circle_payment_guard`). Yozuv oʻchsa A jurnalida
+  iz qoladi, tasdiqlangani oʻchsa A ga xabar boradi (`circle_utility_payments_removed` trigger —
+  tizim yoʻli). Summa tuzatilsa — yozuv oʻzgarmaydi.
+- RLS: xom toʻlov qatorlarini faqat doiradagilar koʻradi; A ning viewer/proxy aʼzolari holat
+  yigʻindisini `app_shared_utility_paid` orqali oladi. Yozish faqat faol ulashishga
+  (`app_share_payable`).
+- Tasdiqlangan toʻlov xizmat egasida oy hisobini yopadi: `UtilityStatus.sharedPaidThisMonthMinor`
+  va bill eslatmasi (`notify.utilityBillOpen`). Kutayotgan yoki rad etilgani — yopmaydi.
+- Xabarlar (`circle_utility_payment`, `..._rejected`, `..._removed`) faqat tizim yoʻlida navbatga
+  qoʻyiladi (`utility_notices.go`, oʻchirilgani — trigger), payload faqat doirada koʻrinadigan
+  narsalardan; botda tasdiqlash tugmalari.
+- Ulashish toʻxtatilsa yoki xonadon doiradan chiqsa, xizmat darhol yashiriladi (`404`); qayta
+  qoʻshilgan xonadonning eski ulashishlari qaytmaydi (`shared_at >= joined_at`).
+
+## Chekdagi mahsulotlar (summa va qatorlar soliq tizimidan)
+
+- Model `rozgor-api/migrations/0013_receipt_items.sql` boshida.
+- **Ochiq aytilgan holat:** parser (`smartentry.ParseReceiptPayment`) faqat ochiq manbalar (rasmiy
+  sahifaning ochiq JS kodi, ochiq loyihalardagi namunalar) asosida yozilgan va **haqiqiy chek bilan
+  hech qachon sinalmagan**. Rasmiy sahifa (`ofd.soliq.uz/check` — maʼlumotsiz JavaScript ilovasi)
+  maʼlumotni `POST https://new-ofd.soliq.uz/api/payment` dan oladi va bu soʻrovni oʻz kodiga
+  tikilgan kalit bilan **imzolaydi**; biz imzo qoʻymaymiz va uni chetlab oʻtmaymiz, shuning uchun
+  imzosiz soʻrovimizni manba **katta ehtimol bilan rad etadi**. Funksiya standart holda **oʻchiq**
+  (`RECEIPT_FETCH_URL` boʻsh) va egasi haqiqiy chek bilan tekshirmaguncha oʻchiq qoladi. Rad
+  etilsa — eski yoʻl: summani foydalanuvchi kiritadi.
+- Bu ilovaning foydalanuvchi nomidan tashqi xizmatga yagona murojaati (`internal/receiptfetch`):
+  faqat foydalanuvchi qoralamada tugmani bosganda (hech qachon fonda emas), faqat sozlangan bitta
+  https manzilga, boshqa hostga yoki http'ga yoʻnaltirish rad etiladi, 10 s, javob ≤ 512 KB.
+  Chegaralar: har foydalanuvchiga 10 ta ketma-ket va keyin daqiqasiga 1 ta; butun server boʻyicha
+  bir vaqtda ≤ 4 ta va oʻrtacha soniyasiga 1 ta (bir zumda ≤ 5) — koʻp hisob birgalikda ham soliq
+  tizimini server IP'sidan "bosib" yubora olmaydi. Server band yoki umumiy chegara toʻlgani uchun
+  rad etilgan soʻrov foydalanuvchi ulushini sarflamaydi. Soʻrovda faqat chekning oʻz qismlari
+  (terminal, raqam, vaqt, fiskal belgi). Javob matni, havola parametrlari va chek maʼlumoti logga
+  yozilmaydi va saqlanmaydi — logda faqat xato turi ("status 403", "timeout").
+- Natija yana **qoralama**: summa ochiq formaga qoʻshiladi (tanlangan toifa va hisob saqlanadi,
+  boʻsh izohga doʻkon nomi), qatorlar koʻrsatiladi, foydalanuvchi tekshirib saqlaydi. Qaytarish
+  cheki (`isRefund` rost yoki `refundPaymentId` bor) va avans/kredit cheki (`receiptType` ≠ 0) —
+  qoralama emas. Matnlardan Unicode formatlash belgilari (Cf) olib tashlanadi. Testlar sintetik
+  namunalar bilan; haqiqiy javob kelganda (shaxsiy maʼlumotsiz) qoʻshiladi.
+- Qatorlar (`receipt_items`) amal bilan bitta tranzaksiyada `createTransaction.receiptItems`
+  orqali, faqat `ledger` paketi yozadi. Ular pul emas: `postings`ga tegmaydi. Lekin yaratishda
+  summani tushuntirishi shart: yigʻindisi summadan ≤ 1% (kamida 1 soʻm) farq qiladi
+  (`lines_total`); matni birgalikda ≤ 64 KB; hisob chek valyutasida (UZS, `receipt_currency`).
+  Mijozlar (web, bot) mos kelmagan qatorlarni yubormaydi — faqat summa yoziladi. Birlik narxini
+  server hisoblaydi (summa ÷ miqdor, yarimdan yuqoriga). Qatorlar amal bilan birga oʻchadi (audit
+  nusxasida qoladi), tahrirda tegilmaydi; qatorli amalni boshqa valyutadagi hisobga koʻchirib
+  boʻlmaydi (`accountId: receipt_currency`) — qatorlar jim tashlab yuborilmaydi.
+  `listReceiptItems` qatorlar saqlangan valyutani qaytaradi; mijoz uni faqat
+  `Transaction.hasReceiptItems` rost boʻlsa chaqiradi.
+- RLS: oʻqish — ledgerni oʻqiydiganlar, yozish — amal yozuvchilar; bola faqat oʻz hamyonidagi amal
+  qatorlarini koʻradi va faqat oʻzi yozgan amalga qoʻshadi. Toʻgʻridan-toʻgʻri oʻzgartirish va
+  oʻchirish huquqi yoʻq.
+- Bot: `RECEIPT_FETCH_URL` berilgan boʻlsa summa soʻralgan xabarda "📥 Summani chekdan olish"
+  tugmasi; doʻkon nomi izoh boʻladi, lekin ibora sifatida oʻrganilmaydi.
+- Hali yoʻq: shaxsiy inflyatsiya hisobi (qatorlar — uning asosi; MXIK kodi va shtrix kod
+  saqlanadi), qatorlarni tahrirlash, qaytarish va avans/kredit cheklari, imzoli soʻrov (egasining
+  qarori bilan, rasmiy kirish orqali).
+
+## Tillar
+
+- Uch til: `uz` (lotin) — manba, `ru` — qoʻlda tarjima, `uz-Cyrl` — **hech qayerda yozilmaydi**:
+  `uz` dan transliteratsiya bilan hosil qilinadi (Go: `internal/i18n`, web: `src/i18n/translit.ts`).
+  Yangi matn **`uz` va `ru` da** qoʻshiladi; kirillchasi oʻzi chiqadi. `ru` da boʻlmagan matn `uz` ga
+  qaytadi, lekin testlar `ru` da har bir `uz` kaliti va bir xil oʻrin toʻldiruvchilar boʻlishini talab
+  qiladi (web: `i18n/locales.test.ts`, bot: `catalog_ru_test.go`, eksport: `texts_internal_test.go`).
+- Transliteratsiya xato chiqargan soʻz (ruscha oʻzlashma: `sentabr` → `сентябрь`, `obyekt` →
+  `объект`; qisqartma: `QR`) **istisnolar jadvaliga** qoʻshiladi: `rozgor-api/internal/i18n/translit.json`
+  va `src/i18n/translit.ts` dagi `EXCEPTIONS` — ikkalasi bir xil (testlar tekshiradi), shu fayldagi
+  vektorlarga misol ham qoʻshiladi. Go va TS bitta qoidani bajaradi, vektorlarni ikkala test toʻplami oʻqiydi.
+  Oʻzlashmalar faqat jadval orqali: `ts` doim `тс`, `ц` boʻlishi — faqat jadvaldagi oʻzak uchun
+  (`litsenziya` → `лицензия`); `ь` faqat jadvaldagi soʻzning oʻz shaklida (`sentabr` → `сентябрь`),
+  qoʻshimchadan oldin yozilmaydi (`паролни`, botdagi `%sgacha` → `ноябргача`: `beforeSuffix`).
+- Oʻrin toʻldiruvchilar, `%s`, HTML, URL/domen, `/buyruq`, `@nom` transliteratsiya qilinmaydi;
+  foydalanuvchi kiritgan nom va matnlar hech qachon oʻgirilmaydi.
+- **Deploy hech kimning tilini oʻzi oʻzgartirmaydi.** Tillar ishga tushguncha saqlangan `ru`/`uz-Cyrl`
+  taʼsirsiz edi, shuning uchun 0014 migratsiya hammani `uz` ga qaytargan; mavjud oʻzbek (lotin)
+  foydalanuvchi uchun hech narsa oʻzgarmaydi, toki oʻzi boshqa til tanlamaguncha.
+- Ruscha koʻplik: web `{count:запись|записи|записей}`, bot `{{N:день|дня|дней}}` (N — argument tartibi).
+  Kun bilan oy: web `{month|gen}`, bot `monthAfterDay`/`dayMonth` ("15 ноября"). Ruschada odam
+  nomi turlanmaydi: gap nom bosh kelishikda qoladigan qilib tuziladi (`{name|dat}` oʻrniga `{name}`).
+- Til — foydalanuvchiniki (`users.locale`): ilova sozlamalari va botdagi `/til` bir maydonni yozadi.
+  Yangi foydalanuvchi Telegram ilovasi tilida boshlaydi (ruscha → `ru`, boshqasi → `uz`); bot hali
+  tanimagan odamga Telegram tilida javob beradi. Xabarnoma oluvchining tilida chiziladi.
+- Bot buyruqlari roʻyxati global — faqat oʻzbekcha (Telegram'ning ilova tiliga qarab roʻyxati
+  ishlatilmaydi: ruscha Telegram oʻzbek foydalanuvchining menyusini ruschaga aylantirmasin). Tili `uz`
+  boʻlmagan foydalanuvchining shaxsiy chatiga `/start` va `/til` da oʻz tilidagi roʻyxat qoʻyiladi
+  (`applyScope`), bolaga — qisqa roʻyxat uning tilida.
+- Kirmagan holatdagi web (kirish, Telegram orqali kirish xatosi): shu qurilmada oxirgi kirgan
+  foydalanuvchi tili (oflayn nusxada), boʻlmasa qurilma ruscha boʻlsa `ru`, aks holda `uz`.
+- Guruhda: buyruqqa javob — yozgan odamning tilida; bot oʻzi yuboradigan xabar (xulosa, hisobot,
+  byudjet ogohlantirishi) — xonadonning amaldagi boshligʻi (`ActingOwner`) tilida; guruhga qoʻshilgandagi
+  salom — qoʻshgan odamning tilida. Operatorga ketadigan tungi zaxira xabari — `uz`.
+- Web: boshlangʻich bundle'da faqat `uz`. `ru` paketi (`i18n/ru.ts`) va transliterator — tanlanganda
+  yuklanadigan lazy chunk'lar; paket kelguncha splash turadi. Til nomlari har doim oʻz tilida
+  ("Oʻzbekcha", "Ўзбекча", "Русский"). Soʻm nomi (`soʻm`/`сўм`/`сум`) `i18n/active.ts` orqali.
 
 ## Resurs byudjeti
 
@@ -202,6 +437,7 @@ npm run typecheck && npm run lint && npm test && npm run build
 | `TRUST_PROXY_HEADERS` | `false` | Traefik ortida `true` (mijoz IP'si `X-Forwarded-For`dan) |
 | `LOG_LEVEL` | `info` | |
 | `RATES_URL` | boʻsh | Markaziy bank kurslari manzili (JSON); boʻsh boʻlsa kurslar olinmaydi. Prod: `https://cbu.uz/uz/arkhiv-kursov-valyut/json/` |
+| `RECEIPT_FETCH_URL` | boʻsh | Chek summasi va mahsulotlarini soliq tizimidan olish manzili (faqat https); boʻsh boʻlsa oʻchiq. TEKSHIRILMAGAN — yoqilsa: `https://new-ofd.soliq.uz/api/payment` ("Chekdagi mahsulotlar") |
 | `BACKUP_CHAT_ID` | boʻsh | Tungi zaxira yuboriladigan Telegram foydalanuvchi ID'si (musbat son — faqat shaxsiy chat). `BACKUP_PASSPHRASE` bilan birga beriladi; ikkalasi boʻsh boʻlsa zaxira oʻchiq |
 | `BACKUP_PASSPHRASE` | boʻsh | Zaxira faylini shifrlash paroli: kamida 20 belgi, `$` belgisisiz (`openssl rand -base64 32`). Yoʻqolsa nusxalar ochilmaydi |
 
@@ -239,5 +475,8 @@ birlashtirilgan lokal tarmoq esa `git branch -D` bilan oʻchiriladi (`-d` uni "b
   (`vi.useFakeTimers({ toFake: ['Date'], now: NOW })`, namuna: `features/planning/Planning.test.tsx`)
   yoki kerakli qatorni filtr bilan aniq soʻraydi — "roʻyxatdagi birinchi qator" va "shu oyda nima
   bor" kunga qarab oʻzgaradi, test esa kalendar boʻyicha yiqiladi.
+- Backend testlarida ham qoʻlda yozilgan sana bugungi sana bilan solishtirilmaydi (qarz muddati, eksport
+  oraligʻi, "kelajakdagi" sana): sana bugundan hisoblanadi yoki servisga soat (`Now`) beriladi. Bunday
+  toʻrtta test 2027–2030 yillarda yiqila boshlardi (HOLAT.md, "Testlar haqida").
 - Holat oʻzgarganda (ish tugadi, deploy boʻldi, biror narsa haqiqiy muhitda sinaldi yoki keyinga
   qoldirildi) `docs/HOLAT.md` va PLAN.md'dagi holat ustuni shu oʻzgarish bilan birga yangilanadi.

@@ -224,7 +224,7 @@ func TestGroupCommandsAndSilence(t *testing.T) {
 	}
 	r, _ = e.group(e.tg, "/yordam")
 	showText(t, "guruh /yordam", r.Text)
-	showText(t, "guruhga qoʻshilganda", groupWelcome().Text)
+	showText(t, "guruhga qoʻshilganda", groupWelcome("uz").Text)
 }
 
 func TestParseGroupCommand(t *testing.T) {
@@ -414,7 +414,7 @@ func (e *env) notice(kind string, payload any, group bool) (reply, error) {
 	n := notify.Notification{ID: 1, HouseholdID: e.hh, Kind: kind, Payload: b, Locale: "uz"}
 	if group {
 		n.ChatID = testGroup
-		return e.m.GroupNotice(context.Background(), n, e.w.plan().owners[e.hh])
+		return e.m.GroupNotice(context.Background(), n, e.w.plan().owners[e.hh], "uz")
 	}
 	n.UserID, n.TelegramID = e.user, e.tg
 	return e.m.Notice(context.Background(), n)
@@ -679,6 +679,19 @@ func TestDocumentNotices(t *testing.T) {
 	showText(t, "export_csv izohi ("+r.Doc.Name+")", r.Doc.Caption)
 	if _, err := e.notice(notify.KindExportCSV, notify.ExportCSVPayload{From: to, To: from}, false); !errors.Is(err, notify.ErrPermanent) {
 		t.Fatalf("bad range: %v", err)
+	}
+	// The same export as an Excel workbook: its own name, the same caption.
+	csvCaption := r.Doc.Caption
+	r, err = e.notice(notify.KindExportCSV, notify.ExportCSVPayload{HouseholdID: e.hh, From: from, To: to, Format: "xlsx"}, false)
+	if err != nil || r.Doc == nil || r.Doc.Name != "rozgor-amallar-20261101-20261115.xlsx" || r.Doc.Caption != csvCaption {
+		t.Fatalf("xlsx: %+v %v", r.Doc, err)
+	}
+	b.Reset()
+	if err := r.Doc.Write(context.Background(), &b); err != nil || b.String() != "xlsx:"+pw.csv[e.hh] {
+		t.Fatalf("xlsx bytes %q %v", b.String(), err)
+	}
+	if _, err := e.notice(notify.KindExportCSV, notify.ExportCSVPayload{HouseholdID: e.hh, From: from, To: to, Format: "pdf"}, false); !errors.Is(err, notify.ErrPermanent) {
+		t.Fatalf("unknown format: %v", err)
 	}
 	// No longer an owner: no backup.
 	e.w.members[e.user][0].Role = "adult"

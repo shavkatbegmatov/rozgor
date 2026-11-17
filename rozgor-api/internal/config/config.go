@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/receiptfetch"
 )
 
 // Telegram modes.
@@ -56,6 +58,12 @@ type Config struct {
 	// RatesURL is the Central Bank's exchange-rate JSON; empty disables the
 	// daily fetch (GET /api/v1/rates then serves what is stored).
 	RatesURL string
+
+	// ReceiptFetchURL is the tax system's endpoint that answers a fiscal
+	// receipt's content (total and lines) when a user asks for it while
+	// recording a receipt; empty disables it (the user types the amount).
+	// Only https; see internal/receiptfetch.
+	ReceiptFetchURL string
 
 	// BackupChatID is the Telegram user id of the instance operator, who
 	// receives the nightly encrypted backup of the whole database in a
@@ -162,6 +170,7 @@ func Load(getenv func(string) string) (Config, error) {
 		SessionTTL:            time.Duration(integer("SESSION_TTL_HOURS", 720)) * time.Hour,
 		TrustProxyHeaders:     boolean("TRUST_PROXY_HEADERS", false),
 		RatesURL:              str("RATES_URL", ""),
+		ReceiptFetchURL:       str("RECEIPT_FETCH_URL", ""),
 	}
 
 	// Convenience for `go run ./cmd/server` against docker-compose.dev.yml.
@@ -200,6 +209,11 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.RatesURL != "" {
 		if u, err := url.Parse(c.RatesURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			errs = append(errs, fmt.Errorf("RATES_URL must be an absolute http(s) URL, got %q", c.RatesURL))
+		}
+	}
+	if c.ReceiptFetchURL != "" {
+		if _, err := receiptfetch.CheckURL(c.ReceiptFetchURL); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	errs = append(errs, c.loadBackup(getenv)...)

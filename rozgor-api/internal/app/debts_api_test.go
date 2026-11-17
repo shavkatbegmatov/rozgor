@@ -3,9 +3,15 @@ package app
 import (
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
 )
+
+// laterDay is a due date that stays in the future whatever day the tests run
+// on: a debt's due date may not be before the day it is opened (today), so a
+// fixed date would start failing once the calendar passes it.
+func laterDay() string { return strconv.Itoa(time.Now().Year()+3) + "-05-01" }
 
 // TestConfirmEndpointRoles: only the named member decides, whatever their
 // role; everyone else in the household is 403, another household 404.
@@ -72,8 +78,9 @@ func TestDebtAPIContract(t *testing.T) {
 	w := newWorld(t)
 	o := w.owner
 	s := func(v int64) string { return strconv.FormatInt(v, 10) }
+	due := laterDay()
 	r := o.do("POST", w.pa+"/debts", map[string]any{
-		"direction": "lent", "title": "Telefon", "dueOn": "2030-05-01",
+		"direction": "lent", "title": "Telefon", "dueOn": due,
 		"counterparty": map[string]any{"name": "Akmal", "phone": "+998901234567"},
 		"initial":      map[string]any{"amountMinor": 300_000, "accountId": w.cashA, "note": "naqd"},
 	}, nil)
@@ -84,7 +91,7 @@ func TestDebtAPIContract(t *testing.T) {
 			t.Fatalf("Debt lacks %s: %s", k, r.raw)
 		}
 	}
-	if r.body["kind"] != "external" || r.body["direction"] != "lent" || r.body["dueOn"] != "2030-05-01" || num(r, "balanceMinor") != 300_000 ||
+	if r.body["kind"] != "external" || r.body["direction"] != "lent" || r.body["dueOn"] != due || num(r, "balanceMinor") != 300_000 ||
 		r.body["currency"] != "UZS" || num(r, "memberId") != o.memberID || r.body["memberAId"] != nil || r.body["closed"] != false {
 		t.Fatalf("debt: %s", r.raw)
 	}

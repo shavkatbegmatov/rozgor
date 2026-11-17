@@ -9,7 +9,7 @@ import { Baby, BookHeart, CalendarClock, ChartColumn, Check, ChevronRight, Downl
 import { useConfig, useLogout, useUpdateMe } from '../../api/queries';
 import type { Household, Locale, User } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
-import { LOCALES, type MessageKey } from '../../i18n';
+import { LOCALES, loadLocale } from '../../i18n';
 import { useT } from '../../i18n/context';
 import { errorKey } from '../../lib/errorMessage';
 import { useShell } from '../../shell/ShellContext';
@@ -23,7 +23,8 @@ import { setSelectedHouseholdId } from '../households/selection';
 
 const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
 
-const LOCALE_KEY: Record<Locale, MessageKey> = { uz: 'locale.uz', 'uz-Cyrl': 'locale.uz-Cyrl', ru: 'locale.ru' };
+/** Each language by its own name, whatever the current one: whoever picked one they cannot read finds theirs. */
+const LOCALE_NAME: Record<Locale, string> = { uz: 'Oʻzbekcha', 'uz-Cyrl': 'Ўзбекча', ru: 'Русский' };
 
 /** A short list of zones relevant to the audience, plus the device zone and the current one. */
 const COMMON_ZONES = ['Asia/Tashkent', 'Asia/Samarkand', 'Asia/Almaty', 'Asia/Bishkek', 'Asia/Dushanbe', 'Europe/Moscow'];
@@ -116,11 +117,12 @@ export function SettingsScreen({ user }: { user: User }) {
                 onClick={() => {
                   if (checked) return;
                   shell.haptic('selection');
-                  update.mutate({ locale });
+                  // Fetch the language's pack first, so the switch shows no splash.
+                  void loadLocale(locale).then(() => update.mutate({ locale }));
                 }}
               >
                 <Row>
-                  <span className="flex-1">{t(LOCALE_KEY[locale])}</span>
+                  <span className="flex-1">{LOCALE_NAME[locale]}</span>
                   {pendingLocale === locale ? <Spinner size={18} /> : null}
                   {checked ? <Check size={20} className="text-accent" aria-hidden="true" /> : null}
                 </Row>

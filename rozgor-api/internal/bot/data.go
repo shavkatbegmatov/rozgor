@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -23,17 +24,26 @@ var _ Data = (*DBData)(nil)
 func (d *DBData) User(ctx context.Context, telegramID int64) (BotUser, error) {
 	var u BotUser
 	err := d.Store.WithSystem(ctx, func(tx *store.Tx) error {
-		r, err := tx.GetBotUser(ctx, telegramID)
+		// GetBotUser with the language (no generated query has both).
+		var blockedAt *time.Time
+		err := tx.Raw.QueryRow(ctx, `SELECT id, default_household_id, blocked_at, locale FROM users WHERE telegram_id = $1`,
+			telegramID).Scan(&u.ID, &u.DefaultHouseholdID, &blockedAt, &u.Locale)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnknownUser
 		}
-		if err != nil {
-			return err
-		}
-		u = BotUser{ID: r.ID, DefaultHouseholdID: r.DefaultHouseholdID, Blocked: r.BlockedAt != nil}
-		return nil
+		u.Blocked = blockedAt != nil
+		return err
 	})
 	return u, err
+}
+
+// SetLocale saves the user's language as the user (the column the app's
+// settings write too: users_update_self allows only one's own row).
+func (d *DBData) SetLocale(ctx context.Context, userID int64, locale string) error {
+	return d.Store.WithUser(ctx, userID, func(tx *store.Tx) error {
+		_, err := tx.UpdateMyPreferences(ctx, db.UpdateMyPreferencesParams{Locale: &locale, ID: userID})
+		return err
+	})
 }
 
 func (d *DBData) Households(ctx context.Context, userID int64) ([]Membership, error) {

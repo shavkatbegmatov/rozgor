@@ -183,6 +183,9 @@ func (s *Service) UpdateCategory(ctx context.Context, userID, householdID, id in
 		if err != nil {
 			return err
 		}
+		if peek.SystemKey != nil && *peek.SystemKey == SystemKeySecret {
+			return access.ErrForbidden // "Sirli xarajat" is the system's (secret.go)
+		}
 		ids := []int64{id}
 		if p.ParentID.Set && !p.ParentID.Null {
 			ids = append(ids, p.ParentID.Value)

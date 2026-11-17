@@ -17,6 +17,24 @@
   "prefer_related_applications": false,
   "icons": [
     {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
@@ -45,6 +63,11 @@
       "url": "/tx/new?type=expense",
       "icons": [
         {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
           "src": "/icon.svg",
           "sizes": "any",
           "type": "image/svg+xml"
@@ -56,6 +79,11 @@
       "short_name": "Bank xabari",
       "url": "/tx/bank",
       "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
         {
           "src": "/icon.svg",
           "sizes": "any",

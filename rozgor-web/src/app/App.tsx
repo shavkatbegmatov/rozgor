@@ -8,8 +8,8 @@ import { EntryOr, OnlineOr } from '../offline/OnlineOr';
 import { useKeepSnapshot, useOutboxReplay } from '../offline/session';
 import { useOfflineEditing } from '../offline/editing';
 import { useOutbox } from '../offline/outbox';
-import { clearSessionMarker, dropSnapshot, readSnapshot, sessionMarker } from '../offline/snapshot';
-import type { Household, Role } from '../api/types';
+import { clearSessionMarker, dropSnapshot, readSnapshot, sessionMarker, snapshotLocale } from '../offline/snapshot';
+import type { Household, Locale, Role } from '../api/types';
 import type { CurrentHousehold } from '../features/households/current';
 import type { MeResponse } from '../api/types';
 import { AccountsScreen } from '../features/accounts/AccountsScreen';
@@ -62,6 +62,10 @@ const EditServiceScreen = lazy(() => withStrings(import('../features/utilities/S
 const RecurringScreen = lazy(() => withStrings(import('../features/utilities/RecurringScreen')).then((m) => ({ default: m.RecurringScreen })));
 const NewRuleScreen = lazy(() => withStrings(import('../features/utilities/RecurringFormScreen')).then((m) => ({ default: m.NewRuleScreen })));
 const EditRuleScreen = lazy(() => withStrings(import('../features/utilities/RecurringFormScreen')).then((m) => ({ default: m.EditRuleScreen })));
+const PocketScreen = lazy(() => withStrings(import('../features/pocket/PocketScreen')).then((m) => ({ default: m.PocketScreen })));
+const pocketForm = () => withStrings(import('../features/pocket/PocketFormScreen'));
+const NewPocketScreen = lazy(() => pocketForm().then((m) => ({ default: m.NewPocketScreen })));
+const EditPocketScreen = lazy(() => pocketForm().then((m) => ({ default: m.EditPocketScreen })));
 const BudgetsScreen = lazy(() => withStrings(import('../features/planning/BudgetsScreen')).then((m) => ({ default: m.BudgetsScreen })));
 const GoalsScreen = lazy(() => withStrings(import('../features/planning/GoalsScreen')).then((m) => ({ default: m.GoalsScreen })));
 const NewGoalScreen = lazy(() => withStrings(import('../features/planning/GoalFormScreen')).then((m) => ({ default: m.NewGoalScreen })));
@@ -80,6 +84,10 @@ const PotScreen = lazy(() => withStrings(import('../features/circles/PotScreen')
 const entryForm = () => withStrings(import('../features/circles/EntryFormScreen'));
 const NewEntryScreen = lazy(() => entryForm().then((m) => ({ default: m.NewEntryScreen })));
 const EditEntryScreen = lazy(() => entryForm().then((m) => ({ default: m.EditEntryScreen })));
+// Gap (navbatli jamgʻarma): its own chunks, opened only from a circle (or a bot link).
+const GapScreen = lazy(() => withStrings(import('../features/circles/GapScreen')).then((m) => ({ default: m.GapScreen })));
+const NewGapScreen = lazy(() => withStrings(import('../features/circles/GapFormScreen')).then((m) => ({ default: m.NewGapScreen })));
+const SharedUtilityPayScreen = lazy(() => withStrings(import('../features/sharedUtilities/PayScreen')).then((m) => ({ default: m.PayScreen })));
 const GiftsScreen = lazy(() => withStrings(import('../features/gifts/GiftsScreen')).then((m) => ({ default: m.GiftsScreen })));
 const giftForm = () => withStrings(import('../features/gifts/GiftFormScreen'));
 const NewGiftScreen = lazy(() => giftForm().then((m) => ({ default: m.NewGiftScreen })));
@@ -128,12 +136,16 @@ export function App() {
     );
   }
   if (!me.data) {
-    return kind === 'telegram' ? (
-      <TelegramAuthFailed onRetry={() => void me.refetch()} />
-    ) : (
-      <Suspense fallback={<Splash />}>
-        <LoginScreen />
-      </Suspense>
+    return (
+      <I18nProvider locale={signedOutLocale()}>
+        {kind === 'telegram' ? (
+          <TelegramAuthFailed onRetry={() => void me.refetch()} />
+        ) : (
+          <Suspense fallback={<Splash />}>
+            <LoginScreen />
+          </Suspense>
+        )}
+      </I18nProvider>
     );
   }
 
@@ -210,6 +222,9 @@ function SignedIn({ me }: { me: MeResponse }) {
           <Route path="recurring" element={<Lazy><RecurringScreen /></Lazy>} />
           <Route path="recurring/new" element={<Lazy><NewRuleScreen /></Lazy>} />
           <Route path="recurring/:ruleId" element={<Lazy><EditRuleScreen /></Lazy>} />
+          <Route path="pocket-money" element={<Lazy><PocketScreen /></Lazy>} />
+          <Route path="pocket-money/new" element={<Lazy><NewPocketScreen /></Lazy>} />
+          <Route path="pocket-money/:ruleId" element={<Lazy><EditPocketScreen /></Lazy>} />
           <Route path="budgets" element={<Lazy><BudgetsScreen /></Lazy>} />
           <Route path="goals" element={<Lazy><GoalsScreen /></Lazy>} />
           <Route path="goals/new" element={<Lazy><NewGoalScreen /></Lazy>} />
@@ -224,6 +239,9 @@ function SignedIn({ me }: { me: MeResponse }) {
           <Route path="circles/:circleId/pots/:potId/edit" element={<Lazy><EditPotScreen /></Lazy>} />
           <Route path="circles/:circleId/pots/:potId/entries/new" element={<Lazy><NewEntryScreen /></Lazy>} />
           <Route path="circles/:circleId/pots/:potId/entries/:entryId" element={<Lazy><EditEntryScreen /></Lazy>} />
+          <Route path="circles/:circleId/gaps/new" element={<Lazy><NewGapScreen /></Lazy>} />
+          <Route path="circles/:circleId/gaps/:gapId" element={<Lazy><GapScreen /></Lazy>} />
+          <Route path="circles/:circleId/shared-utilities/:shareId/pay" element={<Lazy><SharedUtilityPayScreen /></Lazy>} />
           <Route path="gifts" element={<Lazy><GiftsScreen /></Lazy>} />
           <Route path="gifts/new" element={<Lazy><NewGiftScreen /></Lazy>} />
           <Route path="gifts/people/:counterpartyId" element={<Lazy><GiftPersonScreen /></Lazy>} />
@@ -296,6 +314,17 @@ function OfflineStart({ onRetry }: { onRetry: () => void }) {
       </div>
     </div>
   );
+}
+
+/**
+ * Signed out (login, a failed Telegram sign-in): the language of the user last signed in here (their
+ * offline snapshot keeps it); a device nobody signed in on yet: Russian for a Russian device, else
+ * Uzbek — as the bot answers someone it does not know.
+ */
+function signedOutLocale(): Locale {
+  const last = snapshotLocale();
+  if (last) return last;
+  return typeof navigator !== 'undefined' && /^ru\b/i.test(navigator.language) ? 'ru' : 'uz';
 }
 
 /** Fetches the transaction form's chunk shortly after the first screen (a failure is retried on open). */

@@ -62,6 +62,34 @@ func TestSendTransactionsCSV(t *testing.T) {
 	}
 	expect(t, "another user is not limited", w.roles["adult"].do("POST", path, body, nil), 202, "")
 
+	// Excel: its own pending key (a CSV on its way does not swallow it), the
+	// format in the payload; an unknown format is refused.
+	// (The adult and the proxy have each sent a CSV above.)
+	xlsx := map[string]any{"from": body["from"], "to": body["to"], "format": "xlsx"}
+	expect(t, "xlsx after csv", w.roles["adult"].do("POST", path, xlsx, nil), 202, "")
+	expect(t, "xlsx", w.roles["proxy"].do("POST", path, xlsx, nil), 202, "")
+	expect(t, "xlsx again", w.roles["proxy"].do("POST", path, xlsx, nil), 202, "")
+	for _, role := range []string{"adult", "proxy"} {
+		var formats string
+		if err := w.st.Pool.QueryRow(context.Background(),
+			"SELECT string_agg(coalesce(payload->>'format', 'csv'), ',' ORDER BY id) FROM notifications WHERE household_id = $1 AND user_id = $2 AND kind = 'export_csv'",
+			w.a, w.roles[role].userID).Scan(&formats); err != nil {
+			t.Fatal(err)
+		}
+		if formats != "csv,xlsx" {
+			t.Fatalf("%s's exports: %s", role, formats)
+		}
+	}
+	for name, f := range map[string]any{"pdf": "pdf", "empty": "", "number": 1} {
+		b := map[string]any{"from": body["from"], "to": body["to"], "format": f}
+		r := w.roles["viewer"].do("POST", path, b, nil)
+		if name == "number" {
+			expect(t, "format "+name, r, 400, httpx.CodeBadRequest)
+			continue
+		}
+		expect(t, "format "+name, r, 422, httpx.CodeValidationFailed)
+	}
+
 	// Without the bot: 503.
 	srv, _, _ := newServer(t, devEnv, fakeBot(""))
 	o := signIn(t, srv, "Botsiz")

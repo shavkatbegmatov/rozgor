@@ -36,6 +36,42 @@ const allAssets = [...walk(join(dist, 'assets'))]
   .map((f) => '/' + relative(dist, f).replaceAll('\\', '/'))
   .sort();
 
+/**
+ * Every icon the app names — the manifest's icons and shortcut icons, and the <link rel="icon"> /
+ * <link rel="apple-touch-icon"> of index.html — so the precache follows those files. Each must exist,
+ * and a PNG must really be a PNG of the size it is declared with (a stale or misnamed export fails
+ * the build instead of showing a blurry or cropped icon on someone's home screen).
+ */
+function iconFiles() {
+  const manifest = JSON.parse(readFileSync(join(dist, 'manifest.webmanifest'), 'utf8'));
+  const declared = [...(manifest.icons ?? []), ...(manifest.shortcuts ?? []).flatMap((s) => s.icons ?? [])];
+  for (const m of html.matchAll(/<link\b[^>]*>/g)) {
+    const tag = m[0];
+    if (!/\brel="(?:icon|apple-touch-icon)"/.test(tag)) continue;
+    const href = /\bhref="([^"]+)"/.exec(tag)?.[1];
+    if (href) declared.push({ src: href, sizes: /\bsizes="([^"]+)"/.exec(tag)?.[1] ?? 'any' });
+  }
+  const files = new Set();
+  for (const icon of declared) {
+    const file = join(dist, icon.src.replace(/^\//, ''));
+    if (!icon.src.startsWith('/') || !existsSync(file)) fail(`icon ${icon.src} is named but not built`);
+    if (icon.src.endsWith('.png')) {
+      const png = readFileSync(file);
+      // The signature, then the IHDR chunk: width and height as big-endian 32-bit integers.
+      if (png.length < 24 || png.toString('latin1', 1, 4) !== 'PNG' || png.toString('latin1', 12, 16) !== 'IHDR') fail(`icon ${icon.src} is not a PNG`);
+      const size = `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`;
+      if (icon.sizes !== size) fail(`icon ${icon.src} is ${size}, declared ${icon.sizes}`);
+    }
+    files.add(icon.src);
+  }
+  return [...files];
+}
+
+function fail(message) {
+  console.error(`build-sw: ${message}`);
+  process.exit(1);
+}
+
 // Static imports in emitted chunks (as in check-bundle.mjs): what a chunk needs before it runs.
 const STATIC_IMPORT = /(?:^|[;\s}])(?:import|export)\s*(?:[\w*{}\s,$]*?from\s*)?["'](\.{1,2}\/[^"']+\.js)["']/g;
 function withStaticDeps(start) {
@@ -59,7 +95,7 @@ const core = ['/', ...new Set([...withStaticDeps(entry), ...css])].sort();
 // Optional: what offline entry needs (the offline screens and their static imports), the icons and
 // the manifest. Best effort; every other hashed file is cached the first time it is fetched.
 const offlineChunks = allAssets.filter((p) => /^\/assets\/OfflineScreens-[^/]+\.js$/.test(p));
-const rootFiles = ['/icon.svg', '/icon-maskable.svg', '/manifest.webmanifest'].filter((p) => existsSync(join(dist, p.slice(1))));
+const rootFiles = ['/manifest.webmanifest', ...iconFiles()].filter((p) => existsSync(join(dist, p.slice(1))));
 const optional = [...new Set([...withStaticDeps(offlineChunks), ...rootFiles])].filter((p) => !core.includes(p)).sort();
 
 // The version covers the content of every precached file, the manifest and the icons included.

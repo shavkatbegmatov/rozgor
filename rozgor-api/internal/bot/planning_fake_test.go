@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/planning"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/rates"
 )
@@ -122,6 +123,18 @@ func (p fakePlanning) ExportTransactionsCSV(_ context.Context, userID, hh int64,
 	return err
 }
 
+// ExportTransactionsXLSX writes "xlsx:" and the household's CSV (the bot
+// only passes the bytes on).
+func (p fakePlanning) ExportTransactionsXLSX(ctx context.Context, userID, hh int64, from, to time.Time, w io.Writer) error {
+	if err := planning.CheckRange(from, to); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(w, "xlsx:"); err != nil {
+		return err
+	}
+	return p.ExportTransactionsCSV(ctx, userID, hh, from, to, w)
+}
+
 func (p fakePlanning) RequestBackup(_ context.Context, userID, hh int64) (bool, error) {
 	if _, err := p.w.load(userID, hh, access.ManageHousehold); err != nil {
 		return false, err
@@ -213,6 +226,15 @@ func (c fakeChats) MoveChat(_ context.Context, oldID, newID int64) (bool, error)
 func (c fakeChats) ActingOwner(_ context.Context, hh int64) (int64, bool, error) {
 	u, ok := c.w.plan().owners[hh]
 	return u, ok, nil
+}
+
+func (c fakeChats) UserLocale(_ context.Context, userID int64) (string, error) {
+	for _, u := range c.w.users {
+		if u.ID == userID {
+			return i18n.Normalize(u.Locale), nil
+		}
+	}
+	return i18n.Default, nil
 }
 
 func (c fakeChats) LinkedHousehold(_ context.Context, chat int64) (int64, bool, error) {

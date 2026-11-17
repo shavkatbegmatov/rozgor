@@ -13,6 +13,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/quickentry"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/receiptfetch"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/smartentry"
 )
 
@@ -31,6 +32,10 @@ import (
 type Smart interface {
 	DraftBankMessage(ctx context.Context, userID, householdID int64, text string) (ledger.BankDraft, error)
 	DraftReceipt(ctx context.Context, userID, householdID int64, text string) (ledger.ReceiptDraft, error)
+	// Chekdagi mahsulotlar: the receipt's total and lines from the tax
+	// system, only when the user presses the button (ReceiptFetchEnabled).
+	ReceiptFetchEnabled() bool
+	FetchReceipt(ctx context.Context, userID, householdID int64, ref string) (ledger.ReceiptContent, error)
 }
 
 var _ Smart = (*ledger.Service)(nil)
@@ -47,6 +52,7 @@ var _ Smart = (*ledger.Service)(nil)
 //	"sa:<household>:<draft>"            account picker
 //	"sb:<household>:<draft>:<account>"  set the account
 //	"sx:<household>:<draft>"            cancel (nothing is written)
+//	"sf:<household>:<draft>"            a receipt's total and lines from the tax system
 //
 // A draft is found only among the pressing Telegram user's own drafts, by
 // token and household together, so a forged or foreign token is "gone". A
@@ -62,12 +68,14 @@ const (
 	cbDraftAccs    = "sa"
 	cbDraftSetAcc  = "sb"
 	cbDraftCancel  = "sx"
+	cbDraftFetch   = "sf"
 	draftMaxAccBtn = 10
 )
 
 func init() {
 	for op, n := range map[string]int{
 		cbDraftSave: 2, cbDraftView: 2, cbDraftCats: 3, cbDraftSetCat: 3, cbDraftAccs: 2, cbDraftSetAcc: 3, cbDraftCancel: 2,
+		cbDraftFetch: 2,
 	} {
 		fieldCount[op] = n
 	}
@@ -75,7 +83,7 @@ func init() {
 
 func isDraftOp(op string) bool {
 	switch op {
-	case cbDraftSave, cbDraftView, cbDraftCats, cbDraftSetCat, cbDraftAccs, cbDraftSetAcc, cbDraftCancel:
+	case cbDraftSave, cbDraftView, cbDraftCats, cbDraftSetCat, cbDraftAccs, cbDraftSetAcc, cbDraftCancel, cbDraftFetch:
 		return true
 	}
 	return false
@@ -418,6 +426,11 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	}
 	if d.merchant != "" {
 		lines = append(lines, T(locale, msgDraftMerchant, esc(clip(d.merchant, 100))))
+	} else if d.shop != "" {
+		lines = append(lines, T(locale, msgDraftMerchant, esc(clip(d.shop, 100))))
+	}
+	if len(d.items) > 0 {
+		lines = append(lines, T(locale, msgDraftItems, len(d.items)))
 	}
 	switch cc := categoryByID(cats, d.categoryID); {
 	case cc != nil && d.learned:
@@ -568,6 +581,31 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		v := c.draftView(locale, m, d, accs, cats)
 		return callbackResult{Toast: T(locale, msgAccountChanged, accountName(*acc)), Edit: &v}, nil
 
+	case cbDraftFetch:
+		if d.kind != draftReceipt || d.fetched {
+			return callbackResult{Toast: T(locale, msgStaleButton)}, nil
+		}
+		content, err := c.Smart.FetchReceipt(ctx, u.ID, a.hh, d.receiptRef)
+		if err != nil {
+			return receiptFetchFailed(locale, err)
+		}
+		d.fetched, d.amount = true, content.TotalMinor
+		if smartentry.LinesFit(content.TotalMinor, content.ItemsTotalMinor) {
+			d.items = content.Inputs() // lines that do not explain the total are not kept
+		}
+		if content.Merchant != nil {
+			d.shop = *content.Merchant
+		}
+		if !c.Drafts.Put(cb.From.ID, d) {
+			return gone, nil
+		}
+		// The sum is answered: the question about it closes.
+		if q, st := c.Dialogs.Get(cb.From.ID); st == dialogOpen && q.kind == askReceiptAmount && q.target == d.token {
+			c.Dialogs.Clear(cb.From.ID)
+		}
+		v := c.draftView(locale, m, d, accs, cats)
+		return callbackResult{Toast: T(locale, msgReceiptFetched), Edit: &v}, nil
+
 	case cbDraftSave:
 		if d.amount <= 0 {
 			return callbackResult{Toast: T(locale, msgReceiptNeedAmount)}, nil
@@ -583,6 +621,24 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 	return callbackResult{Toast: T(locale, msgStaleButton)}, nil
 }
 
+// receiptFetchFailed answers a failed "Chekdan olish": the question about the
+// sum stays open, so the user types it as before.
+func receiptFetchFailed(locale string, err error) (callbackResult, error) {
+	var le *receiptfetch.LimitError
+	var ve *access.ValidationError
+	switch {
+	case errors.As(err, &le):
+		return callbackResult{Toast: T(locale, msgReceiptFetchBusy)}, nil
+	case errors.Is(err, access.ErrNotFound), errors.Is(err, access.ErrForbidden), errors.As(err, &ve):
+		return callbackResult{Toast: T(locale, msgStaleButton)}, nil
+	case errors.Is(err, receiptfetch.ErrDisabled), errors.Is(err, receiptfetch.ErrUnavailable),
+		errors.Is(err, smartentry.ErrPageUnreadable), errors.Is(err, smartentry.ErrPageMismatch), errors.Is(err, smartentry.ErrPageRefund),
+		errors.Is(err, smartentry.ErrPageNotSale):
+		return callbackResult{Toast: T(locale, msgReceiptFetchFailed)}, nil
+	}
+	return callbackResult{Toast: T(locale, msgInternalError)}, err
+}
+
 // saveDraft records the draft through the ledger, as the user: the bank
 // message once (its clientId), the receipt once per household (receiptRef).
 func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64, d smartDraft, cats []ledger.Category, locale string) (callbackResult, error) {
@@ -592,9 +648,13 @@ func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64
 			return callbackResult{Toast: T(locale, msgNoCategory)}, nil
 		}
 	}
+	note := d.merchant
+	if note == "" {
+		note = d.shop
+	}
 	in := ledger.NewTransaction{
 		Type: d.typ, AmountMinor: d.amount, AccountID: d.accountID, CategoryID: cat.ID,
-		Note: d.merchant, ClientID: d.clientID, Source: ledger.SourceBot, ReceiptRef: d.receiptRef,
+		Note: note, ClientID: d.clientID, Source: ledger.SourceBot, ReceiptRef: d.receiptRef, ReceiptItems: d.items,
 	}
 	if d.occurredAt != nil && !d.occurredAt.After(c.now().Add(time.Hour)) {
 		at := *d.occurredAt
@@ -735,10 +795,13 @@ func (c *Money) askReceiptSum(tg int64, m Membership, draft smartDraft, locale s
 		c.Drafts.Close(tg, d.token)
 		return reply{Text: T(locale, msgDialogsFull)}
 	}
-	return reply{Text: T(locale, msgReceiptAskAmount, esc(m.HouseholdName)), HTML: true, Markup: keyboard(
-		[]models.InlineKeyboardButton{{Text: T(locale, msgBtnOpenReceipt), URL: d.url}},
-		cancelButton(locale, m.HouseholdID, d.token, askReceiptAmount),
-	)}
+	rows := [][]models.InlineKeyboardButton{{{Text: T(locale, msgBtnOpenReceipt), URL: d.url}}}
+	if c.Smart.ReceiptFetchEnabled() {
+		// Only on the user's press: nothing is fetched in the background.
+		rows = append([][]models.InlineKeyboardButton{{{Text: T(locale, msgBtnFetchReceipt), CallbackData: cbData(cbDraftFetch, d.hh, d.token)}}}, rows...)
+	}
+	rows = append(rows, cancelButton(locale, m.HouseholdID, d.token, askReceiptAmount))
+	return reply{Text: T(locale, msgReceiptAskAmount, esc(m.HouseholdName)), HTML: true, Markup: keyboard(rows...)}
 }
 
 // answerReceiptAmount takes the sum of a receipt's draft and shows the draft

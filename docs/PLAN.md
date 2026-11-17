@@ -110,15 +110,18 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 | 2 | Oldi-berdi va qarzlar, tasdiqlash, eslatmalar | Qarz balansi ikki tomonda bir xil | `master`da (PR #2); mezon testlarda tekshirilgan; haqiqiy Telegram'da sinalmagan |
 | 3 | Kommunal va takrorlanuvchi toʻlovlar | Bir oylik toʻlov sikli botda oʻtadi | `master`da (PR #3); haqiqiy Telegram'da sinalmagan |
 | 4 | Byudjet, maqsadlar, tahlil, valyuta, eksport | Oylik hisobot guruhga keladi | `master`da (PR #4); haqiqiy Telegram'da sinalmagan |
-| 5 | Oila doirasi: jamgʻarma, tadbirlar, toʻyona, gap, vakil | Uch xonadon birga hisob-kitob qiladi | `master`da (PR #5); lokal backendda uch xonadon bilan sinalgan, haqiqiy Telegram'da sinalmagan; "gap" (navbatli jamgʻarma) keyinga qoldirilgan |
-| 6 | Aqlli kiritish (bank xabari, QR chek), bolalar rejimi, PWA oflayn | Namunalarda tekshirilgan | `master`da (PR #6); bank xabari va chek formatlari **haqiqiy namunalarda tekshirilmagan** (oʻylab topilgan namunalar bilan sinalgan); chekdagi mahsulotlar roʻyxati keyinga qoldirilgan |
+| 5 | Oila doirasi: jamgʻarma, tadbirlar, toʻyona, gap, vakil | Uch xonadon birga hisob-kitob qiladi | `master`da (PR #5); lokal backendda uch xonadon bilan sinalgan, haqiqiy Telegram'da sinalmagan; "gap" (navbatli jamgʻarma) 2026-11-17 da yozildi (PR #24), xonadonlararo kommunal — PR #25; real ishlatishda sinalmagan |
+| 6 | Aqlli kiritish (bank xabari, QR chek), bolalar rejimi, PWA oflayn | Namunalarda tekshirilgan | `master`da (PR #6); bank xabari va chek formatlari **haqiqiy namunalarda tekshirilmagan** (oʻylab topilgan namunalar bilan sinalgan); chekdan summa va mahsulotlar 2026-11-17 da yozildi (PR #22), lekin **standart holda oʻchiq** — soliq tizimi soʻrovlarni imzolaydi, haqiqiy chekda sinalmagan |
 
 2026-11-15 da 0–6 bosqichlar kodi `master`ga birlashtirildi; shundan keyin ilova bazada superuser
 bilan ishlamaydigan qilindi (PR #7, cheklangan egalik roli). Kod tayyor va CI yashil, lekin "tayyor
 mezoni" ustunidagi shartlarning koʻpi (VPS'da ochilishi, oilaning real ishlatishi, haqiqiy namunalar)
 deploy va real ishlatishni talab qiladi. 2026-11-16 da prod'ga deploy qilindi va 0-bosqich mezoni
 bajarildi; shu kuni kechqurundan egasi ilovani real ishlata boshladi. 2026-11-17 da tungi zaxira
-qoʻshildi va yoqildi (PR #16). Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
+qoʻshildi va yoqildi (PR #16). Shu kechasi egasining topshirigʻi bilan rejadagi qolgan funksiyalar
+ham yozildi — gap, sirli xarajat, choʻntak puli, xonadonlararo kommunal, chekdan summa va mahsulotlar,
+kirill va rus tillari, `.xlsx` eksport, PNG ikonkalar (PR #19–#26, birgalikda #27); shaxsiy inflyatsiya
+chek maʼlumoti yigʻilgach quriladi. Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
 bor, lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 
 ## 6. Ish tartibi

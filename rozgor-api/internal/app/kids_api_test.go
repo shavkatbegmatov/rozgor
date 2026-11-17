@@ -332,6 +332,24 @@ func TestChildEveryOperation(t *testing.T) {
 		"skipRecurringRule": {want: 403, prep: func() request { return request{"POST", pa + "/recurring/" + id(w.freshRule()) + "/skip", nil} }},
 		"getRates":          {want: 200, prep: func() request { return request{"GET", "/api/v1/rates", nil} }},
 
+		// Pocket money: the rule names the source account, so none of it is a child's.
+		"listPocketMoneyRules": {want: 403, prep: func() request { return request{"GET", pa + "/pocket-money?includeArchived=true", nil} }},
+		"createPocketMoneyRule": {want: 403, prep: func() request {
+			return request{"POST", pa + "/pocket-money", w.pocketBody(w.kidCash)}
+		}},
+		"updatePocketMoneyRule": {want: 403, prep: func() request {
+			rule, _ := w.freshPocket()
+			return request{"PATCH", pa + "/pocket-money/" + id(rule), map[string]any{"paused": true}}
+		}},
+		"payPocketMoney": {want: 403, prep: func() request {
+			rule, due := w.freshPocket()
+			return request{"POST", pa + "/pocket-money/" + id(rule) + "/pay", map[string]any{"dueOn": due}}
+		}},
+		"skipPocketMoney": {want: 403, prep: func() request {
+			rule, due := w.freshPocket()
+			return request{"POST", pa + "/pocket-money/" + id(rule) + "/skip", map[string]any{"dueOn": due}}
+		}},
+
 		"listBudgets": {want: 403, prep: func() request { return request{"GET", pa + "/budgets", nil} }},
 		"createBudget": {want: 403, prep: func() request {
 			return request{"POST", pa + "/budgets", map[string]any{"categoryId": w.salaryA, "amountMinor": 100}}
@@ -352,6 +370,9 @@ func TestChildEveryOperation(t *testing.T) {
 		}},
 		"exportTransactionsCsv": {want: 403, prep: func() request {
 			return request{"GET", pa + "/export/transactions.csv?from=" + febFrom + "&to=" + febTo, nil}
+		}},
+		"exportTransactionsXlsx": {want: 403, prep: func() request {
+			return request{"GET", pa + "/export/transactions.xlsx?from=" + febFrom + "&to=" + febTo, nil}
 		}},
 		"sendTransactionsCsv": {want: 403, prep: func() request {
 			return request{"POST", pa + "/export/transactions/send", map[string]any{"from": "2026-02-01T00:00:00Z", "to": "2026-03-01T00:00:00Z"}}
@@ -391,6 +412,34 @@ func TestChildEveryOperation(t *testing.T) {
 		"confirmPotEntry": {want: 404, prep: func() request {
 			return request{"POST", cx + "/pots/1/entries/1/confirm", map[string]any{"accept": true}}
 		}},
+		"listGaps": {want: 404, prep: func() request { return request{"GET", cx + "/gaps", nil} }},
+		"createGap": {want: 404, prep: func() request {
+			return request{"POST", cx + "/gaps", map[string]any{"title": "Gap", "householdId": w.a, "contributionMinor": 100,
+				"startsOn": "2027-01-05", "queue": []int64{w.a, w.a + 1}}}
+		}},
+		"getGap":    {want: 404, prep: func() request { return request{"GET", cx + "/gaps/1", nil} }},
+		"updateGap": {want: 404, prep: func() request { return request{"PATCH", cx + "/gaps/1", map[string]any{"closed": true}} }},
+		"createGapPayment": {want: 404, prep: func() request {
+			return request{"POST", cx + "/gaps/1/payments", map[string]any{"round": 1, "fromHouseholdId": w.a, "toHouseholdId": w.a + 1}}
+		}},
+		// Xonadonlararo kommunal: the service's sharing is for owners and adults (403), the circle's side is invisible (404).
+		"listServiceCircleShares": {want: 403, prep: func() request {
+			return request{"GET", pa + "/utility-services/" + id(w.svcA) + "/circle-shares", nil}
+		}},
+		"shareServiceWithCircle": {want: 403, prep: func() request {
+			return request{"PUT", pa + "/utility-services/" + id(w.svcA) + "/circle-shares/1", nil}
+		}},
+		"unshareServiceFromCircle": {want: 403, prep: func() request {
+			return request{"DELETE", pa + "/utility-services/" + id(w.svcA) + "/circle-shares/1", nil}
+		}},
+		"listSharedUtilities": {want: 404, prep: func() request { return request{"GET", cx + "/shared-utilities", nil} }},
+		"paySharedUtility": {want: 404, prep: func() request {
+			return request{"POST", cx + "/shared-utilities/1/payments", map[string]any{"fromHouseholdId": w.a, "amountMinor": 5, "accountId": w.kidCash}}
+		}},
+		"confirmSharedUtilityPayment": {want: 404, prep: func() request {
+			return request{"POST", cx + "/utility-payments/1/confirm", map[string]any{"accept": true}}
+		}},
+		"withdrawSharedUtilityPayment": {want: 404, prep: func() request { return request{"DELETE", cx + "/utility-payments/1", nil} }},
 
 		"listGifts": {want: 403, prep: func() request { return request{"GET", pa + "/gifts", nil} }},
 		"createGift": {want: 403, prep: func() request {
@@ -406,6 +455,11 @@ func TestChildEveryOperation(t *testing.T) {
 		"parseReceipt": {want: 200, prep: func() request {
 			return request{"POST", pa + "/receipts/parse", map[string]any{"text": "https://ofd.soliq.uz/check?t=UZ1&r=1&c=20261115143205&s=100"}}
 		}},
+		// Allowed for a child; this world has no RECEIPT_FETCH_URL (503 past the role check).
+		"fetchReceipt": {want: 503, prep: func() request {
+			return request{"POST", pa + "/receipts/fetch", map[string]any{"receiptRef": "UZ1:1:20261115143205:100"}}
+		}},
+		"listReceiptItems": {want: 200, prep: func() request { return request{"GET", pa + "/transactions/" + id(w.txKid) + "/receipt-items", nil} }},
 	}
 	contract := contractOperations(t)
 	for _, op := range contract {
@@ -479,7 +533,8 @@ func TestChildIsolation(t *testing.T) {
 	allowed := map[string]bool{}
 	for _, f := range []string{"id", "type", "occurredAt", "amountMinor", "currency", "accountId", "toAccountId", "toAmountMinor", "toCurrency",
 		"categoryId", "memberId", "note", "source", "createdBy", "createdAt", "updatedAt", "debtId", "debtDeltaMinor", "relatedId", "purpose",
-		"confirmStatus", "confirmMemberId", "utilityServiceId", "utilityPeriod", "recurringRuleId", "receiptRef", "receiptUrl"} {
+		"confirmStatus", "confirmMemberId", "utilityServiceId", "utilityPeriod", "recurringRuleId", "receiptRef", "receiptUrl",
+		"secret", "secretUntil"} {
 		allowed[f] = true
 	}
 	for key := range r.body {

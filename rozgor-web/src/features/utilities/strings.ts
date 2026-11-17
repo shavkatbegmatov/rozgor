@@ -101,6 +101,7 @@ export const uzUtil = {
 
   'util.thisMonth': 'Bu oy',
   'util.paidThisMonth': 'Bu oy toʻlangan: {amount}',
+  'util.paidByCircle': 'Shundan doiradan (boshqa xonadon toʻlagan): {amount}',
   'util.unpaidDue': 'Toʻlanmagan · muddat {date}',
   'util.notPaidThisMonth': 'Bu oy toʻlov yozilmagan',
   'util.lastPaid': 'Oxirgi toʻlov: {date}',
@@ -316,4 +317,6 @@ export const uzUtil = {
   'rec.service': 'Kommunal xizmatga bogʻlash (ixtiyoriy)',
   'rec.serviceNone': 'Bogʻlamaslik',
   'rec.serviceArchived': '{name} · {property} (arxivlangan)',
+  'rec.pocketLink': 'Choʻntak puli',
+  'rec.pocketHint': 'Bolalarga har hafta yoki har oy: alohida jadval',
 } as const;

@@ -3,6 +3,7 @@ package bot
 import (
 	"cmp"
 	"context"
+	"errors"
 	"io"
 	"math/big"
 	"slices"
@@ -10,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/planning"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/quickentry"
@@ -27,6 +31,7 @@ type Planning interface {
 	Digest(ctx context.Context, userID, householdID int64, from, to time.Time) (planning.Digest, error)
 	ExportHouseholdJSON(ctx context.Context, userID, householdID int64, w io.Writer) error
 	ExportTransactionsCSV(ctx context.Context, userID, householdID int64, from, to time.Time, w io.Writer) error
+	ExportTransactionsXLSX(ctx context.Context, userID, householdID int64, from, to time.Time, w io.Writer) error
 	// RequestBackup queues the household's JSON copy for the caller (/nusxa);
 	// queued is false when one is pending already.
 	RequestBackup(ctx context.Context, userID, householdID int64) (queued bool, err error)
@@ -45,6 +50,8 @@ type Chats interface {
 	MoveChat(ctx context.Context, oldChatID, newChatID int64) (bool, error)
 	// ActingOwner is the user whose rights render a group notification.
 	ActingOwner(ctx context.Context, householdID int64) (int64, bool, error)
+	// UserLocale is that user's language: the group notification's.
+	UserLocale(ctx context.Context, userID int64) (string, error)
 	// LinkedHousehold is the household the group is linked to now (ok false:
 	// none). Checked before a household's data goes to a migrated chat.
 	LinkedHousehold(ctx context.Context, chatID int64) (int64, bool, error)
@@ -74,6 +81,18 @@ func (d *DBChats) MoveChat(ctx context.Context, oldChatID, newChatID int64) (boo
 
 func (d *DBChats) ActingOwner(ctx context.Context, householdID int64) (int64, bool, error) {
 	return planning.ActingOwner(ctx, d.Store, householdID)
+}
+
+func (d *DBChats) UserLocale(ctx context.Context, userID int64) (string, error) {
+	locale := i18n.Default
+	err := d.Store.WithSystem(ctx, func(tx *store.Tx) error {
+		err := tx.Raw.QueryRow(ctx, "SELECT locale FROM users WHERE id = $1", userID).Scan(&locale)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return i18n.Normalize(locale), err
 }
 
 func (d *DBChats) LinkedHousehold(ctx context.Context, chatID int64) (int64, bool, error) {
@@ -184,7 +203,7 @@ func itoa(n int) string { return strconv.Itoa(n) }
 
 // fullDate is "15-noyabr 2026".
 func fullDate(locale string, t time.Time) string {
-	return itoa(t.Day()) + "-" + monthName(locale, t.Month()) + " " + itoa(t.Year())
+	return dayMonth(locale, t.Day(), t.Month()) + " " + itoa(t.Year())
 }
 
 // daysInMonth is the number of days of t's month.

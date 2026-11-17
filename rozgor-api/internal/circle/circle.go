@@ -17,6 +17,10 @@
 // entry the caller may not act for is 403; anything outside the caller's
 // circles is 404.
 //
+// A gap (rotating savings, migrations/0009_gap.sql, gap.go) is a pot of kind
+// "gap" with its own settings and queue; its payments are ordinary transfer
+// entries of the pot, confirmed through ConfirmEntry.
+//
 // Every user-facing method runs in one store.WithUser transaction. Creating a
 // circle and joining one run on the system path (store.WithSystem) with
 // explicit checks: the application role has no INSERT on circles and
@@ -27,6 +31,11 @@
 //     for entries of circles the caller sees;
 //   - notices: the notifications to other households' owners and adults
 //     (notices.go), only about an entry the caller may act for.
+//
+// Xonadonlararo kommunal (utilities.go) adds three of the same kind: the
+// shown fields of services shared with a circle the caller sees
+// (sharedDetails), the authors' names of their payments, and the payment
+// notices (utility_notices.go).
 //
 // Money is int64 minor units; a pot has one currency.
 package circle
@@ -82,6 +91,7 @@ const (
 const (
 	KindEvent    = "event"
 	KindFund     = "fund"
+	KindGap      = "gap" // 0009: a rotating savings pot (gap.go)
 	KindExpense  = "expense"
 	KindTransfer = "transfer"
 

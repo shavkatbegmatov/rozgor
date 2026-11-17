@@ -7,7 +7,8 @@ import { enqueue, type OutboxItem } from './outbox';
 
 /**
  * What may wait in the outbox: a plain expense or income (with a receipt or a remembered phrase at
- * most). Anything that touches debts, utilities, rules or fees needs the server's answer at once.
+ * most). Anything that touches debts, utilities, rules or fees, and a secret expense, needs the
+ * server's answer at once.
  */
 export function offlineEligible(body: TransactionCreate): boolean {
   return (
@@ -17,6 +18,8 @@ export function offlineEligible(body: TransactionCreate): boolean {
     body.feeMinor === undefined &&
     body.utilityServiceId === undefined &&
     body.recurringRuleId === undefined &&
+    // A secret expense needs the connection: a replay after its day would fail and stay stuck.
+    body.secretUntil === undefined &&
     !!body.clientId
   );
 }

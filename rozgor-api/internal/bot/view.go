@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-telegram/bot/models"
 
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/quickentry"
 )
@@ -103,11 +104,36 @@ var monthKeys = [12]string{
 	msgMonth07, msgMonth08, msgMonth09, msgMonth10, msgMonth11, msgMonth12,
 }
 
+// monthName is the month on its own: "noyabr", "ноябрь".
 func monthName(locale string, m time.Month) string { return T(locale, monthKeys[m-1]) }
+
+// monthAfterDay is the month as it follows a day number: in Russian the
+// genitive ("ноября"), elsewhere monthName.
+func monthAfterDay(locale string, m time.Month) string {
+	if locale == i18n.RU {
+		return i18n.GenitiveRu(monthName(locale, m))
+	}
+	return monthName(locale, m)
+}
+
+// beforeSuffix is s as the template glues an Uzbek suffix to it ("%sgacha"):
+// in Cyrillic a final soft sign goes ("15-ноябрь" → "15-ноябргача"), the
+// same rule as the transliteration's (i18n/translit.go).
+func beforeSuffix(locale, s string) string {
+	if locale == i18n.UZCyrl {
+		return strings.TrimSuffix(s, "ь")
+	}
+	return s
+}
+
+// dayMonth is "15-noyabr", "15-ноябрь", "15 ноября".
+func dayMonth(locale string, day int, m time.Month) string {
+	return i18n.DayMonth(locale, day, monthName(locale, m))
+}
 
 // dateLabel is "15-noyabr" (with the year when it is not now's year).
 func dateLabel(locale string, t, now time.Time) string {
-	s := strconv.Itoa(t.Day()) + "-" + monthName(locale, t.Month())
+	s := dayMonth(locale, t.Day(), t.Month())
 	if t.Year() != now.Year() {
 		s += " " + strconv.Itoa(t.Year())
 	}

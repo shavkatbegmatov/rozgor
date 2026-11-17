@@ -215,6 +215,7 @@ const (
 	constraintHeaderPostings = "ledger_header_matches_postings"
 	constraintPostingShape   = "ledger_posting_shape"
 	constraintDebtLink       = "ledger_debt_link"
+	constraintSecretShape    = "secret_expense_shape" // migrations/0010_secret_expense.sql
 )
 
 // Classify turns database errors with a domain meaning into domain errors:
@@ -236,7 +237,7 @@ func Classify(ctx context.Context, err error) error {
 	switch pgErr.ConstraintName {
 	case constraintKeepOwner:
 		return ErrLastOwner
-	case constraintPostingsZero, constraintHeaderPostings, constraintPostingShape, constraintDebtLink:
+	case constraintPostingsZero, constraintHeaderPostings, constraintPostingShape, constraintDebtLink, constraintSecretShape:
 		slog.ErrorContext(ctx, "LEDGER INVARIANT VIOLATED: this is a bug in internal/ledger",
 			"constraint", pgErr.ConstraintName, "message", pgErr.Message)
 		return errors.Join(ErrLedgerInvariant, err)

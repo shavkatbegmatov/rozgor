@@ -30,7 +30,8 @@ type world struct {
 
 	defaultsSet []*int64 // SetDefaultHousehold calls
 	creates     int      // transactions actually created
-	dataCalls   int
+	dataCalls   int      // every Data call but User
+	userCalls   int      // Data.User
 	ledgerCalls int
 	confirms    int // decisions recorded
 	now         time.Time
@@ -86,7 +87,7 @@ func (w *world) cat(hh int64, key string) int64 {
 // user adds a Telegram user; it returns the user id.
 func (w *world) user(tgID int64) int64 {
 	id := w.id()
-	w.users[tgID] = &BotUser{ID: id}
+	w.users[tgID] = &BotUser{ID: id, Locale: "uz"} // users.locale defaults to uz
 	return id
 }
 
@@ -176,13 +177,25 @@ func (w *world) onlyTx(hh int64) *ledger.Transaction {
 
 type fakeData struct{ w *world }
 
+// User is counted apart: every update reads the sender once (their language).
 func (d fakeData) User(_ context.Context, tg int64) (BotUser, error) {
-	d.w.dataCalls++
+	d.w.userCalls++
 	u, ok := d.w.users[tg]
 	if !ok {
 		return BotUser{}, ErrUnknownUser
 	}
 	return *u, nil
+}
+
+func (d fakeData) SetLocale(_ context.Context, userID int64, locale string) error {
+	d.w.dataCalls++
+	for _, u := range d.w.users {
+		if u.ID == userID {
+			u.Locale = locale
+			return nil
+		}
+	}
+	return ErrUnknownUser
 }
 
 func (d fakeData) Households(_ context.Context, userID int64) ([]Membership, error) {

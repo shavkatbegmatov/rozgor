@@ -110,9 +110,10 @@ type DebtPlanPayload struct {
 }
 
 // Notification is one row handed to a Notifier. It is for exactly one of a
-// user (UserID, with their TelegramID and Locale) or, from 4-bosqich, a
-// household's Telegram group (ChatID: the group's chat id; UserID and
-// TelegramID are 0 and Locale is "uz").
+// user (UserID, with their TelegramID and Locale: it is rendered in that
+// user's language) or, from 4-bosqich, a household's Telegram group (ChatID:
+// the group's chat id; UserID and TelegramID are 0 and Locale is "uz" — the
+// bot renders it in the language of the household's acting owner).
 type Notification struct {
 	ID          int64
 	HouseholdID int64

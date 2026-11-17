@@ -41,19 +41,7 @@ var backupCatalog = map[string]map[string]string{
 	},
 }
 
-func init() {
-	for locale, msgs := range backupCatalog {
-		if catalog[locale] == nil {
-			catalog[locale] = map[string]string{}
-		}
-		for k, v := range msgs {
-			if _, dup := catalog[locale][k]; dup {
-				panic("bot: duplicate message key " + k)
-			}
-			catalog[locale][k] = v
-		}
-	}
-}
+func init() { mergeCatalog(backupCatalog[defaultLocale], ruBackupMessages) }
 
 // backupCaption is the caption of the file taken at t: "17-noyabr 2026, 03:00".
 func backupCaption(t time.Time) string {

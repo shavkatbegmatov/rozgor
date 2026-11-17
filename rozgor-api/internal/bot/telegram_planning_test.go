@@ -342,6 +342,15 @@ func TestSendDocumentStreams(t *testing.T) {
 	if c := api.take("sendDocument"); len(c) != 1 || c[0].file != pw.csv[e.hh] || !strings.HasSuffix(c[0].fileName, ".csv") {
 		t.Fatalf("csv: %+v", c)
 	}
+	// The same as Excel.
+	p, _ = json.Marshal(notify.ExportCSVPayload{HouseholdID: e.hh, From: e.w.now.AddDate(0, 0, -10), To: e.w.now, Format: "xlsx"})
+	n = notify.Notification{ID: 5, HouseholdID: e.hh, UserID: e.user, TelegramID: e.tg, Kind: notify.KindExportCSV, Payload: p, Locale: "uz"}
+	if err := b.Notify(context.Background(), n); err != nil {
+		t.Fatal(err)
+	}
+	if c := api.take("sendDocument"); len(c) != 1 || c[0].file != "xlsx:"+pw.csv[e.hh] || !strings.HasSuffix(c[0].fileName, ".xlsx") {
+		t.Fatalf("xlsx: %+v", c)
+	}
 	// Telegram's answers keep the library's error kinds.
 	if err := telegramResult("sendDocument", 400, []byte(`{"ok":false,"error_code":400,"description":"x","parameters":{"migrate_to_chat_id":-7}}`)); err == nil || !strings.Contains(err.Error(), "-7") {
 		t.Fatalf("migrate: %v", err)

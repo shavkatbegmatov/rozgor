@@ -413,7 +413,8 @@ export interface paths {
          * @description Turi (`kind`) oʻzgarmaydi. Ichki toifalari bor toifaga (arxivlanganlari ham hisobga
          *     olinadi) `parentId` berib boʻlmaydi. Ota toifa arxivlansa, ichki toifalari ham
          *     arxivlanadi. Ota toifasi arxivda boʻlgan ichki toifani arxivdan chiqarib boʻlmaydi
-         *     (`422 archived`) — avval ota toifa chiqariladi.
+         *     (`422 archived`) — avval ota toifa chiqariladi. "Sirli xarajat" tizim toifasini
+         *     (`systemKey: secret`) oʻzgartirib boʻlmaydi (`403`).
          */
         patch: operations["updateCategory"];
         trace?: never;
@@ -485,7 +486,21 @@ export interface paths {
          *       nuqtasi nomi) keyingi safar shu toifaga tushsin — bot va `parseBankMessage` shu lugʻatdan
          *       foydalanadi. Bola yuborsa eʼtiborga olinmaydi. Xonadonda koʻpi bilan 500 ibora saqlanadi:
          *       toʻlganda eng uzoq vaqt ishlatilmagani oʻrnini yangisi egallaydi.
+         *     - `receiptItems` (faqat `receiptRef` bilan): chek qatorlari (`fetchReceipt` bergani,
+         *       foydalanuvchi koʻrgani) amal bilan bitta tranzaksiyada yoziladi; koʻpi bilan 500 ta.
+         *       Qatorlar pul emas: balansga taʼsir qilmaydi. Lekin ular summani tushuntirishi kerak:
+         *       qatorlar `totalMinor` yigʻindisi `amountMinor`dan koʻpi bilan 1% (kamida 1 soʻm = 100
+         *       minor birlik) farq qiladi, aks holda `422` (`receiptItems: lines_total`); bu faqat
+         *       yaratishda tekshiriladi. Qatorlar matni (nom, birlik, kodlar) birgalikda ≤ 64 KB
+         *       (`receiptItems: too_long`). Qatorlar chek valyutasida (UZS): hisob boshqa valyutada
+         *       boʻlsa — `422` (`receiptItems: receipt_currency`). `unitPriceMinor`ni server oʻzi
+         *       hisoblaydi (qator summasi ÷ miqdor, yarimdan yuqoriga yaxlitlab). Xato qatorda — `422`
+         *       (`receiptItems.<n>.<maydon>`). `clientId` takrorida qatorlar qayta yozilmaydi.
          *     - Bola (`child`) uchun cheklovlar — sarlavhadagi "Bolalar rejimi" boʻlimida.
+         *
+         *     Sirli xarajat:
+         *     - `secretUntil` (faqat `expense`) — sarlavhadagi "Sirli xarajat" boʻlimi. Takroriy `clientId`
+         *       haqiqiy toifa, sirlilik va sana bilan solishtiriladi (farq qilsa — `409 conflict`).
          */
         post: operations["createTransaction"];
         delete?: never;
@@ -510,10 +525,12 @@ export interface paths {
         post?: never;
         /**
          * Amalni oʻchirish
-         * @description Amal va yozuvlari oʻchiriladi; toʻliq nusxasi audit jurnalida qoladi.
+         * @description Amal va yozuvlari oʻchiriladi; toʻliq nusxasi audit jurnalida qoladi (chek qatorlari
+         *     boʻlsa — ular ham nusxada, amal bilan birga oʻchadi).
          *     `opening` va `adjustment`ni faqat owner/adult oʻchira oladi (`403`). Takrorlanuvchi
          *     qoidaning oxirgi toʻlovi oʻchirilsa va qoida oʻshandan beri surilmagan boʻlsa, qoida
-         *     oʻsha muddatga qaytadi (toʻlovni qayta yozish mumkin boʻlishi uchun).
+         *     oʻsha muddatga qaytadi (toʻlovni qayta yozish mumkin boʻlishi uchun). Sirli xarajatni
+         *     ochilgunga qadar faqat muallif oʻchiradi (boshqalar — `403`).
          */
         delete: operations["deleteTransaction"];
         options?: never;
@@ -527,10 +544,42 @@ export interface paths {
          *     (oʻtkazmada kerak boʻlsa `toAmountMinor`) ham berilishi shart, aks holda
          *     `422 currency_mismatch`. Oʻtkazmaning manba hisobi oʻzgarsa, komissiyasi ham shu hisobga
          *     koʻchadi; yangi hisob boshqa valyutada boʻlsa — `422 validation_failed`
-         *     (`accountId: fee_currency`): avval komissiya oʻchiriladi. Eski va yangi holat audit
-         *     jurnaliga yoziladi.
+         *     (`accountId: fee_currency`): avval komissiya oʻchiriladi. Chek qatorlari yozilgan amalni
+         *     boshqa valyutadagi hisobga koʻchirib boʻlmaydi — `422 validation_failed`
+         *     (`accountId: receipt_currency`); qatorlar tahrirda oʻzgarmaydi va oʻzi oʻchirilmaydi.
+         *     Eski va yangi holat audit jurnaliga yoziladi.
+         *
+         *     Sirli xarajatni ochilgunga qadar faqat muallif tahrirlaydi (boshqalar — `403`); uning
+         *     `categoryId` va `note`si yashirin maʼlumotni oʻzgartiradi, audit jurnalida esa amal sirli
+         *     holida qoladi. Sirli xarajatga kommunal xizmat yoki ichki qarz bogʻlab boʻlmaydi
+         *     (`not_allowed`).
          */
         patch: operations["updateTransaction"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/transactions/{transactionId}/receipt-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                transactionId: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Amalga yozilgan chek qatorlari
+         * @description Amal bilan saqlangan chek qatorlari (`receiptItems`), `position` tartibida. Qatorlari
+         *     yoʻq amal uchun boʻsh roʻyxat. Ruxsat — `getTransaction` bilan bir xil: ledgerni
+         *     oʻqiydigan rollar; bola faqat oʻz hamyonidagi amal uchun (begonasi — `404`).
+         */
+        get: operations["listReceiptItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/households/{householdId}/summary": {
@@ -543,7 +592,8 @@ export interface paths {
         /**
          * Davr xulosasi (valyuta, toifa va aʼzo kesimida)
          * @description Oʻtkazma, `opening` va `adjustment` xarajat ham, daromad ham emas — xulosaga kirmaydi.
-         *     Valyutalar aralashtirilmaydi: har valyuta alohida qatorda.
+         *     Valyutalar aralashtirilmaydi: har valyuta alohida qatorda. Ochilmagan sirli xarajatlar
+         *     hamma uchun "Sirli xarajat" toifasi (`systemKey: secret`) qatorida keladi.
          */
         get: operations["getSummary"];
         put?: never;
@@ -836,6 +886,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/utility-services/{serviceId}/circle-shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Xizmat qaysi doiralarga ulashilgan va doiradan kelgan toʻlovlar (owner, adult)
+         * @description Xonadon aʼzo boʻlgan har doira (arxivlanganlari ham) va xizmat unga ulashilganmi. Har doira
+         *     uchun shu xizmatga doiradan kelgan toʻlovlar: tasdiq kutayotganlari (istalgan oy) va oxirgi
+         *     uch oyniki, yangilari avval, koʻpi bilan 20 ta. Proxy, viewer va child — `403`.
+         */
+        get: operations["listServiceCircleShares"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/utility-services/{serviceId}/circle-shares/{circleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Xizmatni doiraga ulashish (owner, adult)
+         * @description Takror chaqirilsa faqat `showAmount` (berilgan boʻlsa) oʻzgaradi. `showAmount` — doiraga
+         *     kutilgan summa koʻrinadimi (standart `true`); summa sarfni (summa ÷ tarif) va koʻrsatkich
+         *     yozilganini bildirishi mumkin, shuning uchun egasi uni yashira oladi. Arxivlangan xizmat yoki
+         *     obyekt — `422 archived` (`serviceId`); arxivlangan doira — `422 archived` (`circleId`);
+         *     xonadon doirada boʻlmasa — `404`. Xonadon bitta doiraga koʻpi bilan 20 ta xizmat ulashadi
+         *     (`409 limit_reached`, `shared_utilities`).
+         */
+        put: operations["shareServiceWithCircle"];
+        post?: never;
+        /**
+         * Ulashishni toʻxtatish (owner, adult)
+         * @description Xizmat doiradan darhol yashiriladi; avvalgi toʻlovlar tarixi va tasdiqlangan toʻlovlar
+         *     qoladi, tasdiq kutayotganlarini xizmat egasi hal qila oladi. Ulashilmagan boʻlsa ham `204`.
+         */
+        delete: operations["unshareServiceFromCircle"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/recurring": {
         parameters: {
             query?: never;
@@ -898,6 +1007,113 @@ export interface paths {
          *     yubormaydi). Mijozlar har doim berishi kerak.
          */
         post: operations["skipRecurringRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/pocket-money": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /** Choʻntak puli qoidalari (yaqin muddatlisi avval; owner, adult, proxy, viewer) */
+        get: operations["listPocketMoneyRules"];
+        put?: never;
+        /**
+         * Choʻntak puli qoidasi qoʻshish (owner, adult)
+         * @description `accountId` — ota-onaning hisobi (xonadonniki yoki kattalardan biriniki; bolaning hamyoni
+         *     emas), `toAccountId` — bola aʼzoning hamyoni (aks holda `422`, `toAccountId: not_child`).
+         *     Ikkala hisob bir valyutada boʻladi (`422 currency_mismatch`); `amountMinor` — shu valyutada.
+         *     `frequency`: `weekly` — `weekday` (1 = dushanba), `monthly` — `dayOfMonth` (1–28).
+         *     `startsOn` berilmasa — bugun; birinchi muddat `startsOn` va bugundan keyingi birinchi mos
+         *     sana (oʻtgan davrlar uchun pul soʻralmaydi). `endsOn` berilsa, undan keyingi muddatlar
+         *     boʻlmaydi (`ended: true`).
+         */
+        post: operations["createPocketMoneyRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/pocket-money/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Choʻntak puli qoidasini tahrirlash, toʻxtatib turish yoki arxivlash (owner, adult)
+         * @description Valyuta oʻzgarmaydi: yangi hisob qoida valyutasida boʻlishi kerak (`422 currency_mismatch`).
+         *     Jadval oʻzgarsa muddat shu davr ichida suriladi (oʻsha chastotada) yoki bugundan keyingi
+         *     birinchi mos sanaga oʻtadi (boshqa chastota). Toʻxtatib turilgan, arxivlangan yoki tugagan
+         *     qoida qayta faol boʻlganda (masalan, `endsOn` uzaytirilsa) muddati oʻtib ketgan boʻlsa, bugundan
+         *     keyingi birinchi mos sanaga oʻtadi: toʻxtab turgan davrlar uchun pul soʻralmaydi. Muddat hech
+         *     qachon hal qilingan sanaga (toʻlangan, oʻtkazmasi oʻchirilgan yoki oʻtkazib yuborilgan) qaytmaydi.
+         */
+        patch: operations["updatePocketMoneyRule"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/pocket-money/{ruleId}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Muddatning choʻntak pulini oʻtkazish (owner, adult)
+         * @description `dueOn` — mijoz koʻrsatgan muddat (eslatma yoki ekran). Qoida shu muddatda turgan boʻlsa,
+         *     `purpose: allowance` bilan bitta `transfer` yoziladi (`confirmStatus: none`, amal kim bossa
+         *     oʻsha aʼzo nomidan) va muddat keyingi davrga suriladi; bolaga «Choʻntak puli keldi» xabari
+         *     navbatga qoʻyiladi. Shu muddat allaqachon oʻtkazilgan boʻlsa hech narsa yozilmaydi: `200` va
+         *     oʻsha oʻtkazma (`created: false`) — ikki marta bosish ikki marta pul oʻtkazmaydi.
+         *     `409 conflict` `details.reason` bilan: `moved` (muddat yopilgan — oʻtkazib yuborilgan,
+         *     oʻtkazmasi oʻchirilgan yoki qoida tahrirlangan; hal qilingan muddat qaytadan toʻlanmaydi),
+         *     `paused`, `archived`, `ended`. Hamyon endi bolaniki boʻlmasa — `422`, `toAccountId: not_child`;
+         *     manba hisob endi bolaning hamyoni boʻlsa — `422`, `accountId: child_wallet`; hisob arxivlangan
+         *     boʻlsa — `422 archived`.
+         */
+        post: operations["payPocketMoney"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/pocket-money/{ruleId}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Muddatni oʻtkazmasiz oʻtkazib yuborish (owner, adult)
+         * @description Qoida hali `dueOn` muddatida turgan boʻlsa, muddat bir davr oldinga suriladi, pul
+         *     oʻtkazilmaydi; bu muddat hal qilingan boʻlib qoladi (keyin toʻlanmaydi, tahrir ham unga
+         *     qaytarmaydi). Allaqachon surilgan boʻlsa hech narsa oʻzgarmaydi va joriy holat qaytadi.
+         *     Toʻlashdagi kabi arxivlangan, toʻxtatilgan yoki tugagan qoida — `409` (`details.reason`:
+         *     `archived`, `paused`, `ended`).
+         */
+        post: operations["skipPocketMoney"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1090,6 +1306,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/export/transactions.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Amallarni Excel (.xlsx) fayli qilib yuklab olish
+         * @description `exportTransactionsCsv` bilan bir xil amallar, ustunlar, oraliq qoidalari (`to` kirmaydi,
+         *     koʻpi bilan 400 kun) va ruxsatlar — faqat fayl Excel jadvali (Office Open XML, bitta varaq
+         *     "Amallar"). Katakchalar turlangan: sana — haqiqiy Excel sanasi (`yyyy-mm-dd`), vaqt — kun
+         *     ulushi (`hh:mm`), ikkalasi xonadon vaqt mintaqasida; summalar — son, asosiy birlikda, ikki
+         *     kasr bilan (`#,##0.00`), valyuta alohida ustunda; ID — son; qolgani — matn. Matn katakchasi
+         *     hech qachon formula boʻlmaydi (formula faqat alohida `<f>` elementida boʻladi, biz uni
+         *     yozmaymiz); `=`, `+`, `-`, `@` bilan boshlangan matn qoʻshimcha ravishda "matn" belgisi bilan
+         *     yoziladi, shuning uchun Excelda tahrirlanganda ham formulaga aylanmaydi. XML 1.0 da
+         *     ruxsat etilmagan boshqaruv belgilari olib tashlanadi.
+         */
+        get: operations["exportTransactionsXlsx"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/export/transactions/send": {
         parameters: {
             query?: never;
@@ -1100,12 +1344,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Amallar CSV faylini botda oʻzimga yuborish
-         * @description Telefondagi Telegram ichida fayl yuklab boʻlmaydi, shuning uchun xuddi shu CSV soʻrovchining
-         *     oʻziga bot orqali hujjat boʻlib yuboriladi. Oraliq qoidalari `exportTransactionsCsv` bilan
-         *     bir xil. Bot sozlanmagan boʻlsa `503 telegram_not_configured`. Bir foydalanuvchi daqiqasiga
-         *     koʻpi bilan 3 marta soʻray oladi (`429`). Oldingi soʻrov hali yuborilmagan boʻlsa, yangisi
-         *     navbatga qoʻshilmaydi va baribir `202` qaytadi.
+         * Amallar faylini (CSV yoki Excel) botda oʻzimga yuborish
+         * @description Telefondagi Telegram ichida fayl yuklab boʻlmaydi, shuning uchun xuddi shu fayl soʻrovchining
+         *     oʻziga bot orqali hujjat boʻlib yuboriladi: `format: csv` (standart) — `exportTransactionsCsv`,
+         *     `format: xlsx` — `exportTransactionsXlsx`. Oraliq qoidalari ular bilan bir xil. Bot sozlanmagan
+         *     boʻlsa `503 telegram_not_configured`. Bir foydalanuvchi daqiqasiga koʻpi bilan 3 marta soʻray
+         *     oladi (`429`). Shu turdagi oldingi soʻrov hali yuborilmagan boʻlsa, yangisi navbatga
+         *     qoʻshilmaydi va baribir `202` qaytadi.
          */
         post: operations["sendTransactionsCsv"];
         delete?: never;
@@ -1252,6 +1497,8 @@ export interface paths {
          *     (`409 conflict`, `details.reason`), agar ochiq umumiy ishda: holati nol boʻlmasa
          *     (`open_position`), yozuvi boʻlsa (`has_entries` — ulush butun xarajatga qarab hisoblanadi,
          *     shuning uchun avval ish yopiladi) yoki u jamgʻarmani saqlovchi boʻlsa (`custodian`).
+         *     Ochiq gap navbatidagi xonadon ham chiqa olmaydi (`gap`) — avval gap yopiladi; bu sabab
+         *     birinchi tekshiriladi.
          *     Yozuvi yoʻq ochiq ishlardan xonadon oʻzi chiqariladi. Oxirgi admin chiqa olmaydi
          *     (`409 last_owner`).
          */
@@ -1317,7 +1564,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Umumiy ishlar (tadbirlar va jamgʻarmalar) */
+        /**
+         * Umumiy ishlar (tadbirlar va jamgʻarmalar)
+         * @description Gaplar (`kind` = `gap`) bu roʻyxatga kirmaydi — ular `listGaps` da.
+         */
         get: operations["listPots"];
         put?: never;
         /**
@@ -1362,6 +1612,7 @@ export interface paths {
          *     Ishtirokchilaridan biri doiradan chiqib ketgan ishni qayta ochib boʻlmaydi (`409 conflict`,
          *     `details.reason: member_left`).
          *     Arxivlangan doirada yangi ish, yozuv va taklif yaratilmaydi (`422 archived`, `circleId`).
+         *     Gap bu yerda oʻzgartirilmaydi (`409 conflict`, `details.reason: gap`) — `updateGap`.
          */
         patch: operations["updatePot"];
         trace?: never;
@@ -1387,7 +1638,8 @@ export interface paths {
          *     xonadon; ikkala xonadon ham shu ish ishtirokchisi boʻlishi shart. `record` berilsa, xuddi shu
          *     summa soʻrovchining oʻz xonadoni ledgeriga ham xarajat boʻlib yoziladi (shu xonadon hisobi va
          *     toifasi bilan) — bitta tranzaksiyada. `clientId` takror yuborilsa avvalgi yozuv `200` bilan
-         *     qaytadi.
+         *     qaytadi. Gapga yozuv bu yerda qoʻshilmaydi (`409 conflict`, `details.reason: gap`) — toʻlov
+         *     `createGapPayment` bilan yoziladi.
          */
         post: operations["createPotEntry"];
         delete?: never;
@@ -1427,6 +1679,10 @@ export interface paths {
          *     uni qayta `pending` qiladi (qayta soʻraladi). `pending` oʻtkazmaning faqat izohi yoki
          *     sanasi oʻzgarsa — yangi xabar yuborilmaydi. Xarajat tuzatilganda boshqa xonadonlarga
          *     xabar faqat summa oʻzgarganda boradi.
+         *     Gap toʻlovida faqat izoh va sana oʻzgaradi: summa va qabul qiluvchini navbat belgilaydi
+         *     (`422`, `not_allowed`). Rad etilgan toʻlov tuzatilsa qayta soʻraladi; shu navbat uchun
+         *     xonadonning boshqa (rad etilmagan) toʻlovi bor boʻlsa — `409 conflict`
+         *     (`details.reason: already_paid`).
          */
         patch: operations["updatePotEntry"];
         trace?: never;
@@ -1448,10 +1704,223 @@ export interface paths {
          *     tasdiqlansa, shu summa qabul qiluvchi xonadon ledgeriga daromad boʻlib ham yoziladi;
          *     rad etishda `record` berilmaydi (`422`). `updatedAt` — soʻrovchi ekranda koʻrgan holat:
          *     yozuv oʻshandan beri oʻzgargan boʻlsa (masalan summasi) — `409 conflict`, mijoz yozuvni
-         *     qayta oʻqib koʻrsatadi. Mijozlar har doim berishi kerak.
+         *     qayta oʻqib koʻrsatadi. Mijozlar har doim berishi kerak. Gap toʻlovi tasdiqlanib navbat
+         *     toʻliq yigʻilsa, oluvchi xonadonning owner va adult aʼzolariga bot xabari boradi. Gap
+         *     toʻlovini tasdiqlashda `record` berilmaydi (`422`, `record: not_allowed`) — navbatda
+         *     olingan pul daromad emas.
          */
         post: operations["confirmPotEntry"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        /** Gaplar (navbatli jamgʻarmalar) */
+        get: operations["listGaps"];
+        put?: never;
+        /**
+         * Gap ochish
+         * @description `householdId` — kim nomidan ochilayotgani (soʻrovchi owner yoki adult boʻlgan, doiradagi
+         *     xonadon; u navbatda boʻlishi shart emas). `queue` — ishtirokchi xonadonlar olish
+         *     tartibida: `queue[k-1]` — `k`-navbatning oluvchisi; har xonadon bir marta, kamida ikkita.
+         *     `startsOn` — 1-navbat muddati; `monthly` — har oy shu kuni (kun 1–28, aks holda `422`
+         *     `startsOn: day_after_28`), `weekly` — har 7 kunda. `contributionMinor` — bir toʻlovchining
+         *     bir navbatdagi badali; gapning jami toʻlovlari (`contributionMinor × n × (n − 1)`)
+         *     9·10^13 dan oshmaydi (`422`, `out_of_range`). Badal, valyuta, davr va boshlanish sanasi
+         *     keyin oʻzgarmaydi. Gap doiradagi ochiq ishlar chegarasiga kiradi (`409 limit_reached`,
+         *     `pots`). `remindDaysBefore` — 0–14, haftalik gapda 0–6 (eslatma oldingi navbat muddatidan
+         *     oldin kelmasin; aks holda `422`, `out_of_range`).
+         */
+        post: operations["createGap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/gaps/{gapId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                /** @description Gap ishining raqami (`potId` bilan bir xil) */
+                gapId: components["parameters"]["GapId"];
+            };
+            cookie?: never;
+        };
+        /** Gap, navbatlar va har navbatda kim toʻlagani */
+        get: operations["getGap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Gapni tahrirlash, navbatni almashtirish, yopish (ochgan xonadon yoki doira admini)
+         * @description `queue` — yangi tartib (oʻsha xonadonlar, har biri bir marta; boshqa toʻplam — `422`
+         *     `queue: not_member`). Navbat oʻzgarishi faqat kelgusi navbatlarga taʼsir qiladi:
+         *     `locked` navbatning (muddati bugun yoki oʻtgan, yoki unga toʻlov yozilgan) oluvchisi
+         *     oʻzgarsa — `422` `queue: locked`. Yopilgan gap faqat oʻqiladi (`422 archived`, `gapId`);
+         *     yagona ruxsat etilgan oʻzgarish — `closed: false` (ishtirokchilardan biri doiradan
+         *     chiqqan boʻlsa — `409 conflict`, `member_left`). Yopish (`closed: true`) faqat hamma navbat
+         *     toʻliq yigʻilgan (`finished`) yoki hech bir navbatga rad etilmagan toʻlov yozilmagan boʻlsa
+         *     (bekor qilish) mumkin; aks holda — `409 conflict`, `details.reason: unfinished` (erta olgan
+         *     xonadonlarning majburiyati yoʻqolib ketmasin). Yopilgan gap haqida eslatma bormaydi.
+         *     `remindDaysBefore` haftalik gapda 6 dan oshmaydi (`422`, `out_of_range`).
+         */
+        patch: operations["updateGap"];
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/gaps/{gapId}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                /** @description Gap ishining raqami (`potId` bilan bir xil) */
+                gapId: components["parameters"]["GapId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Navbat badalini berganini yozish (oʻz xonadoni nomidan)
+         * @description `fromHouseholdId` (soʻrovchi owner yoki adult boʻlgan ishtirokchi xonadon) `round`-navbat
+         *     oluvchisiga `contributionMinor` berganini yozadi: gap ishiga `transfer` yozuvi, qabul
+         *     qiluvchi xonadonga botda tasdiqlash soʻrovi boradi. Oluvchining oʻzi toʻlamaydi (`422`
+         *     `fromHouseholdId: recipient`). `toHouseholdId` — mijoz koʻrsatgan oluvchi: navbat
+         *     oʻshandan beri oʻzgargan boʻlsa hech narsa yozilmaydi (`409 conflict`,
+         *     `details.reason: recipient_changed`), mijoz gapni qayta oʻqib koʻrsatadi. Shu navbat uchun
+         *     xonadonning rad etilmagan toʻlovi bor boʻlsa, yangisi yozilmaydi — oʻsha toʻlov `200` bilan
+         *     qaytadi (kim bosganidan qatʼi nazar). Rad etilgan toʻlovdan keyin yangisini yozish mumkin.
+         *     Kelgusi navbatni oldindan toʻlash mumkin. Toʻlov xonadon ledgeriga yozilmaydi (`record`
+         *     yoʻq). Yopilgan gap — `422 archived` (`gapId`).
+         */
+        post: operations["createGapPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/shared-utilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Doiraga ulashilgan kommunal xizmatlar
+         * @description Doiradagi xonadonlar ulashgan xizmatlar (soʻrovchining oʻz xonadonlariniki ham — `isMine`).
+         *     Har biri bilan joriy va oʻtgan oy uchun doiradan kelgan toʻlovlar hamda soʻrovchi
+         *     xonadonlarining istalgan oy uchun tasdiq kutayotgan toʻlovlari. Arxivlangan xizmat va
+         *     doiradan chiqqan xonadonning xizmati koʻrinmaydi; soʻrovchining shunday (endi koʻrinmaydigan)
+         *     xizmatlarga qilgan, tasdiq kutayotgan toʻlovlari `myOtherPending`da — ularni qaytarib olish
+         *     mumkin.
+         */
+        get: operations["listSharedUtilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/shared-utilities/{shareId}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                shareId: components["parameters"]["ShareId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ulashilgan xizmatning oyini toʻlash (oʻz xonadoni nomidan)
+         * @description `fromHouseholdId` — soʻrovchi owner yoki adult boʻlgan, doiradagi boshqa xonadon (xizmat
+         *     egasi emas: `422 same_household`). Bitta tranzaksiyada: `fromHouseholdId` ledgeriga oddiy
+         *     xarajat (`accountId` — shu xonadon hisobi, xizmat valyutasida, aks holda
+         *     `422 currency_mismatch`; `categoryId` berilmasa "Ota-onaga yordam" — u xonadonda yoʻq
+         *     boʻlsa shu birinchi toʻlovda ochiladi (`systemKey: parents_help`), arxivlangan boʻlsa
+         *     "Kommunal toʻlovlar") va doirada `pending` toʻlov yozuvi; xizmat egasiga botda tasdiqlash soʻrovi
+         *     boradi. `period` — joriy yoki oʻtgan oy (xizmat egasining vaqt mintaqasida), aks holda
+         *     `422 out_of_range`. `paidOn` — kelajak emas (`in_future`) va `period` oyidan bir oy
+         *     oldingidan erta emas (`out_of_range`). `clientId` takror yuborilsa avvalgi toʻlov `200` bilan
+         *     qaytadi (ulashish toʻxtatilgan boʻlsa ham); soʻrovning summasi, oyi, sanasi, izohi yoki hisobi
+         *     boshqacha boʻlsa — `409 conflict`.
+         */
+        post: operations["paySharedUtility"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/utility-payments/{paymentId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                paymentId: components["parameters"]["PaymentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Xizmatimga doiradan kelgan toʻlovni tasdiqlash / rad etish
+         * @description Faqat xizmat egasi xonadonning owner yoki adult aʼzosi (boshqasi — `403`) va faqat
+         *     `pending` holatida (aks holda `409 conflict`). Tasdiqlangan toʻlov oy hisobini yopadi; rad
+         *     etilsa toʻlovchi xonadonga xabar boradi. `updatedAt` — ekranda koʻrilgan holat: oʻzgargan
+         *     boʻlsa `409`. Arxivlangan doirada — `422 archived`.
+         */
+        post: operations["confirmSharedUtilityPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circles/{circleId}/utility-payments/{paymentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                paymentId: components["parameters"]["PaymentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Oʻz tasdiq kutayotgan toʻlovini qaytarib olish
+         * @description Faqat toʻlovchi xonadonning owner yoki adult aʼzosi (boshqasi — `403`) va faqat `pending`
+         *     holatida (aks holda `409 conflict`). Faqat doiradagi yozuv oʻchadi — toʻlovchi ledgeridagi
+         *     xarajat qoladi (uni tarixdan alohida oʻchirish mumkin). Xizmat egasining jurnalida iz qoladi.
+         */
+        delete: operations["withdrawSharedUtilityPayment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1570,8 +2039,9 @@ export interface paths {
          *     (yoki `/epi?...`) koʻrinishidagi havola. Faqat havolaning oʻzidagi maʼlumot oʻqiladi:
          *     terminal (`t`), chek raqami (`r`), vaqt (`c`, YYYYMMDDHHMMSS, Toshkent vaqti) va fiskal
          *     belgi (`s`). **QR kodda summa yoʻq** — `amountMinor` har doim `null`, summani
-         *     foydalanuvchi kiritadi (chekni `url` orqali ochib koʻrishi mumkin). Server soliq saytiga
-         *     murojaat qilmaydi; summa va mahsulotlar roʻyxatini chekdan olish bu bosqichda yoʻq. Faqat
+         *     foydalanuvchi kiritadi (chekni `url` orqali ochib koʻrishi mumkin). Bu soʻrovda server
+         *     soliq saytiga murojaat qilmaydi. `fetchAvailable: true` boʻlsa, foydalanuvchi soʻrasa
+         *     summa va mahsulotlarni `fetchReceipt` bilan olish mumkin. Faqat
          *     `ofd.soliq.uz` havolalari (`/check` yoki `/epi`) qabul qilinadi; boshqasi yoki
          *     parametrlari yetishmasa — `422 validation_failed` (`text: unrecognized`).
          *     `receiptRef`ni `createTransaction`ga bering: bitta chek xonadonda bir marta yoziladi.
@@ -1579,6 +2049,59 @@ export interface paths {
          *     oʻsha amalni koʻra olsa, aks holda `null`.
          */
         post: operations["parseReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/receipts/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Chekning summasi va mahsulotlarini soliq tizimidan olish (qoralama)
+         * @description Foydalanuvchi chek qoralamasida soʻraganda chaqiriladi (fonda hech qachon). Server
+         *     `receiptRef` qismlarini (terminal, chek raqami, vaqt, fiskal belgi) sozlangan bitta
+         *     manzilga (`RECEIPT_FETCH_URL`) yuboradi va javobdan jami summa, vaqt, sotuvchi nomi, QQS
+         *     va mahsulot qatorlarini ajratib, QORALAMA qaytaradi. Hech narsa yozilmaydi va javob matni
+         *     saqlanmaydi; foydalanuvchi qoralamani koʻrib `createTransaction` (`amountMinor`,
+         *     `receiptRef`, `receiptItems`) bilan yozadi. Chek allaqachon yozilganini bu soʻrov
+         *     tekshirmaydi (`parseReceipt` aytadi).
+         *     - `totalMinor` — chekdagi "Jami toʻlov" (naqd + karta). `itemsTotalMinor` — qatorlar
+         *       summalari yigʻindisi; u summadan 1% dan (kamida 1 soʻmdan) koʻp farq qilsa, qatorlar
+         *       `createTransaction` da qabul qilinmaydi (`lines_total`) — mijoz ularni yubormaydi va
+         *       buni aytadi.
+         *     - Qator `totalMinor` — qator uchun toʻlangan summa (narx − chegirma − boshqa);
+         *       `discountMinor` — chegirma va boshqa ayirmalar yigʻindisi (har biri manfiy boʻlmasligi
+         *       shart, aks holda javob oʻqilmagan hisoblanadi). Matnlardan formatlash belgilari (Unicode
+         *       Cf: nol kenglikdagi belgilar, yoʻnalish boshqaruvi) olib tashlanadi.
+         *     - Ruxsat va izolyatsiya — `parseReceipt` bilan bir xil: viewer `403`, begona xonadon
+         *       `404`. Har foydalanuvchiga chegara: ketma-ket 10 ta, keyin daqiqasiga 1 ta; butun
+         *       server boʻyicha: bir vaqtda koʻpi bilan 4 ta soʻrov va oʻrtacha soniyasiga 1 ta (bir
+         *       zumda 5 tagacha) — `429 rate_limited`, `Retry-After`. Server band yoki umumiy chegara
+         *       toʻlgani uchun rad etilgan soʻrov foydalanuvchining ulushini sarflamaydi.
+         *     - Sozlanmagan (`RECEIPT_FETCH_URL` boʻsh): `503 receipt_fetch_disabled`. Manba javob
+         *       bermasa, 10 soniyadan oshsa, 512 KB dan katta boʻlsa, boshqa hostga yoki http'ga
+         *       yoʻnaltirsa (`details.reason: unavailable`), javobni oʻqib boʻlmasa yoki u boshqa
+         *       chekniki boʻlsa (`unreadable`), qaytarish cheki boʻlsa — `isRefund` rost/noldan farqli
+         *       yoki `refundPaymentId` boʻsh va nol emas (`refund`), avans yoki kredit cheki
+         *       (`receiptType` ≠ 0, `not_sale`) — `502 receipt_fetch_failed`. Har holda mijoz eski
+         *       yoʻlga qaytadi: summani foydalanuvchi kiritadi.
+         *
+         *     TEKSHIRILMAGAN: soliq tizimining rasmiy API'si yoʻq. 2026-yil noyabrida `ofd.soliq.uz/check`
+         *     sahifasi faqat JavaScript ilovasi; maʼlumotni u `POST https://new-ofd.soliq.uz/api/payment`
+         *     dan JSON koʻrinishida oladi (javob tuzilishi ochiq manbalardan va rasmiy mijoz kodidan
+         *     aniqlangan) va haqiqiy chek bilan hech qachon sinalmagan. Rasmiy mijoz soʻrovni imzolaydi;
+         *     server imzo qoʻymaydi, shuning uchun manba imzosiz soʻrovni katta ehtimol bilan rad etadi —
+         *     u holda `502` va eski yoʻl. Egasi haqiqiy chek bilan tekshirmaguncha funksiya oʻchiq.
+         */
+        post: operations["fetchReceipt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1597,7 +2120,9 @@ export interface components {
                  *     `validation_failed`, `rate_limited`, `invalid_init_data`,
                  *     `telegram_not_configured`, `internal`; 1-bosqichdan: `last_owner` (409),
                  *     `limit_reached` (409), `currency_mismatch` (422), `archived` (422);
-                 *     6-bosqichdan: `duplicate_receipt` (409).
+                 *     6-bosqichdan: `duplicate_receipt` (409); chekdagi mahsulotlar:
+                 *     `receipt_fetch_disabled` (503), `receipt_fetch_failed` (502,
+                 *     `details.reason`: `unavailable`, `unreadable`, `refund`, `not_sale`).
                  */
                 code: string;
                 /** @description Odam oʻqiydigan qisqa izoh (oʻzbekcha) */
@@ -1620,7 +2145,13 @@ export interface components {
             /** @description Dev-login yoqilganmi */
             devLogin: boolean;
         };
-        /** @enum {string} */
+        /**
+         * @description Foydalanuvchi tili (`users.locale`): ilova ham, bot ham shu tilda gapiradi (botda `/til`
+         *     bilan ham oʻzgartiriladi). uz — oʻzbek (lotin), uz-Cyrl — oʻzbek (kirill, lotinchadan
+         *     avtomatik hosil qilinadi), ru — rus. Yangi foydalanuvchi Telegram ilovasining tilida
+         *     boshlaydi (ruscha boʻlsa `ru`, aks holda `uz`).
+         * @enum {string}
+         */
         Locale: "uz" | "uz-Cyrl" | "ru";
         /**
          * @description owner — boshliq; adult — toʻliq aʼzo; child — bola (faqat oʻz hamyoni);
@@ -1785,7 +2316,8 @@ export interface components {
          * @description Ikonka kaliti (kutubxona nomi emas — web oʻzi moslaydi; nomaʼlum kalit uchun `tag`).
          *     Maʼlum kalitlar: basket, restaurant, bus, car, bolt, wifi, home, shirt, health, baby,
          *     education, party, gift, charity, fun, beauty, credit, bank, more, salary, business,
-         *     pension, tag, plane, paw, book, tools, sport, phone, fuel, coins, wallet.
+         *     pension, tag, plane, paw, book, tools, sport, phone, fuel, coins, wallet, lock (faqat
+         *     "Sirli xarajat" tizim toifasi).
          */
         IconKey: string;
         Category: {
@@ -1827,6 +2359,17 @@ export interface components {
          */
         TransactionType: "expense" | "income" | "transfer" | "opening" | "adjustment" | "debt_out" | "debt_in" | "debt_charge" | "debt_opening";
         Transaction: {
+            /**
+             * @description Sirli xarajat (ochilish sanasigacha). Muallifdan boshqalar uchun `categoryId` — "Sirli
+             *     xarajat" tizim toifasi, `note` — boʻsh; muallif haqiqiysini koʻradi.
+             */
+            secret: boolean;
+            /**
+             * Format: date
+             * @description Sirli xarajat shu sanada (xonadon vaqtida) hammaga ochiladi. Faqat muallifga
+             *     koʻrinadi; boshqalar uchun va oddiy amalda `null`.
+             */
+            secretUntil: string | null;
             /** @description Soliq cheki identifikatori (QR'dan); chek bilan yozilmagan amalda `null` */
             receiptRef: string | null;
             /**
@@ -1835,6 +2378,12 @@ export interface components {
              *     tuzmaydi.
              */
             receiptUrl: string | null;
+            /**
+             * @description Faqat chekli amalda va faqat `getTransaction`, `createTransaction`, `updateTransaction`
+             *     javoblarida (roʻyxatlarda yoʻq): amalga chek qatorlari yozilganmi. `true` boʻlsagina
+             *     `listReceiptItems`ni chaqirish mantiqli.
+             */
+            hasReceiptItems?: boolean;
             /**
              * Format: int64
              * @description Toʻlov bogʻlangan kommunal xizmat
@@ -1994,8 +2543,16 @@ export interface components {
             note?: string;
             /** @description Faqat `expense` — `parseReceipt` bergan chek identifikatori */
             receiptRef?: string;
+            /** @description Faqat `receiptRef` bilan — chek qatorlari (`fetchReceipt` bergani) */
+            receiptItems?: components["schemas"]["ReceiptItemInput"][];
             /** @description Faqat `expense` / `income` — shu ibora keyingi safar shu toifaga tushsin */
             rememberPhrase?: string;
+            /**
+             * Format: date
+             * @description Faqat `expense` — sirli xarajat: shu sanagacha (xonadon vaqtida) toifa va izoh
+             *     boshqalardan yashirin. Bugundan keyin, koʻpi bilan 366 kun ichida.
+             */
+            secretUntil?: string;
             /**
              * Format: uuid
              * @description Mijoz yaratgan kalit; takroriy yuborishdan himoya
@@ -2041,6 +2598,14 @@ export interface components {
             utilityServiceId?: number | null;
             /** @description Toʻlov qaysi oy uchun; faqat xizmatga bogʻlangan amalda */
             utilityPeriod?: string;
+            /**
+             * Format: date
+             * @description Faqat amal muallifi va faqat sirli xarajatda: sana — ochilish sanasini oʻzgartiradi;
+             *     `null` — sirni olib tashlaydi (amal darhol hammaga ochiladi). Sirli boʻlmagan amalga
+             *     sana berilsa — `422` (`secretUntil: not_allowed`): sir faqat yaratilganda qoʻyiladi.
+             *     Boshqa aʼzo yuborsa — `403`.
+             */
+            secretUntil?: string | null;
         };
         TransactionPage: {
             items: components["schemas"]["Transaction"][];
@@ -2291,12 +2856,20 @@ export interface components {
              * @description Joriy oy hisobi uchun (`utilityPeriod` = shu oy, xonadon vaqt mintaqasida) shu xizmatga bogʻlangan toʻlovlar
              */
             paidThisMonthMinor: number;
+            /**
+             * Format: int64
+             * @description Joriy oy hisobi uchun doiradagi boshqa xonadonlar toʻlagan va shu xonadon tasdiqlagan
+             *     summa (xonadonlararo kommunal). Xonadon ledgeriga kirmaydi; noldan katta boʻlsa oy
+             *     toʻlangan hisoblanadi (eslatma ham kelmaydi).
+             */
+            sharedPaidThisMonthMinor: number;
             /** Format: date-time */
             lastPaidAt: string | null;
             /**
              * Format: int64
              * @description Oldindan toʻlovli xizmatda taxminiy joriy qoldiq: oxirgi yozilgan `balanceMinor` +
-             *     undan keyingi toʻlovlar − oʻrtacha sarf boʻyicha taxminiy xarajat. Maʼlumot yetarli boʻlmasa `null`.
+             *     undan keyingi toʻlovlar (doiradan tasdiqlangan toʻlovlar ham) − oʻrtacha sarf boʻyicha
+             *     taxminiy xarajat. Maʼlumot yetarli boʻlmasa `null`.
              */
             prepaidBalanceMinor: number | null;
             /** @description Shu qoldiq taxminan necha kunga yetadi */
@@ -2409,6 +2982,79 @@ export interface components {
             remindDaysBefore?: number;
             /** Format: int64 */
             utilityServiceId?: number | null;
+        };
+        PocketMoneyRule: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Ota-onaning hisobi (manba)
+             */
+            accountId: number;
+            /**
+             * Format: int64
+             * @description Bolaning hamyoni
+             */
+            toAccountId: number;
+            /**
+             * Format: int64
+             * @description Hamyon egasi — bola aʼzo; hamyon endi bolaniki boʻlmasa `null` (oʻtkazib boʻlmaydi)
+             */
+            childMemberId: number | null;
+            /** Format: int64 */
+            amountMinor: number;
+            currency: string;
+            /** @enum {string} */
+            frequency: "weekly" | "monthly";
+            weekday: number | null;
+            dayOfMonth: number | null;
+            /** Format: date */
+            startsOn: string;
+            /** Format: date */
+            endsOn: string | null;
+            /**
+             * Format: date
+             * @description Navbatdagi (hali oʻtkazilmagan) muddat
+             */
+            nextDueOn: string;
+            note: string;
+            paused: boolean;
+            archived: boolean;
+            /** @description `nextDueOn` `endsOn` dan keyin — qoida tugagan */
+            ended: boolean;
+            /**
+             * Format: date
+             * @description Oxirgi oʻtkazilgan muddat
+             */
+            lastPaidOn: string | null;
+            /**
+             * Format: int64
+             * @description Qoidani yaratgan aʼzo (eslatma unga boradi)
+             */
+            createdBy: number;
+        };
+        PocketMoneyRuleInput: {
+            /** Format: int64 */
+            accountId?: number;
+            /** Format: int64 */
+            toAccountId?: number;
+            /** Format: int64 */
+            amountMinor?: number;
+            /** @enum {string} */
+            frequency?: "weekly" | "monthly";
+            weekday?: number | null;
+            dayOfMonth?: number | null;
+            /** Format: date */
+            startsOn?: string;
+            /** Format: date */
+            endsOn?: string | null;
+            note?: string;
+        };
+        PocketMoneyPayment: {
+            rule: components["schemas"]["PocketMoneyRule"];
+            transaction: components["schemas"]["Transaction"];
+            /** @description `false` — bu muddat oldin oʻtkazilgan, oʻsha oʻtkazma qaytdi */
+            created: boolean;
         };
         Rates: {
             /**
@@ -2635,10 +3281,11 @@ export interface components {
             /** Format: int64 */
             id: number;
             /**
-             * @description event — tadbir; fund — jamgʻarma
+             * @description event — tadbir; fund — jamgʻarma; gap — navbatli jamgʻarma (`getPot` da koʻrinadi,
+             *     `listPots` da emas; mijoz uni gap ekranida ochadi)
              * @enum {string}
              */
-            kind: "event" | "fund";
+            kind: "event" | "fund" | "gap";
             title: string;
             currency: string;
             note: string;
@@ -2678,6 +3325,11 @@ export interface components {
                 /** Format: int64 */
                 potId: number;
                 potTitle: string;
+                /**
+                 * @description gap — gap toʻlovi (tasdiqlashda `record` taklif qilinmaydi)
+                 * @enum {string}
+                 */
+                potKind: "event" | "fund" | "gap";
                 /** @description Pul bergan xonadonning doiradagi nomi */
                 fromLabel: string;
                 entry: components["schemas"]["PotEntry"];
@@ -2781,6 +3433,291 @@ export interface components {
             clientId?: string;
             record?: components["schemas"]["PotRecord"];
         };
+        /**
+         * @description Navbatli jamgʻarma. "Bugun" — `Asia/Tashkent` boʻyicha. Navbat `paid` — hamma toʻlovchining
+         *     toʻlovi tasdiqlangan; `current` — muddati bugun yoki keyin keladigan eng yaqin navbat
+         *     (`currentRound`); `overdue` — muddati oʻtgan, toʻliq yigʻilmagan; `upcoming` — keyingilari.
+         */
+        Gap: {
+            /**
+             * Format: int64
+             * @description Gap ishining raqami (`potId` bilan bir xil)
+             */
+            id: number;
+            title: string;
+            currency: string;
+            note: string;
+            /**
+             * Format: int64
+             * @description Bir toʻlovchining bir navbatdagi badali
+             */
+            contributionMinor: number;
+            /** @enum {string} */
+            period: "monthly" | "weekly";
+            /**
+             * Format: date
+             * @description 1-navbat muddati
+             */
+            startsOn: string;
+            remindDaysBefore: number;
+            /** @description Navbatdagi xonadonlar soni (= navbatlar soni) */
+            participants: number;
+            /**
+             * Format: int64
+             * @description Bir navbatda oluvchiga tushadigan jami — `contributionMinor × (participants − 1)`
+             */
+            potMinor: number;
+            /** @description Muddati bugun yoki keyin keladigan eng yaqin navbat; hamma muddat oʻtgan boʻlsa `null` */
+            currentRound: number | null;
+            /** @description Shu navbatning qisqa holati (`currentRound` boʻlmasa `null`) */
+            current: components["schemas"]["GapRoundSummary"] | null;
+            /** @description Toʻliq yigʻilgan (tasdiqlangan) navbatlar soni */
+            paidRounds: number;
+            /** @description Hamma navbat toʻliq yigʻilgan — gapni yopish mumkin */
+            finished: boolean;
+            closed: boolean;
+            /** Format: int64 */
+            createdByHouseholdId: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        GapRoundSummary: {
+            round: number;
+            /** Format: int64 */
+            recipientHouseholdId: number;
+            /** Format: date */
+            dueOn: string;
+            /** @enum {string} */
+            state: "paid" | "current" | "overdue" | "upcoming";
+            /** @description Toʻlovchilar soni (oluvchidan boshqa hamma) */
+            payers: number;
+            /** @description Toʻlovi tasdiqlangan toʻlovchilar */
+            confirmedCount: number;
+            /** @description Toʻlovi tasdiq kutayotgan toʻlovchilar */
+            pendingCount: number;
+            /**
+             * Format: int64
+             * @description Oluvchiga tushishi kerak boʻlgan jami
+             */
+            expectedMinor: number;
+            /**
+             * Format: int64
+             * @description Shundan tasdiqlangani
+             */
+            confirmedMinor: number;
+        };
+        GapRound: components["schemas"]["GapRoundSummary"] & {
+            /** @description Oluvchi endi oʻzgarmaydi (muddati bugun yoki oʻtgan, yoki toʻlov yozilgan) */
+            locked: boolean;
+            /** @description Har toʻlovchi xonadon boʻyicha bittadan, navbatdagi tartibda */
+            payments: components["schemas"]["GapPayment"][];
+        };
+        GapPayment: {
+            /**
+             * Format: int64
+             * @description Toʻlovchi xonadon
+             */
+            householdId: number;
+            /**
+             * @description none — hali yozilmagan; rejected — oxirgi toʻlovi rad etilgan (qayta yozish mumkin)
+             * @enum {string}
+             */
+            status: "none" | "pending" | "confirmed" | "rejected";
+            /**
+             * Format: int64
+             * @description Toʻlov yozuvi (`PotEntry.id`)
+             */
+            entryId: number | null;
+            /** Format: int64 */
+            amountMinor: number | null;
+            /** Format: date */
+            occurredOn: string | null;
+            /**
+             * Format: date-time
+             * @description Yozuv versiyasi — `confirmPotEntry` ga `updatedAt` boʻlib beriladi
+             */
+            updatedAt: string | null;
+            /** @description Soʻrovchi shu xonadon nomidan hozir toʻlov yoza oladi */
+            canPay: boolean;
+            /** @description Soʻrovchi oluvchi xonadon nomidan shu toʻlovni hal qila oladi */
+            canConfirm: boolean;
+        };
+        GapDetail: components["schemas"]["Gap"] & {
+            /** @description Hamma navbatlar tartib boʻyicha; `rounds[k-1].recipientHouseholdId` — navbat */
+            rounds: components["schemas"]["GapRound"][];
+        };
+        GapCreate: {
+            title: string;
+            /** Format: int64 */
+            householdId: number;
+            /** @description Berilmasa `householdId` xonadonining asosiy valyutasi */
+            currency?: string;
+            note?: string;
+            /** Format: int64 */
+            contributionMinor: number;
+            /**
+             * @default monthly
+             * @enum {string}
+             */
+            period: "monthly" | "weekly";
+            /** Format: date */
+            startsOn: string;
+            /** @default 3 */
+            remindDaysBefore: number;
+            queue: number[];
+        };
+        GapUpdate: {
+            title?: string;
+            note?: string;
+            remindDaysBefore?: number;
+            queue?: number[];
+            closed?: boolean;
+        };
+        GapPaymentCreate: {
+            round: number;
+            /** Format: int64 */
+            fromHouseholdId: number;
+            /**
+             * Format: int64
+             * @description Mijoz koʻrsatgan navbat oluvchisi; navbat oʻzgargan boʻlsa — `409 recipient_changed`
+             */
+            toHouseholdId: number;
+            /**
+             * Format: date
+             * @description Berilmasa bugun; kelajak sanasi — `422`
+             */
+            occurredOn?: string;
+            note?: string;
+            /** Format: uuid */
+            clientId?: string;
+        };
+        SharedUtilityPayment: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            shareId: number;
+            /** Format: int64 */
+            circleId: number;
+            /**
+             * Format: int64
+             * @description Xizmat egasi xonadon
+             */
+            serviceHouseholdId: number;
+            /** @description Xizmat nomi — toʻlov paytidagidek (keyin oʻzgarsa ham) */
+            serviceName: string;
+            /** @description Obyekt nomi — toʻlov paytidagidek */
+            propertyName: string;
+            /** Format: int64 */
+            payerHouseholdId: number;
+            /** @description Toʻlagan xonadonning doiradagi nomi */
+            payerLabel: string;
+            /** @description Qaysi oy hisobi (YYYY-MM) */
+            period: string;
+            /** Format: date */
+            paidOn: string;
+            /** Format: int64 */
+            amountMinor: number;
+            currency: string;
+            note: string;
+            /** @enum {string} */
+            confirmStatus: "pending" | "confirmed" | "rejected";
+            /** @description Yozgan odamning ismi (faqat ismi) */
+            createdByName: string;
+            /** @description Soʻrovchi xizmat egasi nomidan hal qila oladi, holat `pending` va doira arxivda emas */
+            canConfirm: boolean;
+            /** @description Soʻrovchi toʻlagan xonadon nomidan harakat qiladi */
+            isMine: boolean;
+            /**
+             * Format: int64
+             * @description Toʻlagan xonadon ledgeridagi xarajat — faqat `isMine` boʻlsa, aks holda `null`
+             */
+            transactionId: number | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SharedUtility: {
+            /**
+             * Format: int64
+             * @description Ulashish (share) raqami
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @description Xizmat egasi xonadon
+             */
+            householdId: number;
+            householdLabel: string;
+            /** @description Soʻrovchi xizmat egasi nomidan harakat qiladi */
+            isMine: boolean;
+            kind: components["schemas"]["UtilityKind"];
+            name: string;
+            propertyName: string;
+            /**
+             * @description Shaxsiy hisob raqamining oxirgi 4 belgisi; raqam yoʻq yoki 4 belgidan uzun boʻlmasa `null`
+             *     (aks holda butun raqam koʻrinib qolardi)
+             */
+            accountLast4: string | null;
+            currency: string;
+            billingDay: number | null;
+            /** @description Joriy oy (xizmat egasining vaqt mintaqasida) */
+            period: string;
+            /**
+             * Format: int64
+             * @description Xizmat egasi ilovasi hisoblagan taxminiy summa (oxirgi davr sarfi boʻyicha); boʻlmasa yoki
+             *     egasi summani koʻrsatmaslikni tanlagan boʻlsa (`showAmount: false`) — `null`
+             */
+            expectedCostMinor: number | null;
+            /** @description Joriy oy toʻlangan — egasi oʻzi toʻlagan yoki doiradan tasdiqlangan toʻlov bor */
+            periodPaid: boolean;
+            /**
+             * @description Joriy va oʻtgan oy uchun doiradan kelgan toʻlovlar va soʻrovchi xonadonlarining istalgan oy
+             *     uchun tasdiq kutayotgan toʻlovlari, yangilari avval
+             */
+            payments: components["schemas"]["SharedUtilityPayment"][];
+        };
+        ServiceCircleShare: {
+            /** Format: int64 */
+            circleId: number;
+            circleName: string;
+            circleArchived: boolean;
+            /** @description Xonadonning shu doiradagi nomi */
+            label: string;
+            shared: boolean;
+            /** @description Doiraga kutilgan summa koʻrinadimi (standart `true`) */
+            showAmount: boolean;
+            /** Format: int64 */
+            shareId: number | null;
+            payments: components["schemas"]["SharedUtilityPayment"][];
+        };
+        SharedUtilityPaymentCreate: {
+            /** Format: int64 */
+            fromHouseholdId: number;
+            /** Format: int64 */
+            amountMinor: number;
+            /**
+             * Format: int64
+             * @description Toʻlovchi xonadon hisobi
+             */
+            accountId: number;
+            /**
+             * Format: int64
+             * @description Toʻlovchi xonadonning xarajat toifasi; berilmasa "Ota-onaga yordam" (`parents_help`, birinchi
+             *     toʻlovda ochiladi)
+             */
+            categoryId?: number;
+            /** @description Joriy (standart) yoki oʻtgan oy */
+            period?: string;
+            /**
+             * Format: date
+             * @description Berilmasa bugun; kelajak sana va `period` oyidan bir oy oldingidan erta sana boʻlmaydi
+             */
+            paidOn?: string;
+            note?: string;
+            /** Format: uuid */
+            clientId?: string;
+        };
         Gift: {
             /** Format: int64 */
             id: number;
@@ -2859,7 +3796,7 @@ export interface components {
             receiptRef: string;
             /**
              * Format: int64
-             * @description Bu bosqichda har doim `null` — QR kodda summa yoʻq
+             * @description Har doim `null` — QR kodda summa yoʻq (uni `fetchReceipt` yoki foydalanuvchi beradi)
              */
             amountMinor: number | null;
             /** @enum {string} */
@@ -2871,6 +3808,93 @@ export interface components {
             duplicate: boolean;
             /** Format: int64 */
             existingTransactionId: number | null;
+            /** @description Serverda `fetchReceipt` sozlangan — "Chekdan olish" tugmasini koʻrsatish mumkin */
+            fetchAvailable: boolean;
+        };
+        /** @description Soliq tizimidan olingan chek (qoralama, hech narsa yozilmagan) */
+        ReceiptContent: {
+            receiptRef: string;
+            /**
+             * Format: int64
+             * @description Chekdagi "Jami toʻlov" (naqd + karta)
+             */
+            totalMinor: number;
+            /** @enum {string} */
+            currency: "UZS";
+            /**
+             * Format: date-time
+             * @description Chekdagi vaqt (boʻlmasa — QR koddagi)
+             */
+            occurredAt: string;
+            /** @description Sotuvchi nomi */
+            merchant: string | null;
+            /**
+             * Format: int64
+             * @description Umumiy QQS
+             */
+            vatMinor: number | null;
+            /**
+             * Format: int64
+             * @description Qatorlar `totalMinor` yigʻindisi
+             */
+            itemsTotalMinor: number;
+            items: components["schemas"]["ReceiptItem"][];
+        };
+        /** @description Chekning bitta qatori. Summalar amal (chek) valyutasida, minor birlikda. */
+        ReceiptItem: {
+            position: number;
+            name: string;
+            /** @description Miqdor (pul emas), 3 kasr xonagacha, > 0 */
+            quantity: number;
+            /** @description Oʻlchov birligi yoki qadoq (masalan "kg", "dona") */
+            unit: string | null;
+            /**
+             * Format: int64
+             * @description `totalMinor` ÷ `quantity`, yarimdan yuqoriga yaxlitlangan
+             */
+            unitPriceMinor: number;
+            /**
+             * Format: int64
+             * @description Qator uchun toʻlangan summa (chegirmadan keyin)
+             */
+            totalMinor: number;
+            /**
+             * Format: int64
+             * @description Chegirma va boshqa ayirmalar
+             */
+            discountMinor: number;
+            /** Format: int64 */
+            vatMinor: number | null;
+            vatPercent: number | null;
+            /** @description MXIK (IKPU) kodi */
+            productCode: string | null;
+            /** @description Shtrix kod */
+            barcode: string | null;
+        };
+        ReceiptItemInput: {
+            name: string;
+            /** @description 3 kasr xonagacha */
+            quantity: number;
+            unit?: string | null;
+            /** Format: int64 */
+            totalMinor: number;
+            /**
+             * Format: int64
+             * @default 0
+             */
+            discountMinor: number;
+            /** Format: int64 */
+            vatMinor?: number | null;
+            vatPercent?: number | null;
+            productCode?: string | null;
+            barcode?: string | null;
+        };
+        ReceiptItemList: {
+            /** Format: int64 */
+            transactionId: number;
+            /** @description Qatorlar saqlangan valyuta (chek valyutasi; qatorlar boʻlmasa — amal valyutasi) */
+            currency: string;
+            items: components["schemas"]["ReceiptItem"][];
         };
     };
     responses: {
@@ -2893,6 +3917,10 @@ export interface components {
         CircleId: number;
         PotId: number;
         EntryId: number;
+        /** @description Gap ishining raqami (`potId` bilan bir xil) */
+        GapId: number;
+        ShareId: number;
+        PaymentId: number;
     };
     requestBodies: never;
     headers: never;
@@ -3833,6 +4861,32 @@ export interface operations {
             422: components["responses"]["Error"];
         };
     };
+    listReceiptItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                transactionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptItemList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
     getSummary: {
         parameters: {
             query: {
@@ -4472,6 +5526,94 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    listServiceCircleShares: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ServiceCircleShare"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    shareServiceWithCircle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    showAmount?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Ulashildi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceCircleShare"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    unshareServiceFromCircle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                serviceId: components["parameters"]["ServiceId"];
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Toʻxtatildi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
     listRecurringRules: {
         parameters: {
             query?: {
@@ -4597,6 +5739,178 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    listPocketMoneyRules: {
+        parameters: {
+            query?: {
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["PocketMoneyRule"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createPocketMoneyRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PocketMoneyRuleInput"];
+            };
+        };
+        responses: {
+            /** @description Qoʻshildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PocketMoneyRule"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    updatePocketMoneyRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PocketMoneyRuleInput"] & {
+                    paused?: boolean;
+                    archived?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PocketMoneyRule"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    payPocketMoney: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date */
+                    dueOn: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Bu muddat allaqachon oʻtkazilgan (oʻsha oʻtkazma) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PocketMoneyPayment"];
+                };
+            };
+            /** @description Oʻtkazildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PocketMoneyPayment"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    skipPocketMoney: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date */
+                    dueOn: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Yangilangan qoida */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PocketMoneyRule"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     getRates: {
@@ -4922,6 +6236,35 @@ export interface operations {
             422: components["responses"]["Error"];
         };
     };
+    exportTransactionsXlsx: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Excel fayl */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
     sendTransactionsCsv: {
         parameters: {
             query?: never;
@@ -4938,6 +6281,11 @@ export interface operations {
                     from: string;
                     /** Format: date-time */
                     to: string;
+                    /**
+                     * @default csv
+                     * @enum {string}
+                     */
+                    format?: "csv" | "xlsx";
                 };
             };
         };
@@ -5463,6 +6811,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             422: components["responses"]["Error"];
         };
     };
@@ -5627,6 +6976,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             422: components["responses"]["Error"];
         };
     };
@@ -5666,6 +7016,295 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    listGaps: {
+        parameters: {
+            query?: {
+                state?: "open" | "closed" | "all";
+            };
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Gap"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createGap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GapCreate"];
+            };
+        };
+        responses: {
+            /** @description Ochildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GapDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getGap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                /** @description Gap ishining raqami (`potId` bilan bir xil) */
+                gapId: components["parameters"]["GapId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GapDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateGap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                /** @description Gap ishining raqami (`potId` bilan bir xil) */
+                gapId: components["parameters"]["GapId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GapUpdate"];
+            };
+        };
+        responses: {
+            /** @description Yangilandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GapDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    createGapPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                /** @description Gap ishining raqami (`potId` bilan bir xil) */
+                gapId: components["parameters"]["GapId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GapPaymentCreate"];
+            };
+        };
+        responses: {
+            /** @description Bu navbat uchun xonadonning toʻlovi allaqachon bor */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotEntry"];
+                };
+            };
+            /** @description Yozildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotEntry"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listSharedUtilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SharedUtility"][];
+                        myOtherPending: components["schemas"]["SharedUtilityPayment"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    paySharedUtility: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                shareId: components["parameters"]["ShareId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedUtilityPaymentCreate"];
+            };
+        };
+        responses: {
+            /** @description Shu `clientId` bilan toʻlov allaqachon yozilgan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedUtilityPayment"];
+                };
+            };
+            /** @description Yozildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedUtilityPayment"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    confirmSharedUtilityPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                paymentId: components["parameters"]["PaymentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    accept: boolean;
+                    /** Format: date-time */
+                    updatedAt?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Hal qilindi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedUtilityPayment"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    withdrawSharedUtilityPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circleId: components["parameters"]["CircleId"];
+                paymentId: components["parameters"]["PaymentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Qaytarib olindi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     listGifts: {
@@ -5892,6 +7531,42 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    fetchReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description `parseReceipt` bergan chek identifikatori */
+                    receiptRef: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Qoralama */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptContent"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
 }

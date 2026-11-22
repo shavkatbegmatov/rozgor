@@ -13,7 +13,9 @@ info:
     - Autentifikatsiya: `Authorization: Bearer <token>` (Mini App) yoki
       `rozgor_session` cookie (brauzer). Ikkalasi bir xil opaque sessiya tokeni.
     - Boshqa xonadonga tegishli resurs soʻralsa `404 not_found` qaytadi
-      (mavjudligi oshkor qilinmaydi).
+      (mavjudligi oshkor qilinmaydi). Aʼzosi boʻlmagan xonadon (`/households/{householdId}/…`) yoki
+      koʻrinmaydigan doira (`/circles/{circleId}/…`) yoʻlidagi har soʻrovga — tanasi yoki parametrlari
+      notoʻgʻri boʻlsa ham — `404`: `400`, `403`, `409` va `422` faqat uni koʻra oladiganlarga qaytadi.
 
     Pul (1-bosqichdan):
     - Har summa `...Minor` maydonida, butun son, eng kichik birlikda: UZS uchun tiyin

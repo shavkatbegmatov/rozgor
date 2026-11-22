@@ -56,7 +56,9 @@ npm run typecheck && npm run lint && npm test && npm run build
 5. **Vaqt.** Bazada `timestamptz` (UTC). Koʻrsatishda xonadon vaqt mintaqasi (standart `Asia/Tashkent`).
 6. **Sirlar bazada ochiq saqlanmaydi:** sessiya, taklif, kirish kodlari — faqat `sha256`.
    Karta raqami umuman saqlanmaydi, faqat oxirgi 4 raqam va nom.
-7. **Xato formati:** `{"error": {"code", "message", "details?"}}`; begona resurs — `404`.
+7. **Xato formati:** `{"error": {"code", "message", "details?"}}`; begona resurs — `404`. Aʼzosi
+   boʻlmagan xonadon yoki koʻrinmaydigan doira yoʻlida tana va parametrlar qanday boʻlishidan qatʼi
+   nazar `404` (`app.foreignIs404`, test — `TestForeign*IsAlways404`, yangi marshrutlarni oʻzi qamraydi).
 8. **Matnlar.** UI va bot matnlari oʻzbekcha (lotin), toʻgʻri imlo bilan: `oʻ`, `gʻ` (U+02BB),
    tutuq belgisi `ʼ` (U+02BC). Matnlar kodga sochilmaydi — lugʻat/kalit orqali (`uz`, keyin `uz-Cyrl`, `ru`).
    Kod identifikatorlari va izohlari inglizcha.

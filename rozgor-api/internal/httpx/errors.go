@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -85,6 +86,29 @@ type errorPayload struct {
 	Details map[string]any `json:"details,omitempty"`
 }
 
+type visibleKey struct{}
+
+// WithVisible marks a request addressed to something the caller may be unable to see — a
+// household (app.foreignIs404): visible reports whether they can. WriteError asks it before
+// answering 400, 403, 409 or 422, and a caller who cannot see the target gets 404 instead: a
+// foreign resource is 404 whatever the request looks like (the contract), even when a handler
+// rejects the body or the query before its service has checked the membership. It runs only on
+// those error paths, so a valid request pays nothing for it.
+func WithVisible(ctx context.Context, visible func(context.Context) bool) context.Context {
+	return context.WithValue(ctx, visibleKey{}, visible)
+}
+
+// hidden reports whether the request's target is invisible to the caller (WithVisible).
+func hidden(r *http.Request, status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity:
+	default:
+		return false // 401, 404, 429 and 5xx do not depend on the target
+	}
+	visible, ok := r.Context().Value(visibleKey{}).(func(context.Context) bool)
+	return ok && !visible(r.Context())
+}
+
 // WriteError writes err in the contract format. Anything that is not an
 // *Error is logged and reported as 500 internal.
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
@@ -94,6 +118,8 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		ae = E(http.StatusInternalServerError, CodeInternal)
 	} else if ae.Status >= 500 && ae.Err != nil {
 		slog.ErrorContext(r.Context(), "request failed", "error", ae.Err, "request_id", RequestID(r.Context()))
+	} else if hidden(r, ae.Status) {
+		ae = NotFound()
 	}
 	msg := ae.Message
 	if msg == "" {

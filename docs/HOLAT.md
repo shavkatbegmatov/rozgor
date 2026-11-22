@@ -137,8 +137,10 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
   `404` emas, `422` qaytaradi (validatsiya ruxsat tekshiruvidan oldin; maʼlumot sizmaydi).
 - Doiradan chiqib ketgan xonadon qabul qiluvchi boʻlgan tasdiqlanmagan oʻtkazmalar yopiq ishda
   qolib ketadi — ularni tasdiqlash hech kimga taklif qilinmaydi.
-- Rus va kirill tilidagi foydalanuvchiga ham standart hisob va toifa nomlari ("Naqd pul",
-  "Oziq-ovqat", "Sirli xarajat") oʻzbek lotinida koʻrinadi: ular bazada saqlanadigan nomlar.
+- Standart hisob va toifa nomlari ("Naqd pul", "Oziq-ovqat", "Sirli xarajat" …) bazada saqlanadigan
+  maʼlumot. 0015 migratsiyadan beri ular yaratgan odamning tilida yoziladi (xonadon ochgan, qoʻshilgan
+  aʼzoning hamyoni va h.k.); undan oldin ochilgan xonadonlarda oʻzbek lotinida qoladi, ularni
+  xonadonning oʻzi qayta nomlashi mumkin. Aralash tilli xonadonda toifalar ochgan odamning tilida.
 - Xonadonlararo kommunalda kutilgan summa koʻrsatilsa, ochiq tarif boʻyicha isteʼmolni hisoblab
   topish mumkin; har ulashishda "summani koʻrsatish" tugmasi bor (standart holda yoqiq).
 - Sirli xarajat yozish paytida muhrlanadi: ochilish sanasigacha toifa va izoh hammaga (muallifga

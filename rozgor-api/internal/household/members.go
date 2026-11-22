@@ -44,14 +44,23 @@ func activeMember(ctx context.Context, tx *store.Tx, householdID, memberID, me i
 // gets the member, just without the account: joining must not fail on it,
 // and adding and removing members cannot grow the accounts past the limit.
 // seed_member_defaults is not SECURITY DEFINER: it runs with the caller's
-// rights (RLS on the user path, the owner on the system path).
-func seedMember(ctx context.Context, tx *store.Tx, householdID, memberID int64) error {
+// rights (RLS on the user path, the owner on the system path). The wallet is
+// named in locale; one the member already had keeps its name.
+func seedMember(ctx context.Context, tx *store.Tx, householdID, memberID int64, locale string) error {
 	room, err := access.Room(ctx, tx, householdID, access.LimitAccounts)
 	if err != nil || !room {
 		return err
 	}
-	_, err = tx.Raw.Exec(ctx, "SELECT seed_member_defaults($1, $2)", householdID, memberID)
-	return err
+	var had bool
+	if err := tx.Raw.QueryRow(ctx,
+		"SELECT EXISTS (SELECT 1 FROM accounts WHERE household_id = $1 AND owner_member_id = $2)",
+		householdID, memberID).Scan(&had); err != nil {
+		return err
+	}
+	if _, err = tx.Raw.Exec(ctx, "SELECT seed_member_defaults($1, $2)", householdID, memberID); err != nil || had {
+		return err
+	}
+	return localizeWallet(ctx, tx, householdID, memberID, locale)
 }
 
 // AddVirtualMember adds a member without a Telegram account (role adult or
@@ -84,7 +93,8 @@ func (s *Service) AddVirtualMember(ctx context.Context, userID, householdID int6
 		if err != nil {
 			return err
 		}
-		if err := seedMember(ctx, tx, householdID, id); err != nil {
+		// A virtual member has no language of their own: the one who adds them names the wallet.
+		if err := seedMember(ctx, tx, householdID, id, userLocale(ctx, tx, userID)); err != nil {
 			return err
 		}
 		if out, err = activeMember(ctx, tx, householdID, id, userID); err != nil {

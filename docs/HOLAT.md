@@ -121,7 +121,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Kirill va rus tillari | Go va TS transliteratsiyasi umumiy test vektorlari bilan, rus matnlari toʻliqligi testda; ona tilida soʻzlashuvchi koʻrmagan; `/til` va buyruqlar menyusi haqiqiy Telegram'da sinalmagan | real ishlatishda |
 | Chekdan summa va mahsulotlar | faqat ochiq manbalardan tuzilgan oʻylab topilgan namunalar va soxta server bilan; haqiqiy soliq tizimiga birorta soʻrov yuborilmagan | yoqishdan oldin, haqiqiy chek bilan |
 | `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
-| Tungi zaxira: serverning oʻzida tiklash, nusxa olinayotgandagi RAM, Telegram'ning aniq hajm chegarasi | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham) | kerak boʻlganda; RAM — keyingi oʻlchovda |
+| Tungi zaxira: serverning oʻzida tiklash, Telegram'ning aniq hajm chegarasi | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham); nusxa paytidagi xotira lokalda oʻlchangan — baza hajmidan qatʼi nazar +1 MB atrofida (2026-11-23, "Unumdorlik") | kerak boʻlganda |
 
 ## Unumdorlik
 
@@ -159,6 +159,22 @@ sekinroq chiqqan boʻlishi mumkin.
 - **Real hajmda** hamma endpoint byudjet ichida katta zaxira bilan (eng sekini — yillik xulosa, 18 ms).
 - **Zoʻriqtirishda** bir oʻlchovda hammasi 50 ms ichida, ikkinchisida uchtasi biroz oshgan: yillik
   xulosa 57, 12 oylik tahlil 59, aʼzolar boʻyicha yillik taqsimot 52 ms.
+- **Tungi zaxira** (2026-11-23, oʻsha ikki hajmda; `master` `f17fc3e`). Haqiqiy `backup.Job` va bot
+  yuboruvchisi, soxta Telegram serveri (faylni oʻqib tashlaydi), `GOMEMLIMIT=64MiB`; xotira `runtime`
+  oʻlchovlaridan har 2 ms da, uch martadan:
+
+  | | 12 019 amal (baza 33 MB) | 52 050 amal, 208 ming qator (baza 106 MB) |
+  |---|---|---|
+  | vaqt | 0,3 s | 0,75 s |
+  | shifrlangan fayl | 1,1 MB | 4,9 MB |
+  | heap: oldin → choʻqqi | 2,9 → 4,7 MB | 2,9 → 4,6 MB |
+  | OS'dan olingan xotira (`Sys`) oshishi | +0,5–0,8 MB | +0,5–1,0 MB |
+  | yugurish davomida jami ajratilgan | 1,8 MB | 2,0 MB |
+
+  Xotira baza hajmiga bogʻliq emas: nusxa oqim bilan (COPY → gzip → shifr → multipart) yoziladi, fayl
+  xotirada ham, diskda ham yigʻilmaydi. 96 MB limitli konteynerga xavf yoʻq. Fayl hajmi amallar
+  soniga chiziqli (~93 bayt/amal): 49 MB chegarasi taxminan yarim million amalda. PostgreSQL
+  tomonidagi xotira oʻlchanmagan.
 
 Sekinlashish sababi (`EXPLAIN ANALYZE`, ilova roli bilan, 52 ming amalda):
 
@@ -194,8 +210,8 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
   (hozir yozilmaydi — badal xarajat emas); eʼtiborsiz qolgan choʻntak puli qoidasining oʻtgan davrlarini
   avtomatik oʻtkazib yuborish (hozir har bosish bitta davrni toʻlaydi).
 - **Zaxira faylini boʻlaklarga boʻlish.** Telegram bot orqali 50 MB gacha fayl qabul qiladi; shifrlangan
-  nusxa 49 MB dan oshsa yuborilmaydi va egasiga ogohlantirish keladi. Oilaviy hisobda bu chegaraga
-  yillar bor.
+  nusxa 49 MB dan oshsa yuborilmaydi va egasiga ogohlantirish keladi. 52 ming amalli baza 4,9 MB
+  boʻldi ("Unumdorlik"): chegara taxminan yarim million amalda — hamma xonadonlar birgalikda.
 
 ## Maʼlum kamchiliklar va murosalar
 
@@ -339,6 +355,8 @@ chegarasiga uriladi:
 - PR #1–#17 birlashtirilgan (PR #16 — tungi zaxira, #17 — uning hujjatlari, 2026-11-17).
 - #28–#30 birlashtirilgan (2026-11-22): HOLAT yangilanishi, standart nomlar yaratgan odamning tilida,
   botdan `/sirli`.
+- #31–#32 birlashtirilgan (2026-11-23): unumdorlik oʻlchovi va `cmd/loadtest`; begona xonadon va doira
+  yoʻlida har doim `404`.
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal

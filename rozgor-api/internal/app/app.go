@@ -100,7 +100,8 @@ func New(d Deps) *App {
 		botInfo = nobot{}
 	}
 	cookies := auth.Cookies{Secure: cfg.Production()}
-	require := auth.Require(d.Sessions, cookies)
+	signedIn, guard := auth.Require(d.Sessions, cookies), foreignIs404(d.Store)
+	require := func(h http.Handler) http.Handler { return signedIn(guard(h)) }
 
 	lim := NewLimiters()
 

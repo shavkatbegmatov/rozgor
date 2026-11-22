@@ -202,8 +202,6 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
 - Baza administratori paroli (`DB_ADMIN_PASSWORD`) ilova konteynerining muhitida turadi: ilova rolni
   ishga tushishda oʻzi tayyorlaydi. Keyin buni bir martalik konteynerga ajratish mumkin —
   `store.Provision` oʻzgarmaydi. Sababi va tafsiloti: DEPLOY.md, "Baza rollari".
-- `GET /households/{id}/summary` begona xonadon uchun majburiy query parametrlarisiz chaqirilsa
-  `404` emas, `422` qaytaradi (validatsiya ruxsat tekshiruvidan oldin; maʼlumot sizmaydi).
 - Doiradan chiqib ketgan xonadon qabul qiluvchi boʻlgan tasdiqlanmagan oʻtkazmalar yopiq ishda
   qolib ketadi — ularni tasdiqlash hech kimga taklif qilinmaydi.
 - Standart hisob va toifa nomlari ("Naqd pul", "Oziq-ovqat", "Sirli xarajat" …) bazada saqlanadigan

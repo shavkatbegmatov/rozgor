@@ -238,7 +238,11 @@ func (b *Bot) commandList(locale string) []models.BotCommand {
 		return commands
 	}
 	commands = append(commands, cmd("hamyon", msgCommandWallet), cmd("balans", msgCommandBalance),
-		cmd("bugun", msgCommandToday), cmd("oy", msgCommandMonth), cmd("qarz", msgCommandDebts))
+		cmd("bugun", msgCommandToday), cmd("oy", msgCommandMonth))
+	if b.money.Drafts != nil {
+		commands = append(commands, cmd("sirli", msgCommandSecret))
+	}
+	commands = append(commands, cmd("qarz", msgCommandDebts))
 	if b.money.Utilities != nil {
 		commands = append(commands, cmd("kommunal", msgCommandUtilities), cmd("tolovlar", msgCommandPayments))
 	}

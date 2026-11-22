@@ -72,6 +72,9 @@ type Data interface {
 	SetLocale(ctx context.Context, userID int64, locale string) error
 	// UseAlias returns the category taught for a normalized phrase and counts the use.
 	UseAlias(ctx context.Context, userID, householdID int64, phrase string) (categoryID int64, ok bool, err error)
+	// PeekAlias is UseAlias without counting: nothing is written (a secret
+	// expense leaves no trace in the phrases, not even a use).
+	PeekAlias(ctx context.Context, userID, householdID int64, phrase string) (categoryID int64, ok bool, err error)
 	TeachAlias(ctx context.Context, userID, householdID int64, phrase string, categoryID int64) error
 	LastBotAccount(ctx context.Context, userID, householdID, memberID int64) (accountID int64, ok bool, err error)
 	// Members returns the display names of the household's active members by member id.
@@ -191,7 +194,7 @@ func (c *Money) Message(ctx context.Context, in Incoming) (rep reply, ok bool, e
 			return c.readingSaved(ctx, in, d, locale)
 		case st == dialogOpen:
 			c.Dialogs.Clear(in.From.ID) // a photo wait ends with any other text
-		case st == dialogExpired && bareNumber(text):
+		case st == dialogExpired && (bareNumber(text) || dateLike(text)):
 			// A late answer must not become an expense of that amount.
 			c.Dialogs.Clear(in.From.ID)
 			return reply{Text: T(locale, msgAskExpired), HTML: true, ReplyTo: in.MessageID}, true, nil
@@ -268,6 +271,10 @@ func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled 
 		if c.Pocket != nil {
 			return c.report(ctx, in, locale, c.pocketReport)
 		}
+	case "sirli", "secret":
+		if c.Drafts != nil {
+			return c.secretCommand(ctx, in, locale)
+		}
 	case "til", "language", "lang":
 		return c.languageCommand(ctx, in, locale)
 	case "bekor", "cancel":
@@ -279,14 +286,25 @@ func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled 
 	return c.help(ctx, in, locale), true, nil // /yordam, /help and anything unknown
 }
 
-// parseCommand recognises "/name", "/name@bot" and "/name args"; name is lower-cased.
+// parseCommand recognises "/name", "/name@bot" and "/name args" (the
+// arguments may also start on the next line); name is lower-cased.
 func parseCommand(text string) (string, bool) {
 	if !strings.HasPrefix(text, "/") {
 		return "", false
 	}
-	cmd, _, _ := strings.Cut(text, " ")
+	cmd, _ := cutCommand(text)
 	name, _, _ := strings.Cut(cmd[1:], "@")
 	return strings.ToLower(name), true
+}
+
+// cutCommand splits a command message into "/name[@bot]" and its arguments
+// (trimmed), at the first space or line break.
+func cutCommand(text string) (cmd, args string) {
+	i := strings.IndexFunc(text, unicode.IsSpace)
+	if i < 0 {
+		return text, ""
+	}
+	return text[:i], strings.TrimSpace(text[i:])
 }
 
 func helpReply(locale string) reply {
@@ -424,48 +442,79 @@ func (c *Money) entry(ctx context.Context, in Incoming, locale string) (reply, b
 	return rep, true, err
 }
 
-func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming, d quickentry.Draft, locale string) (reply, error) {
-	loc := location(m.Timezone)
-	now := c.now().In(loc)
-	cats, err := c.Ledger.ListCategories(ctx, u.ID, m.HouseholdID, false)
-	if err != nil {
-		return ledgerErrorReply(locale, err)
+// entryChoice is what a parsed entry resolves to in a household: its
+// category and account, picked from cats and accs (the active ones).
+type entryChoice struct {
+	cats     []ledger.Category
+	accs     []ledger.Account
+	note     string // cleanNote of the parsed note
+	cat      ledger.Category
+	fallback bool // the catch-all: nothing named a category
+	acc      ledger.Account
+}
+
+// aliasLookup finds the category taught for a normalized phrase (Data.UseAlias
+// counts the use, Data.PeekAlias writes nothing).
+type aliasLookup func(ctx context.Context, userID, householdID int64, phrase string) (int64, bool, error)
+
+// resolveEntry picks the category and account of a parsed entry the way a
+// quick entry does (pickCategory with alias, pickAccount with the account
+// last used through the bot). ok is false when rep (with err to report)
+// says why nothing can be recorded.
+func (c *Money) resolveEntry(ctx context.Context, u BotUser, m Membership, d quickentry.Draft, alias aliasLookup, locale string) (ch entryChoice, rep reply, ok bool, err error) {
+	if ch.cats, err = c.Ledger.ListCategories(ctx, u.ID, m.HouseholdID, false); err != nil {
+		rep, err = ledgerErrorReply(locale, err)
+		return ch, rep, false, err
 	}
-	accs, err := c.Ledger.ListAccounts(ctx, u.ID, m.HouseholdID, false)
-	if err != nil {
-		return ledgerErrorReply(locale, err)
+	if ch.accs, err = c.Ledger.ListAccounts(ctx, u.ID, m.HouseholdID, false); err != nil {
+		rep, err = ledgerErrorReply(locale, err)
+		return ch, rep, false, err
 	}
-	note := cleanNote(d.Note)
-	// 6-bosqich: a child writes into its own wallet only (ListAccounts shows
-	// it nothing else), without taught phrases, utility links, budgets or the
-	// gift hint — none of which it may see.
-	child := m.Role == access.RoleChild
-	cat, fallback, found, err := c.pickCategory(ctx, u, m, string(d.Kind), d.Category, note, cats)
+	ch.note = cleanNote(d.Note)
+	var found bool
+	ch.cat, ch.fallback, found, err = c.pickCategory(ctx, u, m, string(d.Kind), d.Category, ch.note, ch.cats, alias)
 	if err != nil {
-		return internalReply(locale), err
+		return ch, internalReply(locale), false, err
 	}
 	if !found {
-		return reply{Text: T(locale, msgNoCategory)}, nil
+		return ch, reply{Text: T(locale, msgNoCategory)}, false, nil
 	}
 	var lastErr error
-	acc, pick := pickAccount(accs, m.MemberID, m.BaseCurrency, d.Currency, d.Account, func() (int64, bool) {
+	acc, pick := pickAccount(ch.accs, m.MemberID, m.BaseCurrency, d.Currency, d.Account, func() (int64, bool) {
 		id, ok, err := c.Data.LastBotAccount(ctx, u.ID, m.HouseholdID, m.MemberID)
 		lastErr = err
 		return id, ok && err == nil
 	})
 	if lastErr != nil {
-		return internalReply(locale), lastErr
+		return ch, internalReply(locale), false, lastErr
 	}
 	switch pick {
 	case pickNone, pickNoCurrency:
-		if child {
-			return reply{Text: T(locale, msgChildNoAccount)}, nil
+		if m.Role == access.RoleChild {
+			return ch, reply{Text: T(locale, msgChildNoAccount)}, false, nil
 		}
 		if pick == pickNoCurrency {
-			return reply{Text: T(locale, msgNoCurrencyAccount, esc(m.HouseholdName), d.Currency, d.Currency), HTML: true}, nil
+			return ch, reply{Text: T(locale, msgNoCurrencyAccount, esc(m.HouseholdName), d.Currency, d.Currency), HTML: true}, false, nil
 		}
-		return reply{Text: T(locale, msgNoAccount, esc(m.HouseholdName)), HTML: true}, nil
+		return ch, reply{Text: T(locale, msgNoAccount, esc(m.HouseholdName)), HTML: true}, false, nil
 	}
+	ch.acc = acc
+	return ch, reply{}, true, nil
+}
+
+func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming, d quickentry.Draft, locale string) (reply, error) {
+	loc := location(m.Timezone)
+	now := c.now().In(loc)
+	// 6-bosqich: a child writes into its own wallet only (ListAccounts shows
+	// it nothing else), without taught phrases, utility links, budgets or the
+	// gift hint — none of which it may see.
+	child := m.Role == access.RoleChild
+	ch, why, ok, err := c.resolveEntry(ctx, u, m, d, c.Data.UseAlias, locale)
+	if !ok {
+		return why, err
+	}
+	cats, accs, note := ch.cats, ch.accs, ch.note
+	cat, fallback, acc := ch.cat, ch.fallback, ch.acc
 	// 3-bosqich: an expense whose words unambiguously name a utility bill is
 	// linked to the household's only active service of that kind (none or
 	// several: no link, no question) — but only when it is recorded in the
@@ -576,12 +625,12 @@ func isCatchAll(c ledger.Category) bool {
 	return c.SystemKey != nil && (*c.SystemKey == sysOtherExpense || *c.SystemKey == sysOtherIncome)
 }
 
-// pickCategory: a phrase the household taught, then the parser's guess by
-// system_key, then the catch-all of the kind (fallback = true). cats holds
-// only active categories.
-func (c *Money) pickCategory(ctx context.Context, u BotUser, m Membership, kind, guess, note string, cats []ledger.Category) (cat ledger.Category, fallback, found bool, err error) {
+// pickCategory: a phrase the household taught (looked up by alias), then the
+// parser's guess by system_key, then the catch-all of the kind (fallback =
+// true). cats holds only active categories.
+func (c *Money) pickCategory(ctx context.Context, u BotUser, m Membership, kind, guess, note string, cats []ledger.Category, alias aliasLookup) (cat ledger.Category, fallback, found bool, err error) {
 	if phrase, ok := aliasPhrase(note); ok && m.Role != access.RoleChild {
-		id, ok, err := c.Data.UseAlias(ctx, u.ID, m.HouseholdID, phrase)
+		id, ok, err := alias(ctx, u.ID, m.HouseholdID, phrase)
 		if err != nil {
 			return cat, false, false, err
 		}
@@ -725,7 +774,12 @@ func pickAccount(accs []ledger.Account, memberID int64, base, currency string, h
 // and message: a redelivered update maps to the same key. It is a UUID
 // (version 8, RFC 9562) built from SHA-256.
 func clientID(chatID int64, messageID int) string {
-	sum := sha256.Sum256([]byte("rozgor/bot/v1:" + strconv.FormatInt(chatID, 10) + ":" + strconv.Itoa(messageID)))
+	return uuidOf("rozgor/bot/v1:" + strconv.FormatInt(chatID, 10) + ":" + strconv.Itoa(messageID))
+}
+
+// uuidOf is a version 8 UUID (RFC 9562) built from the SHA-256 of seed.
+func uuidOf(seed string) string {
+	sum := sha256.Sum256([]byte(seed))
 	b := sum[:16]
 	b[6] = b[6]&0x0f | 0x80
 	b[8] = b[8]&0x3f | 0x80

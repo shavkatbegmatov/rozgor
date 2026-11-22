@@ -477,6 +477,7 @@ var catalog = map[string]map[string]string{
 			"/balans — hisoblar qoldigʻi\n" +
 			"/bugun — bugungi yozuvlar\n" +
 			"/oy — shu oy hisoboti\n" +
+			"/sirli — sirli xarajat (masalan, sovgʻa)\n" +
 			"/qarz — ochiq qarzlar\n" +
 			"/kommunal — kommunal xizmatlar holati\n" +
 			"/tolovlar — yaqin ikki haftadagi toʻlovlar\n" +
@@ -510,6 +511,7 @@ var catalog = map[string]map[string]string{
 			"/balans — hisoblar qoldigʻi\n" +
 			"/bugun — bugungi yozuvlar\n" +
 			"/oy — shu oy hisoboti\n" +
+			"/sirli 250 ming velosiped — sirli xarajat: toifa va izoh siz tanlagan sanagacha boshqalardan yashirin\n" +
 			"/qarz — ochiq qarzlar: kim kimga qarzdor\n" +
 			"/kommunal — kommunal xizmatlar: toʻlov, koʻrsatkich, kutilayotgan summa\n" +
 			"/tolovlar — yaqin ikki haftadagi toʻlovlar\n" +

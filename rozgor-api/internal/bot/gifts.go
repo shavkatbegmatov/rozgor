@@ -41,8 +41,8 @@ func giftCategory(c ledger.Category) bool {
 
 // commandArg is the text after "/cmd" or "/cmd@bot", trimmed.
 func commandArg(text string) string {
-	_, rest, _ := strings.Cut(strings.TrimSpace(text), " ")
-	return strings.TrimSpace(rest)
+	_, args := cutCommand(strings.TrimSpace(text))
+	return args
 }
 
 // giftsCommand handles "/toyona <name>": the people of the gift ledger whose

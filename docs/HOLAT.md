@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-11-22.
+Yangilangan: 2026-11-23.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi Claude Code sessiyasida davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -36,6 +36,10 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   ikonkalar javob berdi. Real ishlatishda, haqiqiy Telegram'da va telefonda hech biri hali
   sinalmagan. Mahsulot qarorlari #19–#26 tavsiflarining "Egasi koʻrib chiqadi" boʻlimida (PR'lar
   yopilgan, tavsiflari GitHub'da turadi).
+- **Botdan sirli xarajat** (`/sirli 250 ming velosiped Aliga`, 2026-11-23, `bot-sirli-xarajat` tarmogʻi,
+  PR — birlashtirilmagan): matn tezkor yozuvdek tahlil qilinadi, lekin hech narsa yozilmaydi — xotiradagi
+  qoralama va ochilish sanasi tugmalari ("1 hafta", "2 hafta", "1 oy", "3 oy", "Sanani yozish"); sana
+  tanlanganda bitta muhrlangan xarajat yoziladi. Faqat lokal testlarda (haqiqiy baza, soxta Telegram).
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -109,6 +113,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |
 | API p95 va yuklama ostidagi RAM | RAM boʻsh holatda oʻlchangan (yuqorida) | real ishlatishda |
 | Gap, sirli xarajat, choʻntak puli, xonadonlararo kommunal (2026-11-17) | prod'da 2026-11-17 dan; lokal va CI testlarida (bot — soxta Telegram bilan), har biri mustaqil review'dan oʻtgan, birgalikda integratsiya PR #27 da sinalgan | real ishlatishda |
+| Botdan sirli xarajat (`/sirli`) | lokal testlarda: haqiqiy baza va ledger, soxta Telegram (webhook orqali); qoralama, tugmalar, yozilgan sana, Toshkent yarim tunida sana, guruh ogohlantirishi va oylik hisobotda muhr | birlashtirilgandan keyin, haqiqiy Telegram'da |
 | Kirill va rus tillari | Go va TS transliteratsiyasi umumiy test vektorlari bilan, rus matnlari toʻliqligi testda; ona tilida soʻzlashuvchi koʻrmagan; `/til` va buyruqlar menyusi haqiqiy Telegram'da sinalmagan | real ishlatishda |
 | Chekdan summa va mahsulotlar | faqat ochiq manbalardan tuzilgan oʻylab topilgan namunalar va soxta server bilan; haqiqiy soliq tizimiga birorta soʻrov yuborilmagan | yoqishdan oldin, haqiqiy chek bilan |
 | `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
@@ -123,7 +128,6 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
 - **Gap va choʻntak puli boʻyicha ochiq qarorlar:** gap badalini ledger'ga yozishning toʻgʻri usuli
   (hozir yozilmaydi — badal xarajat emas); eʼtiborsiz qolgan choʻntak puli qoidasining oʻtgan davrlarini
   avtomatik oʻtkazib yuborish (hozir har bosish bitta davrni toʻlaydi).
-- **Botdan sirli xarajat yaratish** — hozir faqat ilovada.
 - **Zaxira faylini boʻlaklarga boʻlish.** Telegram bot orqali 50 MB gacha fayl qabul qiladi; shifrlangan
   nusxa 49 MB dan oshsa yuborilmaydi va egasiga ogohlantirish keladi. Oilaviy hisobda bu chegaraga
   yillar bor.
@@ -145,8 +149,10 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
   topish mumkin; har ulashishda "summani koʻrsatish" tugmasi bor (standart holda yoqiq).
 - Sirli xarajat yozish paytida muhrlanadi: ochilish sanasigacha toifa va izoh hammaga (muallifga
   hisobotlarda ham) "Sirli xarajat" boʻlib koʻrinadi, haqiqiysi faqat muallifga ilovadagi roʻyxat va
-  amal sahifasida; sana kelganda ilova oʻzi ochadi. Haqiqiy qiymatlar `audit_log.hidden` ustunida —
-  ilova roli uni oʻqiy olmaydi (CLAUDE.md).
+  amal sahifasida (botda — faqat `/sirli` qoralamasi va "yozildi" xabarida, muallifning shaxsiy
+  chatida); sana kelganda ilova oʻzi ochadi. Haqiqiy qiymatlar `audit_log.hidden` ustunida —
+  ilova roli uni oʻqiy olmaydi (CLAUDE.md). Botda yozilgan sirli xarajatni bot faqat oʻchiradi;
+  toifa, hisob va summani oʻzgartirish — ilovada.
 
 ## Yangi kompyuterda boshlash
 

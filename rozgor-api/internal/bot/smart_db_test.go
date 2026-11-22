@@ -52,7 +52,13 @@ const smartNow = "2026-11-15T10:00:00Z"
 
 func newSmartFx(t *testing.T) *smartFx {
 	t.Helper()
-	clock := clockAt(smartNow)
+	return newSmartFxAt(t, clockAt(smartNow))
+}
+
+// newSmartFxAt is newSmartFx on the given clock (shared by the bot, its
+// drafts and questions, the ledger and the scheduler).
+func newSmartFxAt(t *testing.T, clock func() time.Time) *smartFx {
+	t.Helper()
 	s := &smartFx{dbFx: newDBFx(t, clock)}
 	logger := slog.New(slog.NewTextHandler(s, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	prev := slog.Default()

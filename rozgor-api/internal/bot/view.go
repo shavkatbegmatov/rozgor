@@ -167,6 +167,7 @@ func appButton(locale, appURL string) *models.InlineKeyboardMarkup {
 // extra lines (already escaped) follow the note.
 func recordedView(locale string, hh int64, tx ledger.Transaction, catName, accName string, now time.Time, loc *time.Location, todayTotal int64, fallback, small bool, extra ...string) reply {
 	now = now.In(loc)
+	small = small && !tx.Secret // its ×1000 button is not offered
 	title, totalKey := msgRecordedExpense, msgTodayExpense
 	if tx.Type == ledger.TypeIncome {
 		title, totalKey = msgRecordedIncome, msgTodayIncome
@@ -195,6 +196,10 @@ func recordedView(locale string, hh int64, tx ledger.Transaction, catName, accNa
 	lines = append(lines, extra...)
 	lines = append(lines, "", T(locale, totalKey, esc(money(locale, todayTotal, tx.Currency))))
 
+	if tx.Secret { // sealed: changed in the app only (secret.go)
+		return reply{Text: strings.Join(lines, "\n"), HTML: true, Markup: keyboard(
+			[]models.InlineKeyboardButton{{Text: T(locale, msgBtnDelete), CallbackData: cbData(cbDelete, hh, tx.ID)}})}
+	}
 	catButton := msgBtnCategory
 	if fallback {
 		catButton = msgBtnChooseCategory

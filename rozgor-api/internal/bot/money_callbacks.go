@@ -119,7 +119,7 @@ func parseAction(data string) (a action, known, valid bool) {
 		return a, true, a.id >= 0 && a.id <= 1<<31-1
 	case a.id <= 0:
 		return a, true, false
-	case isDraftOp(op) && a.id >= maxDraftToken:
+	case (isDraftOp(op) || isSecretOp(op)) && a.id >= maxDraftToken:
 		return a, true, false
 	case op == cbCategories || op == cbDraftCats:
 		return a, true, a.arg <= maxPage
@@ -178,6 +178,8 @@ func (c *Money) Callback(ctx context.Context, cb Callback) (res callbackResult, 
 		res, err = c.pocketAction(ctx, u, a, locale)
 	case isDraftOp(a.op):
 		res, err = c.draftAction(ctx, u, a, cb, locale)
+	case isSecretOp(a.op):
+		res, err = c.secretAction(ctx, u, a, cb, locale)
 	case a.op == cbAccept || a.op == cbReject:
 		res, err = c.confirmAction(ctx, u, a, locale)
 	default:
@@ -235,6 +237,11 @@ func (c *Money) txAction(ctx context.Context, u BotUser, a action, locale string
 	}
 	if tx.Type != ledger.TypeExpense && tx.Type != ledger.TypeIncome {
 		return callbackResult{}, errNotEntry
+	}
+	// A sealed secret expense is changed in the app (where its author sees
+	// it); here it may only be looked at and deleted (secret.go).
+	if tx.Secret && a.op != cbView && a.op != cbDelete && a.op != cbConfirmDel {
+		return callbackResult{Toast: T(locale, msgSecretEditInApp)}, nil
 	}
 	switch a.op {
 	case cbView:

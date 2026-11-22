@@ -37,7 +37,8 @@ var childCommands = []string{"hamyon", "bugun", "oy", "til", "yordam"}
 // their own handler runs (the reports refuse a child in reportAs).
 func childRefused(cmd string) bool {
 	switch cmd {
-	case "nusxa", "backup", "doira", "doiralar", "circles", "toyona", "gifts", "gap", "gaplar", "gaps":
+	case "nusxa", "backup", "doira", "doiralar", "circles", "toyona", "gifts", "gap", "gaplar", "gaps",
+		"sirli", "secret": // parents keep seeing what a child spends on (the ledger refuses it too)
 		return true
 	}
 	return false

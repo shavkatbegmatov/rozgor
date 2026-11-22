@@ -75,9 +75,13 @@ services:
       # Ilovaning oʻz roli: superuser emas, faqat shu bazaning egasi.
       DB_USERNAME: ${DB_USERNAME:-rozgor}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
-      # Faqat ishga tushishda, yuqoridagi rolni tayyorlash uchun (ulanish darhol yopiladi).
+      # Administrator paroli ilovaga FAQAT rolni tayyorlash kerak boʻlganda beriladi: birinchi deploy
+      # va DB_PASSWORD almashtirilganda. Coolify'da DB_PROVISION_PASSWORD = DB_ADMIN_PASSWORD qiymati
+      # qoʻyiladi, deploydan keyin oʻchiriladi (DEPLOY.md, "Baza rollari"). Boʻsh — odatdagi holat:
+      # ishlab turgan ilova muhitida superuser paroli yoʻq, ilova esa rol avvalroq tayyorlanganini
+      # tekshiradi (tayyor boʻlmasa aniq xato bilan toʻxtaydi).
       DB_ADMIN_USERNAME: postgres
-      DB_ADMIN_PASSWORD: ${DB_ADMIN_PASSWORD:?DB_ADMIN_PASSWORD is required}
+      DB_ADMIN_PASSWORD: ${DB_PROVISION_PASSWORD:-}
       DB_SSLMODE: disable
       DB_MAX_CONNS: ${DB_MAX_CONNS:-5}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN is required (@BotFather)}

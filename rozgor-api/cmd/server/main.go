@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -14,6 +15,8 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata" // IANA zones for timezone validation on distroless
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/app"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
@@ -101,6 +104,11 @@ func run(cfg config.Config, log *slog.Logger) error {
 	dsn := store.DSN(cfg.DBHost, cfg.DBPort, cfg.DBName, cfg.DBUser, cfg.DBPassword, cfg.DBSSLMode)
 	st, err := store.Open(startCtx, dsn, cfg.DBMaxConns)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if cfg.DBAdminPassword == "" && errors.As(err, &pgErr) && pgErr.Code == "28P01" { // invalid_password
+			return fmt.Errorf("%w (a new DB_PASSWORD is applied by a start with the administrator password: "+
+				"DB_ADMIN_PASSWORD, on Coolify DB_PROVISION_PASSWORD, see DEPLOY.md)", err)
+		}
 		return err
 	}
 	defer st.Close()
@@ -115,6 +123,15 @@ func run(cfg config.Config, log *slog.Logger) error {
 				"(set DB_ADMIN_PASSWORD and a DB_USERNAME other than the administrator, see DEPLOY.md)", cfg.DBUser)
 		}
 		log.Warn("database role is a superuser (fine for local development only)", "role", cfg.DBUser)
+	}
+	// Without the administrator nothing prepares the role: an earlier start
+	// with DB_ADMIN_PASSWORD must have done it (first deploy, DB_PASSWORD
+	// change). The password then stays out of the running server's environment.
+	if cfg.DBAdminPassword == "" {
+		if err := st.CheckProvisioned(startCtx); err != nil {
+			return fmt.Errorf("%w (start once with the administrator password: DB_ADMIN_PASSWORD, "+
+				"on Coolify DB_PROVISION_PASSWORD, see DEPLOY.md)", err)
+		}
 	}
 
 	applied, err := store.Migrate(startCtx, st.Pool, migrations.FS)

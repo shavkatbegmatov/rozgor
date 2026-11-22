@@ -15,9 +15,10 @@
 Domen faqat `rozgor-app` ga, **8080** port bilan ulanadi. nginx, Node, Redis yoʻq. Migratsiyalar
 ilova ishga tushganda avtomatik qoʻllanadi.
 
-Ilova bazada **superuser bilan ishlamaydi**: ishga tushganda administrator (`postgres`) bilan bir
+Ilova bazada **superuser bilan ishlamaydi**: birinchi deployda administrator (`postgres`) bilan bir
 marta ulanib, oʻz rolini (`DB_USERNAME`) cheklangan qilib tayyorlaydi va faqat shu rol bilan
-ishlaydi. Batafsil: "Baza rollari" boʻlimi.
+ishlaydi. Keyin administrator paroli ilova konteyneriga umuman berilmaydi. Batafsil: "Baza rollari"
+boʻlimi.
 
 Protektor'da oʻrganilgan qoidalar (compose shularni hisobga olgan):
 
@@ -94,8 +95,9 @@ shu manzil orqali HTTPS'da yuradi. Quyidagi qadamlar Coolify 4.7.5 boʻyicha (20
 
 | ENV | Qiymat | Izoh |
 |---|---|---|
-| `DB_ADMIN_PASSWORD` | kuchli parol (`openssl rand -hex 24`) | **majburiy** — baza administratori (`postgres`) paroli. Faqat volume birinchi marta yaratilganda oʻrnatiladi; keyin UI'da oʻzgartirmang ("Baza rollari") |
-| `DB_PASSWORD` | boshqa kuchli parol (`openssl rand -hex 24`) | **majburiy** — ilova rolining paroli. Oʻzgartirilsa, ilova keyingi ishga tushishda oʻzi yangilaydi |
+| `DB_ADMIN_PASSWORD` | kuchli parol (`openssl rand -hex 24`) | **majburiy** — baza administratori (`postgres`) paroli, faqat baza konteyneri uchun. Faqat volume birinchi marta yaratilganda oʻrnatiladi; keyin UI'da oʻzgartirmang ("Baza rollari") |
+| `DB_PROVISION_PASSWORD` | `DB_ADMIN_PASSWORD` bilan bir xil | **faqat birinchi deployda** va `DB_PASSWORD` almashtirilganda: ilova shu bilan oʻz rolini tayyorlaydi. Deploy muvaffaqiyatli boʻlgach **oʻchiring** — boʻsh boʻlsa administrator paroli ishlab turgan ilovaning muhitida boʻlmaydi ("Baza rollari") |
+| `DB_PASSWORD` | boshqa kuchli parol (`openssl rand -hex 24`) | **majburiy** — ilova rolining paroli. Almashtirish — `DB_PROVISION_PASSWORD` bilan bitta deploy ("Baza rollari") |
 | `PUBLIC_BASE_URL` | `https://<domen>` | **majburiy** — webhook URL, Mini App tugmasi va ruxsat etilgan origin shundan |
 | `TELEGRAM_BOT_TOKEN` | @BotFather tokeni (4-boʻlim) | **majburiy** — kirish Telegram orqali |
 | `TELEGRAM_WEBHOOK_SECRET` | `openssl rand -hex 32` (5-boʻlim) | **majburiy** |
@@ -209,7 +211,7 @@ toʻxtatib, keyin yangisini ishga tushiradi. Telegram yetkaza olmagan yangilanis
 
 | Rol | Kim | Huquqi |
 |---|---|---|
-| `postgres` | administrator (`DB_ADMIN_PASSWORD`) | superuser. Ilova u bilan faqat ishga tushishda, bir necha soʻrov uchun ulanadi va ulanishni yopadi |
+| `postgres` | administrator (`DB_ADMIN_PASSWORD`) | superuser. Ilova u bilan faqat `DB_PROVISION_PASSWORD` berilgan ishga tushishda, bir necha soʻrov uchun ulanadi va ulanishni yopadi |
 | `DB_USERNAME` (`rozgor`) | ilova (`DB_PASSWORD`) | superuser emas; rol va baza yarata olmaydi, RLS'ni chetlab oʻtish huquqi yoʻq. Faqat `rozgor` bazasining va undagi jadvallarning egasi |
 | `rozgor_app` | foydalanuvchi soʻrovlari | login qila olmaydi; ilova har foydalanuvchi tranzaksiyasida shunga oʻtadi, RLS shu rolga yozilgan |
 
@@ -218,8 +220,13 @@ oladi (`COPY ... PROGRAM`), fayl oʻqiy oladi. Ilovada xato topilsa ham, zarar b
 chegaralanishi kerak. Shuning uchun `APP_ENV=production` da ilova superuser bilan ishlashni **rad
 etadi** (logda `database role "..." is a superuser`).
 
-Ilova har ishga tushishda (`DB_ADMIN_PASSWORD` berilgan boʻlsa) quyidagilarni tekshiradi va faqat
-farq qilganini tuzatadi — oʻzgarish boʻlmasa bazaga hech narsa yozilmaydi:
+Administrator paroli ilovaga faqat kerak boʻlganda beriladi: compose'da ilovaning
+`DB_ADMIN_PASSWORD` i Coolify'dagi `DB_PROVISION_PASSWORD` dan olinadi, u odatda boʻsh. Shu bilan
+ishlab turgan ilovaning muhitida superuser paroli yoʻq: ilovada xato topilsa ham, uni baza
+administratoriga aylantirib boʻlmaydi.
+
+`DB_PROVISION_PASSWORD` berilgan ishga tushishda ilova quyidagilarni tekshiradi va faqat farq
+qilganini tuzatadi — oʻzgarish boʻlmasa bazaga hech narsa yozilmaydi:
 
 1. `DB_USERNAME` roli bor, login qila oladi, ortiqcha huquqi yoʻq; paroli `DB_PASSWORD` ga teng.
    Parol bazaga ochiq matnda yuborilmaydi (SCRAM-SHA-256 koʻrinishida), shuning uchun logga tushmaydi.
@@ -229,7 +236,15 @@ farq qilganini tuzatadi — oʻzgarish boʻlmasa bazaga hech narsa yozilmaydi:
 
 Amaliy oqibatlar:
 
-- **`DB_PASSWORD` ni almashtirish**: Coolify UI'da yangi qiymat → Redeploy. Boshqa hech narsa kerak emas.
+- **Birinchi deploy** (yangi server yoki yangi volume): `DB_PROVISION_PASSWORD` ga `DB_ADMIN_PASSWORD`
+  qiymatini qoʻying → Deploy. Logda `database role ready` chiqqach `DB_PROVISION_PASSWORD` ni
+  oʻchiring → Redeploy: shundan keyin ilova administrator parolisiz ishlaydi.
+- **`DB_PASSWORD` ni almashtirish**: Coolify UI'da yangi `DB_PASSWORD` va vaqtincha
+  `DB_PROVISION_PASSWORD` → Redeploy (logda `"changed":["password set"]`), keyin
+  `DB_PROVISION_PASSWORD` ni oʻchiring → Redeploy. Faqat `DB_PASSWORD` oʻzgartirilsa, ilova
+  ishga tushmaydi: xatoda `password authentication failed` va shu qadam koʻrsatiladi.
+- **`DB_PROVISION_PASSWORD` boʻsh, rol esa tayyor emas** (masalan, volume qayta yaratilgan): ilova
+  `database role is not prepared` xatosi bilan toʻxtaydi — yuqoridagi "Birinchi deploy" qadami.
 - **`DB_ADMIN_PASSWORD` ni almashtirish**: PostgreSQL image parolni faqat volume birinchi marta
   yaratilganda oʻrnatadi. Avval bazada almashtiring, keyin UI'da:
   ```bash

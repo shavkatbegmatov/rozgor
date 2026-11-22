@@ -42,7 +42,9 @@ type Config struct {
 	// (superuser). When the password is set, the server connects as the
 	// administrator once at startup to prepare DBUser as a restricted role
 	// (store.Provision) and then works only as DBUser. Empty: DBUser must
-	// already exist (local development).
+	// already be prepared (local development, or production after a start
+	// with it: store.CheckProvisioned; the prod compose passes it only from
+	// DB_PROVISION_PASSWORD, DEPLOY.md "Baza rollari").
 	DBAdminUser     string
 	DBAdminPassword string
 

@@ -60,7 +60,7 @@ Toʻliq qoʻllanma — [DEPLOY.md](../DEPLOY.md).
 | Coolify | https://coolify.noesis.uz — loyiha `rozgor` → `production` → resurs `rozgor` (Docker Compose, `infra/coolify/docker-compose.yml`). Server — Protektor va boshqa loyihalar bilan bir xil VPS (`170.168.6.82`) |
 | DNS | Eskiz, `noesis.uz` zonasi: `rozgor` va `coolify` → A `170.168.6.82` |
 | Deploy | CI `COOLIFY_WEBHOOK_URL` ni `COOLIFY_API_TOKEN` bilan chaqiradi; token faqat `deploy` huquqli va faqat `rozgor / production / rozgor` resursiga. Coolify'da Auto deploy: "Manual deployments only" |
-| Sirlar | Coolify'da 7 ta (`DB_ADMIN_PASSWORD`, `DB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BACKUP_PASSPHRASE`; `PUBLIC_BASE_URL` va `BACKUP_CHAT_ID` sir emas), GitHub'da 2 ta secret va `DEPLOY_ENABLED=true`. Chatga ham, repoga ham yozilmagan; `DB_ADMIN_PASSWORD` va `BACKUP_PASSPHRASE` egasining parol menejerida turishi kerak — ikkinchisisiz zaxira nusxalari ochilmaydi |
+| Sirlar | Coolify'da 7 ta (`DB_ADMIN_PASSWORD` — faqat baza konteyneri uchun, `DB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BACKUP_PASSPHRASE`; `PUBLIC_BASE_URL` va `BACKUP_CHAT_ID` sir emas), GitHub'da 2 ta secret va `DEPLOY_ENABLED=true`. Chatga ham, repoga ham yozilmagan; `DB_ADMIN_PASSWORD` va `BACKUP_PASSPHRASE` egasining parol menejerida turishi kerak — ikkinchisisiz zaxira nusxalari ochilmaydi |
 
 Birinchi deploydagi oʻlchovlar (2026-11-16, ilova ishga tushganidan bir necha daqiqa keyin):
 
@@ -81,6 +81,15 @@ Bilish kerak:
   `https://coolify.noesis.uz` ga oʻtkazish kerak.
 - Coolify'da server "Attention required" holatida koʻrinadi, sababi hali koʻrilmagan; Roʻzgʻor
   deployiga taʼsir qilmadi.
+- **GitHub Actions toʻxtashi mumkin** (2026-11-23 da shunday boʻldi, #33 birlashgandan keyin): joblar
+  runner'siz, bir zumda, birorta qadamsiz `failure` boʻladi, annotatsiyada "recent account payments
+  have failed or your spending limit needs to be increased". Kod xatosi emas — GitHub → Settings →
+  Billing & plans (Actions daqiqalari yoki toʻlov). Shu paytda PR CI ham, deploy ham ishlamaydi; prod
+  oxirgi deploy qilingan versiyada qoladi. Tuzatilgach run'ni qayta ishga tushirish: `gh run rerun <id>`.
+- **Administrator paroli ilova konteynerida yoʻq:** compose uni faqat `DB_PROVISION_PASSWORD` dan
+  beradi, u Coolify'da qoʻyilmagan. Prod roli 2026-11-16 dagi birinchi deploydan beri tayyor (har
+  ishga tushishda tekshirilib kelgan), shuning uchun qoʻshimcha qadam kerak emas; ilova parolsiz ishga
+  tushishda buni oʻzi tekshiradi (DEPLOY.md, "Baza rollari").
 
 ## Navbatdagi ish
 
@@ -215,9 +224,8 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
 
 ## Maʼlum kamchiliklar va murosalar
 
-- Baza administratori paroli (`DB_ADMIN_PASSWORD`) ilova konteynerining muhitida turadi: ilova rolni
-  ishga tushishda oʻzi tayyorlaydi. Keyin buni bir martalik konteynerga ajratish mumkin —
-  `store.Provision` oʻzgarmaydi. Sababi va tafsiloti: DEPLOY.md, "Baza rollari".
+- `DB_PASSWORD` ni almashtirish endi ikki deploy: vaqtincha `DB_PROVISION_PASSWORD` bilan, keyin
+  usiz (administrator paroli ishlab turgan ilovaning muhitida turmasligi uchun; DEPLOY.md, "Baza rollari").
 - Doiradan chiqib ketgan xonadon qabul qiluvchi boʻlgan tasdiqlanmagan oʻtkazmalar yopiq ishda
   qolib ketadi — ularni tasdiqlash hech kimga taklif qilinmaydi.
 - Standart hisob va toifa nomlari ("Naqd pul", "Oziq-ovqat", "Sirli xarajat" …) bazada saqlanadigan

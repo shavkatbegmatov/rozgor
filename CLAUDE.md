@@ -50,7 +50,9 @@ npm run typecheck && npm run lint && npm test && npm run build
    Har yangi endpoint uchun "boshqa xonadon maʼlumotiga kira olmaslik" testi yoziladi.
    Ilova bazaga **superuser bilan ulanmaydi**: `DB_ADMIN_PASSWORD` berilsa, ishga tushishda
    administrator bilan bir marta ulanib oʻz rolini cheklangan qilib tayyorlaydi (`store.Provision`),
-   `APP_ENV=production` esa superuser bilan ishlashni rad etadi. Testlar ham shunday rol bilan
+   `APP_ENV=production` esa superuser bilan ishlashni rad etadi. Prod'da administrator paroli ilovaga
+   faqat rolni tayyorlash kerak boʻlganda beriladi (Coolify: `DB_PROVISION_PASSWORD`, odatda boʻsh);
+   parolsiz ishga tushishda ilova rol tayyorligini tekshiradi (`store.CheckProvisioned`). Testlar ham shunday rol bilan
    yuradi (`internal/testdb`), shuning uchun migratsiya yoki soʻrov superuser huquqini talab qilsa —
    test yiqiladi; yechim huquq berish emas, kodni tuzatish.
 5. **Vaqt.** Bazada `timestamptz` (UTC). Koʻrsatishda xonadon vaqt mintaqasi (standart `Asia/Tashkent`).
@@ -445,7 +447,7 @@ npm run typecheck && npm run lint && npm test && npm run build
 | `PUBLIC_BASE_URL` | `http://localhost:5173` | Tashqi manzil: webhook URL, Mini App tugmasi, ruxsat etilgan origin |
 | `DB_HOST` / `DB_PORT` | `127.0.0.1` / `5439` | |
 | `DB_NAME` / `DB_USERNAME` / `DB_PASSWORD` | `rozgor` / `rozgor` / — | Lokal parol: `rozgor-dev`. Prod'da cheklangan rol (superuser emas) |
-| `DB_ADMIN_USERNAME` / `DB_ADMIN_PASSWORD` | `postgres` / boʻsh | Baza administratori; parol berilsa ilova ishga tushishda `DB_USERNAME` rolini tayyorlaydi. Prod'da majburiy, lokalda boʻsh |
+| `DB_ADMIN_USERNAME` / `DB_ADMIN_PASSWORD` | `postgres` / boʻsh | Baza administratori; parol berilsa ilova ishga tushishda `DB_USERNAME` rolini tayyorlaydi, boʻsh boʻlsa rol tayyorligini tekshiradi. Prod compose uni `DB_PROVISION_PASSWORD` dan oladi — faqat birinchi deployda va `DB_PASSWORD` almashtirilganda (DEPLOY.md); lokalda boʻsh |
 | `DB_SSLMODE` | `disable` | |
 | `DB_MAX_CONNS` | `5` | |
 | `TELEGRAM_BOT_TOKEN` | boʻsh | Boʻsh boʻlsa bot oʻchiq, ilova baribir ishga tushadi |

@@ -13,7 +13,7 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   funksiyalar (#27, pastda).
 - CI: backend testlari PostgreSQL 16 da, web testlari; `master`ga har push image'ni
   `ghcr.io/shavkatbegmatov/rozgor` ga yuklaydi (`latest` va `<commit sha>`) va prod'ga deploy qiladi.
-  `master` CI'si yashil (oxirgi tekshiruv: `1d8cabc`, PR #27 dan keyin, deploy bilan; zaxira testlari
+  `master` CI'si yashil (oxirgi tekshiruv: `70aaeeb`, PR #30 dan keyin, deploy bilan; zaxira testlari
   u yerda PostgreSQL 16 va Ubuntu'dagi `psql`/`openssl` bilan oʻtadi).
 - **Prod'da ishlayapti** (2026-11-16 dan): https://rozgor.noesis.uz, bot **@rozgor_oila_bot**.
   `master`ga har push: testlar → image → Coolify deploy, toʻliq avtomatik (pastda, "Prod").
@@ -36,10 +36,14 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   ikonkalar javob berdi. Real ishlatishda, haqiqiy Telegram'da va telefonda hech biri hali
   sinalmagan. Mahsulot qarorlari #19–#26 tavsiflarining "Egasi koʻrib chiqadi" boʻlimida (PR'lar
   yopilgan, tavsiflari GitHub'da turadi).
-- **Botdan sirli xarajat** (`/sirli 250 ming velosiped Aliga`, 2026-11-23, `bot-sirli-xarajat` tarmogʻi,
-  PR — birlashtirilmagan): matn tezkor yozuvdek tahlil qilinadi, lekin hech narsa yozilmaydi — xotiradagi
-  qoralama va ochilish sanasi tugmalari ("1 hafta", "2 hafta", "1 oy", "3 oy", "Sanani yozish"); sana
-  tanlanganda bitta muhrlangan xarajat yoziladi. Faqat lokal testlarda (haqiqiy baza, soxta Telegram).
+- **Standart nomlar yaratgan odamning tilida** (PR #29, migratsiya 0015) va **botdan sirli xarajat**
+  (`/sirli 250 ming velosiped Aliga`, PR #30) 2026-11-22 kechasi prod'ga chiqdi (versiya `70aaeeb`). `/sirli` da
+  matn tezkor yozuvdek tahlil qilinadi, lekin hech narsa yozilmaydi — xotiradagi qoralama va ochilish
+  sanasi tugmalari ("1 hafta", "2 hafta", "1 oy", "3 oy", "Sanani yozish"); sana tanlanganda bitta
+  muhrlangan xarajat yoziladi. Haqiqiy Telegram'da hali sinalmagan.
+- **Unumdorlik lokalda oʻlchandi** (2026-11-23, pastda "Unumdorlik"): real hajmda byudjet katta zaxira
+  bilan bajariladi; agregat hisobotlar tarix bilan sekinlashadi, lekin chegaraga yillar bor — kod
+  oʻzgartirilmadi.
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -111,13 +115,74 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Bank xabarlarini tahlil qilish | oʻylab topilgan namunalar bilan | haqiqiy xabar matnlari kelganda — `internal/smartentry` jadval testlariga qoʻshiladi |
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |
-| API p95 va yuklama ostidagi RAM | RAM boʻsh holatda oʻlchangan (yuqorida) | real ishlatishda |
+| API p95 va yuklama ostidagi RAM | lokalda oʻlchangan (2026-11-23, pastda "Unumdorlik"): 3 yillik tarixda hamma endpoint p95 ≤ 18 ms, ilova xotirasi ≤ 31 MB; prod'da — faqat boʻsh holatdagi RAM (yuqorida) | prod'da, real ishlatishda |
 | Gap, sirli xarajat, choʻntak puli, xonadonlararo kommunal (2026-11-17) | prod'da 2026-11-17 dan; lokal va CI testlarida (bot — soxta Telegram bilan), har biri mustaqil review'dan oʻtgan, birgalikda integratsiya PR #27 da sinalgan | real ishlatishda |
-| Botdan sirli xarajat (`/sirli`) | lokal testlarda: haqiqiy baza va ledger, soxta Telegram (webhook orqali); qoralama, tugmalar, yozilgan sana, Toshkent yarim tunida sana, guruh ogohlantirishi va oylik hisobotda muhr | birlashtirilgandan keyin, haqiqiy Telegram'da |
+| Botdan sirli xarajat (`/sirli`) | prod'da 2026-11-23 dan (PR #30); lokal testlarda: haqiqiy baza va ledger, soxta Telegram (webhook orqali); qoralama, tugmalar, yozilgan sana, Toshkent yarim tunida sana, guruh ogohlantirishi va oylik hisobotda muhr | haqiqiy Telegram'da |
 | Kirill va rus tillari | Go va TS transliteratsiyasi umumiy test vektorlari bilan, rus matnlari toʻliqligi testda; ona tilida soʻzlashuvchi koʻrmagan; `/til` va buyruqlar menyusi haqiqiy Telegram'da sinalmagan | real ishlatishda |
 | Chekdan summa va mahsulotlar | faqat ochiq manbalardan tuzilgan oʻylab topilgan namunalar va soxta server bilan; haqiqiy soliq tizimiga birorta soʻrov yuborilmagan | yoqishdan oldin, haqiqiy chek bilan |
 | `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
 | Tungi zaxira: serverning oʻzida tiklash, nusxa olinayotgandagi RAM, Telegram'ning aniq hajm chegarasi | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham) | kerak boʻlganda; RAM — keyingi oʻlchovda |
+
+## Unumdorlik
+
+2026-11-23 da lokalda oʻlchandi: uy kompyuteri (Windows), PostgreSQL 17, ilova prod sozlamalari bilan
+(`GOMEMLIMIT=64MiB`, `DB_MAX_CONNS=5`, cheklangan rol va RLS), soʻrovlar shu kompyuterning oʻzidan.
+Vosita — `rozgor-api/cmd/loadtest` (faqat stdlib, dev-kirish bilan va faqat shu kompyuterdagi
+serverga): `seed` API orqali sintetik tarix yozadi (kuniga 8–16 xarajat, oyiga ikki daromad, har uch
+kunda oʻtkazma, har oʻn kunda dollar xarajati), `bench` 24 ta oʻqish endpointini 100 martadan
+(eksportlarni 10 martadan) va ikkitasini 8 ta parallel mijoz bilan chaqiradi. Buyruqlar vositaning
+boshida; server alohida bazada (`DB_NAME=rozgor_perf`) ishga tushiriladi, katta `seed`dan keyin `ANALYZE`.
+
+Ikki hajm: **3 yil, 12 019 amal** (kuniga ~11 — faol oila uchun ham koʻp) va zoʻriqtirish uchun
+**10 yil, 52 050 amal** (oxirgi 3 yili ikki baravar zich — kuniga ~22: ikki `seed` ustma-ust tushgan).
+Ikkinchisi ikki marta oʻlchandi, farq — kompyuterning boshqa yuklamasi.
+
+| p95 | 3 yil | 10 yil |
+|---|---|---|
+| amallar tarixi: sahifa, tur, toifa, hisob, oy boʻyicha | ≤ 10 ms¹ | ≤ 3 ms |
+| matn boʻyicha qidiruv | 7 ms | 13–17 ms |
+| hisoblar (balans — hisobning butun tarixidan) | 7 ms | 14–28 ms |
+| xulosa: oy / yil | 12 / 18 ms | 33–46 / 48–57 ms |
+| tahlil: 12 oy / aʼzolar boʻyicha yil | 10 / 12 ms | 24–59 / 30–52 ms |
+| oylik taqsimot (toifa, kun), byudjetlar | ≤ 6 ms | 17–30 ms |
+| `me`, xonadon, toifalar, qarzlar, maqsadlar, kommunal, choʻntak puli, doiralar | ≤ 3 ms | ≤ 3,5 ms |
+| oylik xulosa, 8 ta parallel mijoz | 19 ms | 72–86 ms |
+| yillik eksport CSV / xlsx (50 ms byudjetiga kirmaydi) | 57 / 40 ms | 70–94 / 91–123 ms |
+
+¹ 3 yillik oʻlchov katta yozuvdan keyin `ANALYZE`siz qilingan; tarix sahifasi u yerda shuning uchun
+sekinroq chiqqan boʻlishi mumkin.
+
+- **Xotira:** ilova jarayonining Windows'dagi ish toʻplami (working set) 27–31 MB, `bench` paytidagi
+  choʻqqisi (eksportlar bilan) 29 MB, private 58–60 MB; 2 daqiqa boʻsh turganda CPU ~0. Bu Linux'dagi
+  RSS emas: prod'da boʻsh holatda `rozgor-app` 7,3 MiB koʻringan. Prod'da yuklama ostida oʻlchanmagan;
+  PostgreSQL xotirasi lokalda oʻlchanmagan (klaster cheklanmagan).
+- **Real hajmda** hamma endpoint byudjet ichida katta zaxira bilan (eng sekini — yillik xulosa, 18 ms).
+- **Zoʻriqtirishda** bir oʻlchovda hammasi 50 ms ichida, ikkinchisida uchtasi biroz oshgan: yillik
+  xulosa 57, 12 oylik tahlil 59, aʼzolar boʻyicha yillik taqsimot 52 ms.
+
+Sekinlashish sababi (`EXPLAIN ANALYZE`, ilova roli bilan, 52 ming amalda):
+
+- Xulosa, tahlil va byudjet sarfi yozuvlardan (`postings`) amallarga bogʻlab yigʻiladi. Qisqa oraliqda
+  (oy) PostgreSQL xonadonning **butun tarixdagi** toifa yozuvlarini oʻqiydi (`postings_category_idx`,
+  ~50 ming qator), keyin oraliqdagi ~500 amal bilan hash join qiladi: oylik soʻrov oraliqqa emas, tarix
+  uzunligiga qarab oʻsadi (~23 ms). Baholashlar aniq; `random_page_cost` (1,1–4) va qoplovchi indeks
+  `postings (transaction_id) INCLUDE (…)` rejani oʻzgartirmadi (indeks superuser bilan ishladi — 16,5 →
+  1,0 ms, ilova roli bilan RLS ostida — yoʻq).
+- Yillik oraliqda vaqt oraliqdagi amallar soniga bogʻliq (yilda ~8 ming amal → soʻrov ~32 ms).
+- Hisob balansi — hisobning hamma yozuvlari yigʻindisi (indeks bilan), u ham tarix bilan oʻsadi.
+
+Sinab koʻrilgan tuzatish — soʻrovni amallardan boshlash: `transactions` sana boʻyicha, har amalning
+yozuvlari `CROSS JOIN LATERAL (… OFFSET 0)` bilan `postings_transaction_idx` orqali. Natija uchala
+oraliqda (oy, yil, butun tarix) eskisi bilan bir xil — qatorlar va yigʻindilar solishtirildi. Vaqt: oy
+23 → 3,5 ms, lekin yil 32 → 35 ms, butun tarix 92 → 117 ms — faqat qisqa oraliqqa foydali.
+
+**Xulosa (2026-11-23): hozircha kod oʻzgartirilmaydi.** Kuniga ~10 amal surʼatida 50 ming amalga 10 yildan koʻp
+vaqt bor, real hajmda zaxira katta. Kerak boʻlganda: qisqa oraliq (bir necha oy) uchun yuqoridagi soʻrov
+shakli, uzun oraliq uchun — hozirgisi. Tegadigan soʻrovlar: `SummaryByCategory`, `SummaryByMember`
+(`ledger.sql`), `ListBudgetsWithSpent`, `MonthlyAnalytics`, `BreakdownAnalytics` (`planning.sql`),
+`ListBudgetAlertCandidates`, `BudgetAlertCurrent` (`notify.sql`) va `planning/digest.go`; sqlc v1.31.1
+kerak boʻladi (bu kompyuterda yoʻq). Qayta oʻlchash — agregat soʻrovlar oʻzgarganda yoki prod
+xonadonidagi amallar 30 mingdan oshganda.
 
 ## Rejada bor, lekin yozilmagan
 
@@ -145,6 +210,8 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
   maʼlumot. 0015 migratsiyadan beri ular yaratgan odamning tilida yoziladi (xonadon ochgan, qoʻshilgan
   aʼzoning hamyoni va h.k.); undan oldin ochilgan xonadonlarda oʻzbek lotinida qoladi, ularni
   xonadonning oʻzi qayta nomlashi mumkin. Aralash tilli xonadonda toifalar ochgan odamning tilida.
+- Xulosa, tahlil va byudjet soʻrovlari xonadon tarixi uzaygan sari sekinlashadi (oylik xulosa 3 yillik
+  tarixda 12 ms, 10 yillikda 33–46 ms); real hajmda chegaraga yillar bor ("Unumdorlik").
 - Xonadonlararo kommunalda kutilgan summa koʻrsatilsa, ochiq tarif boʻyicha isteʼmolni hisoblab
   topish mumkin; har ulashishda "summani koʻrsatish" tugmasi bor (standart holda yoqiq).
 - Sirli xarajat yozish paytida muhrlanadi: ochilish sanasigacha toifa va izoh hammaga (muallifga
@@ -272,6 +339,8 @@ chegarasiga uriladi:
 ## Repozitoriy holati
 
 - PR #1–#17 birlashtirilgan (PR #16 — tungi zaxira, #17 — uning hujjatlari, 2026-11-17).
+- #28–#30 birlashtirilgan (2026-11-22): HOLAT yangilanishi, standart nomlar yaratgan odamning tilida,
+  botdan `/sirli`.
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal

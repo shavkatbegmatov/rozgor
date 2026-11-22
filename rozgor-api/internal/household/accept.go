@@ -170,7 +170,7 @@ func (s *Service) AcceptInvite(ctx context.Context, token string, tg auth.Telegr
 		if err := tx.UseInvite(ctx, inv.ID); err != nil {
 			return err
 		}
-		if err := seedMember(ctx, tx, inv.HouseholdID, memberID); err != nil {
+		if err := seedMember(ctx, tx, inv.HouseholdID, memberID, user.Locale); err != nil {
 			return err
 		}
 		m, err := activeMember(ctx, tx, inv.HouseholdID, memberID, uid)

@@ -14,6 +14,7 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/meter"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
@@ -729,8 +730,10 @@ func paymentCategory(ctx context.Context, tx *store.Tx, householdID int64, reque
 			return 0, err
 		}
 		if room {
+			// Named in the payer's language (0015_localized_defaults.sql).
+			name, _ := i18n.DefaultName(ledger.CallerLocale(ctx, tx), ParentsHelpKey)
 			var created *int64
-			if err := tx.Raw.QueryRow(ctx, "SELECT app_parents_help_category($1)", householdID).Scan(&created); err != nil {
+			if err := tx.Raw.QueryRow(ctx, "SELECT app_parents_help_category($1, $2)", householdID, name).Scan(&created); err != nil {
 				return 0, err
 			}
 			if created != nil {

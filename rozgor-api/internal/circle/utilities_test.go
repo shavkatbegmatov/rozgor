@@ -657,3 +657,34 @@ func (r *kindRecorder) Notify(_ context.Context, n notify.Notification) error {
 	r.kinds = append(r.kinds, n.Kind)
 	return nil
 }
+
+// «Ota-onaga yordam» is opened in the payer's language; once it exists, a
+// payer with another language does not rename it.
+func TestParentsHelpInPayersLanguage(t *testing.T) {
+	s := newShared(t)
+	ctx := context.Background()
+	if _, err := s.st.Pool.Exec(ctx, "UPDATE users SET locale = 'ru' WHERE id = $1", s.owner["B"]); err != nil {
+		t.Fatal(err)
+	}
+	s.share(s.gas)
+	g := s.list(s.owner["B"])[0]
+	s.pay(g.ID, 3_050_000)
+	name := func() string {
+		var n string
+		if err := s.st.Pool.QueryRow(ctx, "SELECT name FROM categories WHERE household_id = $1 AND system_key = $2",
+			s.hh["B"], ParentsHelpKey).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if got := name(); got != "Помощь родителям" {
+		t.Fatalf("opened as %q", got)
+	}
+	if _, err := s.st.Pool.Exec(ctx, "UPDATE users SET locale = 'uz' WHERE id = $1", s.owner["B"]); err != nil {
+		t.Fatal(err)
+	}
+	s.pay(g.ID, 1_000)
+	if got := name(); got != "Помощь родителям" {
+		t.Fatalf("renamed by a later payment: %q", got)
+	}
+}

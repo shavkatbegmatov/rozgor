@@ -26,6 +26,7 @@
     "telegramʼ*": "телеграм",
     "forward": "форвард",
     "litsenziya*": "лицензия",
+    "avtomobil": "автомобиль",
     "google": "google",
     "sheets": "sheets",
     "QR": "QR",
@@ -105,6 +106,7 @@
     ["{percent}% ishlatildi", "{percent}% ишлатилди"],
     ["xabarni yuboring (forward qiling)", "хабарни юборинг (форвард қилинг)"],
     ["Internetsiz, tuzatsa, litsenziyasi", "Интернетсиз, тузатса, лицензияси"],
+    ["Avtomobil, avtomobilni", "Автомобиль, автомобилни"],
     ["{unclosed brace va <oddiy> < 5", "{unclosed brace ва <oddiy> < 5"],
     ["", ""]
   ],

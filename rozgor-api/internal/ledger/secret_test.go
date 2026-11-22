@@ -716,3 +716,26 @@ func TestSecretExpenseIsolation(t *testing.T) {
 		t.Fatalf("foreign secret_expenses rows: %d %v", n, err)
 	}
 }
+
+// The "Sirli xarajat" category is opened in its first author's language.
+func TestSecretCategoryInAuthorsLanguage(t *testing.T) {
+	f := newFixture(t, "UZS")
+	ctx := context.Background()
+	if _, err := f.st.Pool.Exec(ctx, "UPDATE users SET locale = 'ru' WHERE id = $1", f.user); err != nil {
+		t.Fatal(err)
+	}
+	f.fund(f.cash, 1_000_000)
+	until := localDay(10)
+	if _, _, err := f.svc.CreateTransaction(ledger.ShowOwnSecrets(ctx), f.user, f.hh, ledger.NewTransaction{
+		Type: ledger.TypeExpense, AmountMinor: 100_000, AccountID: f.cash, CategoryID: f.cats["gifts"], SecretUntil: &until,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	if err := f.st.Pool.QueryRow(ctx, "SELECT name FROM categories WHERE household_id = $1 AND system_key = 'secret'", f.hh).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Секретный расход" {
+		t.Fatalf("secret category %q", name)
+	}
+}

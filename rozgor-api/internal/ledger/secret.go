@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
 )
@@ -84,11 +85,24 @@ func secretCategoryID(ctx context.Context, tx *store.Tx, householdID int64) (int
 }
 
 // ensureSecretCategory returns the household's "Sirli xarajat" category,
-// creating it on first use (app_secret_category; ledger writers only).
+// creating it on first use (app_secret_category; ledger writers only), named
+// in the caller's language (0015_localized_defaults.sql).
 func ensureSecretCategory(ctx context.Context, tx *store.Tx, householdID int64) (int64, error) {
+	name, _ := i18n.DefaultName(CallerLocale(ctx, tx), SystemKeySecret)
 	var id int64
-	err := tx.Raw.QueryRow(ctx, "SELECT app_secret_category($1)", householdID).Scan(&id)
+	err := tx.Raw.QueryRow(ctx, "SELECT app_secret_category($1, $2)", householdID, name).Scan(&id)
 	return id, err
+}
+
+// CallerLocale is the language of the transaction's user (users.locale via
+// app.user_id), Uzbek on the system path or when unknown. Rows the system
+// creates on someone's action are named in it (i18n.DefaultName).
+func CallerLocale(ctx context.Context, tx *store.Tx) string {
+	var l *string
+	if err := tx.Raw.QueryRow(ctx, "SELECT locale FROM users WHERE id = app_user_id()").Scan(&l); err != nil || l == nil {
+		return i18n.UZ
+	}
+	return i18n.Normalize(*l)
 }
 
 // isSealed reports whether row is a sealed secret expense (secretID: the

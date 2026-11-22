@@ -40,6 +40,7 @@ export const EXCEPTIONS: Record<string, string> = {
   'telegramʼ*': 'телеграм',
   forward: 'форвард',
   'litsenziya*': 'лицензия',
+  avtomobil: 'автомобиль',
   google: 'google',
   sheets: 'sheets',
   QR: 'QR',

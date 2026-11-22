@@ -387,6 +387,12 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Til — foydalanuvchiniki (`users.locale`): ilova sozlamalari va botdagi `/til` bir maydonni yozadi.
   Yangi foydalanuvchi Telegram ilovasi tilida boshlaydi (ruscha → `ru`, boshqasi → `uz`); bot hali
   tanimagan odamga Telegram tilida javob beradi. Xabarnoma oluvchining tilida chiziladi.
+- Baza oʻzi yaratadigan nomlar — standart toifalar, aʼzoning "Naqd pul" hamyoni, "Sirli xarajat",
+  "Ota-onaga yordam" — shu qatorni yaratgan amalni bajargan odamning tilida yoziladi (0015,
+  `internal/i18n/defaults.go`): xonadon ochgan, taklifni qabul qilgan (oʻz hamyoni), virtual aʼzo
+  qoʻshgan, birinchi sirli xarajat yoki birinchi doira kommunal toʻlovini yozgan odam. Keyin bular
+  oddiy maʼlumot: til oʻzgarsa qayta nomlanmaydi, mavjud xonadonlarga tegilmaydi. Baza yangi standart
+  qator yaratsa, nomi `defaults.go` ga `uz` va `ru` da qoʻshiladi (`TestDefaultNamesCoverSeeds`).
 - Bot buyruqlari roʻyxati global — faqat oʻzbekcha (Telegram'ning ilova tiliga qarab roʻyxati
   ishlatilmaydi: ruscha Telegram oʻzbek foydalanuvchining menyusini ruschaga aylantirmasin). Tili `uz`
   boʻlmagan foydalanuvchining shaxsiy chatiga `/start` va `/til` da oʻz tilidagi roʻyxat qoʻyiladi

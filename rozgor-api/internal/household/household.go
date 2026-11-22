@@ -174,9 +174,15 @@ func (s *Service) Create(ctx context.Context, user db.User, in CreateInput) (Det
 		if err != nil {
 			return err
 		}
-		// Default categories and the owner's cash wallet, in the same transaction.
-		_, err = tx.Raw.Exec(ctx, "SELECT seed_household_defaults($1, $2)", id, memberID)
-		return err
+		// Default categories and the owner's cash wallet, in the same
+		// transaction and in the creator's language.
+		if _, err = tx.Raw.Exec(ctx, "SELECT seed_household_defaults($1, $2)", id, memberID); err != nil {
+			return err
+		}
+		if err := localizeCategories(ctx, tx, id, user.Locale); err != nil {
+			return err
+		}
+		return localizeWallet(ctx, tx, id, memberID, user.Locale)
 	})
 	if err != nil {
 		return Detail{}, err

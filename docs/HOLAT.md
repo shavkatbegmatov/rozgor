@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-11-17.
+Yangilangan: 2026-11-22.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi Claude Code sessiyasida davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -9,13 +9,12 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
 ## Qisqacha
 
 - 0–6 bosqichlar va baza uchun cheklangan rol `master`da (PR #1–#7, hammasi birlashtirilgan).
-  Keyin faqat hujjatlar va testlar: PR #8, #10, #13, #14 va shu faylni yangilagan PR — hujjatlar;
-  PR #9, #11, #12 — beqaror va sanaga bogʻliq testlar tuzatildi (qoidalar — CLAUDE.md va pastdagi
-  "Testlar haqida").
+  Keyin hujjatlar va testlar (PR #8–#15), tungi zaxira (#16, #17) va 2026-11-17 kechasi yozilgan
+  funksiyalar (#27, pastda).
 - CI: backend testlari PostgreSQL 16 da, web testlari; `master`ga har push image'ni
   `ghcr.io/shavkatbegmatov/rozgor` ga yuklaydi (`latest` va `<commit sha>`) va prod'ga deploy qiladi.
-  `master` CI'si yashil (oxirgi tekshiruv: `6eb9816`, PR #16 dan keyin, deploy bilan; zaxira testlari
-  u yerda PostgreSQL 16 va Ubuntu'dagi `psql`/`openssl` bilan oʻtdi).
+  `master` CI'si yashil (oxirgi tekshiruv: `1d8cabc`, PR #27 dan keyin, deploy bilan; zaxira testlari
+  u yerda PostgreSQL 16 va Ubuntu'dagi `psql`/`openssl` bilan oʻtadi).
 - **Prod'da ishlayapti** (2026-11-16 dan): https://rozgor.noesis.uz, bot **@rozgor_oila_bot**.
   `master`ga har push: testlar → image → Coolify deploy, toʻliq avtomatik (pastda, "Prod").
 - **Tungi zaxira prod'da ishlayapti** (PR #16, 2026-11-17, versiya `6eb9816`): ilova har tun 03:00 da
@@ -27,14 +26,16 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   ilovada koʻringanlari bilan bir xil. Vaqtinchalik baza va ochiq fayl oʻchirildi.
 - **Real ishlatish boshlandi** (2026-11-16 kechqurundan): egasi brauzerdan bot orqali kirdi, xonadon
   ochdi, hisoblar va amallar kiritdi. Bazada endi haqiqiy maʼlumot bor.
-- **2026-11-17 kechasi yozilgan funksiyalar** (egasining topshirigʻi bilan, har biri alohida PR va
-  mustaqil review'dan oʻtgan; hammasi birga — integratsiya PR #27): gap (#24, migratsiya 0009), sirli
-  xarajat (#21, 0010), takrorlanuvchi choʻntak puli (#23, 0011), xonadonlararo kommunal (#25, 0012),
-  chekdan summa va mahsulotlar (#22, 0013 — **standart holda oʻchiq**, haqiqiy chekda sinalmagan),
-  oʻzbek kirill va rus tillari (#26, 0014 — mavjud foydalanuvchilar tili `uz` ga qaytariladi), `.xlsx`
-  eksport (#19), PNG ikonkalar (#20). Testlar (lokal va CI) yashil; real ishlatishda, haqiqiy
-  Telegram'da va telefonda hech biri sinalmagan. Mahsulot qarorlari har PR'ning "Egasi koʻrib chiqadi"
-  boʻlimida.
+- **2026-11-17 kechasi yozilgan funksiyalar prod'da** (2026-11-17 dan, versiya `1d8cabc`): gap
+  (migratsiya 0009), sirli xarajat (0010), takrorlanuvchi choʻntak puli (0011), xonadonlararo kommunal
+  (0012), chekdan summa va mahsulotlar (0013 — **standart holda oʻchiq**, haqiqiy chekda sinalmagan),
+  oʻzbek kirill va rus tillari (0014 — mavjud foydalanuvchilar tili `uz` ga qaytarilgan), `.xlsx`
+  eksport, PNG ikonkalar. Har biri alohida PR'da yozilib (#19–#26), mustaqil review'dan oʻtgan;
+  `master`ga hammasi birga integratsiya PR #27 bilan bitta commit boʻlib kirgan. Deploydan keyin ilova
+  ishga tushdi — 0009–0014 migratsiyalari prod bazasiga xatosiz qoʻllangan; sayt, manifest va PNG
+  ikonkalar javob berdi. Real ishlatishda, haqiqiy Telegram'da va telefonda hech biri hali
+  sinalmagan. Mahsulot qarorlari #19–#26 tavsiflarining "Egasi koʻrib chiqadi" boʻlimida (PR'lar
+  yopilgan, tavsiflari GitHub'da turadi).
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -82,8 +83,8 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 1. **Zaxira parolini almashtirish:** 2026-11-17 da u ekran rasmida koʻrinib qolgan (DEPLOY.md, "Zaxira
    nusxa" → "Parolni almashtirish"). Yangi parol faqat egasining parol menejerida turadi — usiz nusxalar
    ochilmaydi. Har ertalab botdan yangi fayl kelayotganiga qarab turish.
-2. **Yangi funksiyalarni koʻrib chiqish va real sinash** (PR #19–#26): har PR'ning "Egasi koʻrib
-   chiqadi" qarorlarini tasdiqlash yoki oʻzgartirish; birlashtirilgach har birini telefonda va haqiqiy
+2. **Yangi funksiyalarni koʻrib chiqish va real sinash** (prod'da, PR #19–#26 tavsiflari): har PR'ning
+   "Egasi koʻrib chiqadi" qarorlarini tasdiqlash yoki oʻzgartirish; har birini telefonda va haqiqiy
    Telegram'da bir marta oʻtkazish (gap — ikki xonadon bilan, kommunal — doiradagi ikki xonadon bilan,
    choʻntak puli — bola aʼzo bilan). Rus tarjimasini rus tilini biladigan kishi bir marta koʻrib chiqsin.
 3. **Chek funksiyasi** (#22): soliq tizimi soʻrovlarni imzolaydi, imzosiz soʻrov rad etilishi kutiladi.
@@ -91,7 +92,8 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
    qoʻmitasidan rasmiy ruxsat soʻrash; boʻlmasa oʻchiq qoladi.
 4. Mini App'ni (botdagi menyu tugmasi) sinash; brauzerdan bot orqali kirish 2026-11-17 da ishladi.
 5. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
-   ishlatadi" mezoni.
+   ishlatadi" mezoni. Guruh ulangan boʻlsa, 1-dekabr 09:00 da birinchi oylik hisobot guruhga keladi
+   (4-bosqich mezoni), 10:00 da boshliqlarga xonadon nusxasi (JSON) — ikkalasini koʻrib, shu faylga yozish.
 6. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich).
 7. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
    manzilini yopish (avval boshqa loyihalarning GitHub App webhook'i va CI secret'larini
@@ -106,7 +108,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |
 | API p95 va yuklama ostidagi RAM | RAM boʻsh holatda oʻlchangan (yuqorida) | real ishlatishda |
-| Gap, sirli xarajat, choʻntak puli, xonadonlararo kommunal (2026-11-17) | lokal va CI testlarida (bot — soxta Telegram bilan), har biri mustaqil review'dan oʻtgan, birgalikda integratsiya PR #27 da | real ishlatishda |
+| Gap, sirli xarajat, choʻntak puli, xonadonlararo kommunal (2026-11-17) | prod'da 2026-11-17 dan; lokal va CI testlarida (bot — soxta Telegram bilan), har biri mustaqil review'dan oʻtgan, birgalikda integratsiya PR #27 da sinalgan | real ishlatishda |
 | Kirill va rus tillari | Go va TS transliteratsiyasi umumiy test vektorlari bilan, rus matnlari toʻliqligi testda; ona tilida soʻzlashuvchi koʻrmagan; `/til` va buyruqlar menyusi haqiqiy Telegram'da sinalmagan | real ishlatishda |
 | Chekdan summa va mahsulotlar | faqat ochiq manbalardan tuzilgan oʻylab topilgan namunalar va soxta server bilan; haqiqiy soliq tizimiga birorta soʻrov yuborilmagan | yoqishdan oldin, haqiqiy chek bilan |
 | `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
@@ -262,14 +264,13 @@ chegarasiga uriladi:
 ## Repozitoriy holati
 
 - PR #1–#17 birlashtirilgan (PR #16 — tungi zaxira, #17 — uning hujjatlari, 2026-11-17).
-- 2026-11-17 kechasi ochilgan PR'lar: #18 (sanaga bogʻliq testlar), #19–#26 (funksiyalar, yuqorida) va
-  #27 — integratsiya: hammasi birga, toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili,
-  sirli xarajat × chek) shu tarmoqda hal qilingan. Alohida birlashtirilsa, tavsiya etilgan tartib —
-  #27 tavsifida; har birlashtirishdan keyin qolganlari `master` bilan yangilanadi. Shu fayl #27 bilan
-  birga keladi. Ochiq PR'lar `gh pr list` da.
-- Birlashtirilgan tarmoqlar oʻchiriladi: 2026-11-16 da hammasi oʻchirildi, GitHub'da faqat `master`
-  turadi (kerak boʻlsa, PR sahifasidagi "Restore branch" bilan qaytariladi). Uy kompyuteridagi eski
-  lokal tarmoqlar ham oʻchirilgan (2026-11-17).
+- 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
+  birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
+  Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal
+  qilingan, roʻyxati uning tavsifida. #18–#26 "#27 orqali kirdi" izohi bilan yopilgan.
+- Birlashtirilgan va yopilgan PR'larning tarmoqlari oʻchiriladi: GitHub'da faqat `master` turadi
+  (kerak boʻlsa, PR sahifasidagi "Restore branch" bilan qaytariladi). Uy kompyuterida ham faqat
+  `master` va agentlarning vaqtinchalik worktree'lari tozalangan (2026-11-17). Ochiq PR'lar `gh pr list` da.
 - 2026-11-17 dan PR'lar faqat **Squash and merge** bilan birlashtiriladi (GitHub'da merge commit va
   rebase oʻchirilgan): har PR `master`da bitta commit. Squash qilingan lokal tarmoqni `git branch -d`
   "birlashtirilmagan" deydi — `git switch master && git pull && git fetch --prune`, keyin

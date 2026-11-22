@@ -120,7 +120,8 @@ deploy va real ishlatishni talab qiladi. 2026-11-16 da prod'ga deploy qilindi va
 bajarildi; shu kuni kechqurundan egasi ilovani real ishlata boshladi. 2026-11-17 da tungi zaxira
 qoʻshildi va yoqildi (PR #16). Shu kechasi egasining topshirigʻi bilan rejadagi qolgan funksiyalar
 ham yozildi — gap, sirli xarajat, choʻntak puli, xonadonlararo kommunal, chekdan summa va mahsulotlar,
-kirill va rus tillari, `.xlsx` eksport, PNG ikonkalar (PR #19–#26, birgalikda #27); shaxsiy inflyatsiya
+kirill va rus tillari, `.xlsx` eksport, PNG ikonkalar (PR #19–#26, `master`ga birgalikda #27 bilan;
+2026-11-17 dan prod'da, real ishlatishda hali sinalmagan); shaxsiy inflyatsiya
 chek maʼlumoti yigʻilgach quriladi. Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
 bor, lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 

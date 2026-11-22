@@ -93,6 +93,20 @@ func (d *DBData) UseAlias(ctx context.Context, userID, householdID int64, phrase
 	return id, found, err
 }
 
+func (d *DBData) PeekAlias(ctx context.Context, userID, householdID int64, phrase string) (int64, bool, error) {
+	var id int64
+	found := false
+	err := d.Store.WithUser(ctx, userID, func(tx *store.Tx) error {
+		v, err := tx.GetEntryAlias(ctx, db.GetEntryAliasParams{HouseholdID: householdID, Phrase: phrase}) // a read only
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		id, found = v, err == nil
+		return err
+	})
+	return id, found, err
+}
+
 func (d *DBData) TeachAlias(ctx context.Context, userID, householdID int64, phrase string, categoryID int64) error {
 	return d.Store.WithUser(ctx, userID, func(tx *store.Tx) error {
 		return ledger.TeachPhrase(ctx, tx, householdID, phrase, categoryID) // at most ledger.MaxPhrases, LRU

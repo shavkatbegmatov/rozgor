@@ -25,22 +25,31 @@ const (
 	// dialog's whole life the message that gave the reading (answer) is
 	// recognised if Telegram delivers it again.
 	awaitPhoto
+	askSecretDate // the reveal date of a secret expense's draft (target: the draft's token; /sirli)
+	// answered is not a question: one was just answered and recorded (a
+	// secret expense's date). For tombstoneTTL the message that answered
+	// (answer) is recognised if Telegram delivers it again — a typed
+	// "15.12" must not become an expense of 15,12 soʻm; any other text
+	// ends it.
+	answered
 )
 
 // dialog is one open follow-up of a user: small and plain, nothing escaped.
 type dialog struct {
 	kind       askKind
 	hh         int64
-	target     int64 // utility service or recurring rule
+	target     int64 // utility service, recurring rule or draft token
 	due        time.Time
 	value      meter.Quantity
 	reading    int64
-	answer     int       // the message that answered (askReadingReset, awaitPhoto)
+	answer     int       // the message that answered (askReadingReset, awaitPhoto, answered)
 	photoUntil time.Time // awaitPhoto: photos and bare numbers are about the reading until then
 }
 
 // question reports whether the next text message answers this dialog.
-func (d dialog) question() bool { return d.kind != askNone && d.kind != awaitPhoto }
+func (d dialog) question() bool {
+	return d.kind != askNone && d.kind != awaitPhoto && d.kind != answered
+}
 
 // Dialog limits. A question lives questionTTL (time enough to pay in a bank
 // app or walk to the meter), a photo is awaited photoTTL (the awaitPhoto
@@ -105,11 +114,14 @@ func (s *Dialogs) Open(user int64, d dialog) bool {
 	}
 	now := s.now()
 	ttl := questionTTL
-	if d.kind == awaitPhoto {
+	switch d.kind {
+	case awaitPhoto:
 		ttl = tombstoneTTL
 		if d.photoUntil.IsZero() {
 			d.photoUntil = now.Add(photoTTL)
 		}
+	case answered:
+		ttl = tombstoneTTL
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -191,11 +203,13 @@ type draftKind uint8
 const (
 	draftBank    draftKind = iota + 1 // a bank notification
 	draftReceipt                      // a fiscal receipt's QR link
+	draftSecret                       // a secret expense typed after /sirli (secret.go)
 )
 
 // smartDraft is a transaction the user has not saved yet, read from a bank
-// message or a receipt. It holds only what was parsed (never the message's
-// text) and lives in memory for draftTTL: nothing is written before "Saqlash".
+// message or a receipt, or typed after /sirli. It holds only what was parsed
+// (never the message's text) and lives in memory for draftTTL: nothing is
+// written before "Saqlash" (a secret expense: before its date is chosen).
 type smartDraft struct {
 	token        int64 // random id in the buttons' callback data
 	kind         draftKind
@@ -219,6 +233,17 @@ type smartDraft struct {
 	fetched bool
 	shop    string
 	items   []ledger.ReceiptItemInput
+	// Secret expense (draftSecret): the note and the names shown to the
+	// author (their own private chat), and once saved the transaction and
+	// its reveal date (a civil date) — a draft stays until it expires, so a
+	// second press shows the saved expense instead of writing again.
+	note     string
+	catName  string
+	accName  string
+	fallback bool // the category is the catch-all
+	small    bool // a whole soʻm amount under 1000, typed plain: probably a slip
+	savedTx  int64
+	until    time.Time
 }
 
 // Draft limits: a draft is kept draftTTL (time enough to check it against

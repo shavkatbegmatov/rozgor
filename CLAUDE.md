@@ -258,6 +258,17 @@ npm run typecheck && npm run lint && npm test && npm run build
 - "Sirli xarajat" toifasi ilova roli uchun oʻzgarmaydi (403, bazada trigger) va tanlash
   roʻyxatlariga tushmaydi (arxivlangan). Tungi zaxira (`internal/backup`) `secret_expenses`ni ham
   oladi — bu bazaning nusxasi, koʻrinish emas.
+- Botda: `/sirli <yozuv>` (`internal/bot/secret.go`, faqat shaxsiy chatda; guruhda rad, bola — rad,
+  viewer — rad, proxy — ledger ruxsat bergani uchun mumkin). Sir faqat yaratishda qoʻyilgani uchun
+  sana tanlanmaguncha hech narsa yozilmaydi: matn tezkor yozuvdek tahlil qilinadi (`resolveEntry`),
+  natija xotiradagi qoralamada (`Drafts`, `draftSecret`), sana — tugma yoki yozilgan sana
+  (`askSecretDate`, xonadon vaqtida, ertadan 366 kungacha). Yozish — bitta `CreateTransaction`,
+  `clientId` `/sirli` xabaridan (qayta bosish, qayta kelgan xabar bir marta yozadi). Oddiy yozuvning
+  boshqa taʼsirlari yoʻq: ibora oʻrganilmaydi va ishlatilgani sanalmaydi (`PeekAlias`), kommunalga
+  bogʻlanmaydi, byudjet satrlari, toʻyona tugmasi va tuzatish tugmalari yoʻq — faqat "Oʻchirish";
+  muhrlangan amalning boshqa tugmalarini bot rad etadi (ilovada oʻzgartiriladi). Haqiqiy toifa va izoh
+  faqat muallifning shaxsiy chatidagi qoralama va "yozildi" xabarida, qoralamaning oʻzidan; bot
+  `ShowOwnSecrets` qoʻymaydi.
 
 ## Choʻntak puli
 

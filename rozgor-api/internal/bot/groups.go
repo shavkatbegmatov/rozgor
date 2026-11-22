@@ -23,6 +23,7 @@ import (
 //	/hisobot, /byudjet    this month's totals / budgets (members of the
 //	                      linked household who may read the ledger)
 //	/yordam               what the bot does here (registered users)
+//	/sirli                refused: a secret expense only in the private chat
 //
 // Nothing is ever recorded from a group, ordinary messages get no reply and
 // people who are not members of the linked household get no data. Every
@@ -87,7 +88,7 @@ func (c *Money) Group(ctx context.Context, in GroupIncoming) (reply, bool, error
 		}
 	}
 	switch cmd {
-	case "ulash", "uzish", "hisobot", "byudjet", "yordam", "help":
+	case "ulash", "uzish", "hisobot", "byudjet", "yordam", "help", "sirli", "secret":
 	default:
 		return reply{}, false, nil
 	}
@@ -116,6 +117,10 @@ func (c *Money) Group(ctx context.Context, in GroupIncoming) (reply, bool, error
 		rep, err = c.groupUnlink(ctx, u, in, locale)
 	case "yordam", "help":
 		rep = reply{Text: T(locale, msgGroupHelp), HTML: true}
+	case "sirli", "secret":
+		// A secret is written only in the private chat: nothing is parsed
+		// or recorded from a group (whose members just read the message).
+		rep = reply{Text: T(locale, msgSecretGroup)}
 	default:
 		var silent bool
 		rep, silent, err = c.groupRead(ctx, u, in, cmd, locale)

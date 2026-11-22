@@ -699,6 +699,9 @@ func (c *Money) answer(ctx context.Context, in Incoming, d dialog, locale string
 	case askReceiptAmount:
 		rep, err = c.answerReceiptAmount(ctx, u, m, in, d, locale)
 		return rep, true, err
+	case askSecretDate:
+		rep, err = c.answerSecretDate(ctx, u, m, in, d, locale)
+		return rep, true, err
 	case askReading, askReadingReset:
 		rep, err = c.answerReading(ctx, u, m, in, d, locale)
 		return rep, true, err
@@ -787,8 +790,10 @@ func (c *Money) photo(ctx context.Context, in Incoming, locale string) (reply, b
 	d, st := c.Dialogs.Get(in.From.ID)
 	switch {
 	case st == dialogOpen && d.kind == awaitPhoto && d.reading != 0 && c.Dialogs.photoOpen(d):
-	case st == dialogOpen && d.kind == awaitPhoto:
+	case st == dialogOpen && (d.kind == awaitPhoto || d.kind == answered):
 		return reply{Text: T(locale, msgPhotoUnknown), ReplyTo: in.MessageID}, true, nil
+	case st == dialogOpen && d.kind == askSecretDate:
+		return reply{Text: T(locale, msgSecretPhoto), ReplyTo: in.MessageID}, true, nil
 	case st == dialogOpen && (d.kind == askReading || d.kind == askReadingReset):
 		return reply{Text: T(locale, msgPhotoBeforeValue), ReplyTo: in.MessageID}, true, nil
 	case st == dialogOpen:

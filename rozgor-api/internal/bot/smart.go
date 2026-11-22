@@ -509,7 +509,7 @@ func fallbackCategory(cats []ledger.Category, kind string) *ledger.Category {
 func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callback, locale string) (callbackResult, error) {
 	gone := callbackResult{Toast: T(locale, msgDraftGone), Edit: &reply{Text: T(locale, msgDraftGone)}}
 	d, ok := c.Drafts.Get(cb.From.ID, a.hh, a.id)
-	if !ok {
+	if !ok || d.kind == draftSecret { // a secret is saved only sealed (secret.go)
 		return gone, nil
 	}
 	m, err := c.membership(ctx, u.ID, a.hh)
@@ -815,7 +815,7 @@ func (c *Money) answerReceiptAmount(ctx context.Context, u BotUser, m Membership
 		return c.stillOpen(locale, d, T(locale, msgAnswerExtraWords, esc(clip(dr.Note, 40)))), nil
 	}
 	draft, ok := c.Drafts.Get(in.From.ID, d.hh, d.target)
-	if !ok {
+	if !ok || draft.kind != draftReceipt {
 		c.Dialogs.Clear(in.From.ID)
 		return reply{Text: T(locale, msgDraftGone)}, nil
 	}

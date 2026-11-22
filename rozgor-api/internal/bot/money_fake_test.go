@@ -226,6 +226,15 @@ func (d fakeData) UseAlias(_ context.Context, userID, hh int64, phrase string) (
 	return id, ok, nil
 }
 
+func (d fakeData) PeekAlias(_ context.Context, userID, hh int64, phrase string) (int64, bool, error) {
+	d.w.dataCalls++
+	if _, ok := d.w.membership(userID, hh); !ok {
+		return 0, false, nil
+	}
+	id, ok := d.w.aliases[hh][phrase]
+	return id, ok, nil
+}
+
 func (d fakeData) TeachAlias(_ context.Context, userID, hh int64, phrase string, cat int64) error {
 	d.w.dataCalls++
 	if _, err := d.w.load(userID, hh, access.WriteTransactions); err != nil {

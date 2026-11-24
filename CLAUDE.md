@@ -473,7 +473,10 @@ GitHub Actions (test + image) → `ghcr.io/shavkatbegmatov/rozgor` → Coolify w
 2026-11-16 dan prod ishlayapti: https://rozgor.noesis.uz, bot @rozgor_oila_bot, Coolify —
 https://coolify.noesis.uz. **`master`ga har birlashtirish CI yashil boʻlsa avtomatik prod'ga deploy
 qiladi** (har deployda ~20–40 soniya uzilish), shuning uchun birlashtirish faqat egasi aytganda va CI
-yashil boʻlgandan keyin. Prod holati va oʻlchovlar — `docs/HOLAT.md`, "Prod".
+yashil boʻlgandan keyin. Istisno: faqat `.md` fayllar oʻzgargan PR'da CI umuman yurmaydi
+(`paths-ignore`, Actions daqiqalarini tejash uchun) — u egasi aytganda CI'siz birlashtiriladi va hech
+narsa deploy qilmaydi (PR'da filtr butun PR farqiga qaraladi: kodli PR'ga keyin qoʻshilgan hujjat
+commit'i CI'ni oʻchirmaydi). Prod holati va oʻlchovlar — `docs/HOLAT.md`, "Prod".
 
 PR'lar faqat **Squash and merge** bilan birlashtiriladi (repozitoriy sozlamasi, 2026-11-17): har PR
 `master`da bitta commit boʻladi. Shuning uchun yangi tarmoq har doim yangilangan `master`dan ochiladi,

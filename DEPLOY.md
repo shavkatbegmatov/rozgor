@@ -166,7 +166,8 @@ tushirish kifoya (webhook yangi sir bilan qayta oʻrnatiladi).
 
 - [ ] GitHub Actions: `API (Go)`, `Web (React)`, `Build & push image`, `Deploy to Coolify` — hammasi yashil.
       ⚠️ CI qizil boʻlsa deploy SKIP boʻladi va eski image ishlashda davom etadi — har push'dan keyin
-      Actions'ni koʻring.
+      Actions'ni koʻring. Faqat `.md` fayllar oʻzgargan push'da CI umuman yurmaydi (`paths-ignore`):
+      deploy ham yoʻq, bu xato emas.
 - [ ] Coolify: ikkala konteyner **healthy**.
 - [ ] Jonlilik:
       ```bash

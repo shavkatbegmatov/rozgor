@@ -369,3 +369,11 @@ chegarasiga uriladi:
   "birlashtirilmagan" deydi — `git switch master && git pull && git fetch --prune`, keyin
   `git branch -D <nom>`. Yangi tarmoq har doim yangilangan `master`dan ochiladi: squash qilingan tarmoq
   ustiga qurilgan tarmoq `master` bilan toʻqnashadi.
+- 2026-11-24 dan faqat `.md` fayllar oʻzgargan push va PR'da CI yurmaydi (`.github/workflows/ci.yml`,
+  `paths-ignore`). Sabab: 2026-11-23 da GitHub Actions toʻxtadi ("recent account payments have failed
+  or your spending limit needs to be increased" — joblar runner'siz, bir zumda yiqiladi). Oylik
+  daqiqalar `shavkatbegmatov` hisobidagi hamma private repozitoriylar (49 ta) uchun umumiy; noyabrda
+  job davomiyligidan hisoblanganda rozgor ~500, mintrans-auto ~770, faktoring-servis ~130 daqiqa
+  ishlatgan. Bu oyda faqat hujjat oʻzgargan PR'lar (#28, #33 kabi) CI'da ~20 daqiqadan sarflagan.
+  Actions qayta ishlashi uchun Billing (toʻlov usuli yoki byudjet) tuzatiladi yoki oy almashishi
+  kutiladi; toʻxtagan run'lar `gh run rerun <id>` bilan qayta yurgiziladi.

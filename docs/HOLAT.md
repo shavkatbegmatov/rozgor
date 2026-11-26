@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-11-23.
+Yangilangan: 2026-11-26.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi Claude Code sessiyasida davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -13,8 +13,13 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   funksiyalar (#27, pastda).
 - CI: backend testlari PostgreSQL 16 da, web testlari; `master`ga har push image'ni
   `ghcr.io/shavkatbegmatov/rozgor` ga yuklaydi (`latest` va `<commit sha>`) va prod'ga deploy qiladi.
-  `master` CI'si yashil (oxirgi tekshiruv: `70aaeeb`, PR #30 dan keyin, deploy bilan; zaxira testlari
-  u yerda PostgreSQL 16 va Ubuntu'dagi `psql`/`openssl` bilan oʻtadi).
+  Oxirgi yashil `master` run — `f17fc3e` (PR #32, 2026-11-22, deploy bilan; zaxira testlari u yerda
+  PostgreSQL 16 va Ubuntu'dagi `psql`/`openssl` bilan oʻtadi). Prod shu versiyada (`/healthz`,
+  2026-11-26).
+- **GitHub Actions 2026-11-22 20:46 UTC dan (Toshkentda 23-noyabr tunda) bloklangan:** hamma run
+  runner'siz, bir zumda yiqiladi — PR CI ham, deploy ham yoʻq. Birinchi yiqilgani — #33 ning `master`
+  run'i (faqat hujjat, prod'ga taʼsiri yoʻq). Sababi va yechimi — "Navbatdagi ish" va "Repozitoriy
+  holati".
 - **Prod'da ishlayapti** (2026-11-16 dan): https://rozgor.noesis.uz, bot **@rozgor_oila_bot**.
   `master`ga har push: testlar → image → Coolify deploy, toʻliq avtomatik (pastda, "Prod").
 - **Tungi zaxira prod'da ishlayapti** (PR #16, 2026-11-17, versiya `6eb9816`): ilova har tun 03:00 da
@@ -87,6 +92,20 @@ Bilish kerak:
 Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch --prune`, `gh pr list`
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
+
+**Hozir hamma narsani toʻsib turgani — GitHub Actions** (2026-11-22 dan bloklangan, CI ham, deploy ham
+yoʻq). Tiklash egasining qarori: 1-dekabrda oylik kvota yangilanishini kutish yoki Billing → Budgets'da
+Actions byudjetini oshirish (tafsilot — "Repozitoriy holati"). Tiklangach tartib:
+
+- PR #35 (CI daqiqalarini tejash) run'ini qayta ishga tushirish va natijasini tekshirish ("Haqiqiy
+  muhitda sinalmagan" jadvalida, CI qatori); yashil boʻlsa — egasi aytganda birlashtirish. Keyingi
+  `master` run'ida testlar "already passed" bilan oʻtkazib yuborilishi, image va deploy qadami esa
+  ishlashi kerak.
+- Keyin PR #34 (administrator paroli ilova muhitida turmaydi): yangilangan `master` ustiga olinadi
+  (hujjatlarda toʻqnashuv boʻladi — ikkalasi CLAUDE.md, DEPLOY.md, HOLAT.md ni oʻzgartiradi), CI
+  yashil boʻlgach birlashtiriladi. U deploy sozlamasini oʻzgartiradi, shuning uchun CI'siz emas.
+- #33 ning yiqilgan `master` run'ini qayta yurgizish shart emas: u faqat hujjat, #35 birlashtirilgach
+  keyingi push hammasini qamraydi.
 
 1. **Zaxira parolini almashtirish:** 2026-11-17 da u ekran rasmida koʻrinib qolgan (DEPLOY.md, "Zaxira
    nusxa" → "Parolni almashtirish"). Yangi parol faqat egasining parol menejerida turadi — usiz nusxalar
@@ -356,8 +375,15 @@ chegarasiga uriladi:
 - PR #1–#17 birlashtirilgan (PR #16 — tungi zaxira, #17 — uning hujjatlari, 2026-11-17).
 - #28–#30 birlashtirilgan (2026-11-22): HOLAT yangilanishi, standart nomlar yaratgan odamning tilida,
   botdan `/sirli`.
-- #31–#32 birlashtirilgan (2026-11-23): unumdorlik oʻlchovi va `cmd/loadtest`; begona xonadon va doira
-  yoʻlida har doim `404`.
+- #31–#33 birlashtirilgan (2026-11-23, Toshkent vaqti): unumdorlik oʻlchovi va `cmd/loadtest`; begona
+  xonadon va doira yoʻlida har doim `404`; zaxira paytidagi xotira oʻlchovi (#33, faqat hujjat — uning
+  `master` run'i Actions bloklangani uchun yiqilgan, deploy qilinmagan, keragi ham yoʻq).
+- Ochiq (2026-11-26), ikkalasi Actions tiklanishini kutmoqda:
+  - #34 `admin-parol-ilovadan` — administrator paroli ishlab turgan ilova muhitida turmaydi (uy kompyuterida
+    yozilgan);
+  - #35 `ci-hujjat-otkazish` — CI daqiqalarini tejash (uyda boshlangan, ishxonada kengaytirilgan).
+
+  Tartib va sabab — "Navbatdagi ish".
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal
@@ -370,18 +396,31 @@ chegarasiga uriladi:
   "birlashtirilmagan" deydi — `git switch master && git pull && git fetch --prune`, keyin
   `git branch -D <nom>`. Yangi tarmoq har doim yangilangan `master`dan ochiladi: squash qilingan tarmoq
   ustiga qurilgan tarmoq `master` bilan toʻqnashadi.
-- 2026-11-24 dan faqat `.md` fayllar oʻzgargan push va PR'da CI yurmaydi (`.github/workflows/ci.yml`,
-  `paths-ignore`). Sabab: 2026-11-23 da GitHub Actions toʻxtadi ("recent account payments have failed
-  or your spending limit needs to be increased" — joblar runner'siz, bir zumda yiqiladi). Oylik
+- PR #35 (ochiq, 2026-11-24 dan): faqat `.md` fayllar oʻzgargan push va PR'da CI yurmaydi
+  (`.github/workflows/ci.yml`, `paths-ignore`) — birlashtirilgach kuchga kiradi. Sabab: 2026-11-23 da
+  GitHub Actions toʻxtadi ("recent account payments have failed or your spending limit needs to be
+  increased" — joblar runner'siz, bir zumda yiqiladi). Oylik
   daqiqalar `shavkatbegmatov` hisobidagi hamma private repozitoriylar (49 ta) uchun umumiy; noyabrda
   job davomiyligidan hisoblanganda rozgor ~500, mintrans-auto ~770, faktoring-servis ~130 daqiqa
   ishlatgan. Bu oyda faqat hujjat oʻzgargan PR'lar (#28, #33 kabi) CI'da ~20 daqiqadan sarflagan.
   Actions qayta ishlashi uchun Billing (toʻlov usuli yoki byudjet) tuzatiladi yoki oy almashishi
   kutiladi; toʻxtagan run'lar `gh run rerun <id>` bilan qayta yurgiziladi.
-- 2026-11-26: CI daqiqalari yana kamaytirildi (oʻsha PR #35 da). 14-noyabrdan beri 69 run 475 daqiqa
+- Billing tekshirildi (2026-11-26, egasi bilan, ekran rasmlari va billing API orqali):
+  - noyabrdagi private daqiqalar ~1 510–1 560 — kvota (Free, 2 000) tugamagan, hisob $0;
+  - hisobdagi beshala byudjet $0 va "Usage blocked" holatida. Aniq sababi topilmadi.
+
+  Yoʻllar — egasining qarori, Claude Billing sozlamalariga tegmaydi:
+  - 1-dekabrda kvota yangilanishini kutish;
+  - yoki Actions byudjetini oshirish: masalan $5 ≈ 830 qoʻshimcha daqiqa ($0,006/daq. Linux), pul faqat
+    kvotadan oshganda olinadi.
+
+  Billing API uchun `gh` ga `user` huquqi kerak: `gh auth refresh -h github.com -s user` (ishxonada
+  berilgan).
+- 2026-11-26: CI daqiqalarini yana kamaytirish oʻsha PR #35 ga qoʻshildi (birlashtirilgach kuchga
+  kiradi). 14-noyabrdan beri 69 run 475 daqiqa
   sarflagan (har job yuqoriga, butun daqiqagacha yaxlitlanadi): web 262, Go 155, image 39, deploy
   job'lari 19. Eng katta isrof — PR'da oʻtgan testlarning `master`da xuddi shu kod uchun qayta yurishi
-  (134 daqiqa). Endi:
+  (134 daqiqa). PR #35 da:
   - test job'i aynan shu kirishlar bilan avval oʻtgan boʻlsa testlarni yurgizmaydi
     (`.github/ci-scope.sh`; belgi — 14 kunlik `verified-<job>-<fingerprint>` artifact; qoida CLAUDE.md,
     "Deploy");

@@ -478,6 +478,14 @@ yashil boʻlgandan keyin. Istisno: faqat `.md` fayllar oʻzgargan PR'da CI umuma
 narsa deploy qilmaydi (PR'da filtr butun PR farqiga qaraladi: kodli PR'ga keyin qoʻshilgan hujjat
 commit'i CI'ni oʻchirmaydi). Prod holati va oʻlchovlar — `docs/HOLAT.md`, "Prod".
 
+Actions daqiqalari hisobdagi hamma private repozitoriylar uchun umumiy, shuning uchun test job'i avval
+aynan shu kirish fayllari bilan oʻtgan-oʻtmaganini tekshiradi (`.github/ci-scope.sh`). Oʻtgan boʻlsa,
+testlar yurmaydi: PR'da sinalgan kod `master`da qayta sinalmaydi, faqat Go oʻzgargan PR'da web testlari
+yurmaydi va aksincha. Kirishlar roʻyxati `ci.yml` da har job yonida turadi. **Job oʻz papkasidan
+tashqaridagi faylni oʻqiy boshlasa** (web testi `docs/openapi.yaml` ni, Go testi `rozgor-web` dagi
+faylni), u fayl shu PR'ning oʻzida oʻsha roʻyxatga qoʻshiladi — aks holda faqat u fayl oʻzgarganda
+job yurmaydi. Hammasini qayta sinash: Actions → CI/CD → Run workflow → `full`.
+
 PR'lar faqat **Squash and merge** bilan birlashtiriladi (repozitoriy sozlamasi, 2026-11-17): har PR
 `master`da bitta commit boʻladi. Shuning uchun yangi tarmoq har doim yangilangan `master`dan ochiladi,
 birlashtirilgan lokal tarmoq esa `git branch -D` bilan oʻchiriladi (`-d` uni "birlashtirilmagan" deydi).

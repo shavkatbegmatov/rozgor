@@ -121,6 +121,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Kirill va rus tillari | Go va TS transliteratsiyasi umumiy test vektorlari bilan, rus matnlari toʻliqligi testda; ona tilida soʻzlashuvchi koʻrmagan; `/til` va buyruqlar menyusi haqiqiy Telegram'da sinalmagan | real ishlatishda |
 | Chekdan summa va mahsulotlar | faqat ochiq manbalardan tuzilgan oʻylab topilgan namunalar va soxta server bilan; haqiqiy soliq tizimiga birorta soʻrov yuborilmagan | yoqishdan oldin, haqiqiy chek bilan |
 | `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
+| CI daqiqalarini tejash (`.github/ci-scope.sh`, `node_modules` keshi, deploy qadami; PR #35) | lokalda: skript haqiqiy GitHub API bilan (oldin oʻtmagan, `full`, API xatosi, topilgan artifact), YAML tahlil qilingan, tarixdagi PR'lar ustida qaror simulyatsiyasi. GitHub'da birorta run yurmagan: Actions 2026-11-22 dan bloklangan | Actions tiklangach PR #35 ning oʻz run'ida (hammasi yuradi, `verified-*` artifact'lar paydo boʻladi) va birlashtirilgandan keyingi `master` push'ida (testlar "already passed" bilan oʻtkazib yuboriladi, image va deploy qadami ishlaydi) |
 | Tungi zaxira: serverning oʻzida tiklash, Telegram'ning aniq hajm chegarasi | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham); nusxa paytidagi xotira lokalda oʻlchangan — baza hajmidan qatʼi nazar +1 MB atrofida (2026-11-23, "Unumdorlik") | kerak boʻlganda |
 
 ## Unumdorlik
@@ -377,3 +378,16 @@ chegarasiga uriladi:
   ishlatgan. Bu oyda faqat hujjat oʻzgargan PR'lar (#28, #33 kabi) CI'da ~20 daqiqadan sarflagan.
   Actions qayta ishlashi uchun Billing (toʻlov usuli yoki byudjet) tuzatiladi yoki oy almashishi
   kutiladi; toʻxtagan run'lar `gh run rerun <id>` bilan qayta yurgiziladi.
+- 2026-11-26: CI daqiqalari yana kamaytirildi (oʻsha PR #35 da). 14-noyabrdan beri 69 run 475 daqiqa
+  sarflagan (har job yuqoriga, butun daqiqagacha yaxlitlanadi): web 262, Go 155, image 39, deploy
+  job'lari 19. Eng katta isrof — PR'da oʻtgan testlarning `master`da xuddi shu kod uchun qayta yurishi
+  (134 daqiqa). Endi:
+  - test job'i aynan shu kirishlar bilan avval oʻtgan boʻlsa testlarni yurgizmaydi
+    (`.github/ci-scope.sh`; belgi — 14 kunlik `verified-<job>-<fingerprint>` artifact; qoida CLAUDE.md,
+    "Deploy");
+  - deploy — image job'ining qadami;
+  - `node_modules` keshlanadi;
+  - har job'ga vaqt chegarasi qoʻyilgan.
+
+  Tarixdagi 13 PR ustida hisoblanganda `master`dagi qayta test hammasida oʻtkazib yuborilgan boʻlardi,
+  faqat Go oʻzgargan 4 PR'da web testlari yurmasdi. Kutilgan sarf — shu davr uchun ~200 daqiqa atrofida.

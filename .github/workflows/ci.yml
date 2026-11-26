@@ -8,12 +8,31 @@ on:
   pull_request:
     paths-ignore:
       - "**.md"
+  # The checks by hand (no image, no deploy). "full" ignores earlier passes, e.g. to check
+  # unchanged code against a newer runner image or toolchain.
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Run every check even if the same code already passed
+        type: boolean
+        default: false
 
 # A commit or PR that changes only Markdown (CLAUDE.md, DEPLOY.md, docs/*.md) starts no run:
 # no test reads those files and the image does not embed them (webui dist, migrations,
 # translit.json), so the result would be the same as for the previous commit. This saves the
 # account's Actions minutes (private repos share one monthly quota). docs/openapi.yaml is not
 # Markdown: the Go tests read it. Merging a Markdown-only PR therefore deploys nothing.
+#
+# The rest of the minutes (each job is billed rounded up to a whole minute):
+# - A test job first asks whether its exact inputs already passed (.github/ci-scope.sh, the
+#   inputs are listed at each job). A PR run tests the merge commit and the squash merge puts
+#   the same tree on master, so the push run does not test it again; a PR that touches only
+#   the Go side does not re-test the web app, and the other way round. A skipped job is still
+#   green, so the image job's `needs` work unchanged.
+# - Caches saved on a PR are visible only to that PR; master's are visible to every PR. So a
+#   master run whose tests are skipped still refills a missing dependency cache ("warm").
+# - The deploy is a step of the image job: as a job of its own a 3-second curl cost a minute.
+# - Every job has a timeout: a hung job would otherwise bill up to six hours.
 
 # One run per ref. A newer push supersedes queued runs. A run that is already in
 # progress is cancelled only for pull requests: on master it may be in the middle of
@@ -33,6 +52,10 @@ jobs:
   api:
     name: API (Go)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # ci-scope.sh: earlier passes are artifacts
     defaults:
       run:
         working-directory: rozgor-api
@@ -53,42 +76,149 @@ jobs:
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
+
+      # Inputs: the module, the contract (internal/app tests read docs/openapi.yaml), the
+      # workflow itself and the checkout's line-ending rules.
+      - name: Already passed?
+        id: scope
+        run: bash "$GITHUB_WORKSPACE/.github/ci-scope.sh" api rozgor-api docs/openapi.yaml .github .gitattributes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_FULL: ${{ inputs.full }}
+
+      # Not needed on a PR whose result is known. On master they still run to see whether
+      # master has the dependency cache for this toolchain and go.sum.
       - uses: actions/setup-go@v6
+        id: go
+        if: steps.scope.outputs.verified != 'true' || github.event_name == 'push'
         with:
           go-version: "1.27"
-          cache-dependency-path: rozgor-api/go.sum
+          cache: false
+      # Own cache instead of setup-go's: lookup-only is needed for the check above, and an
+      # older go.sum's entries (restore-keys) still save most of the module downloads.
+      - name: Go cache
+        id: deps
+        if: steps.scope.outputs.verified != 'true' || github.event_name == 'push'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('rozgor-api/go.sum') }}
+          restore-keys: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+          lookup-only: ${{ steps.scope.outputs.verified == 'true' }}
+
+      # test: run the checks. warm: they already passed, but master lacks the cache; go vet
+      # downloads the modules and compiles the dependencies, the cache step saves them.
+      - name: Decide
+        id: need
+        run: |
+          echo "test=${{ steps.scope.outputs.verified != 'true' }}" >> "$GITHUB_OUTPUT"
+          echo "warm=${{ steps.scope.outputs.verified == 'true' && github.event_name == 'push' && steps.deps.outputs.cache-hit != 'true' }}" >> "$GITHUB_OUTPUT"
+
       # The backup tests restore a dump with the real psql and decrypt it with the real
       # openssl (with CI=true a missing tool fails the test instead of skipping it).
       - name: Backup interop tools
+        if: steps.need.outputs.test == 'true'
         run: |
           command -v psql >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client; }
           psql --version
           openssl version
       - run: go vet ./...
+        if: steps.need.outputs.test == 'true' || steps.need.outputs.warm == 'true'
       - run: go test ./...
+        if: steps.need.outputs.test == 'true'
+
+      # Reached only when every check above passed.
+      - name: Record the pass
+        if: steps.need.outputs.test == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.scope.outputs.marker }}
+          path: ${{ steps.scope.outputs.marker-file }}
+          retention-days: 14
+          if-no-files-found: error
 
   web:
     name: Web (React)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # ci-scope.sh: earlier passes are artifacts
     defaults:
       run:
         working-directory: rozgor-web
     steps:
       - uses: actions/checkout@v7
+
+      # Inputs: the app, the transliteration vectors src/i18n/translit.test.ts reads from the
+      # Go side, the workflow itself and the checkout's line-ending rules. The web checks do
+      # not read docs/openapi.yaml (src/api/schema.d.ts is committed; gen:api is not run here).
+      - name: Already passed?
+        id: scope
+        run: bash "$GITHUB_WORKSPACE/.github/ci-scope.sh" web rozgor-web rozgor-api/internal/i18n/translit.json .github .gitattributes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_FULL: ${{ inputs.full }}
+
       - uses: actions/setup-node@v7
+        if: steps.scope.outputs.verified != 'true' || github.event_name == 'push'
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: rozgor-web/package-lock.json
+          package-manager-cache: false # node_modules is cached below instead
+      # node_modules itself, not npm's download cache: on a hit npm ci (~50 s) is skipped.
+      # Keyed on the Node major (native modules follow its ABI) and the lockfile.
+      - name: node_modules cache
+        id: deps
+        if: steps.scope.outputs.verified != 'true' || github.event_name == 'push'
+        uses: actions/cache/restore@v6
+        with:
+          path: rozgor-web/node_modules
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('rozgor-web/package-lock.json') }}
+          lookup-only: ${{ steps.scope.outputs.verified == 'true' }}
+
+      # test: run the checks. warm: they already passed, but master lacks the cache.
+      - name: Decide
+        id: need
+        run: |
+          echo "test=${{ steps.scope.outputs.verified != 'true' }}" >> "$GITHUB_OUTPUT"
+          echo "warm=${{ steps.scope.outputs.verified == 'true' && github.event_name == 'push' && steps.deps.outputs.cache-hit != 'true' }}" >> "$GITHUB_OUTPUT"
+
       - run: npm ci
+        if: (steps.need.outputs.test == 'true' || steps.need.outputs.warm == 'true') && steps.deps.outputs.cache-hit != 'true'
+      # Saved right after npm ci: tsc -b, vite and vitest later write their own state into
+      # node_modules (.tmp/*.tsbuildinfo, .vite), which must not be frozen into the cache.
+      - name: Save node_modules
+        if: (steps.need.outputs.test == 'true' || steps.need.outputs.warm == 'true') && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: rozgor-web/node_modules
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
       - run: npm run typecheck
+        if: steps.need.outputs.test == 'true'
       - run: npm run lint
+        if: steps.need.outputs.test == 'true'
       - run: npm test
+        if: steps.need.outputs.test == 'true'
       - run: npm run build
+        if: steps.need.outputs.test == 'true'
+
+      # Reached only when every check above passed.
+      - name: Record the pass
+        if: steps.need.outputs.test == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.scope.outputs.marker }}
+          path: ${{ steps.scope.outputs.marker-file }}
+          retention-days: 14
+          if-no-files-found: error
 
   image:
-    name: Build & push image
+    name: Build, push & deploy
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [api, web]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     permissions:
@@ -143,15 +273,11 @@ jobs:
           cache-from: type=gha,scope=rozgor
           cache-to: type=gha,mode=max,scope=rozgor
 
-  # The webhook is called only after the image is pushed, so Coolify cannot pull a stale one.
-  deploy:
-    name: Deploy to Coolify
-    runs-on: ubuntu-latest
-    needs: [image]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.DEPLOY_ENABLED == 'true'
-    timeout-minutes: 10
-    steps:
-      - name: Trigger Coolify deploy webhook
+      # Runs only after the image is pushed (a failed retry stops the job before this step),
+      # so Coolify cannot pull a stale one.
+      - name: Deploy to Coolify
+        if: vars.DEPLOY_ENABLED == 'true'
+        timeout-minutes: 5
         env:
           COOLIFY_WEBHOOK_URL: ${{ secrets.COOLIFY_WEBHOOK_URL }}
           COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
@@ -166,13 +292,9 @@ jobs:
             -H "Authorization: Bearer $COOLIFY_API_TOKEN" \
             "$COOLIFY_WEBHOOK_URL"
 
-  # Without DEPLOY_ENABLED the deploy job is skipped silently and CI stays green,
-  # so a push that never reached production would go unnoticed. Make it visible.
-  deploy-skipped:
-    name: Deploy skipped (DEPLOY_ENABLED)
-    runs-on: ubuntu-latest
-    needs: [image]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.DEPLOY_ENABLED != 'true'
-    steps:
-      - run: |
+      # Without DEPLOY_ENABLED the deploy step is skipped silently and CI stays green,
+      # so a push that never reached production would go unnoticed. Make it visible.
+      - name: Deploy skipped (DEPLOY_ENABLED)
+        if: vars.DEPLOY_ENABLED != 'true'
+        run: |
           echo "::warning title=Deploy skipped::Repository variable DEPLOY_ENABLED is not 'true'. The image was pushed, but Coolify was not triggered; this push did not reach production."

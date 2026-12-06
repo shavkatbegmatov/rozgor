@@ -1100,6 +1100,14 @@ export function createMockFetch(options: MockOptions = {}) {
         }
         h.members = h.members.filter((x) => x.id !== target.id);
         h.memberCount = h.members.length;
+        // Contract: what was still pending for the member is cancelled (nobody could decide it).
+        for (const tx of l.txs) {
+          if (tx.confirmStatus === 'pending' && tx.confirmMemberId === target.id) {
+            tx.confirmStatus = 'none';
+            tx.confirmMemberId = null;
+            tx.updatedAt = nowIso();
+          }
+        }
         if (target.isMe) state.households = state.households.filter((x) => x.id !== hid);
         return json(204, undefined);
       }

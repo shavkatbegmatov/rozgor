@@ -380,11 +380,17 @@ chegarasiga uriladi:
   boshlangan, ishxonada kengaytirilgan; #35 ning CI'sida topilgan vaqt bombasi —
   `TestSharedUtilityExpenseGuard` — shu PR'da tuzatilgan, "Testlar haqida") va administrator paroli
   ishlab turgan ilova muhitida turmasligi (#34, `master` ustiga merge bilan olingan).
-- #36 (2026-12-06): doiradan chiqish unga atalgan tasdiqlanmagan oʻtkazma bor ekan rad etiladi
+- #36 (2026-12-06, birlashtirilgan, prod `9f3f97e`): doiradan chiqish unga atalgan tasdiqlanmagan oʻtkazma bor ekan rad etiladi
   (`409 unconfirmed_transfers`, yopilgan ish va gapda ham). Avval yopiq ishda shunday oʻtkazma bor
   xonadon chiqib keta olardi va oʻtkazma abadiy "kutilmoqda"da qolardi — uni hech kim hal qila
   olmasdi ("Maʼlum kamchiliklar"dan olib tashlandi). Shu oʻzgarishdan oldin chiqib ketgan xonadonlarga
   atalgan bunday oʻtkazmalar (agar prod'da boʻlsa) oʻz holicha qoladi.
+- #37 (2026-12-06): xonadondan ketgan aʼzoga atalgan amal tasdiqlari. Avval aʼzo chiqsa yoki
+  chiqarilsa, undan soʻralgan tasdiq abadiy "kutilmoqda" boʻlib qolardi. Endi chiqish paytida ular
+  bekor boʻladi (`none`, audit `transaction.confirm_cancel`), pul oʻzgarmaydi (egasining qarori,
+  2026-12-06). Oldin ketganlarniki — 0016 migratsiyasi bilan bir marta (audit muallifi — tizim).
+  Tasdiqlovchini tanlash bilan chiqish orasidagi poyga aʼzo qulfi bilan yopildi: qulfsiz holatda test
+  deyarli har safar ketgan aʼzoda osilib qolgan soʻrovni topgan.
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal

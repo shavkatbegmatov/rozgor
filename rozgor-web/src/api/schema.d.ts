@@ -243,7 +243,8 @@ export interface paths {
          * Aʼzoni chiqarish yoki oʻzi chiqib ketish
          * @description Boshliq boshqa aʼzoni chiqaradi (boshqa boshliqni emas — `403`). Har kim oʻzini
          *     chiqara oladi; oxirgi boshliq chiqa olmaydi (`409 last_owner`). Aʼzoning hisoblari
-         *     va amallari tarixda qoladi.
+         *     va amallari tarixda qoladi. Undan soʻralgan, hal qilinmagan tasdiqlar bekor boʻladi
+         *     (`confirmStatus: none`): pul oʻzgarmaydi, amallar oddiy amal boʻlib qoladi.
          */
         delete: operations["removeMember"];
         options?: never;
@@ -477,6 +478,9 @@ export interface paths {
          *       aʼzoniki boʻlsa yoki ichki qarzning ikkinchi tomoni shunday aʼzo boʻlsa, amal
          *       `confirmStatus: pending` bilan yoziladi va oʻsha aʼzoga botda soʻrov boradi. Balansga
          *       darhol taʼsir qiladi. Summa, hisob yoki qarz oʻzgartirilsa, holat yana `pending`.
+         *       Soʻralgan aʼzo xonadondan chiqsa yoki chiqarilsa, hal qilinmagan soʻrov bekor boʻladi
+         *       (`confirmStatus: none`, `confirmMemberId: null`; auditda `transaction.confirm_cancel`):
+         *       uni endi hech kim hal qila olmaydi. Chiqib ketgan aʼzodan qayta soʻralmaydi.
          *
          *     6-bosqichdan:
          *     - `receiptRef` (faqat `expense`): soliq cheki identifikatori (`parseReceipt` beradi).
@@ -2421,7 +2425,7 @@ export interface components {
             confirmStatus: "none" | "pending" | "confirmed" | "rejected";
             /**
              * Format: int64
-             * @description Tasdiqlashi kerak boʻlgan aʼzo
+             * @description Tasdiqlashi kerak boʻlgan aʼzo (u xonadondan ketsa, hal qilinmagan soʻrov bekor boʻladi — `none`)
              */
             confirmMemberId: number | null;
             /** Format: int64 */

@@ -152,3 +152,48 @@ func (s *Service) ConfirmTransactionVersion(ctx context.Context, userID, househo
 	})
 	return out, err
 }
+
+// MemberLeft cancels the confirmations still pending for memberID, who has
+// left householdID in this database transaction (left_at is already set):
+// once gone, the member can no longer decide them and nobody else may. Each
+// becomes an ordinary transaction (confirm_status none, as an edit makes it
+// when the member it would ask has left: confirmTarget) with an audit row
+// transaction.confirm_cancel by actorMemberID (the member who left, or the
+// owner who removed them). Money does not move: a confirmation never held it.
+//
+// The update is a system step: the member leaving may be a viewer or a
+// child, who cannot write transactions and, once gone, cannot read them.
+// It addresses only the household and the member the caller validated under
+// RLS. The exclusive LockClassConfirmMember lock orders it against a write
+// that is picking this member (confirmTarget, shared): that write either
+// commits first, and its request is cancelled here too, or sees the member
+// gone.
+func MemberLeft(ctx context.Context, tx *store.Tx, householdID, memberID, actorMemberID int64) error {
+	if err := access.XactLock(ctx, tx, access.LockClassConfirmMember, memberID); err != nil {
+		return err
+	}
+	return tx.AsSystem(ctx, func() error {
+		rows, err := tx.Raw.Query(ctx, `UPDATE transactions
+			SET confirm_status = 'none', confirm_member_id = NULL, confirm_decided_at = NULL
+			WHERE household_id = $1 AND confirm_member_id = $2 AND confirm_status = 'pending'
+			RETURNING id`, householdID, memberID)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		type confirmation struct {
+			ConfirmStatus   string `json:"confirmStatus"`
+			ConfirmMemberID *int64 `json:"confirmMemberId,omitempty"`
+		}
+		for _, id := range ids {
+			if err := Audit(ctx, tx, householdID, actorMemberID, "transaction.confirm_cancel", id,
+				confirmation{ConfirmPending, &memberID}, confirmation{ConfirmStatus: ConfirmNone}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

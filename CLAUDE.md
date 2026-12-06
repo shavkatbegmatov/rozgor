@@ -88,7 +88,11 @@ npm run typecheck && npm run lint && npm test && npm run build
   amallari va `debt` yozuvi. Ichki qarz (ikki aʼzo orasida) xonadon pulini oʻzgartirmaydi: oddiy
   `transfer` yoki `expense`ga bogʻlanadi. Qarz berish xarajat emas, qaytarib olish daromad emas.
 - Tasdiqlash — ruxsat emas, xabardorlik: amal balansga darhol taʼsir qiladi; qabul qiluvchi
-  tasdiqlaydi yoki rad etadi, rad etilgani muallifga koʻrinadi.
+  tasdiqlaydi yoki rad etadi, rad etilgani muallifga koʻrinadi. Soʻralgan aʼzo xonadondan chiqsa yoki
+  chiqarilsa, hal qilinmagan soʻrovlar shu tranzaksiyada bekor boʻladi (`ledger.MemberLeft`, `none`,
+  audit `transaction.confirm_cancel`): ularni endi hech kim hal qila olmaydi. Aʼzoni tasdiqlovchi
+  qilib tanlash (`confirmTarget`) va uning chiqishi aʼzo qulfi bilan tartiblanadi
+  (`LockClassConfirmMember`) — qulfsiz soʻrov ketgan aʼzoda osilib qolardi.
 - Xabarnomalar `notifications` navbati orqali: yozuv amal bilan bitta tranzaksiyada qoʻshiladi,
   yuborishni rejalashtirgich bajaradi (`SKIP LOCKED`, `dedupe_key`). Bot oʻchiq boʻlsa — kutadi.
 

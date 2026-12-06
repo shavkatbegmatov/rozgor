@@ -340,6 +340,12 @@ func confirmTarget(ctx context.Context, tx *store.Tx, householdID, author int64,
 		if c == nil || *c == author {
 			continue
 		}
+		// Before reading whether the member is still here: a member leaving
+		// meanwhile either is seen as gone, or waits for this write and then
+		// cancels what it asked of them (MemberLeft).
+		if err := access.XactLockShared(ctx, tx, access.LockClassConfirmMember, *c); err != nil {
+			return nil, err
+		}
 		mem, err := tx.GetHouseholdMember(ctx, db.GetHouseholdMemberParams{ID: *c, HouseholdID: householdID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue

@@ -164,6 +164,42 @@ func TestJoinLeaveAndAdmins(t *testing.T) {
 	}
 }
 
+// A household cannot leave while a transfer to it waits for its decision,
+// even in a closed pot: once gone it no longer sees the transfer, and nobody
+// else may decide it. A transfer it sent does not hold it back.
+func TestLeaveWaitsForUnconfirmedTransfers(t *testing.T) {
+	f := newFam(t, "A", "B", "C")
+	ctx := context.Background()
+	id := f.circle("A", "B", "C")
+	p := f.pot(id, "A", KindEvent, map[string]int32{"A": 1, "B": 1, "C": 1})
+	toB := f.transfer(id, p.ID, "A", "B", 50)
+	toB2 := f.transfer(id, p.ID, "C", "B", 20)
+	fromB := f.transfer(id, p.ID, "B", "C", 30)
+	if _, err := f.svc.UpdatePot(ctx, f.owner["A"], id, p.ID, PotPatch{Closed: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+
+	wantReason(t, "B leaves with a transfer to decide", f.svc.Leave(ctx, f.owner["B"], id, f.hh["B"]), LeaveUnconfirmed)
+	wantReason(t, "the admin removes B", f.svc.Leave(ctx, f.owner["A"], id, f.hh["B"]), LeaveUnconfirmed)
+
+	// Deciding is possible in the closed pot; one decision is not enough.
+	if _, err := f.svc.ConfirmEntry(ctx, f.owner["B"], id, p.ID, toB.ID, Decision{Accept: true}); err != nil {
+		t.Fatalf("B confirms in a closed pot: %v", err)
+	}
+	wantReason(t, "one transfer still pending", f.svc.Leave(ctx, f.owner["B"], id, f.hh["B"]), LeaveUnconfirmed)
+	if _, err := f.svc.ConfirmEntry(ctx, f.owner["B"], id, p.ID, toB2.ID, Decision{Accept: false}); err != nil {
+		t.Fatalf("B rejects: %v", err)
+	}
+
+	// B's own transfer to C is still pending: that is C's to decide, and C stays.
+	if err := f.svc.Leave(ctx, f.owner["B"], id, f.hh["B"]); err != nil {
+		t.Fatalf("leave once decided: %v", err)
+	}
+	if e, err := f.svc.ConfirmEntry(ctx, f.owner["C"], id, p.ID, fromB.ID, Decision{Accept: true}); err != nil || e.ConfirmStatus != StatusConfirmed {
+		t.Fatalf("C confirms the transfer of a household that left: %+v %v", e, err)
+	}
+}
+
 func TestInviteSingleUseUnderConcurrency(t *testing.T) {
 	labels := []string{"A", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8"}
 	f := newFam(t, labels...)

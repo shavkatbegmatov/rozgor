@@ -248,6 +248,7 @@ describe('error wording', () => {
     expect(circleErrorKey(err(409, 'conflict', { reason: 'open_position' }), 'leave')).toBe('circle.err.openPosition');
     expect(circleErrorKey(err(409, 'conflict', { reason: 'has_entries' }), 'leave')).toBe('circle.err.hasEntries');
     expect(circleErrorKey(err(409, 'conflict', { reason: 'custodian' }), 'leave')).toBe('circle.err.custodian');
+    expect(circleErrorKey(err(409, 'conflict', { reason: 'unconfirmed_transfers' }), 'leave')).toBe('circle.err.unconfirmed');
     expect(circleErrorKey(err(409, 'conflict'), 'confirm')).toBe('entry.err.changed');
     expect(circleErrorKey(err(409, 'conflict'), 'pot')).toBe('pot.err.reopenLeft');
     expect(circleErrorKey(err(409, 'limit_reached', { limit: 'circle_households', max: 30 }), 'invite')).toBe('circle.err.householdsLimit');

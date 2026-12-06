@@ -1498,7 +1498,11 @@ export interface paths {
          *     (`open_position`), yozuvi boʻlsa (`has_entries` — ulush butun xarajatga qarab hisoblanadi,
          *     shuning uchun avval ish yopiladi) yoki u jamgʻarmani saqlovchi boʻlsa (`custodian`).
          *     Ochiq gap navbatidagi xonadon ham chiqa olmaydi (`gap`) — avval gap yopiladi; bu sabab
-         *     birinchi tekshiriladi.
+         *     birinchi tekshiriladi. Doiraning istalgan ishida (yopilganida ham, gapda ham) shu xonadonga
+         *     yuborilgan, hali tasdiqlanmagan (`pending`) oʻtkazma boʻlsa ham chiqa olmaydi
+         *     (`unconfirmed_transfers`, oxirgi tekshiriladi): chiqib ketgan xonadon uni endi koʻrmaydi va
+         *     hech kim tasdiqlay yoki rad eta olmaydi. Avval xonadon uni hal qiladi
+         *     (`confirmPotEntry`). Shu xonadondan yuborilgan oʻtkazma chiqishga toʻsqinlik qilmaydi.
          *     Yozuvi yoʻq ochiq ishlardan xonadon oʻzi chiqariladi. Oxirgi admin chiqa olmaydi
          *     (`409 last_owner`).
          */

@@ -66,6 +66,7 @@ export const uzCircle = {
   'circle.err.openPosition': 'Ochiq umumiy ishda bu xonadonning hisob-kitobi tugamagan. Avval kerakli pulni oʻtkazib yozing — holat nol boʻlsin.',
   'circle.err.hasEntries': 'Bu xonadonning yozuvlari bor ochiq umumiy ish bor. Avval oʻsha ishni yoping.',
   'circle.err.custodian': 'Bu xonadon jamgʻarma pulini saqlaydi. Avval saqlovchini boshqa xonadonga oʻzgartiring yoki jamgʻarmani yoping.',
+  'circle.err.unconfirmed': 'Bu xonadonga yuborilgan oʻtkazma hali tasdiqlanmagan (yopilgan ishda ham boʻlishi mumkin). Avval u tasdiqlansin yoki rad etilsin: doiradan chiqqan xonadon buni endi qila olmaydi.',
   'circle.err.householdsLimit': 'Doirada koʻpi bilan 30 ta xonadon boʻla oladi.',
   'circle.err.lastAdmin': 'Bu doiraning yagona admini. Avval boshqa xonadonni admin qiling.',
   'circle.err.inviteLimit': 'Amaldagi takliflar juda koʻp (koʻpi bilan 20). Eskilarini bekor qiling.',

@@ -11,7 +11,7 @@
  * last_owner); a household with a non-zero position in an open pot cannot leave (409 conflict);
  * 10 circles per household, 20 live invites, 100 open pots (409 limit_reached with the contract's
  * `details.limit` names); leaving is blocked with `details.reason` open_position / has_entries /
- * custodian; confirming checks the `updatedAt` the user saw (409) and refuses `record` with a
+ * custodian / gap, or unconfirmed_transfers (a pending transfer to it in any pot); confirming checks the `updatedAt` the user saw (409) and refuses `record` with a
  * rejection (422); a pot whose household has left cannot be reopened (409). `GET /circles/overview`. Entries: written on
  * behalf of one's own household, both sides pot members, closed pot → 422 archived, `clientId`
  * repeats → 200 with the earlier entry, a transfer is `pending` until the receiving household
@@ -218,13 +218,16 @@ export function createCirclesMock(deps: CirclesMockDeps) {
   }
 
   /** Why a household cannot leave yet (contract: leaveCircle's `details.reason`), or null. */
-  function leaveBlocker(c: CircleRow, hid: number): 'open_position' | 'has_entries' | 'custodian' | 'gap' | null {
+  function leaveBlocker(c: CircleRow, hid: number): 'open_position' | 'has_entries' | 'custodian' | 'gap' | 'unconfirmed_transfers' | null {
     const open = pots.filter((p) => p.circleId === c.id && !p.closed);
     // The gap first: "close the gap first" is what a gap participant must hear.
     if (open.some((p) => p.kind === 'gap' && gapInfo.get(p.id)?.queue.includes(hid))) return 'gap';
     if (open.some((p) => balancesOf(p).some((b) => b.householdId === hid && b.netMinor !== 0))) return 'open_position';
     if (open.some((p) => entries.some((e) => e.potId === p.id && (e.fromHouseholdId === hid || e.toHouseholdId === hid)))) return 'has_entries';
     if (open.some((p) => p.custodianHouseholdId === hid)) return 'custodian';
+    // Last, over every pot (a closed one too): once gone, nobody could decide it.
+    const inCircle = new Set(pots.filter((p) => p.circleId === c.id).map((p) => p.id));
+    if (entries.some((e) => inCircle.has(e.potId) && e.toHouseholdId === hid && e.confirmStatus === 'pending')) return 'unconfirmed_transfers';
     return null;
   }
 

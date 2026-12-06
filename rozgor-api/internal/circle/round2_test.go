@@ -216,9 +216,10 @@ func TestConfirmInClosedPotAndArchivedCircle(t *testing.T) {
 	}
 }
 
-// TestDepartedReceiver: a household leaves while a transfer to it is still
-// pending in a closed pot. Nobody is offered the decision any more; the
-// household is listed as departed (label only), and its people get 404.
+// TestDepartedReceiver: a transfer to a household is still pending in a
+// closed pot. The household cannot leave before deciding it (nobody could
+// afterwards: TestLeaveWaitsForUnconfirmedTransfers); once it has, it may
+// leave, is listed as departed (label only), and its people get 404.
 func TestDepartedReceiver(t *testing.T) {
 	f := newFam(t, "A", "B", "C")
 	ctx := context.Background()
@@ -228,13 +229,17 @@ func TestDepartedReceiver(t *testing.T) {
 	if _, err := f.svc.UpdatePot(ctx, f.owner["A"], id, p.ID, PotPatch{Closed: ptr(true)}); err != nil {
 		t.Fatal(err)
 	}
+	wantReason(t, "leave with a transfer to decide", f.svc.Leave(ctx, f.owner["B"], id, f.hh["B"]), LeaveUnconfirmed)
+	if _, err := f.svc.ConfirmEntry(ctx, f.owner["B"], id, p.ID, tr.ID, Decision{Accept: false}); err != nil {
+		t.Fatalf("B rejects in a closed pot: %v", err)
+	}
 	if err := f.svc.Leave(ctx, f.owner["B"], id, f.hh["B"]); err != nil {
 		t.Fatalf("leave with only closed pots: %v", err)
 	}
 	if err := f.svc.Leave(ctx, f.owner["C"], id, f.hh["C"]); err != nil { // no pot references C
 		t.Fatal(err)
 	}
-	if e, err := f.svc.GetEntry(ctx, f.owner["A"], id, p.ID, tr.ID); err != nil || e.CanConfirm || e.ConfirmStatus != StatusPending {
+	if e, err := f.svc.GetEntry(ctx, f.owner["A"], id, p.ID, tr.ID); err != nil || e.CanConfirm || e.ConfirmStatus != StatusRejected {
 		t.Fatalf("entry after B left: %+v %v", e, err)
 	}
 	if o, _ := f.svc.Overview(ctx, f.owner["B"]); len(o.Awaiting) != 0 || len(o.Positions) != 0 {

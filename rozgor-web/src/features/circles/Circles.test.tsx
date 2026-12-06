@@ -203,6 +203,7 @@ describe('circles', () => {
       ['custodian', 'circle.err.custodian'],
       ['gap', 'circle.err.gap'],
       ['open_position', 'circle.err.openPosition'],
+      ['unconfirmed_transfers', 'circle.err.unconfirmed'],
     ] as const) {
       document.body.innerHTML = '';
       const { user } = await openCircle({}, override('DELETE', /\/households\/\d+$/, () => jsonResponse(409, { error: { code: 'conflict', message: 'x', details: { reason } } })));

@@ -129,7 +129,9 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Doira yaratish va doiraga qoʻshilish ham tizim yoʻlida (aniq tekshiruvlar bilan); xonadonning
   doiradagi nomi standart holda xonadon nomi — boshligʻi uni oʻzgartira oladi.
 - Ulushlar butun xarajatga joriy ulush ogʻirliklari bilan hisoblanadi, shuning uchun ochiq ishda
-  yozuvi bor xonadon doiradan chiqa olmaydi (avval ish yopiladi).
+  yozuvi bor xonadon doiradan chiqa olmaydi (avval ish yopiladi). Doiraning istalgan ishida (yopiqda
+  ham) unga atalgan tasdiqlanmagan oʻtkazma boʻlsa ham chiqa olmaydi (`unconfirmed_transfers`):
+  chiqib ketgan xonadon uni koʻrmaydi, boshqa hech kim esa hal qila olmaydi.
 - Toʻyona daftari (`gift_records`) — xonadon ichidagi oddiy tenant jadvali.
 
 ## Bolalar rejimi va aqlli kiritish (6-bosqichdan)

@@ -164,7 +164,9 @@ func (s *Service) UpdateMember(ctx context.Context, userID, householdID, memberI
 
 // RemoveMember removes another member (owner only; not another owner) or,
 // when memberID is the caller's own, leaves the household (any role). The
-// last owner cannot leave (ErrLastOwner). Accounts and history stay.
+// last owner cannot leave (ErrLastOwner). Accounts and history stay; the
+// confirmations still pending for the member are cancelled
+// (ledger.MemberLeft), since nobody could decide them any more.
 func (s *Service) RemoveMember(ctx context.Context, userID, householdID, memberID int64) error {
 	return s.withUser(ctx, userID, func(tx *store.Tx) error {
 		m, err := access.Load(ctx, tx, userID, householdID)
@@ -187,6 +189,9 @@ func (s *Service) RemoveMember(ctx context.Context, userID, householdID, memberI
 			if left == nil {
 				return access.ErrNotFound
 			}
+			if err := ledger.MemberLeft(ctx, tx, householdID, memberID, m.ID); err != nil {
+				return err
+			}
 			// The bot must not keep writing to a household the user left.
 			return tx.ClearDefaultHousehold(ctx, db.ClearDefaultHouseholdParams{ID: userID, HouseholdID: &householdID})
 		}
@@ -204,10 +209,13 @@ func (s *Service) RemoveMember(ctx context.Context, userID, householdID, memberI
 			return err
 		}
 		n, err := tx.RemoveMember(ctx, db.RemoveMemberParams{ID: memberID, HouseholdID: householdID})
-		if err == nil && n != 1 {
+		if err != nil {
+			return err
+		}
+		if n != 1 {
 			return access.ErrNotFound
 		}
-		return err
+		return ledger.MemberLeft(ctx, tx, householdID, memberID, m.ID)
 	})
 }
 

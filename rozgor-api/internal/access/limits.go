@@ -105,6 +105,13 @@ const (
 	// LockClassPhrases serialises the teaching of learned phrases of one
 	// household (their bound, ledger.MaxPhrases).
 	LockClassPhrases int32 = 0x525a0018
+	// LockClassConfirmMember (key: the membership id) orders "ask this member
+	// to confirm" against "this member leaves": the ledger takes it shared
+	// before it picks a member as the one to confirm, the member's leaving
+	// takes it exclusive before cancelling what is pending for them
+	// (ledger.MemberLeft). A row lock would need the memberships UPDATE
+	// policy, which most writers (adult, proxy) do not have.
+	LockClassConfirmMember int32 = 0x525a0019
 )
 
 // LimitError is the concrete ErrLimitReached.
@@ -124,6 +131,13 @@ func (e *LimitError) Is(target error) bool { return target == ErrLimitReached }
 // role, unlike SELECT … FOR UPDATE.
 func XactLock(ctx context.Context, tx *store.Tx, class int32, id int64) error {
 	_, err := tx.Raw.Exec(ctx, "SELECT pg_advisory_xact_lock($1::int, $2::int)", class, int32(id&0x7fffffff))
+	return err
+}
+
+// XactLockShared is XactLock in shared mode: holders of the shared lock do
+// not wait for each other, only for (and block) an exclusive holder.
+func XactLockShared(ctx context.Context, tx *store.Tx, class int32, id int64) error {
+	_, err := tx.Raw.Exec(ctx, "SELECT pg_advisory_xact_lock_shared($1::int, $2::int)", class, int32(id&0x7fffffff))
 	return err
 }
 

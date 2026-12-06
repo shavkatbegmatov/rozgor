@@ -29,6 +29,7 @@ export function circleErrorKey(error: unknown, action: CircleAction): CircleKey 
         if (reason === 'has_entries') return 'circle.err.hasEntries';
         if (reason === 'custodian') return 'circle.err.custodian';
         if (reason === 'gap') return 'circle.err.gap';
+        if (reason === 'unconfirmed_transfers') return 'circle.err.unconfirmed';
         return 'circle.err.openPosition';
       }
       if (action === 'confirm') return 'entry.err.changed';

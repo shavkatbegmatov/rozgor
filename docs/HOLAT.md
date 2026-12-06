@@ -232,8 +232,6 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
 
 - `DB_PASSWORD` ni almashtirish endi ikki deploy: vaqtincha `DB_PROVISION_PASSWORD` bilan, keyin
   usiz (administrator paroli ishlab turgan ilovaning muhitida turmasligi uchun; DEPLOY.md, "Baza rollari").
-- Doiradan chiqib ketgan xonadon qabul qiluvchi boʻlgan tasdiqlanmagan oʻtkazmalar yopiq ishda
-  qolib ketadi — ularni tasdiqlash hech kimga taklif qilinmaydi.
 - Standart hisob va toifa nomlari ("Naqd pul", "Oziq-ovqat", "Sirli xarajat" …) bazada saqlanadigan
   maʼlumot. 0015 migratsiyadan beri ular yaratgan odamning tilida yoziladi (xonadon ochgan, qoʻshilgan
   aʼzoning hamyoni va h.k.); undan oldin ochilgan xonadonlarda oʻzbek lotinida qoladi, ularni
@@ -382,6 +380,11 @@ chegarasiga uriladi:
   boshlangan, ishxonada kengaytirilgan; #35 ning CI'sida topilgan vaqt bombasi —
   `TestSharedUtilityExpenseGuard` — shu PR'da tuzatilgan, "Testlar haqida") va administrator paroli
   ishlab turgan ilova muhitida turmasligi (#34, `master` ustiga merge bilan olingan).
+- #36 (2026-12-06): doiradan chiqish unga atalgan tasdiqlanmagan oʻtkazma bor ekan rad etiladi
+  (`409 unconfirmed_transfers`, yopilgan ish va gapda ham). Avval yopiq ishda shunday oʻtkazma bor
+  xonadon chiqib keta olardi va oʻtkazma abadiy "kutilmoqda"da qolardi — uni hech kim hal qila
+  olmasdi ("Maʼlum kamchiliklar"dan olib tashlandi). Shu oʻzgarishdan oldin chiqib ketgan xonadonlarga
+  atalgan bunday oʻtkazmalar (agar prod'da boʻlsa) oʻz holicha qoladi.
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal

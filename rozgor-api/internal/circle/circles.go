@@ -297,19 +297,27 @@ func (s *Service) Leave(ctx context.Context, userID, circleID, householdID int64
 }
 
 // Reasons of a refused leave (details.reason of the 409), checked in this
-// order over all the household's open pots.
+// order: the first four over all the household's open pots, the last over
+// every pot of the circle.
 const (
 	LeaveGap          = ConflictGap     // it is in the queue of an open gap
 	LeaveOpenPosition = "open_position" // a non-zero position
 	LeaveHasEntries   = "has_entries"   // entries: shares are computed over the whole expense
 	LeaveCustodian    = "custodian"     // it keeps a fund's money
+	// A transfer to it is still pending, in any pot (a closed one or a gap
+	// too): once gone, the household no longer sees it, so nobody could
+	// ever confirm or reject it.
+	LeaveUnconfirmed = "unconfirmed_transfers"
 )
 
 // canLeave: a household cannot leave while, in any open pot of the circle,
 // its position is not zero, it has entries, or it is the fund's custodian;
-// nor while it is in the queue of an open gap (checked first).
+// nor while it is in the queue of an open gap (checked first); nor while a
+// transfer to it waits for its decision in any pot of the circle (checked
+// last: in an open pot that is already an entry).
 // The pots are locked first (ascending ids), so an entry written meanwhile
-// is either seen here or waits for the leave.
+// is either seen here or waits for the leave. A closed pot takes no entry
+// and is reopened only under the circle lock, which the caller holds.
 func canLeave(ctx context.Context, tx *store.Tx, circleID, householdID int64, pots []int64) error {
 	for _, id := range pots {
 		if err := lockPot(ctx, tx, id); err != nil {
@@ -355,6 +363,16 @@ func canLeave(ctx context.Context, tx *store.Tx, circleID, householdID int64, po
 	}
 	if custodian {
 		return access.Conflict(LeaveCustodian)
+	}
+	// Uses circle_pot_entries_pending_idx; the caller is in the circle, so
+	// RLS shows it every entry of the circle.
+	var unconfirmed bool
+	if err := tx.Raw.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM circle_pot_entries
+		WHERE to_household_id = $2 AND confirm_status = 'pending' AND circle_id = $1)`, circleID, householdID).Scan(&unconfirmed); err != nil {
+		return err
+	}
+	if unconfirmed {
+		return access.Conflict(LeaveUnconfirmed)
 	}
 	return nil
 }

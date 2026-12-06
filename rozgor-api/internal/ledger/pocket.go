@@ -161,10 +161,73 @@ func PocketChildOf(ctx context.Context, tx *store.Tx, householdID, accountID int
 }
 
 // PocketPayment is the transfer recorded for a rule's due date. Created is
-// false when that due date was paid before (nothing new was written).
+// false when that due date was paid before (nothing new was written);
+// Skipped counts the earlier due dates this call skipped (skipEarlier).
 type PocketPayment struct {
 	Transaction Transaction
 	Created     bool
+	Skipped     int
+}
+
+// PocketDueDates returns the rule's due dates from its next one through last
+// (a civil date): the periods it is behind when last is today. None for a
+// rule that is not active; never one after its end.
+func PocketDueDates(r PocketRule, last time.Time) []time.Time {
+	if !r.Active() {
+		return nil
+	}
+	if r.EndsOn != nil && r.EndsOn.Before(last) {
+		last = *r.EndsOn
+	}
+	sched := r.Schedule()
+	var out []time.Time
+	// Next always moves forward (onto the schedule, then a period at a time).
+	for d := r.NextDueOn; !d.After(last); d = sched.Next(d) {
+		out = append(out, d)
+	}
+	return out
+}
+
+// skipPocketDues records the rule's due dates before due as skipped (handled
+// without a transfer) and moves the rule onto due: «Faqat oxirgisini
+// oʻtkazish». due must be one of the rule's later due dates, not after today
+// (422 dueOn: out_of_range) nor its end (PocketEnded); a date the schedule
+// does not have is PocketMoved (the rule was edited). It returns how many
+// dates it skipped; the caller pays due in the same transaction.
+func (s *Service) skipPocketDues(ctx context.Context, tx *store.Tx, m access.Membership, rule *PocketRule, due time.Time) (int, error) {
+	sched := rule.Schedule()
+	switch {
+	case due.After(s.today(m.Timezone)):
+		return 0, access.Invalid("dueOn", access.ReasonOutOfRange)
+	case rule.EndsOn != nil && due.After(*rule.EndsOn):
+		return 0, access.Conflict(PocketEnded)
+	case !sched.Matches(due):
+		return 0, access.Conflict(PocketMoved)
+	}
+	var dates []time.Time
+	for d := rule.NextDueOn; d.Before(due); d = sched.Next(d) {
+		dates = append(dates, d)
+	}
+	// A date handled before (paid early, then the rule edited back before it)
+	// stays as it is.
+	tag, err := tx.Raw.Exec(ctx, `INSERT INTO pocket_money_payments (household_id, rule_id, due_on, transaction_id, created_by)
+		SELECT $1, $2, d, NULL, $3 FROM unnest($4::date[]) AS d ON CONFLICT DO NOTHING`, rule.HouseholdID, rule.ID, m.ID, dates)
+	if err != nil {
+		return 0, err
+	}
+	if moved, err := MovePocketDue(ctx, tx, rule.HouseholdID, rule.ID, rule.NextDueOn, due); err != nil {
+		return 0, err
+	} else if !moved {
+		return 0, access.ErrConflict // the row lock is held: cannot happen
+	}
+	skipped := int(tag.RowsAffected())
+	if err := Audit(ctx, tx, rule.HouseholdID, m.ID, "pocket_money_rule.skip", rule.ID,
+		map[string]string{"nextDueOn": rule.NextDueOn.Format(time.DateOnly)},
+		map[string]any{"nextDueOn": due.Format(time.DateOnly), "skipped": skipped}); err != nil {
+		return 0, err
+	}
+	rule.NextDueOn = due
+	return skipped, nil
 }
 
 // PayPocketMoney records the transfer of rule's due date due (owner, adult):
@@ -182,7 +245,11 @@ type PocketPayment struct {
 // (PocketPaused, PocketArchived, PocketEnded), the wallet must still be a
 // child's (422 toAccountId: not_child) and the source must not have become
 // one (422 accountId: child_wallet); an archived account is the ledger's 422.
-func (s *Service) PayPocketMoney(ctx context.Context, userID, householdID, ruleID int64, due time.Time, source string) (PocketPayment, error) {
+//
+// skipEarlier pays a later due date of a rule that is behind (up to today):
+// the dates before it are recorded as skipped first (skipPocketDues), in the
+// same transaction — a refused payment skips nothing.
+func (s *Service) PayPocketMoney(ctx context.Context, userID, householdID, ruleID int64, due time.Time, skipEarlier bool, source string) (PocketPayment, error) {
 	var out PocketPayment
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
 		m, err := access.LoadFor(ctx, tx, userID, householdID, access.ManageLedger)
@@ -223,6 +290,14 @@ func (s *Service) PayPocketMoney(ctx context.Context, userID, householdID, ruleI
 			return access.Conflict(PocketArchived)
 		case rule.PausedAt != nil:
 			return access.Conflict(PocketPaused)
+		}
+		skipped := 0
+		if skipEarlier && rule.NextDueOn.Before(due) && !rule.Ended() {
+			if skipped, err = s.skipPocketDues(ctx, tx, m, &rule, due); err != nil {
+				return err
+			}
+		}
+		switch {
 		case !rule.NextDueOn.Equal(due):
 			return access.Conflict(PocketMoved)
 		case rule.Ended():
@@ -274,7 +349,7 @@ func (s *Service) PayPocketMoney(ctx context.Context, userID, householdID, ruleI
 				return err
 			}
 		}
-		out = PocketPayment{Transaction: forMember(m, transactionFrom(row)), Created: true}
+		out = PocketPayment{Transaction: forMember(m, transactionFrom(row)), Created: true, Skipped: skipped}
 		return nil
 	})
 	if err != nil {

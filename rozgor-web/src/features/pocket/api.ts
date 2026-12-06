@@ -63,16 +63,17 @@ export interface PocketPayResult {
  * "Oʻtkazish" for the due date the user saw (`dueOn`): the server writes one transfer for it, a repeat
  * returns that same transfer (200), and a date that was skipped or changed meanwhile is a 409. On
  * success the rule is replaced from the answer at once and the ledger (accounts, history) refreshes;
- * a 409 refreshes the rules so the screen shows where the rule stands.
+ * a 409 refreshes the rules so the screen shows where the rule stands. `skipEarlier` ("Faqat
+ * oxirgisini"): `dueOn` is the rule's `latestDueOn` and the earlier due dates are skipped with it.
  */
 export function usePayPocket(hid: number) {
   const { client } = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, dueOn }: { id: number; dueOn: string }): Promise<PocketPayResult> => {
+    mutationFn: async ({ id, dueOn, skipEarlier = false }: { id: number; dueOn: string; skipEarlier?: boolean }): Promise<PocketPayResult> => {
       const result = await client.POST('/api/v1/households/{householdId}/pocket-money/{ruleId}/pay', {
         params: { path: { householdId: hid, ruleId: id } },
-        body: { dueOn },
+        body: skipEarlier ? { dueOn, skipEarlier } : { dueOn },
       });
       return { payment: unwrap(result), alreadyPaid: result.response.status === 200 };
     },

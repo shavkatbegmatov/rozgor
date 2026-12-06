@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
 )
@@ -118,14 +119,19 @@ func TestPocketMoneyAPI(t *testing.T) {
 		r.body["lastPaidOn"] != nil || r.body["weekday"] != float64(1) || r.body["dayOfMonth"] != nil {
 		t.Fatalf("created: %s", r.raw)
 	}
+	// Due today (a Monday) or later: at most one due date so far.
+	if c, ok := r.body["dueCount"].(float64); !ok || c > 1 || (c == 1) != (r.body["latestDueOn"] == due) || (c == 0) != (r.body["latestDueOn"] == nil) {
+		t.Fatalf("due count: %s", r.raw)
+	}
 	path := w.pa + "/pocket-money/" + id(rule)
 	expect(t, "pay without a date", o.do("POST", path+"/pay", map[string]any{}, nil), 422, httpx.CodeValidationFailed)
 	r = o.do("POST", path+"/pay", map[string]any{"dueOn": due}, nil)
 	expect(t, "pay", r, 201, "")
 	tx := r.body["transaction"].(map[string]any)
 	rl := r.body["rule"].(map[string]any)
-	if r.body["created"] != true || tx["type"] != "transfer" || tx["purpose"] != "allowance" || tx["confirmStatus"] != "none" ||
-		tx["toAccountId"] != float64(w.kidCash) || tx["amountMinor"] != float64(500_000) || rl["lastPaidOn"] != due || rl["nextDueOn"] == due {
+	if r.body["created"] != true || r.body["skipped"] != float64(0) || tx["type"] != "transfer" || tx["purpose"] != "allowance" || tx["confirmStatus"] != "none" ||
+		tx["toAccountId"] != float64(w.kidCash) || tx["amountMinor"] != float64(500_000) || rl["lastPaidOn"] != due || rl["nextDueOn"] == due ||
+		rl["dueCount"] != float64(0) || rl["latestDueOn"] != nil {
 		t.Fatalf("pay: %s", r.raw)
 	}
 	txID := int64(tx["id"].(float64))
@@ -140,6 +146,18 @@ func TestPocketMoneyAPI(t *testing.T) {
 		t.Fatalf("conflict reason: %s", r.raw)
 	}
 	next := rl["nextDueOn"].(string)
+	// «Faqat oxirgisini oʻtkazish» never reaches past today; the flag is pay's only.
+	later, err := time.Parse(time.DateOnly, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = o.do("POST", path+"/pay", map[string]any{"dueOn": later.AddDate(0, 0, 7).Format(time.DateOnly), "skipEarlier": true}, nil)
+	expect(t, "skip ahead to a future date", r, 422, httpx.CodeValidationFailed)
+	if !strings.Contains(r.raw, `"dueOn":"out_of_range"`) {
+		t.Fatalf("future date: %s", r.raw)
+	}
+	expect(t, "skipEarlier not a boolean", o.do("POST", path+"/pay", map[string]any{"dueOn": next, "skipEarlier": "yes"}, nil), 400, httpx.CodeBadRequest)
+	expect(t, "skipEarlier on skip", o.do("POST", path+"/skip", map[string]any{"dueOn": next, "skipEarlier": true}, nil), 400, httpx.CodeBadRequest)
 	r = o.do("POST", path+"/skip", map[string]any{"dueOn": next}, nil)
 	expect(t, "skip", r, 200, "")
 	if r.body["nextDueOn"] == next {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Check, Gift, Info, Plus, SkipForward } from 'lucide-react';
+import { Check, FastForward, Gift, Info, Plus, SkipForward } from 'lucide-react';
 import { ApiError } from '../../api/errors';
 import type { PocketMoneyRule } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
@@ -25,15 +25,22 @@ import { pocketNextAfter, pocketSchedule, pocketState, sortPocketRules, type Poc
 
 const rowLink = 'block w-full text-left hover:bg-surface-muted active:bg-surface-muted';
 
-/** What the last "Oʻtkazish" / "Oʻtkazib yuborish" did: paid, found paid already, skipped, or refused (409). */
-type Done = { name: string; kind: 'paid' | 'already' | 'skipped' | 'conflict'; amount: string; next: string };
+/**
+ * What the last "Oʻtkazish" / "Faqat oxirgisini" / "Oʻtkazib yuborish" did: paid, paid the latest date
+ * and skipped `count` earlier ones, found paid already, skipped, or refused (409).
+ */
+type Done = { name: string; kind: 'paid' | 'latest' | 'already' | 'skipped' | 'conflict'; amount: string; next: string; count?: number };
 
 const DONE_TEXT: Record<Done['kind'], PocketKey> = {
   paid: 'pocket.donePaid',
+  latest: 'pocket.doneLatest',
   already: 'pocket.doneAlready',
   skipped: 'pocket.doneSkipped',
   conflict: 'pocket.doneConflict',
 };
+
+/** A rule behind by several periods: the latest due date to pay, the earlier ones skipped with it. */
+type Latest = { rule: PocketMoneyRule; dueOn: string; earlier: number };
 
 const STATE_TONE: Record<PocketState, string> = {
   due: 'text-link font-medium',
@@ -67,7 +74,9 @@ function stateText(t: PocketT, rule: PocketMoneyRule, state: PocketState, today:
 /**
  * Pocket money: each rule (who, how much, from where, when), what is due now with one tap
  * "Oʻtkazish" or "Oʻtkazib yuborish" (always for the date on screen), and the way to set one up.
- * Owner and adult manage; proxy and viewer only read.
+ * A rule left alone for several periods says how many are open and offers "Faqat oxirgisini": pay
+ * the latest, skip the earlier ones (after a confirmation). Owner and adult manage; proxy and viewer
+ * only read.
  */
 export function PocketScreen() {
   const { t } = usePocketT();
@@ -82,6 +91,7 @@ export function PocketScreen() {
   const [done, setDone] = useState<Done | null>(null);
   // The rule and due date shown when "Oʻtkazib yuborish" was tapped: the one that is skipped.
   const [skipping, setSkipping] = useState<{ rule: PocketMoneyRule; dueOn: string } | null>(null);
+  const [latest, setLatest] = useState<Latest | null>(null);
   const today = dayKey(new Date(), timezone);
 
   const header = (
@@ -118,8 +128,8 @@ export function PocketScreen() {
   const active = sorted.filter((r) => !r.archived);
   const archived = sorted.filter((r) => r.archived);
   const busy = pay.isPending || skip.isPending;
-  // The skip dialog shows its own error while it is open.
-  const actionError = pay.error ?? (skipping ? null : skip.error);
+  // The skip and "Faqat oxirgisini" dialogs show their own error while they are open.
+  const actionError = (latest ? null : pay.error) ?? (skipping ? null : skip.error);
   const amountOf = (r: PocketMoneyRule) => formatMoney(r.amountMinor, r.currency);
 
   const onPay = (rule: PocketMoneyRule) => {
@@ -144,6 +154,8 @@ export function PocketScreen() {
     const state = pocketState(r, today);
     const name = childName(t, r, lookups);
     const route = t('pocket.route', { from: lookups.account(r.accountId)?.name ?? '…', to: lookups.account(r.toAccountId)?.name ?? '…' });
+    // Behind by several periods: the latest due date up to today ("Faqat oxirgisini").
+    const latestDue = state === 'due' && r.dueCount > 1 ? r.latestDueOn : null;
     const body = (
       <Row>
         <span className={`inline-flex size-10 shrink-0 items-center justify-center rounded-full ${state === 'due' ? 'bg-accent-soft text-accent' : 'bg-surface-muted text-ink-muted'}`}>
@@ -157,6 +169,7 @@ export function PocketScreen() {
           </span>
           <span className="truncate text-[13px] text-ink-muted">{route}</span>
           <span className={`text-[13px] ${STATE_TONE[state]}`}>{stateText(t, r, state, today)}</span>
+          {latestDue ? <span className="text-[13px] text-ink-muted">{t('pocket.behind', { count: r.dueCount, date: formatDay(t, latestDue, today) })}</span> : null}
         </span>
         <span className="shrink-0 text-right font-medium tabular whitespace-nowrap">{amountOf(r)}</span>
       </Row>
@@ -171,13 +184,28 @@ export function PocketScreen() {
           body
         )}
         {manage && state === 'due' ? (
-          <div className="flex gap-2 px-4 pb-3 pl-[4.25rem]">
+          <div className="flex flex-wrap gap-2 px-4 pb-3 pl-[4.25rem]">
             <Button className="min-h-10" icon={<Check size={18} aria-hidden="true" />} disabled={busy} loading={pay.isPending && pay.variables?.id === r.id} onClick={() => onPay(r)} aria-label={t('pocket.payLabel', { name })}>
               {t('pocket.pay')}
             </Button>
             <Button variant="secondary" className="min-h-10" icon={<SkipForward size={18} aria-hidden="true" />} disabled={busy} onClick={() => setSkipping({ rule: r, dueOn: r.nextDueOn })} aria-label={t('pocket.skipLabel', { name })}>
               {t('pocket.skip')}
             </Button>
+            {latestDue ? (
+              <Button
+                variant="secondary"
+                className="min-h-10"
+                icon={<FastForward size={18} aria-hidden="true" />}
+                disabled={busy}
+                onClick={() => {
+                  pay.reset();
+                  setLatest({ rule: r, dueOn: latestDue, earlier: r.dueCount - 1 });
+                }}
+                aria-label={t('pocket.payLatestLabel', { name })}
+              >
+                {t('pocket.payLatest')}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -194,7 +222,7 @@ export function PocketScreen() {
           ) : (
             <Check size={18} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
           )}
-          <span>{t(DONE_TEXT[done.kind], { name: done.name, amount: done.amount, date: done.next ? formatDay(t, done.next, today) : '' })}</span>
+          <span>{t(DONE_TEXT[done.kind], { name: done.name, amount: done.amount, count: done.count ?? 0, date: done.next ? formatDay(t, done.next, today) : '' })}</span>
         </p>
       ) : null}
       {actionError && !(actionError instanceof ApiError && actionError.code === 'conflict' && actionError.details?.reason === 'moved') ? (
@@ -236,6 +264,35 @@ export function PocketScreen() {
                 haptic('success');
                 setSkipping(null);
                 setDone({ name: childName(t, rule, lookups), kind: 'skipped', amount: '', next: saved.nextDueOn });
+              },
+              () => haptic('error'),
+            );
+          }}
+        />
+      ) : null}
+
+      {latest ? (
+        <ConfirmDialog
+          open
+          title={t('pocket.latestTitle', { date: formatDay(t, latest.dueOn, today) })}
+          body={t('pocket.latestBody', { count: latest.earlier, from: formatDay(t, latest.rule.nextDueOn, today), amount: amountOf(latest.rule), date: formatDay(t, latest.dueOn, today) })}
+          confirmLabel={t('pocket.pay')}
+          loading={pay.isPending}
+          error={pay.error ? t(pocketErrorKey(pay.error)) : null}
+          onCancel={() => {
+            setLatest(null);
+            pay.reset();
+          }}
+          onConfirm={() => {
+            const { rule, dueOn } = latest;
+            const name = childName(t, rule, lookups);
+            setDone(null);
+            void pay.mutateAsync({ id: rule.id, dueOn, skipEarlier: true }).then(
+              ({ payment, alreadyPaid }) => {
+                haptic(alreadyPaid ? 'warning' : 'success');
+                setLatest(null);
+                const amount = formatMoney(payment.transaction.amountMinor, payment.transaction.currency);
+                setDone({ name, kind: alreadyPaid ? 'already' : 'latest', amount, next: payment.rule.nextDueOn, count: payment.skipped });
               },
               () => haptic('error'),
             );

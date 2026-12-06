@@ -1092,6 +1092,15 @@ export interface paths {
          *     `paused`, `archived`, `ended`. Hamyon endi bolaniki boʻlmasa — `422`, `toAccountId: not_child`;
          *     manba hisob endi bolaning hamyoni boʻlsa — `422`, `accountId: child_wallet`; hisob arxivlangan
          *     boʻlsa — `422 archived`.
+         *
+         *     `skipEarlier: true` — «Faqat oxirgisini oʻtkazish»: `dueOn` qoidaning `nextDueOn` dan keyingi
+         *     muddatlaridan biri boʻlsa (odatda `latestDueOn`), undan oldingi hamma toʻlanmagan muddatlar
+         *     oʻtkazib yuboriladi (hal qilingan boʻladi, keyin toʻlanmaydi) va `dueOn` toʻlanadi — hammasi
+         *     bitta tranzaksiyada: toʻlov rad etilsa, hech narsa oʻtkazib yuborilmaydi. Nechtasi oʻtkazib
+         *     yuborilgani — `skipped`. `dueOn` bugundan (xonadon vaqtida) keyin boʻlsa — `422`,
+         *     `dueOn: out_of_range`; qoidaning muddati boʻlmasa (jadval oʻzgargan) — `409 moved`; `endsOn`
+         *     dan keyin boʻlsa — `409 ended`. `dueOn` = `nextDueOn` boʻlsa bayroq hech narsani oʻzgartirmaydi.
+         *     Takroriy bosish oʻsha oʻtkazmani qaytaradi (`200`, `skipped: 0`).
          */
         post: operations["payPocketMoney"];
         delete?: never;
@@ -3040,6 +3049,13 @@ export interface components {
              * @description Qoidani yaratgan aʼzo (eslatma unga boradi)
              */
             createdBy: number;
+            /** @description Muddati kelgan davrlar soni: qoidaning `nextDueOn` dan bugungacha (xonadon vaqtida, `endsOn` dan keyin emas) boʻlgan muddatlari. Toʻxtatilgan, arxivlangan, tugagan yoki muddati hali kelmagan qoidada 0. 2 va undan koʻp — qoida bir necha davr kechikkan. */
+            dueCount: number;
+            /**
+             * Format: date
+             * @description Shu muddatlarning oxirgisi (`dueCount` = 0 boʻlsa `null`). `dueCount` ≥ 2 boʻlsa, `payPocketMoney` ga `dueOn: latestDueOn, skipEarlier: true` — faqat shuni toʻlab, oldingilarini oʻtkazib yuborish.
+             */
+            latestDueOn: string | null;
         };
         PocketMoneyRuleInput: {
             /** Format: int64 */
@@ -3063,6 +3079,8 @@ export interface components {
             transaction: components["schemas"]["Transaction"];
             /** @description `false` — bu muddat oldin oʻtkazilgan, oʻsha oʻtkazma qaytdi */
             created: boolean;
+            /** @description Shu soʻrov oʻtkazib yuborgan oldingi muddatlar soni (`skipEarlier`); aks holda 0 */
+            skipped: number;
         };
         Rates: {
             /**
@@ -5858,6 +5876,11 @@ export interface operations {
                 "application/json": {
                     /** Format: date */
                     dueOn: string;
+                    /**
+                     * @description Oldingi toʻlanmagan muddatlarni oʻtkazib yuborib, faqat `dueOn` ni toʻlash
+                     * @default false
+                     */
+                    skipEarlier?: boolean;
                 };
             };
         };

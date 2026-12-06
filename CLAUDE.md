@@ -313,7 +313,13 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Oʻtgan davrlar uchun pul soʻralmaydi: birinchi muddat bugundan (va `startsOn`dan) keyingi mos
   sana; toʻxtatilgan, arxivlangan yoki tugagan qoida qayta faol boʻlganda ham shunday. Oʻtkazma
   oʻchirilsa faqat bogʻlanish uziladi, muddat ortga qaytmaydi. Eʼtiborsiz qolgan faol qoida esa eski
-  muddatida turadi: har bosish bitta davrni toʻlaydi (avtomatik oʻtkazib yuborish yoʻq).
+  muddatida turadi: «Oʻtkazish» bitta davrni toʻlaydi, avtomatik oʻtkazib yuborish yoʻq.
+- Bir nechta muddat yigʻilsa (`dueCount` ≥ 2; bugungacha, `endsOn`gacha; oxirgisi — `latestDueOn`)
+  «Faqat oxirgisini oʻtkazish» (`skipEarlier`, botda `/chontak` dagi `zr` tugmasi) oldingi muddatlarni
+  oʻtkazib yuboradi (`transaction_id` NULL, audit `pocket_money_rule.skip`) va tanlanganini toʻlaydi —
+  qator qulfi ostida, bitta tranzaksiyada: toʻlov rad etilsa hech narsa oʻtkazib yuborilmaydi.
+  Bugundan keyingi muddat — `422 dueOn: out_of_range`, jadvalda yoʻq sana — `409 moved`. Eslatmalar
+  oʻzgarmagan (eng eski toʻlanmagan muddat boʻyicha).
 
 ## Xonadonlararo kommunal
 

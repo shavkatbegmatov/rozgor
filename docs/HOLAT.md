@@ -225,9 +225,8 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
 
 - **Shaxsiy inflyatsiya** (goʻsht, yogʻ, un narxining oʻzgarishi): chek mahsulotlari endi `receipt_items`
   jadvalida saqlanadi (#22), lekin chek funksiyasi yoqilib, maʼlumot yigʻilgandan keyin quriladi.
-- **Gap va choʻntak puli boʻyicha ochiq qarorlar:** gap badalini ledger'ga yozishning toʻgʻri usuli
-  (hozir yozilmaydi — badal xarajat emas); eʼtiborsiz qolgan choʻntak puli qoidasining oʻtgan davrlarini
-  avtomatik oʻtkazib yuborish (hozir har bosish bitta davrni toʻlaydi).
+- **Gap boʻyicha ochiq qaror:** gap badalini ledger'ga yozishning toʻgʻri usuli (hozir yozilmaydi —
+  badal xarajat emas).
 
 ## Maʼlum kamchiliklar va murosalar
 
@@ -406,10 +405,18 @@ chegarasiga uriladi:
   deyarli har safar ketgan aʼzoda osilib qolgan soʻrovni topgan.
 - #38 (2026-12-06, birlashtirilgan, prod `6a4c290`): soatga bogʻliq testlar baza soatiga oʻtkazildi
   ("Testlar haqida"). Faqat test kodi; prod kodi oʻzgarmagan.
-- #39 (2026-12-06): 49 MB dan katta zaxira nusxasi boʻlaklarda yuboriladi (`.part01` …, koʻpi bilan
+- #39 (2026-12-06, birlashtirilgan, prod `4e43508`, deploydan keyin `/healthz` tekshirildi): 49 MB dan
+  katta zaxira nusxasi boʻlaklarda yuboriladi (`.part01` …, koʻpi bilan
   20 ta, oxirida nechta boʻlak ekani haqida xabar). Avval bunday nusxa umuman yuborilmasdi — faqat
   ogohlantirish kelardi ("Rejada bor"dan olib tashlandi). Ochish — boʻlaklarni `cat` bilan qoʻshib,
   keyin odatdagidek (DEPLOY.md). Migratsiya yoʻq; bitta fayl formati oʻzgarmagan.
+- #40 (2026-12-06): choʻntak puli — «Faqat oxirgisini oʻtkazish». Bir necha davr berilmay qolgan
+  qoidada (`dueCount` ≥ 2) oldingi muddatlar oʻtkazib yuboriladi va oxirgisi (bugungacha) toʻlanadi —
+  bitta soʻrovda, bitta tranzaksiyada (`skipEarlier`; web'da tasdiq dialogi, botda `/chontak` dagi
+  «⏩ … faqat oxirgisi» tugmasi). Avval har bosish bitta davrni toʻlardi va yigʻilgan muddatlarni
+  birma-bir oʻtkazib yuborish kerak edi ("Rejada bor"dan olib tashlandi). Avtomatik oʻtkazib yuborish
+  yoʻq — qarorni ota-ona qiladi. Migratsiya yoʻq. Lokal brauzerda (ilovaga embed qilingan SPA)
+  3 hafta orqada qolgan qoida bilan tekshirildi; haqiqiy Telegram'da bot tugmasi hali sinalmagan.
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal

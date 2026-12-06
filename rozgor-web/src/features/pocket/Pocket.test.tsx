@@ -99,6 +99,39 @@ describe('pocket money list', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(fill('pocket.doneSkipped', { name: 'Sardor', date: '22-noyabr' }));
   });
 
+  it('a rule left alone for weeks: how many dates are open, and "Faqat oxirgisini" pays the latest only', async () => {
+    const user = userEvent.setup();
+    const mock = recordingMock();
+    // Seeded on Sunday the 15th (due that day), opened on Monday the 30th: nothing was paid.
+    vi.setSystemTime(new Date('2026-11-30T07:00:00Z'));
+    renderWithApp(<App />, mock.fetch, undefined, '/pocket-money');
+    const row = await ruleRow();
+    expect(row).toHaveTextContent(fill('pocket.behind', { count: 3, date: '29-noyabr' }));
+    // "Oʻtkazish" still pays the oldest date; the new button pays only the latest.
+    expect(screen.getByRole('button', { name: fill('pocket.payLabel', { name: 'Sardor' }) })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: fill('pocket.payLatestLabel', { name: 'Sardor' }) }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent(fill('pocket.latestTitle', { date: '29-noyabr' }));
+    expect(dialog).toHaveTextContent(fill('pocket.latestBody', { count: 2, from: '15-noyabr', amount: '50 000 soʻm', date: '29-noyabr' }));
+    expect(mock.find('POST', /\/pay$/)).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: U['pocket.pay'] }));
+
+    await waitFor(() => expect(mock.find('POST', /\/pay$/)[0]?.status).toBe(201));
+    expect(mock.find('POST', /\/pay$/)[0]!.body).toEqual({ dueOn: '2026-11-29', skipEarlier: true });
+    const payment = mock.find('POST', /\/pay$/)[0]!.response as { skipped: number; rule: { nextDueOn: string; dueCount: number } };
+    expect(payment.skipped).toBe(2);
+    expect(payment.rule).toMatchObject({ nextDueOn: '2026-12-06', dueCount: 0 });
+    expect(await screen.findByRole('status')).toHaveTextContent(fill('pocket.doneLatest', { name: 'Sardor', amount: '50 000 soʻm', count: 2, date: '6-dekabr' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: fill('pocket.payLatestLabel', { name: 'Sardor' }) })).not.toBeInTheDocument());
+    expect(await ruleRow()).toHaveTextContent(fill('due.inDays', { days: 6 }));
+  });
+
+  it('due today only: no "Faqat oxirgisini"', async () => {
+    await open('/pocket-money');
+    expect(await ruleRow()).not.toHaveTextContent(fill('pocket.behind', { count: 1, date: '15-noyabr' }));
+    expect(screen.queryByRole('button', { name: fill('pocket.payLatestLabel', { name: 'Sardor' }) })).not.toBeInTheDocument();
+  });
+
   it.each(['proxy', 'viewer'] as const)('a %s reads the rules but cannot pay, skip, add or edit', async (role) => {
     await open('/pocket-money', { role });
     expect(await screen.findByText(fill('pocket.route', { from: 'Humo karta', to: 'Choʻntak puli' }))).toBeInTheDocument();
@@ -215,6 +248,21 @@ describe('the mock follows the contract', () => {
     const id = (list.body.items as { id: number }[])[0]!.id;
     expect((await call(viewer, 'POST', `${base}/${id}/pay`, { dueOn: TODAY })).status).toBe(403);
     expect((await call(viewer, 'POST', `${base}/${id}/skip`, { dueOn: TODAY })).status).toBe(403);
+  });
+
+  it('skipEarlier: never past today, only a date of the schedule; a repeat skips nothing', async () => {
+    const fetch = createMockFetch({ latencyMs: 0, seeded: true, signedIn: true });
+    const base = `/api/v1/households/${await household(fetch)}/pocket-money`;
+    vi.setSystemTime(new Date('2026-11-30T07:00:00Z'));
+    const rule = ((await call(fetch, 'GET', base)).body.items as { id: number; dueCount: number; latestDueOn: string }[])[0]!;
+    expect(rule).toMatchObject({ dueCount: 3, latestDueOn: '2026-11-29' });
+    const pay = (body: unknown) => call(fetch, 'POST', `${base}/${rule.id}/pay`, body);
+    expect((await pay({ dueOn: '2026-12-06', skipEarlier: true })).body).toMatchObject({ error: { details: { fields: { dueOn: 'out_of_range' } } } });
+    expect((await pay({ dueOn: '2026-11-28', skipEarlier: true })).body).toMatchObject({ error: { details: { reason: 'moved' } } });
+    expect((await pay({ dueOn: '2026-11-29' })).body).toMatchObject({ error: { details: { reason: 'moved' } } });
+    const paid = await pay({ dueOn: '2026-11-29', skipEarlier: true });
+    expect(paid).toMatchObject({ status: 201, body: { created: true, skipped: 2 } });
+    expect(await pay({ dueOn: '2026-11-29', skipEarlier: true })).toMatchObject({ status: 200, body: { created: false, skipped: 0 } });
   });
 
   it('a date the rule is no longer on is 409 moved; a grown-up’s wallet is not a child’s', async () => {

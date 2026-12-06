@@ -106,6 +106,11 @@ type Rule struct {
 	Ended         bool    `json:"ended"`
 	LastPaidOn    *string `json:"lastPaidOn"`
 	CreatedBy     int64   `json:"createdBy"`
+	// DueCount and LatestDueOn: the rule's due dates from NextDueOn through
+	// today — how many, and the last (nil when none). Two or more: it is
+	// behind, and Pay with skipEarlier pays just the last.
+	DueCount    int     `json:"dueCount"`
+	LatestDueOn *string `json:"latestDueOn"`
 	// Blocked (not in the contract; the bot reads it): an account of the rule
 	// is archived or the source has become a child's wallet, so it cannot be
 	// paid until a parent fixes it.
@@ -117,9 +122,10 @@ type Payment struct {
 	Rule        Rule               `json:"rule"`
 	Transaction ledger.Transaction `json:"transaction"`
 	Created     bool               `json:"created"`
+	Skipped     int                `json:"skipped"`
 }
 
-func ruleFrom(r ledger.PocketRule, child *int64, lastPaid *time.Time) Rule {
+func ruleFrom(r ledger.PocketRule, child *int64, lastPaid *time.Time, today time.Time) Rule {
 	out := Rule{
 		ID: r.ID, AccountID: r.AccountID, ToAccountID: r.ToAccountID, ChildMemberID: child, AmountMinor: r.AmountMinor,
 		Currency: r.Currency, Frequency: r.Frequency, Weekday: r.Weekday, DayOfMonth: r.DayOfMonth,
@@ -133,6 +139,10 @@ func ruleFrom(r ledger.PocketRule, child *int64, lastPaid *time.Time) Rule {
 	if lastPaid != nil {
 		l := formatDate(*lastPaid)
 		out.LastPaidOn = &l
+	}
+	if dues := ledger.PocketDueDates(r, today); len(dues) > 0 {
+		l := formatDate(dues[len(dues)-1])
+		out.DueCount, out.LatestDueOn = len(dues), &l
 	}
 	return out
 }
@@ -160,7 +170,9 @@ func listQuery(where string) string {
 		"(sa.archived_at IS NOT NULL OR ta.archived_at IS NOT NULL OR so.id IS NOT NULL)" + listFrom + where
 }
 
-func scanRules(rows pgx.Rows) ([]Rule, error) {
+// scanRules reads the rules of listQuery; today (the household's civil date)
+// counts their due dates.
+func scanRules(rows pgx.Rows, today time.Time) ([]Rule, error) {
 	defer rows.Close()
 	out := []Rule{}
 	for rows.Next() {
@@ -173,19 +185,19 @@ func scanRules(rows pgx.Rows) ([]Rule, error) {
 		if err := rows.Scan(append(ledger.PocketRuleDest(&r), &child, &last, &blocked)...); err != nil {
 			return nil, err
 		}
-		rule := ruleFrom(r, child, last)
+		rule := ruleFrom(r, child, last, today)
 		rule.Blocked = blocked
 		out = append(out, rule)
 	}
 	return out, rows.Err()
 }
 
-func getRule(ctx context.Context, tx *store.Tx, householdID, id int64) (Rule, error) {
+func getRule(ctx context.Context, tx *store.Tx, householdID, id int64, today time.Time) (Rule, error) {
 	rows, err := tx.Raw.Query(ctx, listQuery("r.id = $2"), householdID, id)
 	if err != nil {
 		return Rule{}, err
 	}
-	rules, err := scanRules(rows)
+	rules, err := scanRules(rows, today)
 	if err != nil {
 		return Rule{}, err
 	}
@@ -200,14 +212,15 @@ func getRule(ctx context.Context, tx *store.Tx, householdID, id int64) (Rule, er
 func (s *Service) List(ctx context.Context, userID, householdID int64, includeArchived bool) ([]Rule, error) {
 	var out []Rule
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		if _, err := access.LoadFor(ctx, tx, userID, householdID, permRead); err != nil {
+		m, err := access.LoadFor(ctx, tx, userID, householdID, permRead)
+		if err != nil {
 			return err
 		}
 		rows, err := tx.Raw.Query(ctx, listQuery("($2 OR r.archived_at IS NULL) ORDER BY r.next_due_on, r.id"), householdID, includeArchived)
 		if err != nil {
 			return err
 		}
-		out, err = scanRules(rows)
+		out, err = scanRules(rows, s.today(m.Timezone))
 		return err
 	})
 	return out, err
@@ -217,11 +230,11 @@ func (s *Service) List(ctx context.Context, userID, householdID int64, includeAr
 func (s *Service) Get(ctx context.Context, userID, householdID, id int64) (Rule, error) {
 	var out Rule
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		if _, err := access.LoadFor(ctx, tx, userID, householdID, permRead); err != nil {
+		m, err := access.LoadFor(ctx, tx, userID, householdID, permRead)
+		if err != nil {
 			return err
 		}
-		var err error
-		out, err = getRule(ctx, tx, householdID, id)
+		out, err = getRule(ctx, tx, householdID, id, s.today(m.Timezone))
 		return err
 	})
 	return out, err
@@ -498,7 +511,7 @@ func (s *Service) Create(ctx context.Context, userID, householdID int64, in Inpu
 			d.StartsOn, d.EndsOn, d.NextDueOn, d.Note, m.ID).Scan(&id); err != nil {
 			return err
 		}
-		out, err = getRule(ctx, tx, householdID, id)
+		out, err = getRule(ctx, tx, householdID, id, today)
 		if err != nil {
 			return err
 		}
@@ -535,7 +548,8 @@ func (s *Service) Update(ctx context.Context, userID, householdID, id int64, in 
 		if err != nil {
 			return err
 		}
-		before, err := getRule(ctx, tx, householdID, id)
+		today := s.today(m.Timezone)
+		before, err := getRule(ctx, tx, householdID, id, today)
 		if err != nil {
 			return err
 		}
@@ -548,7 +562,6 @@ func (s *Service) Update(ctx context.Context, userID, householdID, id int64, in 
 		if err := resolveAccounts(ctx, tx, householdID, in, &d, &cur); err != nil {
 			return err
 		}
-		today := s.today(m.Timezone)
 		sched, old := d.Schedule(), cur.Schedule()
 		next := cur.NextDueOn
 		switch {
@@ -586,7 +599,7 @@ func (s *Service) Update(ctx context.Context, userID, householdID, id int64, in 
 		if tag.RowsAffected() != 1 {
 			return access.ErrNotFound
 		}
-		if out, err = getRule(ctx, tx, householdID, id); err != nil {
+		if out, err = getRule(ctx, tx, householdID, id, today); err != nil {
 			return err
 		}
 		return ledger.Audit(ctx, tx, householdID, m.ID, "pocket_money_rule.update", id, before, out)
@@ -636,7 +649,7 @@ func (s *Service) Skip(ctx context.Context, userID, householdID, id int64, due t
 				return err
 			}
 		}
-		out, err = getRule(ctx, tx, householdID, id)
+		out, err = getRule(ctx, tx, householdID, id, s.today(m.Timezone))
 		return err
 	})
 	return out, err
@@ -646,10 +659,21 @@ func (s *Service) Skip(ctx context.Context, userID, householdID, id int64, due t
 // ledger (ledger.Service.PayPocketMoney) and returns it with the rule as it
 // is now. source is ledger.SourceApp or ledger.SourceBot.
 func (s *Service) Pay(ctx context.Context, userID, householdID, id int64, due time.Time, source string) (Payment, error) {
+	return s.pay(ctx, userID, householdID, id, due, false, source)
+}
+
+// PayLatest is «Faqat oxirgisini oʻtkazish»: Pay for a later due date of a
+// rule that is behind (its LatestDueOn), the earlier ones skipped in the same
+// transaction (Payment.Skipped).
+func (s *Service) PayLatest(ctx context.Context, userID, householdID, id int64, due time.Time, source string) (Payment, error) {
+	return s.pay(ctx, userID, householdID, id, due, true, source)
+}
+
+func (s *Service) pay(ctx context.Context, userID, householdID, id int64, due time.Time, skipEarlier bool, source string) (Payment, error) {
 	if s.Ledger == nil {
 		return Payment{}, errors.New("pocket: no ledger")
 	}
-	p, err := s.Ledger.PayPocketMoney(ctx, userID, householdID, id, due, source)
+	p, err := s.Ledger.PayPocketMoney(ctx, userID, householdID, id, due, skipEarlier, source)
 	if err != nil {
 		return Payment{}, err
 	}
@@ -657,5 +681,5 @@ func (s *Service) Pay(ctx context.Context, userID, householdID, id int64, due ti
 	if err != nil {
 		return Payment{}, err
 	}
-	return Payment{Rule: rule, Transaction: p.Transaction, Created: p.Created}, nil
+	return Payment{Rule: rule, Transaction: p.Transaction, Created: p.Created, Skipped: p.Skipped}, nil
 }

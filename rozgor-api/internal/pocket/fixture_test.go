@@ -211,3 +211,12 @@ func conflict(t *testing.T, what string, err error, reason string) {
 		t.Fatalf("%s: %v, want conflict %s", what, err, reason)
 	}
 }
+
+// must is the payment of a call that must succeed.
+func (f *fx) must(p pocket.Payment, err error) pocket.Payment {
+	f.t.Helper()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return p
+}

@@ -212,6 +212,57 @@ func TestBotPocketMoneyCommand(t *testing.T) {
 	}
 }
 
+// A rule left alone for weeks: /chontak says how many due dates are open and
+// offers «faqat oxirgisi», which pays today's and skips the earlier ones.
+func TestBotPocketMoneyBehind(t *testing.T) {
+	p := newPocketFx(t) // Sunday 15 November
+	if _, err := p.st.Pool.Exec(context.Background(),
+		"UPDATE pocket_money_rules SET starts_on = '2026-11-01', next_due_on = '2026-11-01' WHERE id = $1", p.rule.ID); err != nil {
+		t.Fatal(err)
+	}
+	ref := id64(p.hh) + ":" + id64(p.rule.ID)
+	r := p.say(p.tg, "/chontak", false)
+	mustContain(t, r.text, "⏰ 3 ta muddat berilmagan, birinchisi — 1-noyabr", "faqat oxirgisi")
+	if b := r.data("zq:"); len(b) != 1 || b[0] != "zq:"+ref+":20261101" {
+		t.Fatalf("pay button: %v", r.buttons)
+	}
+	latest := r.data("zr:")
+	if len(latest) != 1 || latest[0] != "zr:"+ref+":20261115" {
+		t.Fatalf("latest button: %v", r.buttons)
+	}
+	for _, b := range r.buttons {
+		if strings.HasSuffix(b, "|"+latest[0]) && !strings.Contains(b, "Bola: faqat oxirgisi (") {
+			t.Fatalf("latest button text: %q", b)
+		}
+	}
+	press := func(data string) string {
+		p.post(map[string]any{"callback_query": map[string]any{
+			"id": "q", "data": data,
+			"from":    map[string]any{"id": p.tg, "is_bot": false, "first_name": "U"},
+			"message": map[string]any{"message_id": 77, "date": 1, "text": "x", "chat": map[string]any{"id": p.tg, "type": "private"}},
+		}})
+		sent := p.api.take("sendMessage")
+		if len(sent) != 1 {
+			t.Fatalf("%s: %d messages", data, len(sent))
+		}
+		return decodeSent(t, sent[0]).text
+	}
+	mustContain(t, press(latest[0]), "Choʻntak puli oʻtkazildi", "Muddat: 15-noyabr",
+		"Oldingi 2 ta muddat oʻtkazib yuborildi", "Keyingisi: 22-noyabr.")
+	if p.transfers() != 1 || dbScalarText(t, p.kidFx, "SELECT next_due_on::text FROM pocket_money_rules WHERE id = $1", p.rule.ID) != "2026-11-22" {
+		t.Fatalf("transfers %d", p.transfers())
+	}
+	// Pressed again: nothing more; the old first date is closed.
+	mustContain(t, press(latest[0]), "15-noyabr uchun choʻntak puli allaqachon oʻtkazilgan")
+	mustContain(t, press("zq:"+ref+":20261101"), "1-noyabr muddati yopilgan")
+	if p.transfers() != 1 {
+		t.Fatal("paid twice")
+	}
+	if r := p.say(p.tg, "/chontak", false); len(r.buttons) != 0 || strings.Contains(r.text, "berilmagan") {
+		t.Fatalf("after catching up: %v %s", r.buttons, r.text)
+	}
+}
+
 // A rule whose source became a child's wallet cannot be paid: its reminder
 // is not rendered, a press is refused, /chontak offers no button.
 func TestBotPocketMoneyBlockedSource(t *testing.T) {

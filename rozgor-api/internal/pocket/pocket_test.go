@@ -588,3 +588,108 @@ func TestUpdateMovesDueDate(t *testing.T) {
 		t.Fatalf("updates audited %d times", n)
 	}
 }
+
+// A rule left alone stays on its old due date; «Faqat oxirgisini oʻtkazish»
+// pays only the latest date up to today and skips the earlier ones, in one
+// transaction.
+func TestPayLatest(t *testing.T) {
+	f := newFx(t) // Wednesday 18 November
+	o := f.user["owner"]
+	r := f.create(f.weekly(3))
+	if r.DueCount != 1 || r.LatestDueOn == nil || *r.LatestDueOn != "2026-11-18" {
+		t.Fatalf("due today: %+v", r)
+	}
+	if up := f.create(f.weekly(5)); up.DueCount != 0 || up.LatestDueOn != nil {
+		t.Fatalf("not due yet: %+v", up)
+	}
+	f.now = wednesday.AddDate(0, 0, 21) // Wednesday 9 December, nothing paid
+	got := f.get(r.ID)
+	if got.NextDueOn != "2026-11-18" || got.DueCount != 4 || got.LatestDueOn == nil || *got.LatestDueOn != "2026-12-09" {
+		t.Fatalf("behind: %+v", got)
+	}
+	list, err := f.svc.List(f.ctx, f.user["viewer"], f.hh, false)
+	if err != nil || len(list) != 2 || list[0].ID != r.ID || list[0].DueCount != 4 {
+		t.Fatalf("list: %v %+v", err, list)
+	}
+
+	// Without the flag a later date is refused, as before.
+	_, err = f.svc.Pay(f.ctx, o, f.hh, r.ID, day("2026-12-09"), ledger.SourceApp)
+	conflict(t, "a later date without skipEarlier", err, ledger.PocketMoved)
+	// Not after today; only a date of the schedule; owner and adult only.
+	_, err = f.svc.PayLatest(f.ctx, o, f.hh, r.ID, day("2026-12-16"), ledger.SourceApp)
+	field(t, "a future date", err, "dueOn", access.ReasonOutOfRange)
+	_, err = f.svc.PayLatest(f.ctx, o, f.hh, r.ID, day("2026-12-08"), ledger.SourceApp)
+	conflict(t, "a date off the schedule", err, ledger.PocketMoved)
+	for _, role := range []string{"proxy", "viewer", "child"} {
+		_, err = f.svc.PayLatest(f.ctx, f.user[role], f.hh, r.ID, day("2026-12-09"), ledger.SourceApp)
+		is(t, role, err, access.ErrForbidden)
+	}
+	_, err = f.svc.PayLatest(f.ctx, f.otherUser, f.hh, r.ID, day("2026-12-09"), ledger.SourceApp)
+	is(t, "another household", err, access.ErrNotFound)
+	// A payment the ledger refuses skips nothing.
+	exec(t, f.st, "UPDATE accounts SET archived_at = now() WHERE id = $1", f.card)
+	_, err = f.svc.PayLatest(f.ctx, o, f.hh, r.ID, day("2026-12-09"), ledger.SourceApp)
+	is(t, "archived source", err, access.ErrArchived)
+	if n := scalar(t, f.st, "SELECT count(*) FROM pocket_money_payments WHERE rule_id = $1", r.ID); n != 0 || f.get(r.ID).NextDueOn != "2026-11-18" {
+		t.Fatalf("a refused payment skipped: %d handled", n)
+	}
+	exec(t, f.st, "UPDATE accounts SET archived_at = NULL WHERE id = $1", f.card)
+
+	p, err := f.svc.PayLatest(f.ctx, o, f.hh, r.ID, day("2026-12-09"), ledger.SourceBot)
+	if err != nil || !p.Created || p.Skipped != 3 || p.Rule.NextDueOn != "2026-12-16" || p.Rule.DueCount != 0 ||
+		p.Rule.LatestDueOn != nil || p.Rule.LastPaidOn == nil || *p.Rule.LastPaidOn != "2026-12-09" || p.Transaction.AmountMinor != 5_000_000 {
+		t.Fatalf("pay latest: %v %+v", err, p)
+	}
+	if f.transfers(f.kidCash) != 1 || f.notices("pocket_money") != 1 {
+		t.Fatalf("transfers %d, notices %d", f.transfers(f.kidCash), f.notices("pocket_money"))
+	}
+	if n := scalar(t, f.st, `SELECT count(*) FROM pocket_money_payments WHERE rule_id = $1 AND transaction_id IS NULL
+		AND due_on IN ('2026-11-18', '2026-11-25', '2026-12-02')`, r.ID); n != 3 {
+		t.Fatalf("skipped dates: %d", n)
+	}
+	if n := scalar(t, f.st, `SELECT count(*) FROM audit_log WHERE household_id = $1 AND action = 'pocket_money_rule.skip' AND entity_id = $2
+		AND before->>'nextDueOn' = '2026-11-18' AND after->>'nextDueOn' = '2026-12-09' AND (after->>'skipped')::int = 3`, f.hh, r.ID); n != 1 {
+		t.Fatal("the skip is not audited")
+	}
+	// A second tap: the same transfer, nothing skipped; a skipped date stays closed.
+	again, err := f.svc.PayLatest(f.ctx, o, f.hh, r.ID, day("2026-12-09"), ledger.SourceApp)
+	if err != nil || again.Created || again.Skipped != 0 || again.Transaction.ID != p.Transaction.ID || f.transfers(f.kidCash) != 1 {
+		t.Fatalf("again: %v %+v", err, again)
+	}
+	_, err = f.svc.Pay(f.ctx, o, f.hh, r.ID, day("2026-11-25"), ledger.SourceApp)
+	conflict(t, "a skipped date", err, ledger.PocketMoved)
+	// The flag on the rule's own due date pays just it.
+	f.now = wednesday.AddDate(0, 0, 28)
+	if p := f.must(f.svc.PayLatest(f.ctx, o, f.hh, r.ID, day("2026-12-16"), ledger.SourceApp)); !p.Created || p.Skipped != 0 {
+		t.Fatalf("on the due date: %+v", p)
+	}
+}
+
+// An ending rule counts and pays no date after its end; a paused one counts
+// none and pays none.
+func TestPayLatestEndsAndPauses(t *testing.T) {
+	f := newFx(t)
+	o := f.user["owner"]
+	in := f.weekly(3)
+	in.EndsOn = opt(*date("2026-12-01"))
+	r := f.create(in)
+	paused := f.create(f.monthly(18))
+	if _, err := f.svc.Update(f.ctx, o, f.hh, paused.ID, pocket.Input{Paused: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	f.now = wednesday.AddDate(0, 0, 21)
+	if got := f.get(r.ID); got.DueCount != 2 || got.LatestDueOn == nil || *got.LatestDueOn != "2026-11-25" {
+		t.Fatalf("ending rule: %+v", got)
+	}
+	_, err := f.svc.PayLatest(f.ctx, o, f.hh, r.ID, day("2026-12-02"), ledger.SourceApp)
+	conflict(t, "after the end", err, ledger.PocketEnded)
+	p := f.must(f.svc.PayLatest(f.ctx, o, f.hh, r.ID, day("2026-11-25"), ledger.SourceApp))
+	if p.Skipped != 1 || !p.Rule.Ended || p.Rule.DueCount != 0 {
+		t.Fatalf("last before the end: %+v", p)
+	}
+	if got := f.get(paused.ID); got.DueCount != 0 || got.LatestDueOn != nil {
+		t.Fatalf("paused: %+v", got)
+	}
+	_, err = f.svc.PayLatest(f.ctx, o, f.hh, paused.ID, day("2026-12-18"), ledger.SourceApp)
+	conflict(t, "paused", err, ledger.PocketPaused)
+}

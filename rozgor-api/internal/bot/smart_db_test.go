@@ -79,6 +79,12 @@ func newSmartFxAt(t *testing.T, clock func() time.Time) *smartFx {
 	b.money.Now = clock
 	b.money.Drafts = NewDrafts(clock)
 	b.money.Dialogs = NewDialogs(clock)
+	if b.money.Collect == nil {
+		t.Fatal("bank bursts not wired")
+	}
+	// A forwarded bank message is answered at once here; the burst tests
+	// (bank_lists_db_test.go) collect them (collect).
+	b.money.Collect = nil
 	b.username = "rozgor_bot"
 	b.ready.Store(true)
 	s.bot = b

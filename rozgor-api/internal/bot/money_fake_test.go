@@ -552,3 +552,24 @@ func (l fakeLedger) ConfirmTransactionVersion(_ context.Context, userID, hh, id 
 	l.w.confirms++
 	return *t, nil
 }
+
+// AdjustAccountWith mirrors the ledger's balance check (the bot sets an
+// account to a bank's balance only through the real service; the fake world
+// only refuses or moves the balance).
+func (l fakeLedger) AdjustAccountWith(_ context.Context, userID, hh, id, actual int64, _ string, o ledger.AdjustOptions) (ledger.Account, *ledger.Transaction, error) {
+	if _, err := l.w.load(userID, hh, access.ManageLedger); err != nil {
+		return ledger.Account{}, nil, err
+	}
+	for i := range l.w.accounts[hh] {
+		a := &l.w.accounts[hh][i]
+		if a.ID != id {
+			continue
+		}
+		if o.Expected != nil && *o.Expected != a.BalanceMinor {
+			return ledger.Account{}, nil, access.Conflict(ledger.ReasonBalanceChanged)
+		}
+		a.BalanceMinor = actual
+		return *a, nil, nil
+	}
+	return ledger.Account{}, nil, access.ErrNotFound
+}

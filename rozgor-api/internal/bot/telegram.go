@@ -112,6 +112,7 @@ func New(cfg Config, svc Services, log *slog.Logger) (*Bot, error) {
 		if s, ok := svc.Ledger.(Smart); ok {
 			b.money.Smart = s
 			b.money.Drafts = NewDrafts(nil)
+			b.money.Collect = &Collector{Window: burstWindow, MaxWait: burstMaxWait, Run: b.run, Answer: b.answerBurst}
 			if b.money.Dialogs == nil {
 				b.money.Dialogs = NewDialogs(nil) // a receipt's sum is asked as a question
 			}
@@ -304,6 +305,11 @@ func (b *Bot) Drain(ctx context.Context) bool {
 	done := make(chan struct{})
 	go func() {
 		b.handlers.Wait()
+		// Forwarded bank messages still waiting for the rest of their burst
+		// are answered now, while the database is open.
+		if b.money != nil {
+			b.money.Collect.FlushAll()
+		}
 		close(done)
 	}()
 	select {
@@ -365,6 +371,7 @@ func incoming(m *models.Message) Incoming {
 		in.ReplyText = r.Text
 	}
 	in.Forwarded = m.ForwardOrigin != nil
+	in.ForwardedAt = forwardDate(m.ForwardOrigin)
 	if in.Forwarded && m.Text == "" && m.Caption != "" {
 		// A bank bot may send the notification as a picture's caption: the
 		// forwarded caption is read as the message (a smart-entry candidate),
@@ -372,6 +379,29 @@ func incoming(m *models.Message) Incoming {
 		in.Text, in.PhotoID = m.Caption, ""
 	}
 	return in
+}
+
+// forwardDate is when a forwarded message was first sent (zero: not
+// forwarded, or no date).
+func forwardDate(o *models.MessageOrigin) time.Time {
+	if o == nil {
+		return time.Time{}
+	}
+	var unix int
+	switch {
+	case o.MessageOriginUser != nil:
+		unix = o.MessageOriginUser.Date
+	case o.MessageOriginHiddenUser != nil:
+		unix = o.MessageOriginHiddenUser.Date
+	case o.MessageOriginChat != nil:
+		unix = o.MessageOriginChat.Date
+	case o.MessageOriginChannel != nil:
+		unix = o.MessageOriginChannel.Date
+	}
+	if unix <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(int64(unix), 0).UTC()
 }
 
 func (b *Bot) onMessage(ctx context.Context, m *models.Message) {

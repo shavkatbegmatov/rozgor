@@ -128,6 +128,7 @@ const (
 	smartNone              smartKind = iota // not ours: quick entry goes on
 	smartBank                               // a bank notification ParseBank reads
 	smartBankUnreadable                     // looks like one, cannot be read
+	smartBalances                           // a bank's list of card balances (bank_lists.go)
 	smartReceipt                            // a fiscal receipt link
 	smartReceiptUnreadable                  // an ofd.soliq.uz link that is not a receipt
 	smartLinkOnly                           // only a link (not a receipt): never an entry
@@ -159,6 +160,9 @@ func classifySmart(text string, forwarded bool) smartKind {
 	case ok && (b.CardLast4 != "" || b.BalanceAfterMinor != nil || b.OccurredAt != nil || forwarded || like):
 		return smartBank
 	case !ok && like:
+		if _, ok := smartentry.ParseBalances(text); ok {
+			return smartBalances
+		}
 		return smartBankUnreadable
 	}
 	return smartNone
@@ -198,10 +202,37 @@ func (c *Money) smart(ctx context.Context, in Incoming, text, locale string) (re
 	if !(access.Membership{Role: m.Role}).Can(access.WriteWallet) {
 		return roleRefusal(locale, m, msgForbiddenWrite), true, nil
 	}
-	if kind == smartReceipt {
+	// A forwarded bank message waits for the rest of its forward
+	// (bank_collect.go): no reply now, the burst is answered as one.
+	collect := func(f func(*burst)) bool {
+		return in.Forwarded && c.Collect.Add(in.From.ID, m.HouseholdID, in.ChatID, locale, f)
+	}
+	switch kind {
+	case smartReceipt:
 		rep, err = c.receiptDraft(ctx, u, m, in, text, locale)
-	} else {
-		rep, err = c.bankDraft(ctx, u, m, in, text, locale)
+	case smartBalances:
+		cards, _ := smartentry.ParseBalances(text)
+		if collect(func(b *burst) { b.balances, b.balAt, b.balMsg = cards, in.ForwardedAt, in.MessageID }) {
+			return reply{}, true, nil
+		}
+		rep, err = c.balancesReply(ctx, u, m, in.From.ID, cards, in.ForwardedAt, locale)
+	default:
+		it, lists, r, ok, rerr := c.readBank(ctx, u, m, text, locale)
+		rep, err = r, rerr
+		if !ok {
+			break
+		}
+		it.msgID = in.MessageID
+		if collect(func(b *burst) {
+			if len(b.items) == maxBurstItems {
+				b.dropped++
+				return
+			}
+			b.items = append(b.items, it)
+		}) {
+			return reply{}, true, nil
+		}
+		rep, err = c.showBankItem(ctx, u, m, in.From.ID, it, lists, locale)
 	}
 	if rep.ReplyTo == 0 {
 		rep.ReplyTo = in.MessageID
@@ -222,25 +253,21 @@ func smartError(locale string, err error, unreadable string) (reply, error) {
 
 // ── Bank message ────────────────────────────────────────────────────────────
 
-func (c *Money) bankDraft(ctx context.Context, u BotUser, m Membership, in Incoming, text, locale string) (reply, error) {
+// bankLists are the accounts and categories a bank message was read with.
+type bankLists struct {
+	accs []ledger.Account
+	cats []ledger.Category
+}
+
+// readBank reads a bank message into a list item: its draft with the
+// account and category guessed, or, when the message was recorded already,
+// that transaction (tx; nothing is guessed then). ok false: rep says why it
+// cannot become a draft.
+func (c *Money) readBank(ctx context.Context, u BotUser, m Membership, text, locale string) (it batchItem, l bankLists, rep reply, ok bool, err error) {
 	d, err := c.Smart.DraftBankMessage(ctx, u.ID, m.HouseholdID, text)
 	if err != nil {
-		return smartError(locale, err, msgBankUnreadable)
-	}
-	if d.ExistingTransactionID != nil {
-		return c.alreadyRecorded(ctx, u, m.HouseholdID, *d.ExistingTransactionID, T(locale, msgBankAlready), locale)
-	}
-	accs, err := c.Ledger.ListAccounts(ctx, u.ID, m.HouseholdID, false)
-	if err != nil {
-		return ledgerErrorReply(locale, err)
-	}
-	options := usableAccounts(accs, m.MemberID, d.Currency)
-	if len(options) == 0 {
-		return noDraftAccount(locale, m, d.Currency), nil
-	}
-	cats, err := c.Ledger.ListCategories(ctx, u.ID, m.HouseholdID, false)
-	if err != nil {
-		return ledgerErrorReply(locale, err)
+		rep, err = smartError(locale, err, msgBankUnreadable)
+		return it, l, rep, false, err
 	}
 	draft := smartDraft{
 		kind: draftBank, hh: m.HouseholdID, typ: d.Type, amount: d.AmountMinor, currency: d.Currency,
@@ -252,6 +279,21 @@ func (c *Money) bankDraft(ctx context.Context, u BotUser, m Membership, in Incom
 	if d.Merchant != nil {
 		draft.merchant = cleanNote(*d.Merchant)
 	}
+	if d.ExistingTransactionID != nil {
+		return batchItem{draft: draft, tx: *d.ExistingTransactionID}, l, reply{}, true, nil
+	}
+	if l.accs, err = c.Ledger.ListAccounts(ctx, u.ID, m.HouseholdID, false); err != nil {
+		rep, err = ledgerErrorReply(locale, err)
+		return it, l, rep, false, err
+	}
+	options := usableAccounts(l.accs, m.MemberID, d.Currency)
+	if len(options) == 0 {
+		return it, l, noDraftAccount(locale, m, d.Currency), false, nil
+	}
+	if l.cats, err = c.Ledger.ListCategories(ctx, u.ID, m.HouseholdID, false); err != nil {
+		rep, err = ledgerErrorReply(locale, err)
+		return it, l, rep, false, err
+	}
 	switch {
 	case d.AccountID != nil && accountByID(options, *d.AccountID) != nil:
 		draft.accountID = *d.AccountID
@@ -259,14 +301,37 @@ func (c *Money) bankDraft(ctx context.Context, u BotUser, m Membership, in Incom
 		draft.accountID = options[0].ID
 	}
 	if d.CategoryID != nil && m.Role != access.RoleChild {
-		if cc := categoryByID(cats, *d.CategoryID); cc != nil && cc.Kind == d.Type && !cc.Archived {
+		if cc := categoryByID(l.cats, *d.CategoryID); cc != nil && cc.Kind == d.Type && !cc.Archived {
 			draft.categoryID, draft.learned = cc.ID, true
 		}
 	}
 	if draft.categoryID == 0 {
-		draft.categoryID = guessCategory(cats, d.Type, draft.merchant)
+		draft.categoryID = guessCategory(l.cats, d.Type, draft.merchant)
 	}
-	return c.openDraft(ctx, u, m, in.From.ID, draft, accs, cats, locale)
+	return batchItem{draft: draft}, l, reply{}, true, nil
+}
+
+// showBankItem answers one bank message: the transaction it recorded
+// already, or its draft (l: the lists it was read with; empty: listed anew).
+func (c *Money) showBankItem(ctx context.Context, u BotUser, m Membership, tg int64, it batchItem, l bankLists, locale string) (reply, error) {
+	if it.tx != 0 {
+		return c.alreadyRecorded(ctx, u, m.HouseholdID, it.tx, T(locale, msgBankAlready), locale)
+	}
+	var err error
+	if l.accs == nil {
+		if l.accs, err = c.Ledger.ListAccounts(ctx, u.ID, m.HouseholdID, false); err != nil {
+			return ledgerErrorReply(locale, err)
+		}
+	}
+	if len(usableAccounts(l.accs, m.MemberID, it.draft.currency)) == 0 {
+		return noDraftAccount(locale, m, it.draft.currency), nil
+	}
+	if l.cats == nil {
+		if l.cats, err = c.Ledger.ListCategories(ctx, u.ID, m.HouseholdID, false); err != nil {
+			return ledgerErrorReply(locale, err)
+		}
+	}
+	return c.openDraft(ctx, u, m, tg, it.draft, l.accs, l.cats, locale)
 }
 
 // guessCategory is the built-in keyword table's suggestion for a merchant
@@ -509,7 +574,7 @@ func fallbackCategory(cats []ledger.Category, kind string) *ledger.Category {
 func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callback, locale string) (callbackResult, error) {
 	gone := callbackResult{Toast: T(locale, msgDraftGone), Edit: &reply{Text: T(locale, msgDraftGone)}}
 	d, ok := c.Drafts.Get(cb.From.ID, a.hh, a.id)
-	if !ok || d.kind == draftSecret { // a secret is saved only sealed (secret.go)
+	if !ok || (d.kind != draftBank && d.kind != draftReceipt) { // a secret is saved only sealed (secret.go), a list by its own buttons
 		return gone, nil
 	}
 	m, err := c.membership(ctx, u.ID, a.hh)

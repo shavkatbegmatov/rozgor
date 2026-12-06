@@ -505,7 +505,9 @@ var catalog = map[string]map[string]string{
 			"Bank kartangiz haqidagi SMS yoki bank botining xabarini shu yerga yuboring (forward qiling), " +
 			"yoki soliq chekidagi QR havolani (ofd.soliq.uz) joʻnating: summa, hisob, savdo nuqtasi va vaqtni " +
 			"qoralama qilib koʻrsataman. «Saqlash»ni bosmaguningizcha hech narsa yozilmaydi; bitta xabar yoki chek " +
-			"faqat bir marta yoziladi. Tanlagan toifangiz shu savdo nuqtasi uchun eslab qolinadi.\n\n" +
+			"faqat bir marta yoziladi. Tanlagan toifangiz shu savdo nuqtasi uchun eslab qolinadi. " +
+			"Bank botidan bir nechta xabarni birdaniga forward qilsangiz, ular bitta roʻyxat boʻlib keladi " +
+			"(«Hammasini yozish»); bank botining balans javobini yuborsangiz, kartalarni hisoblar bilan solishtiraman.\n\n" +
 			"<b>Buyruqlar</b>\n" +
 			"/hamyon — shaxsiy hisoblaringiz, maqsadlar va oxirgi yozuvlar\n" +
 			"/balans — hisoblar qoldigʻi\n" +

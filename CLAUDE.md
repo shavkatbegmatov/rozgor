@@ -152,6 +152,18 @@ npm run typecheck && npm run lint && npm test && npm run build
   (`internal/smartentry`), haqiqiy namunalar kelganda jadval testlariga qoʻshiladi.
 - Bitta chek — bitta amal (`transactions.receipt_ref`, noyob indeks); bitta bank xabari — bitta
   amal (mazmundan hosil qilingan `clientId`).
+- Birga forward qilingan bank xabarlari (`internal/bot/bank_collect.go`, `bank_lists.go`): har biri
+  kelganda qoralamaga oʻqiladi (matn saqlanmaydi), 2 s jimlikdan keyin (birinchisidan koʻpi bilan
+  10 s) bitta javob — bittasi odatdagi qoralama, bir nechtasi roʻyxat (koʻpi bilan 25 ta) «Hammasini
+  yozish» va har xabarni alohida ochadigan raqamli tugmalar bilan. Yozish — har biri oʻz `clientId`
+  bilan, bir marta; hisobi aniqlanmagani yozilmaydi (alohida ochiladi). Kutayotgan xabarlar faqat
+  xotirada: toʻxtashda (`Bot.Drain`) javob beriladi, avariyada yoʻqoladi (qayta forward qilinadi).
+- Bank botining balans roʻyxati (`smartentry.ParseBalances`: kartalar va qoldiqlar) shu kartali
+  hisob bilan solishtiriladi (hisob tanlash qoidasi — bank xabaridagidek) va oʻzi hech narsa yozmaydi.
+  «Bankdagidek qilish» — faqat owner/adult, roʻyxat bank yuborganidan 15 daqiqa ichida (forward vaqti;
+  qoʻlda koʻchirilgan matnda vaqt nomaʼlum — faqat solishtirish) va hisob balansi koʻrsatilgandek
+  turgan boʻlsa (`ledger.AdjustOptions.Expected`, aks holda `balance_changed` — roʻyxat qayta
+  koʻrsatiladi); `adjustment`, manba `bot`.
 - Soliq cheki QR kodida **summa yoʻq**: `t` — terminal, `r` — chek raqami, `c` — vaqt, `s` —
   fiskal belgi. Summani foydalanuvchi kiritadi yoki soʻrasa chekdan olinadi (pastda); chek
   havolasini faqat server tuzadi (`Transaction.receiptUrl`).

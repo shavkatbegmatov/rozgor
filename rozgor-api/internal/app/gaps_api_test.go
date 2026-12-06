@@ -51,20 +51,33 @@ func TestGapsAPI(t *testing.T) {
 	expect(t, "C's own circle", w.c.do("GET", "/api/v1/circles/"+strconv.FormatInt(w.y, 10)+"/gaps/"+strconv.FormatInt(id, 10), nil, nil),
 		404, "not_found")
 
-	// B pays round 1 (to A); a repeat answers the same payment. The payer
-	// names the recipient it was shown: another one is refused, nothing is
-	// recorded; no recipient at all is 422; "record" does not exist here.
+	// B pays round 1 (to A) and records it in its ledger; a repeat answers the
+	// same payment. The payer names the recipient it was shown: another one is
+	// refused, nothing is recorded; no recipient at all is 422; "record" takes
+	// an account only (no category: it is a transfer, not an expense).
 	r = w.b.do("POST", gap+"/payments", map[string]any{"round": 1, "fromHouseholdId": w.hb, "toHouseholdId": w.hc}, nil)
 	expect(t, "B pays the wrong recipient", r, 409, "conflict")
 	if e, _ := r.body["error"].(map[string]any); e["details"].(map[string]any)["reason"] != "recipient_changed" {
 		t.Fatalf("reason: %s", r.raw)
 	}
 	expect(t, "no recipient", w.b.do("POST", gap+"/payments", map[string]any{"round": 1, "fromHouseholdId": w.hb}, nil), 422, "validation_failed")
-	expect(t, "with record", w.b.do("POST", gap+"/payments", map[string]any{"round": 1, "fromHouseholdId": w.hb, "toHouseholdId": w.ha,
+	expect(t, "record with a category", w.b.do("POST", gap+"/payments", map[string]any{"round": 1, "fromHouseholdId": w.hb, "toHouseholdId": w.ha,
 		"record": map[string]any{"accountId": w.cashB, "categoryId": w.foodB}}, nil), 400, "")
-	r = w.b.do("POST", gap+"/payments", map[string]any{"round": 1, "fromHouseholdId": w.hb, "toHouseholdId": w.ha, "note": "naqd"}, nil)
+	expectField(t, "record without an account", w.b.do("POST", gap+"/payments", map[string]any{"round": 1, "fromHouseholdId": w.hb,
+		"toHouseholdId": w.ha, "record": map[string]any{}}, nil), "record.accountId", "required")
+	expect(t, "record into A's account", w.b.do("POST", gap+"/payments", map[string]any{"round": 1, "fromHouseholdId": w.hb,
+		"toHouseholdId": w.ha, "record": map[string]any{"accountId": w.cashA}}, nil), 404, "not_found")
+	r = w.b.do("POST", gap+"/payments", map[string]any{"round": 1, "fromHouseholdId": w.hb, "toHouseholdId": w.ha, "note": "naqd",
+		"record": map[string]any{"accountId": w.cashB}}, nil)
 	expect(t, "B pays", r, 201, "")
 	entry := num(r, "id")
+	r = w.b.do("GET", gap, nil, nil)
+	if la := ownGapAccounts(t, "B", r, w.hb); len(la) != 1 || la[0]["balanceMinor"] != float64(100_000) || la[0]["name"] != "Gap: Gap" {
+		t.Fatalf("B's gap account: %s", r.raw)
+	}
+	if la := ownGapAccounts(t, "A", w.a.do("GET", gap, nil, nil), w.ha); len(la) != 0 {
+		t.Fatalf("A sees %v", la)
+	}
 	if r = w.b.do("POST", gap+"/payments", map[string]any{"round": 1, "fromHouseholdId": w.hb, "toHouseholdId": w.ha}, nil); r.status != 200 || num(r, "id") != entry {
 		t.Fatalf("repeat: %d %s", r.status, r.raw)
 	}
@@ -93,8 +106,18 @@ func TestGapsAPI(t *testing.T) {
 	if p["status"] != "pending" || p["canConfirm"] != true {
 		t.Fatalf("payment for A's adult: %v", p)
 	}
-	expect(t, "confirm", w.roles["adult"].do("POST", pot+"/entries/"+strconv.FormatInt(entry, 10)+"/confirm",
-		map[string]any{"accept": true, "updatedAt": p["updatedAt"]}, nil), 200, "")
+	confirm := pot + "/entries/" + strconv.FormatInt(entry, 10) + "/confirm"
+	expectField(t, "gapRecord on a rejection", w.roles["adult"].do("POST", confirm,
+		map[string]any{"accept": false, "updatedAt": p["updatedAt"], "gapRecord": map[string]any{"accountId": w.cashA}}, nil), "gapRecord", "not_allowed")
+	expect(t, "gapRecord with a category", w.roles["adult"].do("POST", confirm,
+		map[string]any{"accept": true, "gapRecord": map[string]any{"accountId": w.cashA, "categoryId": w.foodA}}, nil), 400, "")
+	expect(t, "confirm", w.roles["adult"].do("POST", confirm,
+		map[string]any{"accept": true, "updatedAt": p["updatedAt"], "gapRecord": map[string]any{"accountId": w.cashA}}, nil), 200, "")
+	r = w.a.do("GET", gap, nil, nil)
+	privateBody(t, "gap for A", r)
+	if la := ownGapAccounts(t, "A", r, w.ha); len(la) != 1 || la[0]["balanceMinor"] != float64(-100_000) {
+		t.Fatalf("A's gap account: %s", r.raw)
+	}
 	r = w.b.do("GET", gap, nil, nil)
 	if r.body["paidRounds"] != float64(1) || r.body["rounds"].([]any)[0].(map[string]any)["state"] != "paid" {
 		t.Fatalf("after confirming: %s", r.raw)
@@ -130,4 +153,30 @@ func TestGapsAPI(t *testing.T) {
 	if items, _ := r.body["items"].([]any); r.status != 200 || len(items) != 1 {
 		t.Fatalf("closed list %s", r.raw)
 	}
+}
+
+// ownGapAccounts returns a gap detail's ledgerAccounts, failing when one
+// belongs to a household other than own (the caller's).
+func ownGapAccounts(t *testing.T, who string, r resp, own ...int64) []map[string]any {
+	t.Helper()
+	if r.status != 200 {
+		t.Fatalf("%s gets the gap: %d %s", who, r.status, r.raw)
+	}
+	list, ok := r.body["ledgerAccounts"].([]any)
+	if !ok {
+		t.Fatalf("%s: no ledgerAccounts array: %s", who, r.raw)
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, v := range list {
+		a := v.(map[string]any)
+		mine := false
+		for _, h := range own {
+			mine = mine || a["householdId"] == float64(h)
+		}
+		if !mine {
+			t.Fatalf("%s sees another household's gap account: %s", who, r.raw)
+		}
+		out = append(out, a)
+	}
+	return out
 }

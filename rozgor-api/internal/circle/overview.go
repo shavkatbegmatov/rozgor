@@ -17,7 +17,7 @@ type Awaiting struct {
 	CircleName string `json:"circleName"`
 	PotID      int64  `json:"potId"`
 	PotTitle   string `json:"potTitle"`
-	PotKind    string `json:"potKind"` // a gap's payment is confirmed without "record"
+	PotKind    string `json:"potKind"` // a gap's payment: confirmed with "gapRecord", never "record"
 	FromLabel  string `json:"fromLabel"`
 	Entry      Entry  `json:"entry"`
 }

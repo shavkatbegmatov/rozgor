@@ -222,8 +222,20 @@ npm run typecheck && npm run lint && npm test && npm run build
   gap raqami = ish raqami); sozlamalari `circle_gaps`da, navbat `circle_gap_rounds`da; toʻlov —
   oddiy `transfer` yozuvi `gap_round` bilan. Alohida "gap ledgeri" yoʻq: tasdiqlash, rad etish va
   xabarlar — umumiy ishdagidek (`internal/circle/gap.go`). Doira maxfiylik qoidasi oʻzgarmaydi.
-- Gap toʻlovi xonadon ledgeriga yozilmaydi (`record` yoʻq, tasdiqlashda ham): badal xarajat emas,
-  navbatda olingan pul daromad emas (qarz qoidasidagidek). Toʻgʻri ledger aksi — keyingi ish.
+- Badal xarajat emas, navbatda olingan pul daromad emas (qarz qoidasidagidek): gap toʻlovi hech
+  qachon `expense`/`income` boʻlib yozilmaydi (gapni tasdiqlashda `record` — `422 not_allowed`).
+- Xonadon xohlasa toʻlovni oʻz hisoblari orasidagi `transfer` qilib yozadi (model
+  `rozgor-api/migrations/0017_gap_ledger.sql` boshida, kod — `internal/circle/gap_ledger.go`):
+  toʻlovda `record` — tanlangan hisobdan xonadonning «Gap: nom» hisobiga, tasdiqlashda `gapRecord` —
+  teskarisi. Gap hisobi (`circle_gap_accounts`: xonadon va gap juftiga bitta; turi `other`, umumiy,
+  gap valyutasida) birinchi shunday yozuvda ish qulfi ostida ochiladi, nomi yozgan odamning tilida
+  (`i18n.GapAccountPrefix`, gap nomi oʻgirilmaydi). Qoldigʻi — xonadonning gapdagi holati (musbat:
+  bergani olganidan koʻp), hamma toʻlov yozilsa gap oxirida nol. Gap hisobini (istalgan gapnikini)
+  tanlash — `422 gap_account`; arxivlangan gap hisobiga yozilmaydi (`422 archived`, maydon
+  `record`/`gapRecord`). Bogʻlanish yoʻq: gap yozuvi keyin tuzatilsa, rad etilsa yoki oʻchirilsa,
+  ledgerdagi oʻtkazma qoladi (umumiy ishdagi `record` kabi). `GapDetail.ledgerAccounts` — faqat
+  foydalanuvchi ledgerini oʻqiy oladigan xonadonlarniki; doiradagi boshqa xonadon bu hisob borligini
+  ham bilmaydi. Bot yozmaydi (faqat ilova).
 - Navbat oluvchisi oʻziga badal bermaydi: navbatda n − 1 toʻlovchi. Badal, valyuta, davr va
   boshlanish sanasi keyin oʻzgarmaydi; ishtirokchilar toʻplami ham (faqat tartib).
 - Navbat oʻzgarishi faqat kelgusiga: muddati kelgan (bugun yoki oʻtgan, `Asia/Tashkent`) yoki toʻlovi

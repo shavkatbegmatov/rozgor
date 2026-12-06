@@ -70,6 +70,9 @@ type EntryCreate struct {
 	// gapRound: a gap payment of this round (PayRound only); a gap takes no
 	// other entry.
 	gapRound int
+	// gapRecord (PayRound only): also record the payment as a transfer into
+	// the household's gap account (gap_ledger.go).
+	gapRecord *GapRecord
 }
 
 // EntryPatch corrects an entry; nil = unchanged.
@@ -281,16 +284,21 @@ func checkRecord(ctx context.Context, tx *store.Tx, householdID int64, r *Record
 // (an expense or an income) in the same database transaction.
 func (s *Service) recordInLedger(ctx context.Context, tx *store.Tx, m access.Membership, typ string, r *Record,
 	amount int64, on time.Time, pot db.CirclePot, note, source string) error {
-	text := pot.Title
-	if note != "" {
-		text += ": " + note
-	}
 	at := occurredAt(on, s.now(), location(m.Timezone))
 	_, err := s.ledger().CreateTransactionTx(ctx, tx, m, ledger.NewTransaction{
 		Type: typ, AmountMinor: amount, AccountID: r.AccountID, CategoryID: r.CategoryID,
-		OccurredAt: &at, Note: text, Source: source,
+		OccurredAt: &at, Note: ledgerNote(pot, note), Source: source,
 	})
 	return ledger.PrefixFields(err, "record.")
+}
+
+// ledgerNote is the note of a transaction recorded from a pot's entry: the
+// pot's title, then the entry's note.
+func ledgerNote(pot db.CirclePot, note string) string {
+	if note == "" {
+		return pot.Title
+	}
+	return pot.Title + ": " + note
 }
 
 func checkBounds(ctx context.Context, tx *store.Tx, potID int64) error {
@@ -449,6 +457,9 @@ func (s *Service) createEntry(ctx context.Context, tx *store.Tx, userID, circleI
 		if err := checkRecord(ctx, tx, in.FromHouseholdID, in.Record, pot.Currency); err != nil {
 			return err
 		}
+		if err := checkGapRecord(ctx, tx, in.FromHouseholdID, in.gapRecord, pot.Currency, "record"); err != nil {
+			return err
+		}
 		params := db.InsertPotEntryParams{
 			PotID: potID, CircleID: circleID, Kind: in.Kind, FromHouseholdID: in.FromHouseholdID,
 			ToHouseholdID: in.ToHouseholdID, AmountMinor: in.AmountMinor, Currency: pot.Currency, OccurredOn: on,
@@ -479,6 +490,11 @@ func (s *Service) createEntry(ctx context.Context, tx *store.Tx, userID, circleI
 		}
 		if in.Record != nil {
 			if err := s.recordInLedger(ctx, tx, m, ledger.TypeExpense, in.Record, in.AmountMinor, on, pot, note, source); err != nil {
+				return err
+			}
+		}
+		if in.gapRecord != nil {
+			if err := s.recordGap(ctx, tx, m, pot, in.gapRecord, true, in.AmountMinor, on, note, source, "record"); err != nil {
 				return err
 			}
 		}
@@ -596,7 +612,11 @@ type Decision struct {
 	// Record (accept only): also write the amount into the receiving
 	// household's ledger as an income, in the same database transaction.
 	Record *Record
-	Source string // of the recorded income: ledger.SourceApp (default) or SourceBot
+	// GapRecord (a gap's payment, accept only): also record the amount
+	// received as a transfer from the household's gap account to the account
+	// picked (gap_ledger.go), in the same database transaction.
+	GapRecord *GapRecord
+	Source    string // of the recorded transaction: ledger.SourceApp (default) or SourceBot
 }
 
 // ConfirmEntry decides a pending transfer to a household the caller is an
@@ -634,6 +654,9 @@ func (s *Service) ConfirmEntry(ctx context.Context, userID, circleID, potID, id 
 		if d.Record != nil && (!d.Accept || pot.Kind == KindGap) {
 			return access.Invalid("record", access.ReasonNotAllowed)
 		}
+		if d.GapRecord != nil && (!d.Accept || pot.Kind != KindGap) {
+			return access.Invalid("gapRecord", access.ReasonNotAllowed)
+		}
 		if pot.Kind == KindGap {
 			if err := lockPot(ctx, tx, potID); err != nil {
 				return err
@@ -649,11 +672,14 @@ func (s *Service) ConfirmEntry(ctx context.Context, userID, circleID, potID, id 
 			return ErrChanged
 		}
 		var m access.Membership
-		if d.Record != nil {
+		if d.Record != nil || d.GapRecord != nil {
 			if m, err = acting(ctx, tx, userID, *e.ToHouseholdID); err != nil {
 				return err
 			}
 			if err := checkRecord(ctx, tx, *e.ToHouseholdID, d.Record, pot.Currency); err != nil {
+				return err
+			}
+			if err := checkGapRecord(ctx, tx, *e.ToHouseholdID, d.GapRecord, pot.Currency, "gapRecord"); err != nil {
 				return err
 			}
 		}
@@ -678,6 +704,11 @@ func (s *Service) ConfirmEntry(ctx context.Context, userID, circleID, potID, id 
 		}
 		if *status == StatusConfirmed && d.Record != nil {
 			if err := s.recordInLedger(ctx, tx, m, ledger.TypeIncome, d.Record, e.AmountMinor, e.OccurredOn, pot, e.Note, d.Source); err != nil {
+				return err
+			}
+		}
+		if *status == StatusConfirmed && d.GapRecord != nil {
+			if err := s.recordGap(ctx, tx, m, pot, d.GapRecord, false, e.AmountMinor, e.OccurredOn, e.Note, d.Source, "gapRecord"); err != nil {
 				return err
 			}
 		}

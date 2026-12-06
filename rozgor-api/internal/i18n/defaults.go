@@ -85,3 +85,17 @@ func DefaultKeys() []string {
 	}
 	return out
 }
+
+// GapAccountPrefix is the start of the name of a gap account, which the
+// application opens on a gap payment's first recording (circle.gapAccount,
+// 0017_gap_ledger.sql) in the language of the person recording it:
+// «Gap: <title>». The gap's title that follows is never translated.
+func GapAccountPrefix(locale string) string {
+	switch Normalize(locale) {
+	case RU:
+		return "Гап: "
+	case UZCyrl:
+		return Cyrl("Gap") + ": "
+	}
+	return "Gap: "
+}

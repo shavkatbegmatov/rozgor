@@ -148,19 +148,20 @@ func (h *Handlers) createGapPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Round           *int   `json:"round"`
-		FromHouseholdID *int64 `json:"fromHouseholdId"`
-		ToHouseholdID   *int64 `json:"toHouseholdId"`
-		OccurredOn      *Date  `json:"occurredOn"`
-		Note            string `json:"note"`
-		ClientID        string `json:"clientId"`
+		Round           *int           `json:"round"`
+		FromHouseholdID *int64         `json:"fromHouseholdId"`
+		ToHouseholdID   *int64         `json:"toHouseholdId"`
+		OccurredOn      *Date          `json:"occurredOn"`
+		Note            string         `json:"note"`
+		ClientID        string         `json:"clientId"`
+		Record          *gapRecordBody `json:"record"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 	f := access.Fields{}
-	gp := GapPay{Note: in.Note, ClientID: in.ClientID}
+	gp := GapPay{Note: in.Note, ClientID: in.ClientID, Record: gapRecordOf(f, "record", in.Record)}
 	if in.Round == nil {
 		f.Set("round", httpx.ReasonRequired)
 	} else {
@@ -193,4 +194,19 @@ func (h *Handlers) createGapPayment(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusOK
 	}
 	httpx.WriteJSON(w, status, out)
+}
+
+type gapRecordBody struct {
+	AccountID *int64 `json:"accountId"`
+}
+
+func gapRecordOf(f access.Fields, field string, b *gapRecordBody) *GapRecord {
+	if b == nil {
+		return nil
+	}
+	if b.AccountID == nil {
+		f.Set(field+".accountId", httpx.ReasonRequired)
+		return nil
+	}
+	return &GapRecord{AccountID: *b.AccountID}
 }

@@ -13,6 +13,7 @@ import { positionText } from './model';
 import { EntryConfirm } from './parts';
 
 const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
+// Home does not know the household's gap accounts (the gap screen does): the server refuses one.
 
 /**
  * Home's circle part (lazy, only for owners and adults), from one request (getCirclesOverview):
@@ -67,7 +68,7 @@ function CirclePending({ items }: { items: CirclesOverview['awaiting'] }) {
                 title={title}
                 fromLabel={fromLabel}
                 toLabel={mine(entry.toHouseholdId)}
-                noRecord={potKind === 'gap'}
+                gap={potKind === 'gap'}
                 onDecidedElsewhere={() => setDecidedElsewhere(true)}
               />
             </li>

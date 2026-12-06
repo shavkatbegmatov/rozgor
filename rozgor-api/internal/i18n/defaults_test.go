@@ -36,3 +36,11 @@ func TestDefaultNames(t *testing.T) {
 		t.Error("unknown key accepted")
 	}
 }
+
+func TestGapAccountPrefix(t *testing.T) {
+	for locale, want := range map[string]string{UZ: "Gap: ", RU: "Гап: ", UZCyrl: "Гап: ", "en": "Gap: "} {
+		if got := GapAccountPrefix(locale); got != want {
+			t.Errorf("%s: %q, want %q", locale, got, want)
+		}
+	}
+}

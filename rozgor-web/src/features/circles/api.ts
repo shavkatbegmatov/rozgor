@@ -19,6 +19,7 @@ import type {
   PotEntryPatch,
   PotListState,
   PotRecord,
+  GapRecord,
   PotUpdate,
 } from '../../api/types';
 
@@ -316,18 +317,30 @@ export function useConfirmPotEntry(circleId: number, potId: number) {
   const { client } = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    // `updatedAt`: the entry as shown — if it changed since, the server answers 409. `record` only
-    // with an acceptance (with a rejection it is a 422).
-    mutationFn: async ({ id, accept, updatedAt, record }: { id: number; accept: boolean; updatedAt: string; record?: PotRecord }): Promise<PotEntry> =>
+    // `updatedAt`: the entry as shown — if it changed since, the server answers 409. `record` (a
+    // pot) and `gapRecord` (a gap's payment) only with an acceptance (with a rejection: 422).
+    mutationFn: async ({
+      id,
+      accept,
+      updatedAt,
+      record,
+      gapRecord,
+    }: {
+      id: number;
+      accept: boolean;
+      updatedAt: string;
+      record?: PotRecord;
+      gapRecord?: GapRecord;
+    }): Promise<PotEntry> =>
       unwrap(
         await client.POST('/api/v1/circles/{circleId}/pots/{potId}/entries/{entryId}/confirm', {
           params: { path: { circleId, potId, entryId: id } },
-          body: accept && record ? { accept, updatedAt, record } : { accept, updatedAt },
+          body: accept && record ? { accept, updatedAt, record } : accept && gapRecord ? { accept, updatedAt, gapRecord } : { accept, updatedAt },
         }),
       ),
-    onSuccess: (entry, { record }) => {
+    onSuccess: (entry, { record, gapRecord }) => {
       refreshCircle(queryClient, circleId);
-      if (record) refreshLedger(queryClient, entry.toHouseholdId);
+      if (record || gapRecord) refreshLedger(queryClient, entry.toHouseholdId);
     },
     // 409: decided elsewhere (another device, the bot, another adult of that household): refetch.
     onError: (error) => {
@@ -397,8 +410,12 @@ export function useCreateGapPayment(circleId: number, gapId: number) {
       const result = await client.POST('/api/v1/circles/{circleId}/gaps/{gapId}/payments', { params: gid(circleId, gapId), body });
       return { entry: unwrap(result), replayed: result.response.status === 200 };
     },
-    // A gap payment is never written into the household ledger: only the circle refreshes.
-    onSuccess: () => refreshCircle(queryClient, circleId),
+    // A gap payment is written into the household ledger only with `record` (a transfer to its
+    // gap account): then that household's accounts refresh too.
+    onSuccess: (_, body) => {
+      refreshCircle(queryClient, circleId);
+      if (body.record) refreshLedger(queryClient, body.fromHouseholdId);
+    },
     onError: (error) => {
       // A closed gap, or a queue that moved since the round was shown: show the gap as it is now.
       if (error instanceof ApiError && (error.code === 'archived' || error.code === 'conflict')) refreshCircle(queryClient, circleId);

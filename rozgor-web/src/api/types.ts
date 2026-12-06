@@ -123,6 +123,8 @@ export type GapPayment = Schemas['GapPayment'];
 export type GapCreate = Schemas['GapCreate'];
 export type GapUpdate = Schemas['GapUpdate'];
 export type GapPaymentCreate = Schemas['GapPaymentCreate'];
+export type GapRecord = Schemas['GapRecord'];
+export type GapLedgerAccount = Schemas['GapLedgerAccount'];
 export type GapPeriod = Gap['period'];
 // Xonadonlararo kommunal: a household's utility service shared with a circle, paid by another.
 export type SharedUtility = Schemas['SharedUtility'];

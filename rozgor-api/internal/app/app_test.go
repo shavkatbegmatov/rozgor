@@ -120,6 +120,18 @@ func expectArchivedField(t *testing.T, what string, r resp, field string) {
 	}
 }
 
+// expectField: 422 validation_failed with details.fields[field] = reason.
+func expectField(t *testing.T, what string, r resp, field, reason string) {
+	t.Helper()
+	expect(t, what, r, 422, "validation_failed")
+	e, _ := r.body["error"].(map[string]any)
+	d, _ := e["details"].(map[string]any)
+	f, _ := d["fields"].(map[string]any)
+	if f[field] != reason {
+		t.Fatalf("%s: details %s, want fields.%s = %s", what, r.raw, field, reason)
+	}
+}
+
 var devEnv = map[string]string{"APP_ENV": "development", "AUTH_DEV_LOGIN": "true"}
 
 func TestEndToEnd(t *testing.T) {

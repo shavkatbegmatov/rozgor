@@ -1,19 +1,22 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Archive, CircleX, Clock, EyeOff, Pencil } from 'lucide-react';
 import { ScreenHeader } from '../../app/layout';
 import { ErrorState } from '../../ui/ErrorState';
-import type { Circle, PotEntry, PotRecord } from '../../api/types';
+import { useAccounts } from '../../api/ledger';
+import type { Circle, GapRecord, PotEntry, PotRecord } from '../../api/types';
+import { useT } from '../../i18n/context';
 import { iconButton } from '../../app/navigation';
 import { formatDay } from '../../lib/dateLabels';
 import { dayKey } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 import { useShell } from '../../shell/ShellContext';
 import { Button } from '../../ui/Button';
+import { SelectField } from '../../ui/controls';
 import { ConfirmDialog } from '../../ui/Sheet';
 import { CheckRow } from '../transactions/formParts';
 import { RecordFields } from '../transactions/RecordFields';
-import { useConfirmPotEntry } from './api';
+import { useConfirmPotEntry, useGap } from './api';
 import { circleErrorKey } from './errors';
 import { useCt, type CT } from './i18n';
 import { entryTitle, labelOf } from './model';
@@ -133,8 +136,75 @@ export function EntryItem({
 }
 
 /**
- * Tasdiqlash / Rad etish for a transfer to one of my households, with the optional "also record as
- * income in my household" (that household's account and category). Rejecting asks first.
+ * The account of household `hid` a gap payment is recorded from (paying) or into (receiving), as a
+ * transfer through the household's gap account (contract: GapRecord): its active accounts in the
+ * gap's currency but this gap's own gap accounts (`ledgerAccounts`; the server refuses any gap
+ * account). Picks the first once the list arrives; the user's own choice is kept after that.
+ */
+export function GapAccountField({
+  circleId,
+  gapId,
+  hid,
+  currency,
+  incoming,
+  value,
+  onChange,
+  error,
+}: {
+  circleId: number;
+  gapId: number;
+  hid: number;
+  currency: string;
+  incoming: boolean;
+  value: number | null;
+  onChange: (next: number | null) => void;
+  error?: string | null;
+}) {
+  const { t } = useT();
+  const accounts = useAccounts(hid);
+  // The gap screen has it already; Home asks once "also record" is ticked.
+  const gap = useGap(circleId, gapId);
+  const ready = accounts.isSuccess && gap.isSuccess;
+  const exclude = new Set((gap.data?.ledgerAccounts ?? []).map((a) => a.accountId));
+  const pickable = (accounts.data ?? []).filter((a) => !a.archived && a.currency === currency && !exclude.has(a.id));
+
+  useEffect(() => {
+    if (!ready) return;
+    const next = value !== null && pickable.some((a) => a.id === value) ? value : (pickable[0]?.id ?? null);
+    if (next !== value) onChange(next);
+    // Only when the lists, the household or the currency change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, accounts.data, gap.data, hid, currency]);
+
+  if (!ready) return <p className="px-1 text-[13px] text-ink-muted">{t('common.loading')}</p>;
+  if (pickable.length === 0) return <p className="px-1 text-[13px] text-danger">{t('record.noAccounts', { currency })}</p>;
+  return (
+    <div className="flex flex-col gap-3">
+      <SelectField
+        label={incoming ? t('record.accountIn') : t('record.account')}
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
+      >
+        <option value="">{t('record.pick')}</option>
+        {pickable.map((a) => (
+          <option key={a.id} value={a.id}>
+            {`${a.name} · ${formatMoney(a.balanceMinor, a.currency)}`}
+          </option>
+        ))}
+      </SelectField>
+      {error ? (
+        <p role="alert" className="px-1 text-[13px] text-danger">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Tasdiqlash / Rad etish for a transfer to one of my households, with the optional "also record it
+ * in my household": a pot's as an income (that household's account and category), a gap payment's
+ * as a transfer from the household's gap account to an account it picks. Rejecting asks first.
  */
 export function EntryConfirm({
   circleId,
@@ -143,7 +213,7 @@ export function EntryConfirm({
   title: entryName,
   fromLabel,
   toLabel,
-  noRecord = false,
+  gap,
   onDecidedElsewhere,
 }: {
   circleId: number;
@@ -154,8 +224,11 @@ export function EntryConfirm({
   title: string;
   fromLabel: string;
   toLabel: string;
-  /** A gap's payment: the pot received is not an income, so no "also record" (contract: confirmPotEntry). */
-  noRecord?: boolean;
+  /**
+   * A gap's payment (`potId` is the gap's): the pot received is not an income, so "also record"
+   * is a transfer out of the household's gap account (`gapRecord`, contract: confirmPotEntry).
+   */
+  gap?: boolean;
   /** A parent that outlives this item (Home) explains a 409 itself. */
   onDecidedElsewhere?: () => void;
 }) {
@@ -165,6 +238,7 @@ export function EntryConfirm({
   const [asking, setAsking] = useState(false);
   const [record, setRecord] = useState(false);
   const [pick, setPick] = useState<{ accountId: number | null; categoryId: number | null }>({ accountId: null, categoryId: null });
+  const [gapPick, setGapPick] = useState<number | null>(null);
   const [missing, setMissing] = useState(false);
   const title = `${entryName}, ${formatMoney(entry.amountMinor, entry.currency)}`;
   const receiver = toLabel;
@@ -174,17 +248,19 @@ export function EntryConfirm({
   const decide = (accept: boolean) => {
     if (busy.current) return;
     let body: PotRecord | undefined;
-    if (accept && record && !noRecord) {
-      if (pick.accountId === null || pick.categoryId === null) {
+    let gapBody: GapRecord | undefined;
+    if (accept && record) {
+      if (gap ? gapPick === null : pick.accountId === null || pick.categoryId === null) {
         setMissing(true);
         haptic('error');
         return;
       }
-      body = { accountId: pick.accountId, categoryId: pick.categoryId };
+      if (gap) gapBody = { accountId: gapPick! };
+      else body = { accountId: pick.accountId!, categoryId: pick.categoryId! };
     }
     busy.current = true;
     // Released only on failure: once decided, the item goes away with the refetch.
-    void confirm.mutateAsync({ id: entry.id, accept, updatedAt: entry.updatedAt, record: body }).then(
+    void confirm.mutateAsync({ id: entry.id, accept, updatedAt: entry.updatedAt, record: body, gapRecord: gapBody }).then(
       () => {
         haptic(accept ? 'success' : 'warning');
         setAsking(false);
@@ -204,10 +280,27 @@ export function EntryConfirm({
 
   return (
     <div className="flex flex-col gap-2">
-      {noRecord ? null : (
+      {gap ? (
+        <CheckRow checked={record} onChange={setRecord} label={t('gap.record.receive')} hint={t('gap.record.receiveHint')} />
+      ) : (
         <CheckRow checked={record} onChange={setRecord} label={t('entry.confirm.record')} hint={t('entry.confirm.recordHint', { label: receiver })} />
       )}
-      {record && !noRecord && entry.toHouseholdId !== null ? (
+      {record && gap && entry.toHouseholdId !== null ? (
+        <GapAccountField
+          circleId={circleId}
+          gapId={potId}
+          hid={entry.toHouseholdId}
+          currency={entry.currency}
+          incoming
+          value={gapPick}
+          onChange={(next) => {
+            setGapPick(next);
+            setMissing(false);
+          }}
+          error={missing ? t('gap.err.recordAccount') : null}
+        />
+      ) : null}
+      {record && !gap && entry.toHouseholdId !== null ? (
         <RecordFields
           hid={entry.toHouseholdId}
           currency={entry.currency}

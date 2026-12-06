@@ -2,6 +2,7 @@ package bot
 
 import (
 	mrand "math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -201,10 +202,16 @@ func (s *Dialogs) Len() int {
 type draftKind uint8
 
 const (
-	draftBank    draftKind = iota + 1 // a bank notification
-	draftReceipt                      // a fiscal receipt's QR link
-	draftSecret                       // a secret expense typed after /sirli (secret.go)
+	draftBank     draftKind = iota + 1 // a bank notification
+	draftReceipt                       // a fiscal receipt's QR link
+	draftSecret                        // a secret expense typed after /sirli (secret.go)
+	draftBatch                         // several forwarded bank messages at once (bank_lists.go)
+	draftBalances                      // a bank's balance list (bank_lists.go)
 )
+
+// isList reports whether a draft of kind k stands for a list (one per user
+// and kind; dropped last when the user's drafts are too many).
+func isList(k draftKind) bool { return k == draftBatch || k == draftBalances }
 
 // smartDraft is a transaction the user has not saved yet, read from a bank
 // message or a receipt, or typed after /sirli. It holds only what was parsed
@@ -244,6 +251,12 @@ type smartDraft struct {
 	small    bool // a whole soʻm amount under 1000, typed plain: probably a slip
 	savedTx  int64
 	until    time.Time
+	// A list of bank messages (draftBatch: each one's draft, never its text;
+	// dropped: how many did not fit) or a bank's balance list
+	// (draftBalances: occurredAt is when the bank sent it, nil unknown).
+	batch    []batchItem
+	dropped  int
+	balances []cardBalance
 }
 
 // Draft limits: a draft is kept draftTTL (time enough to check it against
@@ -307,8 +320,14 @@ func (s *Drafts) Open(user int64, d smartDraft) (smartDraft, bool) {
 			break
 		}
 	}
-	if len(list) >= draftsPerUser {
-		list = list[len(list)-draftsPerUser+1:]
+	if isList(d.kind) {
+		// One list of each kind: the newer replaces the older.
+		list = slices.DeleteFunc(list, func(e draftEntry) bool { return e.d.kind == d.kind })
+	}
+	for len(list) >= draftsPerUser {
+		// The oldest goes first; a list (it stands for many messages) last.
+		i := max(slices.IndexFunc(list, func(e draftEntry) bool { return !isList(e.d.kind) }), 0)
+		list = slices.Delete(list, i, i+1)
 	}
 	s.m[user] = append(list, draftEntry{d: d, until: now.Add(draftTTL)})
 	return d, true

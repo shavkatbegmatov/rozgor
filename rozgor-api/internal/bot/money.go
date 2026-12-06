@@ -36,6 +36,8 @@ type Ledger interface {
 	GetDebt(ctx context.Context, userID, householdID, id int64) (ledger.Debt, error)
 	ListCounterparties(ctx context.Context, userID, householdID int64, includeArchived bool) ([]ledger.Counterparty, error)
 	ConfirmTransactionVersion(ctx context.Context, userID, householdID, id int64, accept bool, version int64) (ledger.Transaction, error)
+	// A bank's balance list: setting an account to the bank's balance.
+	AdjustAccountWith(ctx context.Context, userID, householdID, id, actual int64, note string, o ledger.AdjustOptions) (ledger.Account, *ledger.Transaction, error)
 }
 
 // BotUser is the Telegram sender as a Roʻzgʻor user.
@@ -113,6 +115,9 @@ type Money struct {
 	// Drafts until saved. nil: such texts are treated as quick entries.
 	Smart  Smart
 	Drafts *Drafts
+	// Collect gathers forwarded bank messages that arrive together into one
+	// answer (bank_collect.go). nil: each is answered at once.
+	Collect *Collector
 	// Pocket (choʻntak puli): the pocket money rules. nil: no /chontak and no
 	// pocket money buttons (the child's notice is still rendered).
 	Pocket Pocket
@@ -138,8 +143,10 @@ type Incoming struct {
 	// it replies to nothing or to a user's message).
 	ReplyText string
 	// Forwarded: the message was forwarded from another chat (a bank bot's
-	// notification, typically).
-	Forwarded bool
+	// notification, typically). ForwardedAt is when it was first sent there
+	// (zero: unknown).
+	Forwarded   bool
+	ForwardedAt time.Time
 }
 
 // Limits of what the bot writes and shows.
@@ -208,7 +215,7 @@ func (c *Money) Message(ctx context.Context, in Incoming) (rep reply, ok bool, e
 	// 6-bosqich: a bank notification or a receipt link becomes a draft, never
 	// a quick entry.
 	if rep, handled, err := c.smart(ctx, in, text, locale); handled {
-		return rep, true, err
+		return rep, rep.Text != "", err // no text: a forwarded bank message waits for the rest of its burst
 	}
 	return c.entry(ctx, in, locale)
 }

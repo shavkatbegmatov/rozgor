@@ -7,10 +7,13 @@ import (
 	"unicode/utf8"
 )
 
-// The samples below are INVENTED: realistic shapes of Uzcard and Humo
-// notifications (bank bots and SMS), not copies of real messages, which we
-// have not been able to verify. A real sample, when one arrives, is added
-// here as a case (and, if needed, as a row of bank_tables.go).
+// Most samples below are INVENTED: realistic shapes of Uzcard and Humo
+// notifications (bank bots and SMS), not copies of real messages. A real
+// sample, when one arrives, is added here as a case (and, if needed, as a row
+// of bank_tables.go) — with its card digits, sums and personal details
+// changed. Real shapes so far: the HUMO Card bot (@HUMOcardbot) payment
+// notification and balance list (balances_test.go), seen 2026-12-06; the
+// emoji were read off a screenshot.
 
 var tashkentLoc = time.FixedZone("UTC+5", 5*3600)
 
@@ -38,6 +41,26 @@ func TestParseBankRecognised(t *testing.T) {
 			text: "🎉 Popolnenie ➕ 500 000,00 UZS\n💳 HUMOCARD *9876\n🕓 09:05 01.11.2026\n💰 612 345,10 UZS",
 			want: Bank{Direction: Income, AmountMinor: 50_000_000, Currency: "UZS", CardLast4: "9876",
 				OccurredAt: at(2026, 11, 1, 9, 5, 0), BalanceAfterMinor: i64(61_234_510)},
+		},
+		{
+			// Real shape (HUMO Card bot): the title on its own line, the amount
+			// on a ➖ line, thousands with dots and the tiyin after a comma.
+			name: "humo card bot, real shape",
+			text: "💸 To'lov\n➖ 23.400,00 UZS\n📍 OCTOBANK YANDEX DELI\n💳 HUMOCARD *4417\n🕓 18:37 06.12.2026\n💰 51.276,28 UZS",
+			want: Bank{Direction: Expense, AmountMinor: 2_340_000, Currency: "UZS", CardLast4: "4417", Merchant: "OCTOBANK YANDEX DELI",
+				OccurredAt: at(2026, 12, 6, 18, 37, 0), BalanceAfterMinor: i64(5_127_628)},
+		},
+		{
+			name: "humo card bot, real shape, millions and a small sum",
+			text: "💸 To'lov\n➖ 11.000.000,00 UZS\n📍 SQB MOBILE HUMO KK W\n💳 HUMOCARD *8812\n🕓 23:10 05.12.2026\n💰 301.150,01 UZS",
+			want: Bank{Direction: Expense, AmountMinor: 1_100_000_000, Currency: "UZS", CardLast4: "8812", Merchant: "SQB MOBILE HUMO KK W",
+				OccurredAt: at(2026, 12, 5, 23, 10, 0), BalanceAfterMinor: i64(30_115_001)},
+		},
+		{
+			name: "humo card bot, real shape, under one thousand",
+			text: "💸 Toʻlov\n➖ 500,00 UZS\n📍 OCTOBANK YANDEX DELI\n💳 HUMOCARD *4417\n🕓 19:18 06.12.2026\n💰 50.776,28 UZS",
+			want: Bank{Direction: Expense, AmountMinor: 50_000, Currency: "UZS", CardLast4: "4417", Merchant: "OCTOBANK YANDEX DELI",
+				OccurredAt: at(2026, 12, 6, 19, 18, 0), BalanceAfterMinor: i64(5_077_628)},
 		},
 		{
 			name: "uzcard sms, one line, latin russian",

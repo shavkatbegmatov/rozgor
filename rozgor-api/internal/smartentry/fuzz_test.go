@@ -70,3 +70,38 @@ func FuzzParseReceipt(f *testing.F) {
 		}
 	})
 }
+
+// FuzzParseBalances: never panics; a recognised list has 1..MaxBalanceCards
+// distinct cards of four digits, each with a known currency and a bounded
+// balance, and is never also a transaction.
+func FuzzParseBalances(f *testing.F) {
+	for _, s := range []string{
+		humoBalances,
+		"Karta 8600 **** **** 1234\nBalans: 1 500 000,00 soʻm",
+		"💳 *1111\n💵 12 000.00 UZS\n💳 *2222\n💵 150.25 USD",
+		"🔷 *8015\n💵 1 UZS\n🔷 *8015\n💵 2 UZS", "", "*", "💵", "*1234 💵",
+	} {
+		f.Add(s)
+	}
+	cur := map[string]bool{"UZS": true, "USD": true, "EUR": true, "RUB": true}
+	f.Fuzz(func(t *testing.T, s string) {
+		list, ok := ParseBalances(s)
+		if !ok {
+			return
+		}
+		if len(list) == 0 || len(list) > MaxBalanceCards {
+			t.Fatalf("%d cards for %q", len(list), s)
+		}
+		if _, tx := ParseBank(s, nil); tx {
+			t.Fatalf("both a transaction and a balance list: %q", s)
+		}
+		seen := map[string]bool{}
+		for _, c := range list {
+			if len(c.CardLast4) != 4 || strings.Trim(c.CardLast4, "0123456789") != "" || !cur[c.Currency] ||
+				c.AmountMinor > MaxBalanceMinor || c.AmountMinor < -MaxBalanceMinor || seen[c.CardLast4+c.Currency] {
+				t.Fatalf("card %+v for %q", c, s)
+			}
+			seen[c.CardLast4+c.Currency] = true
+		}
+	})
+}

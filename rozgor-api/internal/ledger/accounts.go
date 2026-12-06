@@ -267,6 +267,30 @@ func (s *Service) UpdateAccount(ctx context.Context, userID, householdID, id int
 // AdjustAccount sets the balance to actual by recording the difference as an
 // `adjustment` transaction. No difference: no transaction (nil).
 func (s *Service) AdjustAccount(ctx context.Context, userID, householdID, id, actual int64, note string) (Account, *Transaction, error) {
+	return s.AdjustAccountWith(ctx, userID, householdID, id, actual, note, AdjustOptions{})
+}
+
+// AdjustOptions is how AdjustAccountWith records an adjustment.
+type AdjustOptions struct {
+	// Source of the adjustment (SourceApp when empty).
+	Source string
+	// Expected, when set, is the balance the user saw when deciding: once the
+	// balance has moved since, nothing is written (ErrConflict,
+	// "balance_changed") — the bot's "tenglashtirish" after a bank's balance
+	// list must not swallow a transaction recorded in between.
+	Expected *int64
+}
+
+// ReasonBalanceChanged is AdjustOptions.Expected's conflict.
+const ReasonBalanceChanged = "balance_changed"
+
+// AdjustAccountWith is AdjustAccount with its source and an optional check
+// of the balance the user saw.
+func (s *Service) AdjustAccountWith(ctx context.Context, userID, householdID, id, actual int64, note string, o AdjustOptions) (Account, *Transaction, error) {
+	source := o.Source
+	if source == "" {
+		source = SourceApp
+	}
 	var (
 		out Account
 		txn *Transaction
@@ -305,6 +329,9 @@ func (s *Service) AdjustAccount(ctx context.Context, userID, householdID, id, ac
 		if acc.Archived {
 			return access.Archived("accountId")
 		}
+		if o.Expected != nil && *o.Expected != acc.BalanceMinor {
+			return access.Conflict(ReasonBalanceChanged)
+		}
 		diff := actual - acc.BalanceMinor // both within ±MaxBalanceMinor: no overflow
 		if diff == 0 {
 			out = acc
@@ -314,7 +341,7 @@ func (s *Service) AdjustAccount(ctx context.Context, userID, householdID, id, ac
 			return access.Invalid("actualBalanceMinor", access.ReasonOutOfRange)
 		}
 		h := header{Type: TypeAdjustment, AmountMinor: diff, Currency: acc.Currency, AccountID: id}
-		row, _, err := s.record(ctx, tx, m, h, rowMeta{OccurredAt: s.now(), MemberID: ownerOr(acc.OwnerMemberID, m.ID), Note: clean, Source: SourceApp})
+		row, _, err := s.record(ctx, tx, m, h, rowMeta{OccurredAt: s.now(), MemberID: ownerOr(acc.OwnerMemberID, m.ID), Note: clean, Source: source})
 		if err != nil {
 			return err
 		}

@@ -65,8 +65,23 @@ func TestEveryTransactionType(t *testing.T) {
 	}
 	f.expectBalances("adjustments", map[int64]int64{f.cash: 300_000, usd.ID: 0, card.ID: 4_330_000})
 
+	// From the bot after a bank's balance list: only while the balance is
+	// still what the user saw, recorded as the bot's.
+	stale := int64(4_000_000)
+	_, adj, err = f.svc.AdjustAccountWith(ctx, f.user, f.hh, card.ID, 4_400_000, "bank", ledger.AdjustOptions{Source: ledger.SourceBot, Expected: &stale})
+	var ce *access.ConflictError
+	if !errors.As(err, &ce) || ce.Reason != ledger.ReasonBalanceChanged || adj != nil {
+		t.Fatalf("adjust from a stale balance: %+v %v", adj, err)
+	}
+	seen := int64(4_330_000)
+	acc, adj, err = f.svc.AdjustAccountWith(ctx, f.user, f.hh, card.ID, 4_400_000, "bank", ledger.AdjustOptions{Source: ledger.SourceBot, Expected: &seen})
+	if err != nil || adj == nil || adj.AmountMinor != 70_000 || adj.Source != ledger.SourceBot || acc.BalanceMinor != 4_400_000 {
+		t.Fatalf("adjust from the bot: %+v %+v %v", acc, adj, err)
+	}
+	f.expectBalances("bot adjustment", map[int64]int64{f.cash: 300_000, usd.ID: 0, card.ID: 4_400_000})
+
 	n := scalar(t, f.st, "SELECT count(*) FROM transactions WHERE household_id = $1 AND type IN ('opening', 'adjustment')", f.hh)
-	if n != 4 { // two openings, two adjustments
+	if n != 5 { // two openings, three adjustments
 		t.Fatalf("opening/adjustment rows: %d", n)
 	}
 }

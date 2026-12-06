@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-12-06.
+Yangilangan: 2026-12-07.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi Claude Code sessiyasida davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -119,7 +119,10 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
    ishlatadi" mezoni. Guruh ulangan boʻlsa, 1-dekabr 09:00 da birinchi oylik hisobot guruhga kelishi,
    10:00 da boshliqlarga xonadon nusxasi (JSON) kelishi kerak edi (4-bosqich mezoni) — kelganmi, egasi
    koʻrib shu faylga yozadi.
-6. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich).
+6. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich). HUMO Card boti shakllari #42 da
+   qoʻshildi; endi uni haqiqiy Telegram'da sinash: bir nechta xabarni birdaniga forward qilish
+   (bitta roʻyxat kelishi kerak) va bank botining balans javobini 15 daqiqa ichida yuborish. Boshqa
+   banklar (Uzcard, Click, Payme …) va soliq cheki namunalari hali yoʻq.
 7. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
    manzilini yopish (avval boshqa loyihalarning GitHub App webhook'i va CI secret'larini
    `https://coolify.noesis.uz` ga oʻtkazib).
@@ -129,7 +132,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Nima | Hozirgacha qanday tekshirilgan | Qachon tekshiriladi |
 |---|---|---|
 | Telegram bot: Mini App `initData`, guruh xabarlari, rasm, tasdiqlash tugmalari | webhook va `/start` prod'da ishladi; qolgani faqat testlarda (soxta Telegram) | real ishlatishda |
-| Bank xabarlarini tahlil qilish | oʻylab topilgan namunalar bilan | haqiqiy xabar matnlari kelganda — `internal/smartentry` jadval testlariga qoʻshiladi |
+| Bank xabarlarini tahlil qilish | HUMO Card botining toʻlov xabari va balans roʻyxati — haqiqiy xabar shaklida (2026-12-06, raqamlar oʻzgartirilgan, #42); boshqa banklar — oʻylab topilgan namunalar bilan. Koʻp xabarni birdaniga forward qilish va balansni solishtirish — haqiqiy baza bilan, soxta Telegram'da (webhook orqali) | haqiqiy Telegram'da forward qilib; boshqa banklarning xabar matnlari kelganda — `internal/smartentry` jadval testlariga qoʻshiladi |
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |
 | API p95 va yuklama ostidagi RAM | lokalda oʻlchangan (2026-11-23, pastda "Unumdorlik"): 3 yillik tarixda hamma endpoint p95 ≤ 18 ms, ilova xotirasi ≤ 31 MB; prod'da — faqat boʻsh holatdagi RAM (yuqorida) | prod'da, real ishlatishda |
@@ -248,6 +251,13 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
   oʻchirilsa, yozilgan oʻtkazmani xonadon oʻzi oʻchiradi yoki tuzatadi — gap hisobi qoldigʻi shunda
   holatga qaytadi. Hisob tanlash roʻyxatidan faqat shu gapning gap hisoblari chiqariladi: boshqa gapning
   hisobi tanlansa server rad etadi (`gap_account`, tushunarli xabar bilan).
+- Forward qilingan bank xabariga bot endi ~2 soniyadan keyin javob beradi (#42): shu vaqt ichida
+  kelgan boshqa xabarlar bilan bitta roʻyxat boʻlishi uchun. Kutayotgan xabarlar faqat xotirada —
+  deployda javob beriladi, avariyada yoʻqoladi (qayta forward qilinadi). Bir roʻyxatga 25 ta xabar
+  sigʻadi, ortigʻi qayta yuboriladi.
+- Bank balansi roʻyxatidan hisobni toʻgʻrilash faqat roʻyxat bank yuborganidan 15 daqiqa ichida
+  (forward vaqti boʻyicha) va faqat owner/adult uchun. Qoʻlda koʻchirilgan (forward qilinmagan)
+  roʻyxatning vaqti nomaʼlum — u faqat solishtiriladi.
 
 ## Yangi kompyuterda boshlash
 
@@ -419,7 +429,7 @@ chegarasiga uriladi:
   birma-bir oʻtkazib yuborish kerak edi ("Rejada bor"dan olib tashlandi). Avtomatik oʻtkazib yuborish
   yoʻq — qarorni ota-ona qiladi. Migratsiya yoʻq. Lokal brauzerda (ilovaga embed qilingan SPA)
   3 hafta orqada qolgan qoida bilan tekshirildi; haqiqiy Telegram'da bot tugmasi hali sinalmagan.
-- #41 (2026-12-06): gap toʻlovi xonadon ledgerida — ixtiyoriy (egasining tanlovi: "Gap hisobi,
+- #41 (2026-12-06, birlashtirilgan, prod `283c619`, deploydan keyin `/healthz` tekshirildi): gap toʻlovi xonadon ledgerida — ixtiyoriy (egasining tanlovi: "Gap hisobi,
   ixtiyoriy"). Badal hamon xarajat emas, olingan pul daromad emas; «Toʻladim» oynasida va tasdiqlashda
   (gap ekrani va bosh sahifa) "oʻtkazma qilib ham yozish" belgisi: badal tanlangan hisobdan xonadonning
   «Gap: nom» hisobiga, olingan pul undan tanlangan hisobga oʻtadi. Gap hisobi birinchi yozuvda ochiladi,
@@ -427,6 +437,16 @@ chegarasiga uriladi:
   (`circle_gap_accounts`, RLS — faqat oʻz xonadoni). Bot yozmaydi. Lokal brauzerda soxta server bilan
   (toʻlov → gap hisobi → hisob sahifasi) koʻrildi; haqiqiy backend bilan brauzerda va telefonda
   sinalmagan ("Rejada bor"dan olib tashlandi).
+- #42 (2026-12-07): HUMO Card boti xabarlari (egasining tanlovi: uchalasi — "Balans xabari bilan
+  solishtirish", "Koʻp xabar birdaniga", "Faqat haqiqiy namunalar"). Bot @HUMOcardbot chatini oʻzi
+  oʻqiy olmaydi (Telegram bunga yoʻl qoʻymaydi, userbot tavsiya etilmaydi) — xabarlar forward
+  qilinadi. Birga forward qilingan xabarlar bitta roʻyxat boʻlib keladi: «Hammasini yozish» tayyorlarini
+  bir marta yozadi (oldin yozilgani belgilanadi, hisobi aniqlanmagani alohida ochiladi). Bank botining
+  balans roʻyxati kartali hisoblar bilan solishtiriladi; farqni owner/adult 15 daqiqa ichida tugma
+  bilan toʻgʻrilaydi (`adjustment`, manba `bot`, koʻrsatilgan balans oʻzgarmagan boʻlsagina —
+  `ledger.AdjustAccountWith`). Haqiqiy HUMO shakllari (toʻlov xabari, balans roʻyxati; raqamlari
+  oʻzgartirilgan) tahlil testlarida, balans roʻyxati uchun fuzz testi. Migratsiya va API oʻzgarishi
+  yoʻq. Haqiqiy Telegram'da sinalmagan.
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal

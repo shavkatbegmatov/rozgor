@@ -352,6 +352,12 @@ chegarasiga uriladi:
   `TestSessionExpiryAndSliding` (auth), `TestNotices`, `TestTransferRemovedAndEditNotices` (circle),
   `TestDocumentsDoNotDelayMessages`, `TestCleanup`, `TestExportCSVOnePending` (notify). Prod'da ilova va
   baza bir xil soatda, bu xato emas.
+- **Yana bir vaqt bombasi topildi va tuzatildi** (2026-12-06, PR #35 CI'sida): `TestSharedUtilityExpenseGuard`
+  (circle) 2026-12-05 dan yiqila boshladi. Test soati 5-noyabrga qotirilgan, rejalashtirgichga
+  "soat + 30 kun" berilgan edi, oʻchirilganlik xabarini esa baza triggeri bazaning haqiqiy `now()` i
+  bilan navbatga qoʻyadi — haqiqiy sana 5-dekabrdan oʻtgach xabar "hali vaqti kelmagan" boʻlib qoldi.
+  Endi rejalashtirgich vaqti — ikkalasidan kechrogʻi. Qoida: trigger yozadigan qatorni tekshiradigan
+  testda rejalashtirgich soati haqiqiy vaqtdan oldin boʻlmasin.
 - Kutishni "qandaydir soʻrov keldi" bilan emas, natija bilan qiling (masalan, roʻyxatda qator
   paydo boʻldi yoki yoʻqoldi): bir ekran bir xil yoʻlga bir nechta soʻrov yuborishi mumkin.
 

@@ -123,10 +123,27 @@ func createSession(t *testing.T, st *store.Store, s *Sessions, userID int64) str
 	return token
 }
 
+// newSessions and newLoginLinks run the services on the database's clock
+// (testdb.Clock): expiry and the sliding TTL compare their time with rows the
+// database stamped, which the calendar check (Go's clock moved) must not break.
+func newSessions(t *testing.T, st *store.Store, ttl time.Duration) *Sessions {
+	t.Helper()
+	s := NewSessions(st, ttl)
+	s.now = testdb.Clock(t, st)
+	return s
+}
+
+func newLoginLinks(t *testing.T, st *store.Store) *LoginLinks {
+	t.Helper()
+	l := NewLoginLinks(st, newSessions(t, st, time.Hour))
+	l.now = testdb.Clock(t, st)
+	return l
+}
+
 func TestSessionLifecycle(t *testing.T) {
 	st := testdb.Store(t)
 	ctx := context.Background()
-	s := NewSessions(st, 24*time.Hour)
+	s := newSessions(t, st, 24*time.Hour)
 	u := newUser(t, st)
 	token := createSession(t, st, s, u.ID)
 
@@ -158,7 +175,7 @@ func TestSessionLifecycle(t *testing.T) {
 func TestSessionExpiryAndSliding(t *testing.T) {
 	st := testdb.Store(t)
 	ctx := context.Background()
-	s := NewSessions(st, 24*time.Hour)
+	s := newSessions(t, st, 24*time.Hour)
 	u := newUser(t, st)
 	token := createSession(t, st, s, u.ID)
 
@@ -167,7 +184,7 @@ func TestSessionExpiryAndSliding(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := s.Authenticate(ctx, token)
-	if err != nil || !p.Touched || time.Until(p.ExpiresAt) < 23*time.Hour {
+	if err != nil || !p.Touched || p.ExpiresAt.Sub(s.now()) < 23*time.Hour {
 		t.Fatalf("sliding: p=%+v err=%v", p, err)
 	}
 	// Seen just now: no further write.
@@ -186,7 +203,7 @@ func TestSessionExpiryAndSliding(t *testing.T) {
 func TestSessionBlockedUser(t *testing.T) {
 	st := testdb.Store(t)
 	ctx := context.Background()
-	s := NewSessions(st, time.Hour)
+	s := newSessions(t, st, time.Hour)
 	u := newUser(t, st)
 	token := createSession(t, st, s, u.ID)
 	if _, err := st.Pool.Exec(ctx, "UPDATE users SET blocked_at = now() WHERE id = $1", u.ID); err != nil {
@@ -204,7 +221,7 @@ func tgUser() TelegramUser {
 func TestLoginLinkApprove(t *testing.T) {
 	st := testdb.Store(t)
 	ctx := context.Background()
-	l := NewLoginLinks(st, NewSessions(st, time.Hour))
+	l := newLoginLinks(t, st)
 	ip := netip.MustParseAddr("10.0.0.1")
 
 	link, err := l.Create(ctx, "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0", ip)
@@ -235,7 +252,7 @@ func TestLoginLinkApprove(t *testing.T) {
 	if err != nil || res.Status != PollApproved || res.Token == "" || res.User == nil || res.User.ID != u.ID {
 		t.Fatalf("first poll: %+v %v", res, err)
 	}
-	if _, err := NewSessions(st, time.Hour).Authenticate(ctx, res.Token); err != nil {
+	if _, err := newSessions(t, st, time.Hour).Authenticate(ctx, res.Token); err != nil {
 		t.Fatalf("issued session must work: %v", err)
 	}
 	for range 2 {
@@ -251,7 +268,7 @@ func TestLoginLinkApprove(t *testing.T) {
 func TestLoginLinkReject(t *testing.T) {
 	st := testdb.Store(t)
 	ctx := context.Background()
-	l := NewLoginLinks(st, NewSessions(st, time.Hour))
+	l := newLoginLinks(t, st)
 	link, err := l.Create(ctx, "", netip.Addr{})
 	if err != nil {
 		t.Fatal(err)
@@ -270,7 +287,7 @@ func TestLoginLinkReject(t *testing.T) {
 func TestLoginLinkExpiry(t *testing.T) {
 	st := testdb.Store(t)
 	ctx := context.Background()
-	l := NewLoginLinks(st, NewSessions(st, time.Hour))
+	l := newLoginLinks(t, st)
 
 	// Pending request that expired: cannot be decided, polls as expired.
 	link, _ := l.Create(ctx, "", netip.Addr{})
@@ -300,7 +317,7 @@ func TestLoginLinkExpiry(t *testing.T) {
 func TestLoginLinkConcurrentPolls(t *testing.T) {
 	st := testdb.Store(t)
 	ctx := context.Background()
-	l := NewLoginLinks(st, NewSessions(st, time.Hour))
+	l := newLoginLinks(t, st)
 	for round := range 5 {
 		link, _ := l.Create(ctx, "", netip.Addr{})
 		u, err := l.Approve(ctx, link.Code, link.MatchCode, tgUser())
@@ -341,7 +358,7 @@ func TestLoginLinkConcurrentPolls(t *testing.T) {
 func TestBlockedUserCannotApprove(t *testing.T) {
 	st := testdb.Store(t)
 	ctx := context.Background()
-	l := NewLoginLinks(st, NewSessions(st, time.Hour))
+	l := newLoginLinks(t, st)
 	tg := tgUser()
 	link, _ := l.Create(ctx, "", netip.Addr{})
 	if _, err := st.Pool.Exec(ctx, "INSERT INTO users (telegram_id, first_name, blocked_at) VALUES ($1, 'B', now())", tg.ID); err != nil {
@@ -355,7 +372,7 @@ func TestBlockedUserCannotApprove(t *testing.T) {
 func TestLoginLinkWrongNumberRejects(t *testing.T) {
 	st := testdb.Store(t)
 	ctx := context.Background()
-	l := NewLoginLinks(st, NewSessions(st, time.Hour))
+	l := newLoginLinks(t, st)
 	link, err := l.Create(ctx, "", netip.Addr{})
 	if err != nil {
 		t.Fatal(err)

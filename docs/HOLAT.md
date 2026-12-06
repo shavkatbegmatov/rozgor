@@ -339,11 +339,22 @@ chegarasiga uriladi:
   sana bugungi sana bilan solishtirilgan: `TestPlanningAPIContract` (eksport oraligʻi 2026-yil —
   2027-01-01 dan yiqilardi), `TestDebtBorrowFlow` (qarz muddati 2027-06-01 — ochilish sanasi bugun),
   `TestDebtAPIContract` va `TestRolesAndIsolationEveryEndpoint` (muddat 2030-yil). Qoida — CLAUDE.md.
-- Bu usul PostgreSQL'ning `now()` ini surmaydi, shuning uchun Go va baza soatlari ajralganda yetti test
-  faqat shu farqdan yiqiladi va kalendar boʻyicha tekshirilmay qoladi: `TestSessionLifecycle`,
-  `TestSessionExpiryAndSliding` (auth), `TestNotices`, `TestTransferRemovedAndEditNotices` (circle),
-  `TestDocumentsDoNotDelayMessages`, `TestCleanup`, `TestExportCSVOnePending` (notify). Prod'da ilova va
-  baza bir xil soatda, bu xato emas.
+- Bu usul PostgreSQL'ning `now()` ini surmaydi. Shuning uchun 2026-12-06 gacha Go va baza soatlari
+  ajralganda yetti test faqat shu farqdan yiqilardi va kalendar tekshiruvining natijasini "shovqin"
+  bilan toʻldirardi: `TestSessionLifecycle`, `TestSessionExpiryAndSliding` (auth), `TestNotices`,
+  `TestTransferRemovedAndEditNotices` (circle), `TestDocumentsDoNotDelayMessages`, `TestCleanup`,
+  `TestExportCSVOnePending` (notify). Sabab — xizmatga Go soati berilgan, uning vaqti esa baza `now()`
+  bilan yozgan qator bilan solishtiriladi (sessiya muddati, navbatning saqlash muddati: Go soati bir yil
+  oldinda boʻlsa, `Cleanup` hozirgina yozilgan xabarlarni "eski" deb oʻchirardi). Go soati orqada
+  qolganda yana oʻnta shunday test chiqardi (auth'dagi kirish havolasi va bloklangan foydalanuvchi
+  testlari, notify'dan ikkita, circle'dan `TestSharedUtilityExpenseGuard`). Prod'da ilova va baza bir xil soatda — bu xato emas, faqat testning oʻzida ikki soat aralashgan.
+  PR #38 da bunday testlar baza soatiga oʻtkazildi (`testdb.Clock`, `testdb.Now`); kalendarga bogʻliq
+  mantiq (muddat kuni, "kecha", gap navbati) Go soatida qoldi. Qoida — CLAUDE.md, "Ish tartibi".
+  Shundan keyin butun backend toʻplami toʻqqizta xatarli vaqtda yurgizildi (2026-12-19; Toshkentda
+  yangi yil, UTC'da hali eski; 31-yanvar yarim tunidan bir daqiqa oldin; 1-mart 00:30; yakshanba
+  kechqurun; +1 yil; 2028-02-29 09:00 dan bir daqiqa oldin; 2029-yil boshi; 2030-iyul boshi) — har
+  birida 22/22 paket oʻtdi, birorta yiqilish yoki `skip` yoʻq. Endi kalendar tekshiruvida istalgan
+  yiqilish haqiqiy xato.
 - **Yana bir vaqt bombasi topildi va tuzatildi** (2026-12-06, PR #35 CI'sida): `TestSharedUtilityExpenseGuard`
   (circle) 2026-12-05 dan yiqila boshladi. Test soati 5-noyabrga qotirilgan, rejalashtirgichga
   "soat + 30 kun" berilgan edi, oʻchirilganlik xabarini esa baza triggeri bazaning haqiqiy `now()` i
@@ -385,12 +396,15 @@ chegarasiga uriladi:
   xonadon chiqib keta olardi va oʻtkazma abadiy "kutilmoqda"da qolardi — uni hech kim hal qila
   olmasdi ("Maʼlum kamchiliklar"dan olib tashlandi). Shu oʻzgarishdan oldin chiqib ketgan xonadonlarga
   atalgan bunday oʻtkazmalar (agar prod'da boʻlsa) oʻz holicha qoladi.
-- #37 (2026-12-06): xonadondan ketgan aʼzoga atalgan amal tasdiqlari. Avval aʼzo chiqsa yoki
+- #37 (2026-12-06, birlashtirilgan, prod `0dd7cfe`, 0016 migratsiyasi xatosiz qoʻllandi): xonadondan
+  ketgan aʼzoga atalgan amal tasdiqlari. Avval aʼzo chiqsa yoki
   chiqarilsa, undan soʻralgan tasdiq abadiy "kutilmoqda" boʻlib qolardi. Endi chiqish paytida ular
   bekor boʻladi (`none`, audit `transaction.confirm_cancel`), pul oʻzgarmaydi (egasining qarori,
   2026-12-06). Oldin ketganlarniki — 0016 migratsiyasi bilan bir marta (audit muallifi — tizim).
   Tasdiqlovchini tanlash bilan chiqish orasidagi poyga aʼzo qulfi bilan yopildi: qulfsiz holatda test
   deyarli har safar ketgan aʼzoda osilib qolgan soʻrovni topgan.
+- #38 (2026-12-06): soatga bogʻliq testlar baza soatiga oʻtkazildi ("Testlar haqida"). Faqat test
+  kodi; prod kodi oʻzgarmagan.
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal

@@ -15,6 +15,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/testdb"
 )
 
 func TestLast4NeverShowsAShortNumber(t *testing.T) {
@@ -134,7 +135,7 @@ func TestSharedUtilityExpenseGuard(t *testing.T) {
 	// enough for both, or the notice is "not due yet" once the real date passes clock + 30 days.
 	rec := &kindRecorder{}
 	deliverAt := s.clock.Add(time.Hour * 24 * 30)
-	if real := time.Now().Add(time.Hour); real.After(deliverAt) {
+	if real := testdb.Now(t, s.st).Add(time.Hour); real.After(deliverAt) {
 		deliverAt = real
 	}
 	sched := &notify.Scheduler{Store: s.st, Notifier: rec, Now: func() time.Time { return deliverAt }}

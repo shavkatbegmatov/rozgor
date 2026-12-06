@@ -12,6 +12,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/testdb"
 )
 
 // kindsFor counts the circle notices of an entry by kind and user.
@@ -41,13 +42,16 @@ func kindsFor(t *testing.T, f *fam, entryID int64) map[string]map[int64]int {
 func TestTransferRemovedAndEditNotices(t *testing.T) {
 	f := newFam(t, "A", "B", "C")
 	ctx := context.Background()
+	// The notices and their delivery run on the database's clock: the
+	// outbox compares due times and retention with rows it stamped.
+	f.svc.Now = testdb.Clock(t, f.st)
 	id := f.circle("A", "B", "C")
 	p := f.pot(id, "A", KindEvent, map[string]int32{"A": 1, "B": 1, "C": 1})
 	cID, bID := f.hh["C"], f.hh["B"]
 
 	tr := f.transfer(id, p.ID, "A", "B", 300)
 	// A note- or date-only edit of a pending transfer asks nothing new.
-	yesterday := time.Now().In(location("Asia/Tashkent")).AddDate(0, 0, -1)
+	yesterday := f.svc.Now().In(location("Asia/Tashkent")).AddDate(0, 0, -1)
 	day := time.Date(yesterday.Year(), yesterday.Month(), yesterday.Day(), 0, 0, 0, 0, time.UTC)
 	if _, err := f.svc.UpdateEntry(ctx, f.owner["A"], id, p.ID, tr.ID, EntryPatch{Note: ptr("naqd"), OccurredOn: &day}); err != nil {
 		t.Fatal(err)
@@ -82,7 +86,7 @@ func TestTransferRemovedAndEditNotices(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := &recorder{circle: id}
-	sched := &notify.Scheduler{Store: f.st, Notifier: rec}
+	sched := &notify.Scheduler{Store: f.st, Notifier: rec, Now: f.svc.Now}
 	for range 1000 {
 		if _, _, err := sched.Deliver(ctx); err != nil {
 			t.Fatal(err)

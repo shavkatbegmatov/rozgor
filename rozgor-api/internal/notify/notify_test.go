@@ -56,7 +56,7 @@ type fx struct {
 func newFx(t *testing.T, tz string) *fx {
 	t.Helper()
 	st := testdb.Store(t)
-	f := &fx{t: t, st: st, svc: &ledger.Service{Store: st}, tz: tz}
+	f := &fx{t: t, st: st, svc: &ledger.Service{Store: st, Now: testdb.Clock(t, st)}, tz: tz}
 	f.ownerTg, f.wifeTg = tgSeq.Add(1), tgSeq.Add(1)
 	f.ownerUser = scalar(t, st, "INSERT INTO users (telegram_id, first_name) VALUES ($1, 'Ota') RETURNING id", f.ownerTg)
 	f.wifeUsr = scalar(t, st, "INSERT INTO users (telegram_id, first_name, locale) VALUES ($1, 'Ona', 'ru') RETURNING id", f.wifeTg)
@@ -135,7 +135,7 @@ func TestOutboxDelivery(t *testing.T) {
 	reset(t, st)
 	f := newFx(t, "Asia/Tashkent")
 	ctx := context.Background()
-	clk := &clock{t: time.Now().Add(time.Second)}
+	clk := &clock{t: testdb.Now(t, st).Add(time.Second)}
 
 	tr := f.toWife(100)
 	id, attempts, sent := rowOf(t, st, tr.ID)
@@ -203,7 +203,7 @@ func TestOutboxDelivery(t *testing.T) {
 	fk.fail = func(notify.Notification) error {
 		return errors.Join(notify.ErrPermanent, errors.New("bot was blocked by the user"))
 	}
-	clk.t = time.Now().Add(time.Second)
+	clk.t = testdb.Now(t, st).Add(time.Second)
 	if _, failed, _ := s.Deliver(ctx); failed != 1 {
 		t.Fatalf("permanent: %d", failed)
 	}
@@ -241,7 +241,7 @@ func TestOutboxDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	new5, _, _ := rowOf(t, st, tr5.ID)
-	clk.t = time.Now().Add(time.Second)
+	clk.t = testdb.Now(t, st).Add(time.Second)
 	before := len(fk.got)
 	if sent, _, err := s.Deliver(ctx); sent != 1 || err != nil {
 		t.Fatalf("stale run: %d %v", sent, err)
@@ -258,7 +258,7 @@ func TestOutboxDelivery(t *testing.T) {
 	if _, err := f.svc.ConfirmTransaction(ctx, f.wifeUsr, f.hh, tr6.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	clk.t = time.Now().Add(time.Second)
+	clk.t = testdb.Now(t, st).Add(time.Second)
 	before = len(fk.got)
 	if sent, _, err := s.Deliver(ctx); sent != 1 || err != nil || fk.got[before].Kind != notify.KindConfirmRejected || fk.got[before].UserID != f.ownerUser {
 		t.Fatalf("rejection: %d %v %+v", sent, err, fk.got[before:])
@@ -277,7 +277,7 @@ func TestOutboxBatchesAndSkipLocked(t *testing.T) {
 	for range 25 {
 		f.toWife(1)
 	}
-	clk := &clock{t: time.Now().Add(time.Second)}
+	clk := &clock{t: testdb.Now(t, st).Add(time.Second)}
 	fk := &fake{}
 	s := &notify.Scheduler{Store: st, Notifier: fk, Now: clk.now, Batch: 10}
 	// Two runners at once never send a row twice.
@@ -401,7 +401,7 @@ func TestCleanup(t *testing.T) {
 	f := newFx(t, "Asia/Tashkent")
 	exec(t, st, `INSERT INTO notifications (household_id, user_id, kind, dedupe_key, created_at) VALUES
 		($1, $2, 'x', 'old', now() - interval '4 days'), ($1, $2, 'x', 'new', now() - interval '1 day')`, f.hh, f.wifeUsr)
-	s := &notify.Scheduler{Store: st}
+	s := &notify.Scheduler{Store: st, Now: testdb.Clock(t, st)}
 	n, err := s.Cleanup(context.Background())
 	if err != nil || n != 1 {
 		t.Fatalf("cleanup: %d %v", n, err)

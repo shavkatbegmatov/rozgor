@@ -516,5 +516,9 @@ birlashtirilgan lokal tarmoq esa `git branch -D` bilan oʻchiriladi (`-d` uni "b
 - Backend testlarida ham qoʻlda yozilgan sana bugungi sana bilan solishtirilmaydi (qarz muddati, eksport
   oraligʻi, "kelajakdagi" sana): sana bugundan hisoblanadi yoki servisga soat (`Now`) beriladi. Bunday
   toʻrtta test 2027–2030 yillarda yiqila boshlardi (HOLAT.md, "Testlar haqida").
+- Xizmatning "hozir"i baza oʻzi qoʻygan vaqt (`now()`, ustun standarti, trigger) bilan solishtiriladigan
+  testda (sessiya va kirish havolasi muddati; navbatning yetkazish, ijara va saqlash vaqti) xizmat va
+  rejalashtirgichga `testdb.Clock` beriladi, bir martalik "hozir" — `testdb.Now`. Sanaga bogʻliq mantiq
+  (muddat kuni, "kecha", gap navbati) Go soatida qoladi: kalendar tekshiruvi faqat Go soatini suradi.
 - Holat oʻzgarganda (ish tugadi, deploy boʻldi, biror narsa haqiqiy muhitda sinaldi yoki keyinga
   qoldirildi) `docs/HOLAT.md` va PLAN.md'dagi holat ustuni shu oʻzgarish bilan birga yangilanadi.

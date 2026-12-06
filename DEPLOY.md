@@ -281,9 +281,13 @@ turadi.
   nusxani takrorlamaydi (`backup_log` jadvali).
 - Nusxada faqat maʼlumot bor. Sxema migratsiyalardan tiklanadi, shuning uchun tiklashda nusxa olingan
   paytdagi ilova versiyasi kerak — u fayl boshida yozilgan.
-- Telegram bot orqali 50 MB gacha fayl qabul qiladi, ilova esa shifrlangan fayl 49 MB dan oshsa
-  yubormaydi: egasiga ogohlantirish keladi va keyingi tungacha qayta urinilmaydi. Oʻshanda faylni
-  boʻlaklarga boʻlish kerak boʻladi (hali yozilmagan).
+- Telegram bot orqali 50 MB gacha fayl qabul qiladi. Shifrlangan nusxa 49 MB dan katta boʻlsa, ilova
+  uni **boʻlaklab** yuboradi: `rozgor-….sql.gz.enc.part01`, `.part02` … (har biri ≤ 49 MB, koʻpi bilan
+  20 ta, ~1 GB), oxirida "N boʻlakda yuborildi" xabari keladi. Boʻlaklar ochishdan oldin bitta faylga
+  qoʻshiladi (pastda, "Faylni ochish"). Bunga taxminan yarim million amalda yetiladi. Birinchi marta
+  ilova bitta faylga sigʻmasligini yuklash paytida biladi: oʻsha yuklash oxiriga yetmasdan toʻxtatiladi
+  (chatga hech narsa tushmaydi) va nusxa boshidan boʻlaklab olinadi; keyingi tunlar darhol boʻlaklab
+  boshlanadi. 20 boʻlakka ham sigʻmasa — egasiga ogohlantirish, keyingi tungacha qayta urinilmaydi.
 - Nusxa olinmasa (baza yoki tarmoq xatosi), ilova 1, 2, 4 … daqiqadan (koʻpi bilan soatiga bir marta)
   qayta urinadi va egasiga bir marta qisqa ogohlantirish yuboradi. Telegram chatni rad etsa
   (`BACKUP_CHAT_ID` notoʻgʻri yoki botga `/start` yozilmagan), keyingi tungacha kutadi.
@@ -353,6 +357,24 @@ Get-Content rozgor.sql -TotalCount 4 -Encoding UTF8
 
 Parol notoʻgʻri boʻlsa `openssl` `bad decrypt` deydi yoki `gunzip` faylni tanimaydi. Parolni buyruq
 qatoriga yozmang va ekranini hech kimga koʻrsatmang: `openssl` uni oʻzi soʻraydi.
+
+**Nusxa boʻlaklarda kelgan boʻlsa** (`….sql.gz.enc.part01`, `.part02` …, oxirida "N boʻlakda yuborildi"
+xabari): avval hamma boʻlakni bitta papkaga yuklab oling va soni xabardagiga tengligini tekshiring, keyin
+ularni tartib bilan bitta faylga qoʻshing. Shundan keyin fayl yuqoridagidek ochiladi. Boʻlaklardan
+birortasi yetishmasa yoki tartib buzilsa, `openssl` `bad decrypt` deydi.
+
+```bash
+cat rozgor-20271118-0300.sql.gz.enc.part* > rozgor-20271118-0300.sql.gz.enc   # nomlar tartib bilan saralanadi
+```
+
+PowerShell'da `>` va `Get-Content` binar faylni buzadi, shuning uchun .NET bilan:
+
+```powershell
+$base = 'rozgor-20271118-0300.sql.gz.enc'
+$out = [IO.File]::Create((Join-Path $PWD $base))
+Get-ChildItem "$base.part*" | Sort-Object Name | ForEach-Object { $in = [IO.File]::OpenRead($_.FullName); $in.CopyTo($out); $in.Close() }
+$out.Close()
+```
 
 **Parolni almashtirish** (masalan, u biror joyda koʻrinib qolgan boʻlsa): yangi parol yarating, parol
 menejeriga saqlang, Coolify'da `BACKUP_PASSPHRASE` ni almashtiring → Redeploy. Keyingi nusxalar yangi

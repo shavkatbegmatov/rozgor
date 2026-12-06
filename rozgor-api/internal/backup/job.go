@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bufio"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -8,6 +9,8 @@ import (
 	"io"
 	"log/slog"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 )
@@ -21,8 +24,12 @@ const (
 	RunTimeout = 10 * time.Minute
 	// MaxSize is the largest encrypted file sent: Telegram bots upload at
 	// most "50 MB" (read as 50 000 000 bytes); the rest is the margin for
-	// the multipart envelope.
+	// the multipart envelope. A larger backup goes out in parts of at most
+	// MaxSize bytes each (PartName).
 	MaxSize int64 = 49_000_000
+	// MaxParts bounds a backup sent in parts (about 1 GB): a larger one is
+	// ErrTooLarge.
+	MaxParts = 20
 	// EmptyRecheck is how long the job waits before looking again at a
 	// database that has nothing to back up (no users yet).
 	EmptyRecheck = time.Hour
@@ -35,9 +42,18 @@ const (
 	dbTimeout         = 30 * time.Second
 )
 
-// ErrTooLarge: the encrypted file passed MaxSize (or Telegram refused it as
-// too large). Retrying cannot help: the next attempt is at the next boundary.
-var ErrTooLarge = errors.New("backup: the encrypted file exceeds the Telegram upload limit")
+// ErrTooLarge: the encrypted backup does not fit in MaxParts files (or
+// Telegram refused a file as too large). Retrying cannot help: the next
+// attempt is at the next boundary.
+var ErrTooLarge = errors.New("backup: the encrypted backup exceeds the Telegram upload limit")
+
+// errSplit: the backup being sent as one file does not fit in it. That
+// upload stops before its end (Telegram receives nothing) and the backup is
+// taken again, in parts.
+var errSplit = errors.New("backup: the backup does not fit in one file")
+
+// errStopped ends the stream of a run whose upload stopped.
+var errStopped = errors.New("backup: upload stopped")
 
 // ErrChatRefused: Telegram refused the backup chat (403: the operator never
 // started the bot; 400: no such chat). The Sender wraps it. Retrying cannot
@@ -55,11 +71,14 @@ const (
 	ReasonOther    Reason = "other"
 )
 
-// File is one backup to upload: Write streams it into the upload.
+// File is one file of a backup to upload: Write streams it into the upload.
 type File struct {
 	Name    string
 	TakenAt time.Time
-	Write   func(ctx context.Context, w io.Writer) error
+	// Part is the file's number (1, 2, …) when the backup goes out in parts,
+	// which are joined in order before opening; 0: the whole backup.
+	Part  int
+	Write func(ctx context.Context, w io.Writer) error
 }
 
 // Sender delivers the backup to the operator (the Telegram bot implements
@@ -71,6 +90,9 @@ type Sender interface {
 	// f.Write must stay reachable with errors.Is/As; a refused chat wraps
 	// ErrChatRefused, a file Telegram finds too large ErrTooLarge.
 	SendBackup(ctx context.Context, chatID int64, f File) error
+	// SendBackupParts tells the operator, after the last part, that the
+	// backup taken at takenAt went out in n parts: PartName(name, 1) … n.
+	SendBackupParts(ctx context.Context, chatID int64, takenAt time.Time, name string, n int) error
 	// SendBackupFailure tells the operator that tonight's backup failed.
 	SendBackupFailure(ctx context.Context, chatID int64, reason Reason) error
 }
@@ -79,15 +101,17 @@ type Sender interface {
 type Entry struct {
 	TakenAt    time.Time
 	SentAt     time.Time
-	SizeBytes  int64
+	SizeBytes  int64 // the encrypted backup, all its parts together
 	TableCount int
 	RowCount   int64
+	Parts      int // files sent (0: one file, not in parts); not stored
 }
 
 // History is the database side of the job (an interface for the pure tests).
 type History interface {
-	// LastSent returns the latest backup_log.sent_at; ok is false when there is none.
-	LastSent(ctx context.Context) (t time.Time, ok bool, err error)
+	// Last returns the latest backup_log row (its sent_at and size_bytes);
+	// ok is false when there is none.
+	Last(ctx context.Context) (e Entry, ok bool, err error)
 	Record(ctx context.Context, e Entry) error
 	// HasData reports whether there is anything to back up (a user exists).
 	HasData(ctx context.Context) (bool, error)
@@ -102,13 +126,14 @@ type History interface {
 // The passphrase is not a field: it lives only in the encrypt closure made by
 // NewJob, so printing a Job (%+v) cannot show it.
 type Job struct {
-	Store   *store.Store
-	Sender  Sender
-	ChatID  int64
-	Version string
-	Log     *slog.Logger
-	Now     func() time.Time // nil: time.Now
-	MaxSize int64            // 0: MaxSize
+	Store    *store.Store
+	Sender   Sender
+	ChatID   int64
+	Version  string
+	Log      *slog.Logger
+	Now      func() time.Time // nil: time.Now
+	MaxSize  int64            // 0: MaxSize
+	MaxParts int              // 0: MaxParts
 	// History and DumpTo replace the database in the pure tests; nil: Store.
 	History History
 	DumpTo  func(ctx context.Context, w io.Writer, meta Meta) (Stats, error)
@@ -116,6 +141,7 @@ type Job struct {
 	encrypt func(w io.Writer) (io.WriteCloser, error)
 
 	lastSent      time.Time // latest known sent_at (zero: none)
+	lastSize      int64     // its size_bytes: a backup larger than MaxSize starts in parts
 	known         bool      // lastSent has been read from the database
 	failures      int
 	next          time.Time // no attempt before this (backoff)
@@ -197,6 +223,13 @@ func FileName(t time.Time) string {
 	return "rozgor-" + t.In(tashkent()).Format("20060102-1504") + ".sql.gz.enc"
 }
 
+// PartName is the name of part i (from 1) of the backup file name:
+// rozgor-YYYYMMDD-HHMM.sql.gz.enc.part01. The names sort in order, so the
+// parts join with `cat name.part* > name`.
+func PartName(name string, i int) string {
+	return fmt.Sprintf("%s.part%02d", name, i)
+}
+
 // Backoff is the wait after `failures` consecutive failures: 1, 2, 4, …
 // minutes, at most an hour.
 func Backoff(failures int) time.Duration {
@@ -261,16 +294,16 @@ func (j *Job) Tick(ctx context.Context) (sent bool, err error) {
 	// first check after start).
 	h := j.history()
 	dctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	last, ok, err := h.LastSent(dctx)
+	last, ok, err := h.Last(dctx)
 	cancel()
 	if err != nil {
 		return false, j.fail(ctx, now, b, &dbError{fmt.Errorf("backup: read backup_log: %w", err)})
 	}
 	j.known = true
 	if ok {
-		j.lastSent = last
+		j.lastSent, j.lastSize = last.SentAt, last.SizeBytes
 	}
-	if ok && !last.Before(b) {
+	if ok && !last.SentAt.Before(b) {
 		j.failures, j.next = 0, time.Time{}
 		return false, nil
 	}
@@ -303,7 +336,7 @@ func (j *Job) Tick(ctx context.Context) (sent bool, err error) {
 		return false, j.fail(ctx, now, b, err)
 	}
 	e.SentAt = j.now()
-	j.lastSent, j.failures, j.next = e.SentAt, 0, time.Time{}
+	j.lastSent, j.lastSize, j.failures, j.next = e.SentAt, e.SizeBytes, 0, time.Time{}
 	dctx, cancel = context.WithTimeout(ctx, dbTimeout)
 	err = h.Record(dctx, e)
 	cancel()
@@ -312,10 +345,10 @@ func (j *Job) Tick(ctx context.Context) (sent bool, err error) {
 		// (lastSent is set), but a restart before the next boundary sends it
 		// once more.
 		j.log().Warn("database backup sent but not recorded in backup_log", "error", err,
-			"size_bytes", e.SizeBytes, "tables", e.TableCount, "rows", e.RowCount)
+			"size_bytes", e.SizeBytes, "parts", e.Parts, "tables", e.TableCount, "rows", e.RowCount)
 		return true, nil
 	}
-	j.log().Info("database backup sent", "size_bytes", e.SizeBytes, "tables", e.TableCount, "rows", e.RowCount,
+	j.log().Info("database backup sent", "size_bytes", e.SizeBytes, "parts", e.Parts, "tables", e.TableCount, "rows", e.RowCount,
 		"duration", e.SentAt.Sub(now).Round(time.Millisecond))
 	return true, nil
 }
@@ -367,75 +400,165 @@ type dbError struct{ err error }
 func (e *dbError) Error() string { return e.err.Error() }
 func (e *dbError) Unwrap() error { return e.err }
 
-// send dumps, compresses, encrypts and uploads one backup taken at now.
+// send dumps, compresses, encrypts and uploads one backup taken at now: as
+// one file when it fits in the size limit, otherwise in parts. A backup
+// whose previous one did not fit starts in parts at once; otherwise a run
+// finding that it does not fit stops that upload before its end (Telegram
+// receives nothing) and takes the backup again, in parts.
 func (j *Job) send(ctx context.Context, now time.Time) (Entry, error) {
 	limit := j.MaxSize
 	if limit <= 0 {
 		limit = MaxSize
 	}
-	var e Entry
-	f := File{Name: FileName(now), TakenAt: now, Write: func(ctx context.Context, w io.Writer) error {
-		cw := &capWriter{w: w, max: limit}
-		enc, err := j.encrypt(cw)
-		if err != nil {
-			if cw.err != nil {
-				return cw.err
-			}
-			return err
-		}
-		gz, err := gzip.NewWriterLevel(enc, gzip.DefaultCompression)
-		if err != nil {
-			return err
-		}
-		st, err := j.dumpTo(ctx, gz, Meta{TakenAt: now, Version: j.Version})
-		if cw.err != nil {
-			return cw.err // the output side failed first (too large, upload ended)
-		}
-		if errors.Is(err, ErrBusy) {
-			return err
-		}
-		if err != nil {
-			return &dbError{err}
-		}
-		if err := gz.Close(); err != nil {
-			return err
-		}
-		if err := enc.Close(); err != nil {
-			return err
-		}
-		e = Entry{TakenAt: now, SizeBytes: cw.n, TableCount: st.Tables, RowCount: st.Rows}
-		return nil
-	}}
-	if err := j.Sender.SendBackup(ctx, j.ChatID, f); err != nil {
-		return Entry{}, err
+	split := j.lastSize > limit
+	e, err := j.sendAs(ctx, now, limit, split)
+	if !split && errors.Is(err, errSplit) {
+		j.log().Info("database backup does not fit in one file; sending it in parts", "limit_bytes", limit)
+		e, err = j.sendAs(ctx, now, limit, true)
 	}
-	if e.SizeBytes == 0 {
-		return Entry{}, errors.New("backup: the sender did not write the file")
+	return e, err
+}
+
+// sendAs runs the pipeline (dump → gzip → encryption) in its own goroutine
+// and uploads its output: as one file of at most limit bytes (more is
+// errSplit), or in parts of limit bytes each, at most MaxParts (more is
+// ErrTooLarge). Nothing is buffered beyond a small read buffer: the
+// pipeline waits while a part's upload ends and the next one starts.
+func (j *Job) sendAs(ctx context.Context, now time.Time, limit int64, split bool) (Entry, error) {
+	maxParts := j.MaxParts
+	if maxParts <= 0 {
+		maxParts = MaxParts
+	}
+	type result struct {
+		st  Stats
+		n   int64
+		err error
+	}
+	pr, pw := io.Pipe()
+	pctx, pcancel := context.WithCancel(ctx)
+	done := make(chan result, 1)
+	go func() {
+		cw := &countWriter{w: pw}
+		st, err := j.produce(pctx, cw, now)
+		pw.CloseWithError(err) // nil: the stream ends here
+		done <- result{st, cw.n, err}
+	}()
+	// stop ends the pipeline (its next write fails, its query is cancelled)
+	// and waits for it, so that its database connection is released.
+	var res result
+	stopped := false
+	stop := func(cause error) result {
+		if !stopped {
+			stopped = true
+			pr.CloseWithError(cause)
+			if cause != nil {
+				pcancel()
+			}
+			res = <-done
+			pcancel()
+		}
+		return res
+	}
+	defer stop(errStopped)
+
+	br := bufio.NewReaderSize(pr, readBuffer)
+	name := FileName(now)
+	parts := 0
+	for {
+		if split && parts == maxParts {
+			stop(ErrTooLarge)
+			return Entry{}, fmt.Errorf("%w: more than %d parts of %d bytes", ErrTooLarge, maxParts, limit)
+		}
+		parts++
+		f := File{Name: name, TakenAt: now}
+		if split {
+			f.Name, f.Part = PartName(name, parts), parts
+		}
+		var wrote, last bool
+		f.Write = func(_ context.Context, w io.Writer) error {
+			_, err := io.CopyN(w, br, limit)
+			switch {
+			case errors.Is(err, io.EOF):
+				last = true // the stream ended inside this file
+			case err != nil:
+				return err // the pipeline failed, or the upload did
+			default:
+				// limit bytes written: is there more?
+				if _, err := br.Peek(1); errors.Is(err, io.EOF) {
+					last = true
+				} else if err != nil {
+					return err
+				} else if !split {
+					return errSplit
+				}
+			}
+			wrote = true
+			return nil
+		}
+		if err := j.Sender.SendBackup(ctx, j.ChatID, f); err != nil {
+			return Entry{}, err
+		}
+		if !wrote {
+			return Entry{}, errors.New("backup: the sender did not write the file")
+		}
+		if last {
+			break
+		}
+	}
+	// The stream ended (EOF): the pipeline returned without an error.
+	r := stop(nil)
+	if r.err != nil {
+		return Entry{}, r.err
+	}
+	e := Entry{TakenAt: now, SizeBytes: r.n, TableCount: r.st.Tables, RowCount: r.st.Rows}
+	if split {
+		e.Parts = parts
+		// The parts were delivered: a lost summary is not a failure (sending
+		// them all again would not help).
+		nctx, cancel := context.WithTimeout(ctx, noticeTime)
+		defer cancel()
+		if err := j.Sender.SendBackupParts(nctx, j.ChatID, now, name, parts); err != nil {
+			j.log().Warn("database backup parts sent but their summary message was not", "error", err, "parts", parts)
+		}
 	}
 	return e, nil
 }
 
-// capWriter counts the bytes written and refuses to pass max.
-type capWriter struct {
-	w   io.Writer
-	max int64
-	n   int64
-	err error
+// readBuffer is the pipeline's read buffer.
+const readBuffer = 32 << 10
+
+// produce writes the encrypted, compressed dump taken at now to w.
+func (j *Job) produce(ctx context.Context, w io.Writer, now time.Time) (Stats, error) {
+	enc, err := j.encrypt(w)
+	if err != nil {
+		return Stats{}, err
+	}
+	gz, err := gzip.NewWriterLevel(enc, gzip.DefaultCompression)
+	if err != nil {
+		return Stats{}, err
+	}
+	st, err := j.dumpTo(ctx, gz, Meta{TakenAt: now, Version: j.Version})
+	if errors.Is(err, ErrBusy) {
+		return st, err
+	}
+	if err != nil {
+		return st, &dbError{err}
+	}
+	if err := gz.Close(); err != nil {
+		return st, err
+	}
+	return st, enc.Close()
 }
 
-func (c *capWriter) Write(p []byte) (int, error) {
-	if c.err != nil {
-		return 0, c.err
-	}
-	if c.n+int64(len(p)) > c.max {
-		c.err = ErrTooLarge
-		return 0, c.err
-	}
+// countWriter counts the bytes written.
+type countWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countWriter) Write(p []byte) (int, error) {
 	n, err := c.w.Write(p)
 	c.n += int64(n)
-	if err != nil {
-		c.err = err
-	}
 	return n, err
 }
 
@@ -443,15 +566,19 @@ func (c *capWriter) Write(p []byte) (int, error) {
 // has no access to backup_log).
 type dbHistory struct{ st *store.Store }
 
-func (h dbHistory) LastSent(ctx context.Context) (time.Time, bool, error) {
-	var t *time.Time
+func (h dbHistory) Last(ctx context.Context) (Entry, bool, error) {
+	var e Entry
 	err := h.st.WithSystem(ctx, func(tx *store.Tx) error {
-		return tx.Raw.QueryRow(ctx, "SELECT max(sent_at) FROM backup_log").Scan(&t)
+		return tx.Raw.QueryRow(ctx, "SELECT sent_at, size_bytes FROM backup_log ORDER BY sent_at DESC LIMIT 1").
+			Scan(&e.SentAt, &e.SizeBytes)
 	})
-	if err != nil || t == nil {
-		return time.Time{}, false, err
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Entry{}, false, nil
 	}
-	return *t, true, nil
+	if err != nil {
+		return Entry{}, false, err
+	}
+	return e, true, nil
 }
 
 func (h dbHistory) Record(ctx context.Context, e Entry) error {

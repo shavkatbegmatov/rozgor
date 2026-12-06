@@ -44,6 +44,35 @@ func TestSendBackup(t *testing.T) {
 	if utf16Len(c.fields["caption"]) > maxCaptionUnits || capCaption(c.fields["caption"]) != c.fields["caption"] {
 		t.Fatalf("caption too long: %d", utf16Len(c.fields["caption"]))
 	}
+	if strings.Contains(c.fields["caption"], "boʻlak") {
+		t.Fatalf("a whole file is captioned as a part: %q", c.fields["caption"])
+	}
+
+	// A part: its number in the caption; after the last, the summary.
+	part := f
+	part.Name, part.Part = backup.PartName(f.Name, 2), 2
+	if err := b.SendBackup(ctx, 4242, part); err != nil {
+		t.Fatal(err)
+	}
+	calls = api.take("sendDocument")
+	if len(calls) != 1 || calls[0].fileName != "rozgor-20261117-0300.sql.gz.enc.part02" {
+		t.Fatalf("part: %+v", calls)
+	}
+	mustContain(t, calls[0].fields["caption"], "17-noyabr 2026, 03:00", "<b>2-boʻlak</b>", "bitta faylga", "DEPLOY.md")
+	if err := b.SendBackupParts(ctx, 4242, taken, f.Name, 3); err != nil {
+		t.Fatal(err)
+	}
+	m := api.take("sendMessage")
+	if len(m) != 1 || m[0].fields["chat_id"] != "4242" || m[0].fields["parse_mode"] != "HTML" {
+		t.Fatalf("summary: %+v", m)
+	}
+	mustContain(t, m[0].fields["text"], "17-noyabr 2026, 03:00", "<b>3 boʻlakda</b>",
+		"<code>cat rozgor-20261117-0300.sql.gz.enc.part* &gt; rozgor-20261117-0300.sql.gz.enc</code>")
+	api.answers["776"] = `{"ok":false,"error_code":403,"description":"Forbidden: bot was blocked by the user"}`
+	if err := b.SendBackupParts(ctx, 776, taken, f.Name, 3); !errors.Is(err, backup.ErrChatRefused) {
+		t.Fatalf("summary to a refused chat: %v", err)
+	}
+	api.take("sendMessage")
 
 	// A write error stays reachable; nothing is delivered.
 	boom := errors.New("boom")
@@ -77,7 +106,7 @@ func TestSendBackup(t *testing.T) {
 	api.take("sendMessage")
 
 	for reason, want := range map[backup.Reason]string{
-		backup.ReasonTooLarge: "50 MB", backup.ReasonDatabase: "bazadan", backup.ReasonOther: "yuborilmadi.",
+		backup.ReasonTooLarge: "(20 boʻlak × 49 MB) katta", backup.ReasonDatabase: "bazadan", backup.ReasonOther: "yuborilmadi.",
 		"unknown": "yuborilmadi.",
 	} {
 		if err := b.SendBackupFailure(ctx, 4242, reason); err != nil {

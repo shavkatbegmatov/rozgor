@@ -3,6 +3,7 @@ package backup
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -607,6 +608,96 @@ func TestJobEndToEnd(t *testing.T) {
 	if sent, err := j2.Tick(ctx); sent || err != nil || len(s.files) != 1 {
 		t.Fatalf("after restart: %v %v %d", sent, err, len(s.files))
 	}
+}
+
+// A backup in parts, as the operator handles it: the parts saved under
+// their names, joined in the order `cat name.part* > name` takes them,
+// opened with the stock openssl command, and loaded into an empty database
+// — which then equals the source, table by table.
+func TestJobEndToEndInParts(t *testing.T) {
+	testdb.Store(t)
+	requireSuperuser(t)
+	openssl := requireTool(t, "openssl")
+	src, srcName := testdb.Another(t, "backupparts")
+	fill(t, src, srcName)
+	want := snapshot(t, srcName)
+	delete(want, "r:schema_migrations")
+
+	ctx := context.Background()
+	now := time.Date(2026, 11, 17, 10, 0, 0, 0, tashkent())
+	s := &fakeSender{ready: true}
+	j := NewJob(src, s, 42, testPassphrase, "v-test", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j.Now = func() time.Time { return now }
+	j.MaxSize, j.MaxParts = 1024, 1000
+	if sent, err := j.Tick(ctx); !sent || err != nil {
+		t.Fatalf("tick: %v %v", sent, err)
+	}
+	name := FileName(now)
+	if len(s.raw) < 3 || len(s.summaries) != 1 || s.summaries[0] != fmt.Sprintf("%s %d", name, len(s.raw)) {
+		t.Fatalf("%d parts, summaries %v", len(s.raw), s.summaries)
+	}
+	var size int64
+	if err := src.WithSystem(ctx, func(tx *store.Tx) error {
+		return tx.Raw.QueryRow(ctx, "SELECT size_bytes FROM backup_log WHERE taken_at = $1", now).Scan(&size)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	for i, raw := range s.raw {
+		if err := os.WriteFile(filepath.Join(dir, s.names[i]), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	parts, err := filepath.Glob(filepath.Join(dir, name+".part*")) // sorted, as the shell expands it
+	if err != nil || len(parts) != len(s.raw) {
+		t.Fatalf("glob: %v %v", parts, err)
+	}
+	var joined []byte
+	for _, p := range parts {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		joined = append(joined, b...)
+	}
+	if int64(len(joined)) != size {
+		t.Fatalf("joined %d bytes, backup_log says %d", len(joined), size)
+	}
+	enc, gz := filepath.Join(dir, name), filepath.Join(dir, "rozgor.sql.gz")
+	if err := os.WriteFile(enc, joined, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(openssl, "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "600000", "-md", "sha256",
+		"-pass", "env:ROZGOR_TEST_PASS", "-in", enc, "-out", gz)
+	cmd.Env = append(os.Environ(), "ROZGOR_TEST_PASS="+testPassphrase)
+	if msg, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("openssl: %v\n%s", err, msg)
+	}
+	f, err := os.Open(gz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(script) != s.files[0] {
+		t.Fatal("openssl and the test's decrypter disagree")
+	}
+
+	_, dstName := testdb.Another(t, "backuppartsdst")
+	if err := restore(ctx, adminConn(t, dstName), string(script)); err != nil {
+		t.Fatal(err)
+	}
+	got := snapshot(t, dstName)
+	delete(got, "r:schema_migrations")
+	compare(t, want, got)
 }
 
 // hookWriter runs once before its first write: the dump transaction is

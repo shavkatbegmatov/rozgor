@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/testdb"
 )
 
 type noticeRow struct {
@@ -79,6 +80,9 @@ func TestNotices(t *testing.T) {
 	f := newFam(t, "A", "B", "C")
 	ctx := context.Background()
 	st := f.st
+	// The notices and their delivery run on the database's clock: the
+	// outbox compares due times and retention with rows it stamped.
+	f.svc.Now = testdb.Clock(t, st)
 	adultA, adultB, viewerC := newUser(t, st, "A katta"), newUser(t, st, "B katta"), newUser(t, st, "C koʻruvchi")
 	addMember(t, st, f.hh["A"], adultA, "adult", "A katta")
 	addMember(t, st, f.hh["B"], adultB, "adult", "B katta")
@@ -161,7 +165,7 @@ func TestNotices(t *testing.T) {
 	// Delivery re-checks: the old requests are stale (rejected, a newer
 	// version), so they are dropped; the rest go out.
 	rec := &recorder{circle: id}
-	sched := &notify.Scheduler{Store: st, Notifier: rec}
+	sched := &notify.Scheduler{Store: st, Notifier: rec, Now: f.svc.Now}
 	for range 1000 {
 		if _, _, err := sched.Deliver(ctx); err != nil {
 			t.Fatal(err)

@@ -41,7 +41,7 @@ func TestDocumentsDoNotDelayMessages(t *testing.T) {
 	fk := &fake{}
 	// Every document upload hangs until release (or the scheduler stops).
 	n := &laneNotifier{fk: fk, release: release}
-	s := &notify.Scheduler{Store: st, Notifier: n}
+	s := &notify.Scheduler{Store: st, Notifier: n, Now: testdb.Clock(t, st)}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { s.Run(ctx, 50*time.Millisecond); close(done) }()
@@ -115,7 +115,7 @@ func TestLanesClaimApart(t *testing.T) {
 	tr := f.toWife(8)
 	id, _, _ := rowOf(t, st, tr.ID)
 	fk := &fake{}
-	clk := &clock{t: time.Now().Add(time.Second)}
+	clk := &clock{t: testdb.Now(t, st).Add(time.Second)}
 	s := &notify.Scheduler{Store: st, Notifier: fk, Now: clk.now}
 	if sent, _, err := s.DeliverLane(context.Background(), notify.LaneMessages); err != nil || sent != 1 || fk.count(id) != 1 {
 		t.Fatalf("message lane: %d %v %+v", sent, err, fk.got)
@@ -139,7 +139,7 @@ func TestExportCSVOnePending(t *testing.T) {
 	t.Cleanup(func() { reset(t, st) })
 	f := newFx(t, "Asia/Tashkent")
 	ctx := context.Background()
-	svc := &planning.Service{Store: st}
+	svc := &planning.Service{Store: st, Now: testdb.Clock(t, st)}
 	from, to := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	count := func() int64 {
 		return scalar(t, st, "SELECT count(*) FROM notifications WHERE kind = 'export_csv' AND user_id = $1", f.ownerUser)
@@ -160,7 +160,7 @@ func TestExportCSVOnePending(t *testing.T) {
 		t.Fatalf("the adult's export: %d", n)
 	}
 	fk := &fake{}
-	clk := &clock{t: time.Now().Add(time.Second)}
+	clk := &clock{t: testdb.Now(t, st).Add(time.Second)}
 	s := &notify.Scheduler{Store: st, Notifier: fk, Now: clk.now}
 	for range 3 {
 		if _, _, err := s.Deliver(ctx); err != nil {
@@ -191,7 +191,7 @@ func TestExportCSVOnePending(t *testing.T) {
 	// recorded): Cleanup frees the key.
 	exec(t, st, "UPDATE notifications SET attempts = $1, send_after = now() - interval '1 minute' WHERE kind = 'export_csv' AND user_id = $2 AND sent_at IS NULL",
 		notify.DefaultMaxAttempts, f.ownerUser)
-	s.Now = nil
+	s.Now = testdb.Clock(t, st)
 	if _, err := s.Cleanup(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestRequestBackupQueued(t *testing.T) {
 	t.Cleanup(func() { reset(t, st) })
 	f := newFx(t, "Asia/Tashkent")
 	ctx := context.Background()
-	svc := &planning.Service{Store: st}
+	svc := &planning.Service{Store: st, Now: testdb.Clock(t, st)}
 	if q, err := svc.RequestBackup(ctx, f.ownerUser, f.hh); err != nil || !q {
 		t.Fatalf("first: %v %v", q, err)
 	}
@@ -233,7 +233,7 @@ func TestRequestBackupQueued(t *testing.T) {
 	exec(t, st, "UPDATE memberships SET role = 'owner' WHERE id = $1", f.wife)
 	exec(t, st, "UPDATE memberships SET role = 'adult' WHERE id = $1", f.owner)
 	fk := &fake{}
-	clk := &clock{t: time.Now().Add(time.Second)}
+	clk := &clock{t: testdb.Now(t, st).Add(time.Second)}
 	s := &notify.Scheduler{Store: st, Notifier: fk, Now: clk.now}
 	if _, _, err := s.Deliver(ctx); err != nil {
 		t.Fatal(err)

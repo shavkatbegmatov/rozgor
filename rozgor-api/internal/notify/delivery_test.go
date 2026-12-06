@@ -29,7 +29,7 @@ func TestDeliverHoldsNoTransactionWhileSending(t *testing.T) {
 			WHERE datname = current_database() AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%'`))
 		return nil
 	}}
-	clk := &clock{t: time.Now().Add(time.Second)}
+	clk := &clock{t: testdb.Now(t, st).Add(time.Second)}
 	s := &notify.Scheduler{Store: st, Notifier: fk, Now: clk.now}
 	if sent, _, err := s.Deliver(ctx); sent != 3 || err != nil {
 		t.Fatalf("delivered %d %v", sent, err)
@@ -64,7 +64,7 @@ func TestDeliverCancelledMidBatch(t *testing.T) {
 		}
 		return nil
 	}}
-	clk := &clock{t: time.Now().Add(time.Second)}
+	clk := &clock{t: testdb.Now(t, st).Add(time.Second)}
 	s := &notify.Scheduler{Store: st, Notifier: fk, Now: clk.now, Lease: 10 * time.Minute}
 	sent, _, err := s.Deliver(ctx)
 	if sent != 2 || !errors.Is(err, context.Canceled) {
@@ -123,7 +123,7 @@ func TestDeliverLeaseHidesClaimedRows(t *testing.T) {
 	f := newFx(t, "Asia/Tashkent")
 	tr := f.toWife(3)
 	id, _, _ := rowOf(t, st, tr.ID)
-	clk := &clock{t: time.Now().Add(time.Second)}
+	clk := &clock{t: testdb.Now(t, st).Add(time.Second)}
 	crashed := &fake{fail: func(notify.Notification) error {
 		// Simulate a crash between send and mark: the lease stays.
 		panic("crash")
@@ -151,7 +151,7 @@ func TestDeliverRechecksRecipient(t *testing.T) {
 	reset(t, st)
 	f := newFx(t, "Asia/Tashkent")
 	ctx := context.Background()
-	clk := &clock{t: time.Now().Add(time.Second)}
+	clk := &clock{t: testdb.Now(t, st).Add(time.Second)}
 	fk := &fake{}
 	s := &notify.Scheduler{Store: st, Notifier: fk, Now: clk.now}
 
@@ -208,7 +208,8 @@ func TestChildRecipientRules(t *testing.T) {
 			`{"householdId": `+strconv.FormatInt(f.hh, 10)+`, "transactionId": `+strconv.FormatInt(tr.ID, 10)+`}`, "child-test:"+strconv.Itoa(i))
 	}
 	fk := &fake{}
-	s := &notify.Scheduler{Store: st, Notifier: fk, Now: func() time.Time { return time.Now().Add(time.Second) }}
+	dbNow := testdb.Clock(t, st)
+	s := &notify.Scheduler{Store: st, Notifier: fk, Now: func() time.Time { return dbNow().Add(time.Second) }}
 	for range 3 { // the document lane claims one row at a time
 		for _, lane := range []notify.Lane{notify.LaneMessages, notify.LaneDocuments} {
 			if _, _, err := s.DeliverLane(ctx, lane); err != nil {

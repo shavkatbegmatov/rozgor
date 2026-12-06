@@ -91,6 +91,34 @@ func Store(t testing.TB) *store.Store {
 	return shared
 }
 
+// Now returns the database server's current time.
+func Now(t testing.TB, st *store.Store) time.Time {
+	t.Helper()
+	var now time.Time
+	if err := st.Pool.QueryRow(context.Background(), "SELECT clock_timestamp()").Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	return now
+}
+
+// Clock returns a clock that runs on the database server's time: the gap
+// between the two clocks is measured once and added to every reading of Go's.
+//
+// A test gives it to the services whose "now" meets times the database
+// stamped itself (now(), column defaults, triggers): session and login
+// expiry, the outbox's due times, leases and retention. In production the two
+// clocks agree (one host), but the calendar check (docs/HOLAT.md, "Testlar
+// haqida") moves Go's clock only, and such a test then failed from the gap
+// alone. Logic that depends on the date itself (due days, "yesterday", gap
+// rounds) keeps Go's clock, so the calendar check still moves it.
+func Clock(t testing.TB, st *store.Store) func() time.Time {
+	t.Helper()
+	before := time.Now()
+	db := Now(t, st)
+	off := db.Sub(before.Add(time.Since(before) / 2))
+	return func() time.Time { return time.Now().Add(off) }
+}
+
 func setup(label string) (string, error) {
 	name, st, err := create(label)
 	if err != nil {

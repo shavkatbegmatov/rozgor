@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-11-26.
+Yangilangan: 2026-12-06.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi Claude Code sessiyasida davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -13,13 +13,13 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   funksiyalar (#27, pastda).
 - CI: backend testlari PostgreSQL 16 da, web testlari; `master`ga har push image'ni
   `ghcr.io/shavkatbegmatov/rozgor` ga yuklaydi (`latest` va `<commit sha>`) va prod'ga deploy qiladi.
-  Oxirgi yashil `master` run — `f17fc3e` (PR #32, 2026-11-22, deploy bilan; zaxira testlari u yerda
-  PostgreSQL 16 va Ubuntu'dagi `psql`/`openssl` bilan oʻtadi). Prod shu versiyada (`/healthz`,
-  2026-11-26).
-- **GitHub Actions 2026-11-22 20:46 UTC dan (Toshkentda 23-noyabr tunda) bloklangan:** hamma run
-  runner'siz, bir zumda yiqiladi — PR CI ham, deploy ham yoʻq. Birinchi yiqilgani — #33 ning `master`
-  run'i (faqat hujjat, prod'ga taʼsiri yoʻq). Sababi va yechimi — "Navbatdagi ish" va "Repozitoriy
-  holati".
+  `master` CI'si yashil: 2026-12-06 da #35 (`ca2e9ef`) va undan keyin #34 deploy bilan (zaxira testlari
+  PostgreSQL 16 va Ubuntu'dagi `psql`/`openssl` bilan oʻtadi). PR'da oʻtgan testlar `master`da qayta
+  yurmaydi, faqat hujjat oʻzgargan commit'da CI umuman yurmaydi ("Repozitoriy holati").
+- **GitHub Actions 2026-11-22 dan 1-dekabrgacha bloklangan edi** (hamma run runner'siz, bir zumda
+  yiqilardi — PR CI ham, deploy ham yoʻq). 1-dekabrdan keyin (oylik kvota yangilangach) qayta ishladi
+  (2026-12-06 da tekshirildi); shu kuni #35 (CI daqiqalarini tejash) va #34 (administrator paroli
+  ilova muhitida turmaydi) birlashtirildi. Tafsilot — "Repozitoriy holati".
 - **Prod'da ishlayapti** (2026-11-16 dan): https://rozgor.noesis.uz, bot **@rozgor_oila_bot**.
   `master`ga har push: testlar → image → Coolify deploy, toʻliq avtomatik (pastda, "Prod").
 - **Tungi zaxira prod'da ishlayapti** (PR #16, 2026-11-17, versiya `6eb9816`): ilova har tun 03:00 da
@@ -65,7 +65,7 @@ Toʻliq qoʻllanma — [DEPLOY.md](../DEPLOY.md).
 | Coolify | https://coolify.noesis.uz — loyiha `rozgor` → `production` → resurs `rozgor` (Docker Compose, `infra/coolify/docker-compose.yml`). Server — Protektor va boshqa loyihalar bilan bir xil VPS (`170.168.6.82`) |
 | DNS | Eskiz, `noesis.uz` zonasi: `rozgor` va `coolify` → A `170.168.6.82` |
 | Deploy | CI `COOLIFY_WEBHOOK_URL` ni `COOLIFY_API_TOKEN` bilan chaqiradi; token faqat `deploy` huquqli va faqat `rozgor / production / rozgor` resursiga. Coolify'da Auto deploy: "Manual deployments only" |
-| Sirlar | Coolify'da 7 ta (`DB_ADMIN_PASSWORD`, `DB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BACKUP_PASSPHRASE`; `PUBLIC_BASE_URL` va `BACKUP_CHAT_ID` sir emas), GitHub'da 2 ta secret va `DEPLOY_ENABLED=true`. Chatga ham, repoga ham yozilmagan; `DB_ADMIN_PASSWORD` va `BACKUP_PASSPHRASE` egasining parol menejerida turishi kerak — ikkinchisisiz zaxira nusxalari ochilmaydi |
+| Sirlar | Coolify'da 7 ta (`DB_ADMIN_PASSWORD` — faqat baza konteyneri uchun, `DB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BACKUP_PASSPHRASE`; `PUBLIC_BASE_URL` va `BACKUP_CHAT_ID` sir emas), GitHub'da 2 ta secret va `DEPLOY_ENABLED=true`. Chatga ham, repoga ham yozilmagan; `DB_ADMIN_PASSWORD` va `BACKUP_PASSPHRASE` egasining parol menejerida turishi kerak — ikkinchisisiz zaxira nusxalari ochilmaydi |
 
 Birinchi deploydagi oʻlchovlar (2026-11-16, ilova ishga tushganidan bir necha daqiqa keyin):
 
@@ -86,26 +86,21 @@ Bilish kerak:
   `https://coolify.noesis.uz` ga oʻtkazish kerak.
 - Coolify'da server "Attention required" holatida koʻrinadi, sababi hali koʻrilmagan; Roʻzgʻor
   deployiga taʼsir qilmadi.
+- **GitHub Actions toʻxtashi mumkin** (2026-11-22 dan 1-dekabrgacha shunday boʻldi): joblar
+  runner'siz, bir zumda, birorta qadamsiz `failure` boʻladi, annotatsiyada "recent account payments
+  have failed or your spending limit needs to be increased". Kod xatosi emas — GitHub → Settings →
+  Billing & plans (Actions daqiqalari yoki toʻlov). Shu paytda PR CI ham, deploy ham ishlamaydi; prod
+  oxirgi deploy qilingan versiyada qoladi. Tuzatilgach run'ni qayta ishga tushirish: `gh run rerun <id>`.
+- **Administrator paroli ilova konteynerida yoʻq:** compose uni faqat `DB_PROVISION_PASSWORD` dan
+  beradi, u Coolify'da qoʻyilmagan. Prod roli 2026-11-16 dagi birinchi deploydan beri tayyor (har
+  ishga tushishda tekshirilib kelgan), shuning uchun qoʻshimcha qadam kerak emas; ilova parolsiz ishga
+  tushishda buni oʻzi tekshiradi (DEPLOY.md, "Baza rollari").
 
 ## Navbatdagi ish
 
 Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch --prune`, `gh pr list`
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
-
-**Hozir hamma narsani toʻsib turgani — GitHub Actions** (2026-11-22 dan bloklangan, CI ham, deploy ham
-yoʻq). Tiklash egasining qarori: 1-dekabrda oylik kvota yangilanishini kutish yoki Billing → Budgets'da
-Actions byudjetini oshirish (tafsilot — "Repozitoriy holati"). Tiklangach tartib:
-
-- PR #35 (CI daqiqalarini tejash) run'ini qayta ishga tushirish va natijasini tekshirish ("Haqiqiy
-  muhitda sinalmagan" jadvalida, CI qatori); yashil boʻlsa — egasi aytganda birlashtirish. Keyingi
-  `master` run'ida testlar "already passed" bilan oʻtkazib yuborilishi, image va deploy qadami esa
-  ishlashi kerak.
-- Keyin PR #34 (administrator paroli ilova muhitida turmaydi): yangilangan `master` ustiga olinadi
-  (hujjatlarda toʻqnashuv boʻladi — ikkalasi CLAUDE.md, DEPLOY.md, HOLAT.md ni oʻzgartiradi), CI
-  yashil boʻlgach birlashtiriladi. U deploy sozlamasini oʻzgartiradi, shuning uchun CI'siz emas.
-- #33 ning yiqilgan `master` run'ini qayta yurgizish shart emas: u faqat hujjat, #35 birlashtirilgach
-  keyingi push hammasini qamraydi.
 
 1. **Zaxira parolini almashtirish:** 2026-11-17 da u ekran rasmida koʻrinib qolgan (DEPLOY.md, "Zaxira
    nusxa" → "Parolni almashtirish"). Yangi parol faqat egasining parol menejerida turadi — usiz nusxalar
@@ -119,8 +114,9 @@ Actions byudjetini oshirish (tafsilot — "Repozitoriy holati"). Tiklangach tart
    qoʻmitasidan rasmiy ruxsat soʻrash; boʻlmasa oʻchiq qoladi.
 4. Mini App'ni (botdagi menyu tugmasi) sinash; brauzerdan bot orqali kirish 2026-11-17 da ishladi.
 5. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
-   ishlatadi" mezoni. Guruh ulangan boʻlsa, 1-dekabr 09:00 da birinchi oylik hisobot guruhga keladi
-   (4-bosqich mezoni), 10:00 da boshliqlarga xonadon nusxasi (JSON) — ikkalasini koʻrib, shu faylga yozish.
+   ishlatadi" mezoni. Guruh ulangan boʻlsa, 1-dekabr 09:00 da birinchi oylik hisobot guruhga kelishi,
+   10:00 da boshliqlarga xonadon nusxasi (JSON) kelishi kerak edi (4-bosqich mezoni) — kelganmi, egasi
+   koʻrib shu faylga yozadi.
 6. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich).
 7. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
    manzilini yopish (avval boshqa loyihalarning GitHub App webhook'i va CI secret'larini
@@ -140,7 +136,6 @@ Actions byudjetini oshirish (tafsilot — "Repozitoriy holati"). Tiklangach tart
 | Kirill va rus tillari | Go va TS transliteratsiyasi umumiy test vektorlari bilan, rus matnlari toʻliqligi testda; ona tilida soʻzlashuvchi koʻrmagan; `/til` va buyruqlar menyusi haqiqiy Telegram'da sinalmagan | real ishlatishda |
 | Chekdan summa va mahsulotlar | faqat ochiq manbalardan tuzilgan oʻylab topilgan namunalar va soxta server bilan; haqiqiy soliq tizimiga birorta soʻrov yuborilmagan | yoqishdan oldin, haqiqiy chek bilan |
 | `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
-| CI daqiqalarini tejash (`.github/ci-scope.sh`, `node_modules` keshi, deploy qadami; PR #35) | lokalda: skript haqiqiy GitHub API bilan (oldin oʻtmagan, `full`, API xatosi, topilgan artifact), YAML tahlil qilingan, tarixdagi PR'lar ustida qaror simulyatsiyasi. GitHub'da birorta run yurmagan: Actions 2026-11-22 dan bloklangan | Actions tiklangach PR #35 ning oʻz run'ida (hammasi yuradi, `verified-*` artifact'lar paydo boʻladi) va birlashtirilgandan keyingi `master` push'ida (testlar "already passed" bilan oʻtkazib yuboriladi, image va deploy qadami ishlaydi) |
 | Tungi zaxira: serverning oʻzida tiklash, Telegram'ning aniq hajm chegarasi | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham); nusxa paytidagi xotira lokalda oʻlchangan — baza hajmidan qatʼi nazar +1 MB atrofida (2026-11-23, "Unumdorlik") | kerak boʻlganda |
 
 ## Unumdorlik
@@ -235,9 +230,8 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
 
 ## Maʼlum kamchiliklar va murosalar
 
-- Baza administratori paroli (`DB_ADMIN_PASSWORD`) ilova konteynerining muhitida turadi: ilova rolni
-  ishga tushishda oʻzi tayyorlaydi. Keyin buni bir martalik konteynerga ajratish mumkin —
-  `store.Provision` oʻzgarmaydi. Sababi va tafsiloti: DEPLOY.md, "Baza rollari".
+- `DB_PASSWORD` ni almashtirish endi ikki deploy: vaqtincha `DB_PROVISION_PASSWORD` bilan, keyin
+  usiz (administrator paroli ishlab turgan ilovaning muhitida turmasligi uchun; DEPLOY.md, "Baza rollari").
 - Doiradan chiqib ketgan xonadon qabul qiluvchi boʻlgan tasdiqlanmagan oʻtkazmalar yopiq ishda
   qolib ketadi — ularni tasdiqlash hech kimga taklif qilinmaydi.
 - Standart hisob va toifa nomlari ("Naqd pul", "Oziq-ovqat", "Sirli xarajat" …) bazada saqlanadigan
@@ -384,12 +378,10 @@ chegarasiga uriladi:
 - #31–#33 birlashtirilgan (2026-11-23, Toshkent vaqti): unumdorlik oʻlchovi va `cmd/loadtest`; begona
   xonadon va doira yoʻlida har doim `404`; zaxira paytidagi xotira oʻlchovi (#33, faqat hujjat — uning
   `master` run'i Actions bloklangani uchun yiqilgan, deploy qilinmagan, keragi ham yoʻq).
-- Ochiq (2026-11-26), ikkalasi Actions tiklanishini kutmoqda:
-  - #34 `admin-parol-ilovadan` — administrator paroli ishlab turgan ilova muhitida turmaydi (uy kompyuterida
-    yozilgan);
-  - #35 `ci-hujjat-otkazish` — CI daqiqalarini tejash (uyda boshlangan, ishxonada kengaytirilgan).
-
-  Tartib va sabab — "Navbatdagi ish".
+- #35 va #34 birlashtirilgan (2026-12-06, Actions tiklangach): CI daqiqalarini tejash (uyda
+  boshlangan, ishxonada kengaytirilgan; #35 ning CI'sida topilgan vaqt bombasi —
+  `TestSharedUtilityExpenseGuard` — shu PR'da tuzatilgan, "Testlar haqida") va administrator paroli
+  ishlab turgan ilova muhitida turmasligi (#34, `master` ustiga merge bilan olingan).
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal
@@ -402,15 +394,16 @@ chegarasiga uriladi:
   "birlashtirilmagan" deydi — `git switch master && git pull && git fetch --prune`, keyin
   `git branch -D <nom>`. Yangi tarmoq har doim yangilangan `master`dan ochiladi: squash qilingan tarmoq
   ustiga qurilgan tarmoq `master` bilan toʻqnashadi.
-- PR #35 (ochiq, 2026-11-24 dan): faqat `.md` fayllar oʻzgargan push va PR'da CI yurmaydi
-  (`.github/workflows/ci.yml`, `paths-ignore`) — birlashtirilgach kuchga kiradi. Sabab: 2026-11-23 da
+- 2026-12-06 dan (PR #35): faqat `.md` fayllar oʻzgargan push va PR'da CI yurmaydi
+  (`.github/workflows/ci.yml`, `paths-ignore`). Sabab: 2026-11-23 da
   GitHub Actions toʻxtadi ("recent account payments have failed or your spending limit needs to be
   increased" — joblar runner'siz, bir zumda yiqiladi). Oylik
   daqiqalar `shavkatbegmatov` hisobidagi hamma private repozitoriylar (49 ta) uchun umumiy; noyabrda
   job davomiyligidan hisoblanganda rozgor ~500, mintrans-auto ~770, faktoring-servis ~130 daqiqa
-  ishlatgan. Bu oyda faqat hujjat oʻzgargan PR'lar (#28, #33 kabi) CI'da ~20 daqiqadan sarflagan.
-  Actions qayta ishlashi uchun Billing (toʻlov usuli yoki byudjet) tuzatiladi yoki oy almashishi
-  kutiladi; toʻxtagan run'lar `gh run rerun <id>` bilan qayta yurgiziladi.
+  ishlatgan. Noyabrda faqat hujjat oʻzgargan PR'lar (#28, #33 kabi) CI'da ~20 daqiqadan sarflagan.
+  Actions 1-dekabrdan keyin qayta ishladi (oylik kvota yangilangan); yana
+  toʻxtasa — Billing (toʻlov usuli yoki byudjet) yoki oy almashishi; toʻxtagan run'lar
+  `gh run rerun <id>` bilan qayta yurgiziladi.
 - Billing tekshirildi (2026-11-26, egasi bilan, ekran rasmlari va billing API orqali):
   - noyabrdagi private daqiqalar ~1 510–1 560 — kvota (Free, 2 000) tugamagan, hisob $0;
   - hisobdagi beshala byudjet $0 va "Usage blocked" holatida. Aniq sababi topilmadi.
@@ -422,8 +415,8 @@ chegarasiga uriladi:
 
   Billing API uchun `gh` ga `user` huquqi kerak: `gh auth refresh -h github.com -s user` (ishxonada
   berilgan).
-- 2026-11-26: CI daqiqalarini yana kamaytirish oʻsha PR #35 ga qoʻshildi (birlashtirilgach kuchga
-  kiradi). 14-noyabrdan beri 69 run 475 daqiqa
+- 2026-11-26: CI daqiqalarini yana kamaytirish oʻsha PR #35 ga qoʻshildi (2026-12-06 dan amalda).
+  14-noyabrdan beri 69 run 475 daqiqa
   sarflagan (har job yuqoriga, butun daqiqagacha yaxlitlanadi): web 262, Go 155, image 39, deploy
   job'lari 19. Eng katta isrof — PR'da oʻtgan testlarning `master`da xuddi shu kod uchun qayta yurishi
   (134 daqiqa). PR #35 da:
@@ -436,3 +429,8 @@ chegarasiga uriladi:
 
   Tarixdagi 13 PR ustida hisoblanganda `master`dagi qayta test hammasida oʻtkazib yuborilgan boʻlardi,
   faqat Go oʻzgargan 4 PR'da web testlari yurmasdi. Kutilgan sarf — shu davr uchun ~200 daqiqa atrofida.
+
+  Haqiqiy GitHub'da tasdiqlandi (2026-12-06): #35 ning PR run'ida Web 9 soniyada oʻtdi (kirishlari
+  oldingi urinishda oʻtgan), Go testlari toʻliq yurdi; birlashtirilgandan keyingi `master` run'ida
+  `go test` va web testlari/build oʻtkazib yuborildi (`go vet` yurdi), image va deploy qadami 2 daqiqa
+  24 soniya — prod `/healthz` `ca2e9ef` ni qaytardi.

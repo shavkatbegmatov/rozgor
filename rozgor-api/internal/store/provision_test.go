@@ -283,3 +283,69 @@ func TestProvisionNeedsSuperuser(t *testing.T) {
 		t.Fatalf("want a superuser error, got %v", err)
 	}
 }
+
+// The server starts without the administrator only on a role an earlier
+// Provision prepared (cmd/server): CheckProvisioned refuses a role that cannot
+// switch to rozgor_app or does not own the database, and accepts it afterwards.
+func TestCheckProvisioned(t *testing.T) {
+	st := testdb.Store(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := st.CheckProvisioned(ctx); err != nil {
+		t.Fatalf("the test store: %v", err)
+	}
+	root, _ := adminConn(t, ctx, "")
+	var super bool
+	if err := root.QueryRow(ctx, "SELECT rolsuper FROM pg_roles WHERE rolname = current_user").Scan(&super); err != nil {
+		t.Fatal(err)
+	}
+	if !super {
+		t.Skip("the test admin is not a superuser: cannot create an unprepared role")
+	}
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+	database := fmt.Sprintf("rozgor_check_%d_%s", os.Getpid(), hex.EncodeToString(b[:]))
+	role := database + "_owner"
+	dbID, roleID := pgx.Identifier{database}.Sanitize(), pgx.Identifier{role}.Sanitize()
+	for _, stmt := range []string{
+		"CREATE DATABASE " + dbID,
+		"CREATE ROLE " + roleID + " LOGIN PASSWORD 'plain-password'",
+	} {
+		if _, err := root.Exec(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		c := context.Background()
+		_, _ = root.Exec(c, "DROP DATABASE IF EXISTS "+dbID+" WITH (FORCE)")
+		_, _ = root.Exec(c, "DROP ROLE IF EXISTS "+roleID)
+	})
+	_, adminURL := adminConn(t, ctx, database)
+	check := func() error {
+		s, err := store.Open(ctx, roleURL(t, adminURL, role, "plain-password"), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		return s.CheckProvisioned(ctx)
+	}
+
+	err := check()
+	if !errors.Is(err, store.ErrNotProvisioned) || !strings.Contains(err.Error(), "rozgor_app") ||
+		!strings.Contains(err.Error(), "does not own the database") {
+		t.Fatalf("unprepared role: %v", err)
+	}
+	if _, err := store.ProvisionAs(ctx, adminURL, role, "plain-password"); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); err != nil {
+		t.Fatalf("after Provision: %v", err)
+	}
+	// Half-prepared: the database handed back to the administrator.
+	if _, err := root.Exec(ctx, "ALTER DATABASE "+dbID+" OWNER TO CURRENT_USER"); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); !errors.Is(err, store.ErrNotProvisioned) || strings.Contains(err.Error(), "rozgor_app") {
+		t.Fatalf("not the owner: %v", err)
+	}
+}

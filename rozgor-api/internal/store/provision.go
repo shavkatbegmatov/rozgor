@@ -189,6 +189,44 @@ func Provision(ctx context.Context, conn *pgx.Conn, owner, password string) ([]s
 	return changed, nil
 }
 
+// ErrNotProvisioned: the pool's role has not been prepared by Provision.
+var ErrNotProvisioned = errors.New("database role is not prepared")
+
+// CheckProvisioned reports whether the pool's role can run the server without
+// the administrator, that is, whether an earlier Provision prepared it: it may
+// switch to and grant rozgor_app, and it owns the database. A superuser passes
+// (local development). Without the administrator password nothing prepares the
+// role, so production starts without it only after one start with it
+// (DEPLOY.md, "Baza rollari"); this turns a half-prepared database into one
+// clear error instead of a failed migration or a failed first request.
+func (s *Store) CheckProvisioned(ctx context.Context) error {
+	var role string
+	var super, member, owner bool
+	err := s.Pool.QueryRow(ctx, `
+		SELECT r.rolname::text, r.rolsuper,
+		       EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles a ON a.oid = m.roleid
+		               WHERE a.rolname = $1 AND m.member = r.oid AND m.admin_option),
+		       COALESCE((SELECT d.datdba = r.oid FROM pg_database d WHERE d.datname = current_database()), false)
+		FROM pg_roles r WHERE r.rolname = current_user`, appRole).Scan(&role, &super, &member, &owner)
+	if err != nil {
+		return fmt.Errorf("check database role: %w", err)
+	}
+	if super {
+		return nil
+	}
+	var missing []string
+	if !member {
+		missing = append(missing, appRole+" is not granted to it with admin option")
+	}
+	if !owner {
+		missing = append(missing, "it does not own the database")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%w: %q: %s", ErrNotProvisioned, role, strings.Join(missing, "; "))
+	}
+	return nil
+}
+
 // Superuser reports whether the pool's role is a PostgreSQL superuser.
 func (s *Store) Superuser(ctx context.Context) (bool, error) {
 	var super bool

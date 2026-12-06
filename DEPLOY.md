@@ -49,7 +49,7 @@ Repo → **Settings → Secrets and variables → Actions**.
 
 | Variable | Qiymat |
 |---|---|
-| `DEPLOY_ENABLED` | `true` — deploy job'ni yoqadi. Boʻlmasa image baribir push qilinadi, deploy esa skip boʻladi va run sahifasida ogohlantirish chiqadi |
+| `DEPLOY_ENABLED` | `true` — `Build, push & deploy` job'idagi `Deploy to Coolify` qadamini yoqadi. Boʻlmasa image baribir push qilinadi, deploy qadami esa skip boʻladi va run sahifasida ogohlantirish chiqadi |
 
 `GITHUB_TOKEN` (avtomatik) ghcr'ga push uchun yetarli, alohida secret kerak emas.
 
@@ -166,9 +166,12 @@ tushirish kifoya (webhook yangi sir bilan qayta oʻrnatiladi).
 
 ## 6. Birinchi deploy'dan keyin tekshiruv
 
-- [ ] GitHub Actions: `API (Go)`, `Web (React)`, `Build & push image`, `Deploy to Coolify` — hammasi yashil.
+- [ ] GitHub Actions: `API (Go)`, `Web (React)`, `Build, push & deploy` (oxirgi qadami —
+      `Deploy to Coolify`) — hammasi yashil.
       ⚠️ CI qizil boʻlsa deploy SKIP boʻladi va eski image ishlashda davom etadi — har push'dan keyin
-      Actions'ni koʻring.
+      Actions'ni koʻring. Faqat `.md` fayllar oʻzgargan push'da CI umuman yurmaydi (`paths-ignore`):
+      deploy ham yoʻq, bu xato emas. Test job'ida "already passed" izohi boʻlsa, testlar oʻtkazib
+      yuborilgan: aynan shu kod avval (odatda PR'da) sinalgan — bu ham xato emas.
 - [ ] Coolify: ikkala konteyner **healthy**.
 - [ ] Jonlilik:
       ```bash

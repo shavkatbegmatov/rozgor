@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-11-23.
+Yangilangan: 2026-12-06.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi Claude Code sessiyasida davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -13,8 +13,13 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   funksiyalar (#27, pastda).
 - CI: backend testlari PostgreSQL 16 da, web testlari; `master`ga har push image'ni
   `ghcr.io/shavkatbegmatov/rozgor` ga yuklaydi (`latest` va `<commit sha>`) va prod'ga deploy qiladi.
-  `master` CI'si yashil (oxirgi tekshiruv: `70aaeeb`, PR #30 dan keyin, deploy bilan; zaxira testlari
-  u yerda PostgreSQL 16 va Ubuntu'dagi `psql`/`openssl` bilan oʻtadi).
+  `master` CI'si yashil: 2026-12-06 da #35 (`ca2e9ef`) va undan keyin #34 deploy bilan (zaxira testlari
+  PostgreSQL 16 va Ubuntu'dagi `psql`/`openssl` bilan oʻtadi). PR'da oʻtgan testlar `master`da qayta
+  yurmaydi, faqat hujjat oʻzgargan commit'da CI umuman yurmaydi ("Repozitoriy holati").
+- **GitHub Actions 2026-11-22 dan 1-dekabrgacha bloklangan edi** (hamma run runner'siz, bir zumda
+  yiqilardi — PR CI ham, deploy ham yoʻq). 1-dekabrdan keyin (oylik kvota yangilangach) qayta ishladi
+  (2026-12-06 da tekshirildi); shu kuni #35 (CI daqiqalarini tejash) va #34 (administrator paroli
+  ilova muhitida turmaydi) birlashtirildi. Tafsilot — "Repozitoriy holati".
 - **Prod'da ishlayapti** (2026-11-16 dan): https://rozgor.noesis.uz, bot **@rozgor_oila_bot**.
   `master`ga har push: testlar → image → Coolify deploy, toʻliq avtomatik (pastda, "Prod").
 - **Tungi zaxira prod'da ishlayapti** (PR #16, 2026-11-17, versiya `6eb9816`): ilova har tun 03:00 da
@@ -81,7 +86,7 @@ Bilish kerak:
   `https://coolify.noesis.uz` ga oʻtkazish kerak.
 - Coolify'da server "Attention required" holatida koʻrinadi, sababi hali koʻrilmagan; Roʻzgʻor
   deployiga taʼsir qilmadi.
-- **GitHub Actions toʻxtashi mumkin** (2026-11-23 da shunday boʻldi, #33 birlashgandan keyin): joblar
+- **GitHub Actions toʻxtashi mumkin** (2026-11-22 dan 1-dekabrgacha shunday boʻldi): joblar
   runner'siz, bir zumda, birorta qadamsiz `failure` boʻladi, annotatsiyada "recent account payments
   have failed or your spending limit needs to be increased". Kod xatosi emas — GitHub → Settings →
   Billing & plans (Actions daqiqalari yoki toʻlov). Shu paytda PR CI ham, deploy ham ishlamaydi; prod
@@ -109,8 +114,9 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
    qoʻmitasidan rasmiy ruxsat soʻrash; boʻlmasa oʻchiq qoladi.
 4. Mini App'ni (botdagi menyu tugmasi) sinash; brauzerdan bot orqali kirish 2026-11-17 da ishladi.
 5. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
-   ishlatadi" mezoni. Guruh ulangan boʻlsa, 1-dekabr 09:00 da birinchi oylik hisobot guruhga keladi
-   (4-bosqich mezoni), 10:00 da boshliqlarga xonadon nusxasi (JSON) — ikkalasini koʻrib, shu faylga yozish.
+   ishlatadi" mezoni. Guruh ulangan boʻlsa, 1-dekabr 09:00 da birinchi oylik hisobot guruhga kelishi,
+   10:00 da boshliqlarga xonadon nusxasi (JSON) kelishi kerak edi (4-bosqich mezoni) — kelganmi, egasi
+   koʻrib shu faylga yozadi.
 6. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich).
 7. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
    manzilini yopish (avval boshqa loyihalarning GitHub App webhook'i va CI secret'larini
@@ -340,6 +346,12 @@ chegarasiga uriladi:
   `TestSessionExpiryAndSliding` (auth), `TestNotices`, `TestTransferRemovedAndEditNotices` (circle),
   `TestDocumentsDoNotDelayMessages`, `TestCleanup`, `TestExportCSVOnePending` (notify). Prod'da ilova va
   baza bir xil soatda, bu xato emas.
+- **Yana bir vaqt bombasi topildi va tuzatildi** (2026-12-06, PR #35 CI'sida): `TestSharedUtilityExpenseGuard`
+  (circle) 2026-12-05 dan yiqila boshladi. Test soati 5-noyabrga qotirilgan, rejalashtirgichga
+  "soat + 30 kun" berilgan edi, oʻchirilganlik xabarini esa baza triggeri bazaning haqiqiy `now()` i
+  bilan navbatga qoʻyadi — haqiqiy sana 5-dekabrdan oʻtgach xabar "hali vaqti kelmagan" boʻlib qoldi.
+  Endi rejalashtirgich vaqti — ikkalasidan kechrogʻi. Qoida: trigger yozadigan qatorni tekshiradigan
+  testda rejalashtirgich soati haqiqiy vaqtdan oldin boʻlmasin.
 - Kutishni "qandaydir soʻrov keldi" bilan emas, natija bilan qiling (masalan, roʻyxatda qator
   paydo boʻldi yoki yoʻqoldi): bir ekran bir xil yoʻlga bir nechta soʻrov yuborishi mumkin.
 
@@ -363,8 +375,13 @@ chegarasiga uriladi:
 - PR #1–#17 birlashtirilgan (PR #16 — tungi zaxira, #17 — uning hujjatlari, 2026-11-17).
 - #28–#30 birlashtirilgan (2026-11-22): HOLAT yangilanishi, standart nomlar yaratgan odamning tilida,
   botdan `/sirli`.
-- #31–#32 birlashtirilgan (2026-11-23): unumdorlik oʻlchovi va `cmd/loadtest`; begona xonadon va doira
-  yoʻlida har doim `404`.
+- #31–#33 birlashtirilgan (2026-11-23, Toshkent vaqti): unumdorlik oʻlchovi va `cmd/loadtest`; begona
+  xonadon va doira yoʻlida har doim `404`; zaxira paytidagi xotira oʻlchovi (#33, faqat hujjat — uning
+  `master` run'i Actions bloklangani uchun yiqilgan, deploy qilinmagan, keragi ham yoʻq).
+- #35 va #34 birlashtirilgan (2026-12-06, Actions tiklangach): CI daqiqalarini tejash (uyda
+  boshlangan, ishxonada kengaytirilgan; #35 ning CI'sida topilgan vaqt bombasi —
+  `TestSharedUtilityExpenseGuard` — shu PR'da tuzatilgan, "Testlar haqida") va administrator paroli
+  ishlab turgan ilova muhitida turmasligi (#34, `master` ustiga merge bilan olingan).
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal
@@ -377,3 +394,43 @@ chegarasiga uriladi:
   "birlashtirilmagan" deydi — `git switch master && git pull && git fetch --prune`, keyin
   `git branch -D <nom>`. Yangi tarmoq har doim yangilangan `master`dan ochiladi: squash qilingan tarmoq
   ustiga qurilgan tarmoq `master` bilan toʻqnashadi.
+- 2026-12-06 dan (PR #35): faqat `.md` fayllar oʻzgargan push va PR'da CI yurmaydi
+  (`.github/workflows/ci.yml`, `paths-ignore`). Sabab: 2026-11-23 da
+  GitHub Actions toʻxtadi ("recent account payments have failed or your spending limit needs to be
+  increased" — joblar runner'siz, bir zumda yiqiladi). Oylik
+  daqiqalar `shavkatbegmatov` hisobidagi hamma private repozitoriylar (49 ta) uchun umumiy; noyabrda
+  job davomiyligidan hisoblanganda rozgor ~500, mintrans-auto ~770, faktoring-servis ~130 daqiqa
+  ishlatgan. Noyabrda faqat hujjat oʻzgargan PR'lar (#28, #33 kabi) CI'da ~20 daqiqadan sarflagan.
+  Actions 1-dekabrdan keyin qayta ishladi (oylik kvota yangilangan); yana
+  toʻxtasa — Billing (toʻlov usuli yoki byudjet) yoki oy almashishi; toʻxtagan run'lar
+  `gh run rerun <id>` bilan qayta yurgiziladi.
+- Billing tekshirildi (2026-11-26, egasi bilan, ekran rasmlari va billing API orqali):
+  - noyabrdagi private daqiqalar ~1 510–1 560 — kvota (Free, 2 000) tugamagan, hisob $0;
+  - hisobdagi beshala byudjet $0 va "Usage blocked" holatida. Aniq sababi topilmadi.
+
+  Yoʻllar — egasining qarori, Claude Billing sozlamalariga tegmaydi:
+  - 1-dekabrda kvota yangilanishini kutish;
+  - yoki Actions byudjetini oshirish: masalan $5 ≈ 830 qoʻshimcha daqiqa ($0,006/daq. Linux), pul faqat
+    kvotadan oshganda olinadi.
+
+  Billing API uchun `gh` ga `user` huquqi kerak: `gh auth refresh -h github.com -s user` (ishxonada
+  berilgan).
+- 2026-11-26: CI daqiqalarini yana kamaytirish oʻsha PR #35 ga qoʻshildi (2026-12-06 dan amalda).
+  14-noyabrdan beri 69 run 475 daqiqa
+  sarflagan (har job yuqoriga, butun daqiqagacha yaxlitlanadi): web 262, Go 155, image 39, deploy
+  job'lari 19. Eng katta isrof — PR'da oʻtgan testlarning `master`da xuddi shu kod uchun qayta yurishi
+  (134 daqiqa). PR #35 da:
+  - test job'i aynan shu kirishlar bilan avval oʻtgan boʻlsa testlarni yurgizmaydi
+    (`.github/ci-scope.sh`; belgi — 14 kunlik `verified-<job>-<fingerprint>` artifact; qoida CLAUDE.md,
+    "Deploy");
+  - deploy — image job'ining qadami;
+  - `node_modules` keshlanadi;
+  - har job'ga vaqt chegarasi qoʻyilgan.
+
+  Tarixdagi 13 PR ustida hisoblanganda `master`dagi qayta test hammasida oʻtkazib yuborilgan boʻlardi,
+  faqat Go oʻzgargan 4 PR'da web testlari yurmasdi. Kutilgan sarf — shu davr uchun ~200 daqiqa atrofida.
+
+  Haqiqiy GitHub'da tasdiqlandi (2026-12-06): #35 ning PR run'ida Web 9 soniyada oʻtdi (kirishlari
+  oldingi urinishda oʻtgan), Go testlari toʻliq yurdi; birlashtirilgandan keyingi `master` run'ida
+  `go test` va web testlari/build oʻtkazib yuborildi (`go vet` yurdi), image va deploy qadami 2 daqiqa
+  24 soniya — prod `/healthz` `ca2e9ef` ni qaytardi.

@@ -129,9 +129,15 @@ func TestSharedUtilityExpenseGuard(t *testing.T) {
 		AND entity_id = $2 AND actor_member_id IS NULL`, s.hh["A"], p.ID); n != 1 {
 		t.Fatalf("%d traces in A's journal", n)
 	}
-	// The scheduler delivers it while the payment stays gone.
+	// The scheduler delivers it while the payment stays gone. The removal notice is queued by a
+	// trigger at the database's own now(), not at the test clock (fixed in November): deliver late
+	// enough for both, or the notice is "not due yet" once the real date passes clock + 30 days.
 	rec := &kindRecorder{}
-	sched := &notify.Scheduler{Store: s.st, Notifier: rec, Now: func() time.Time { return s.clock.Add(time.Hour * 24 * 30) }}
+	deliverAt := s.clock.Add(time.Hour * 24 * 30)
+	if real := time.Now().Add(time.Hour); real.After(deliverAt) {
+		deliverAt = real
+	}
+	sched := &notify.Scheduler{Store: s.st, Notifier: rec, Now: func() time.Time { return deliverAt }}
 	for range 50 {
 		sent, failed, err := sched.Deliver(ctx)
 		if err != nil {

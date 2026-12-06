@@ -29,6 +29,7 @@ type Pocket interface {
 	List(ctx context.Context, userID, householdID int64, includeArchived bool) ([]pocket.Rule, error)
 	Get(ctx context.Context, userID, householdID, id int64) (pocket.Rule, error)
 	Pay(ctx context.Context, userID, householdID, id int64, due time.Time, source string) (pocket.Payment, error)
+	PayLatest(ctx context.Context, userID, householdID, id int64, due time.Time, source string) (pocket.Payment, error)
 	Skip(ctx context.Context, userID, householdID, id int64, due time.Time) (pocket.Rule, error)
 }
 
@@ -41,6 +42,8 @@ var _ Pocket = (*pocket.Service)(nil)
 //	"zs:<household>:<rule>:<date>"  skip that due date (reminder)
 //	"zq:<household>:<rule>:<date>"  as zp, pressed in /chontak (the result is a new message)
 //	"zt:<household>:<rule>:<date>"  as zs, pressed in /chontak
+//	"zr:<household>:<rule>:<date>"  /chontak, a rule behind by several periods:
+//	                                pay that (its latest) date, skip the earlier ones
 //
 // The data is untrusted: the rule is resolved by the pocket service as the
 // presser (another household's id is not found), and the date only selects
@@ -51,20 +54,21 @@ const (
 	cbPocketSkip     = "zs"
 	cbPocketListPay  = "zq"
 	cbPocketListSkip = "zt"
+	cbPocketLatest   = "zr"
 	// pocketListButtons bounds the due rules given buttons in /chontak.
 	pocketListButtons = 5
 	maxPocketNote     = 120
 )
 
 func init() {
-	for _, op := range []string{cbPocketPay, cbPocketSkip, cbPocketListPay, cbPocketListSkip} {
+	for _, op := range []string{cbPocketPay, cbPocketSkip, cbPocketListPay, cbPocketListSkip, cbPocketLatest} {
 		fieldCount[op] = 3
 	}
 }
 
 func isPocketOp(op string) bool {
 	switch op {
-	case cbPocketPay, cbPocketSkip, cbPocketListPay, cbPocketListSkip:
+	case cbPocketPay, cbPocketSkip, cbPocketListPay, cbPocketListSkip, cbPocketLatest:
 		return true
 	}
 	return false
@@ -246,9 +250,10 @@ func (c *Money) pocketAction(ctx context.Context, u BotUser, a action, locale st
 	}
 	edit := a.op == cbPocketPay || a.op == cbPocketSkip
 	var res callbackResult
-	if a.op == cbPocketPay || a.op == cbPocketListPay {
-		res, err = c.payPocket(ctx, u, m, a.id, due, edit, locale)
-	} else {
+	switch a.op {
+	case cbPocketPay, cbPocketListPay, cbPocketLatest:
+		res, err = c.payPocket(ctx, u, m, a.id, due, a.op == cbPocketLatest, edit, locale)
+	default:
 		res, err = c.skipPocket(ctx, u, m, a.id, due, edit, locale)
 	}
 	if err != nil {
@@ -270,10 +275,15 @@ func (c *Money) pocketNext(locale string, r pocket.Rule, now time.Time) string {
 
 // payPocket: «Oʻtkazish». One transfer for that due date; a second press (or
 // a press after someone else paid it) finds that transfer and pays nothing.
-func (c *Money) payPocket(ctx context.Context, u BotUser, m Membership, id int64, due time.Time, edit bool, locale string) (callbackResult, error) {
+// latest: «Faqat oxirgisi» — the earlier due dates are skipped with it.
+func (c *Money) payPocket(ctx context.Context, u BotUser, m Membership, id int64, due time.Time, latest, edit bool, locale string) (callbackResult, error) {
 	_, now := c.civilToday(m)
 	day := dateLabel(locale, due, now)
-	p, err := c.Pocket.Pay(ctx, u.ID, m.HouseholdID, id, due, ledger.SourceBot)
+	pay := c.Pocket.Pay
+	if latest {
+		pay = c.Pocket.PayLatest
+	}
+	p, err := pay(ctx, u.ID, m.HouseholdID, id, due, ledger.SourceBot)
 	var ce *access.ConflictError
 	var ve *access.ValidationError
 	switch {
@@ -311,8 +321,11 @@ func (c *Money) payPocket(ctx context.Context, u BotUser, m Membership, id int64
 			esc(names.account(p.Rule.ToAccountID))),
 		T(locale, msgPocketRoute, esc(names.account(p.Rule.AccountID)), esc(names.account(p.Rule.ToAccountID))),
 		T(locale, msgPocketDuePaid, day),
-		c.pocketNext(locale, p.Rule, now),
 	}
+	if p.Skipped > 0 {
+		lines = append(lines, T(locale, msgPocketSkippedEarlier, p.Skipped))
+	}
+	lines = append(lines, c.pocketNext(locale, p.Rule, now))
 	res := outcome(strings.Join(lines, "\n"), T(locale, msgPocketPaidToast), edit)
 	markup := entryButtons(locale, m.HouseholdID, p.Transaction)
 	if res.Edit != nil {
@@ -392,6 +405,8 @@ func (c *Money) pocketReport(ctx context.Context, u BotUser, m Membership, local
 			lines = append(lines, T(locale, msgPocketListEnded))
 		case due.Equal(today):
 			lines = append(lines, T(locale, msgPocketListDue))
+		case r.DueCount > 1:
+			lines = append(lines, T(locale, msgPocketListBehind, r.DueCount, dateLabel(locale, due, now)))
 		case due.Before(today):
 			lines = append(lines, T(locale, msgPocketListLate, dateLabel(locale, due, now)))
 		default:
@@ -402,6 +417,14 @@ func (c *Money) pocketReport(ctx context.Context, u BotUser, m Membership, local
 				button(T(locale, msgBtnPocketPayOf, clip(child, buttonTitleRune)), cbData(cbPocketListPay, m.HouseholdID, r.ID, dateNum(due))),
 				button(T(locale, msgBtnPocketSkip), cbData(cbPocketListSkip, m.HouseholdID, r.ID, dateNum(due))),
 			})
+			if r.DueCount > 1 && r.LatestDueOn != nil {
+				if latest, ok := parseDate(*r.LatestDueOn); ok {
+					rows = append(rows, []models.InlineKeyboardButton{
+						button(T(locale, msgBtnPocketPayLatest, clip(child, buttonTitleRune), dateLabel(locale, latest, now)),
+							cbData(cbPocketLatest, m.HouseholdID, r.ID, dateNum(latest))),
+					})
+				}
+			}
 		}
 	}
 	lines = append(lines, "", T(locale, msgPocketListHint))

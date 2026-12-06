@@ -202,8 +202,11 @@ info:
     bot eslatadi, ikki kundan keyin yana bir marta; «Oʻtkazish» bosilgach `purpose: allowance`
     bilan oddiy oʻtkazma yoziladi. Bitta muddat — bitta oʻtkazma (bazada noyob kalit), qayta bosish
     oʻsha oʻtkazmani qaytaradi. Bu oʻtkazma tasdiq kutmaydi (`confirmStatus: none`): bolaga
-    Telegram'da «Choʻntak puli keldi» xabari boradi (virtual aʼzoga — hech narsa). Xonadonda koʻpi
-    bilan 50 qoida (`409 limit_reached`, `details.limit: pocket_money_rules`).
+    Telegram'da «Choʻntak puli keldi» xabari boradi (virtual aʼzoga — hech narsa). Eʼtiborsiz qolgan
+    qoida eski muddatida turadi va har «Oʻtkazish» bitta davrni toʻlaydi; bir necha muddat kechikkan
+    boʻlsa (`dueCount` ≥ 2), «Faqat oxirgisini oʻtkazish» (`skipEarlier`) oldingilarini oʻtkazib
+    yuborib, bugungacha boʻlgan oxirgi muddatni (`latestDueOn`) bitta soʻrovda toʻlaydi. Xonadonda
+    koʻpi bilan 50 qoida (`409 limit_reached`, `details.limit: pocket_money_rules`).
 
     Qarzlar (2-bosqichdan): kontragent va qarzlarni oʻqish — hisoblar kabi (owner, adult,
     proxy, viewer); ochish, tahrirlash va harakat yozish — amallar kabi (owner, adult, proxy).
@@ -2007,6 +2010,15 @@ paths:
         `paused`, `archived`, `ended`. Hamyon endi bolaniki boʻlmasa — `422`, `toAccountId: not_child`;
         manba hisob endi bolaning hamyoni boʻlsa — `422`, `accountId: child_wallet`; hisob arxivlangan
         boʻlsa — `422 archived`.
+
+        `skipEarlier: true` — «Faqat oxirgisini oʻtkazish»: `dueOn` qoidaning `nextDueOn` dan keyingi
+        muddatlaridan biri boʻlsa (odatda `latestDueOn`), undan oldingi hamma toʻlanmagan muddatlar
+        oʻtkazib yuboriladi (hal qilingan boʻladi, keyin toʻlanmaydi) va `dueOn` toʻlanadi — hammasi
+        bitta tranzaksiyada: toʻlov rad etilsa, hech narsa oʻtkazib yuborilmaydi. Nechtasi oʻtkazib
+        yuborilgani — `skipped`. `dueOn` bugundan (xonadon vaqtida) keyin boʻlsa — `422`,
+        `dueOn: out_of_range`; qoidaning muddati boʻlmasa (jadval oʻzgargan) — `409 moved`; `endsOn`
+        dan keyin boʻlsa — `409 ended`. `dueOn` = `nextDueOn` boʻlsa bayroq hech narsani oʻzgartirmaydi.
+        Takroriy bosish oʻsha oʻtkazmani qaytaradi (`200`, `skipped: 0`).
       parameters:
         - $ref: '#/components/parameters/HouseholdId'
         - $ref: '#/components/parameters/RuleId'
@@ -2019,6 +2031,10 @@ paths:
               required: [dueOn]
               properties:
                 dueOn: {type: string, format: date}
+                skipEarlier:
+                  type: boolean
+                  default: false
+                  description: Oldingi toʻlanmagan muddatlarni oʻtkazib yuborib, faqat `dueOn` ni toʻlash
       responses:
         '200':
           description: Bu muddat allaqachon oʻtkazilgan (oʻsha oʻtkazma)
@@ -4727,6 +4743,8 @@ components:
         - ended
         - lastPaidOn
         - createdBy
+        - dueCount
+        - latestDueOn
       properties:
         id: {type: integer, format: int64}
         accountId: {type: integer, format: int64, description: Ota-onaning hisobi (manba)}
@@ -4752,6 +4770,20 @@ components:
           format: date
           description: Oxirgi oʻtkazilgan muddat
         createdBy: {type: integer, format: int64, description: Qoidani yaratgan aʼzo (eslatma unga boradi)}
+        dueCount:
+          type: integer
+          minimum: 0
+          description: >-
+            Muddati kelgan davrlar soni: qoidaning `nextDueOn` dan bugungacha (xonadon vaqtida, `endsOn`
+            dan keyin emas) boʻlgan muddatlari. Toʻxtatilgan, arxivlangan, tugagan yoki muddati hali
+            kelmagan qoidada 0. 2 va undan koʻp — qoida bir necha davr kechikkan.
+        latestDueOn:
+          type: [string, 'null']
+          format: date
+          description: >-
+            Shu muddatlarning oxirgisi (`dueCount` = 0 boʻlsa `null`). `dueCount` ≥ 2 boʻlsa,
+            `payPocketMoney` ga `dueOn: latestDueOn, skipEarlier: true` — faqat shuni toʻlab,
+            oldingilarini oʻtkazib yuborish.
 
     PocketMoneyRuleInput:
       type: object
@@ -4768,11 +4800,15 @@ components:
 
     PocketMoneyPayment:
       type: object
-      required: [rule, transaction, created]
+      required: [rule, transaction, created, skipped]
       properties:
         rule: {$ref: '#/components/schemas/PocketMoneyRule'}
         transaction: {$ref: '#/components/schemas/Transaction'}
         created: {type: boolean, description: '`false` — bu muddat oldin oʻtkazilgan, oʻsha oʻtkazma qaytdi'}
+        skipped:
+          type: integer
+          minimum: 0
+          description: Shu soʻrov oʻtkazib yuborgan oldingi muddatlar soni (`skipEarlier`); aks holda 0
 
     # ── 4-bosqich ────────────────────────────────────────────────────────────
     Rates:

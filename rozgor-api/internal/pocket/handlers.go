@@ -113,22 +113,30 @@ func (h *Handlers) update(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// dueBody is the body of pay and skip: the due date the client showed.
+// dueBody is the body of skip: the due date the client showed.
 type dueBody struct {
 	DueOn *utility.Date `json:"dueOn"`
 }
 
-func readDue(w http.ResponseWriter, r *http.Request) (dueBody, bool) {
-	var in dueBody
-	if err := httpx.DecodeJSON(r, &in); err != nil {
+// payBody is the body of pay: the due date the client showed and whether the
+// earlier ones are skipped («Faqat oxirgisini oʻtkazish»).
+type payBody struct {
+	DueOn       *utility.Date `json:"dueOn"`
+	SkipEarlier bool          `json:"skipEarlier"`
+}
+
+// readDue decodes the body into in (a dueBody or a payBody) and requires its
+// due date (*due, a field of in).
+func readDue(w http.ResponseWriter, r *http.Request, in any, due **utility.Date) bool {
+	if err := httpx.DecodeJSON(r, in); err != nil {
 		httpx.WriteError(w, r, err)
-		return in, false
+		return false
 	}
-	if in.DueOn == nil {
+	if *due == nil {
 		fail(w, r, access.Invalid("dueOn", httpx.ReasonRequired))
-		return in, false
+		return false
 	}
-	return in, true
+	return true
 }
 
 func (h *Handlers) pay(w http.ResponseWriter, r *http.Request) {
@@ -137,11 +145,15 @@ func (h *Handlers) pay(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	in, ok := readDue(w, r)
-	if !ok {
+	var in payBody
+	if !readDue(w, r, &in, &in.DueOn) {
 		return
 	}
-	out, err := h.Service.Pay(r.Context(), uid, hid, id, in.DueOn.Time, ledger.SourceApp)
+	pay := h.Service.Pay
+	if in.SkipEarlier {
+		pay = h.Service.PayLatest
+	}
+	out, err := pay(r.Context(), uid, hid, id, in.DueOn.Time, ledger.SourceApp)
 	if err != nil {
 		fail(w, r, err)
 		return
@@ -159,8 +171,8 @@ func (h *Handlers) skip(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	in, ok := readDue(w, r)
-	if !ok {
+	var in dueBody
+	if !readDue(w, r, &in, &in.DueOn) {
 		return
 	}
 	out, err := h.Service.Skip(r.Context(), uid, hid, id, in.DueOn.Time)

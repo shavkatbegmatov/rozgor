@@ -39,6 +39,8 @@ const rule: PocketMoneyRule = {
   ended: false,
   lastPaidOn: '2026-11-08',
   createdBy: 1,
+  dueCount: 1,
+  latestDueOn: '2026-11-15',
 };
 
 describe('pocket money model', () => {

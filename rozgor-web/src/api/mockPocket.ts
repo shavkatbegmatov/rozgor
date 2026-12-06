@@ -10,7 +10,9 @@
  * (`purpose: allowance`, `confirmStatus: none`) per due date and moves the rule one period on; a
  * repeat for that date answers 200 with the same transfer; a date the rule is no longer on is
  * 409 `details.reason: moved` (also paused / archived / ended). Skipping moves only while the rule
- * is on `dueOn`.
+ * is on `dueOn`. A rule left alone counts its due dates up to today (`dueCount`, `latestDueOn`);
+ * paying with `skipEarlier` skips the ones before `dueOn` (not after today: 422 `dueOn:
+ * out_of_range`; off the schedule: 409 moved; after the end: 409 ended) and pays `dueOn`.
  *
  * Seed (relative to today in the household zone): Dilnoza's Humo card → Sardor's "Choʻntak puli",
  * 50 000 soʻm every week on today's weekday, due today.
@@ -24,7 +26,7 @@ import type { components } from './schema';
 type S = components['schemas'];
 type Body = Record<string, unknown>;
 type Rule = S['PocketMoneyRule'];
-type Row = Omit<Rule, 'childMemberId' | 'ended' | 'lastPaidOn'>;
+type Row = Omit<Rule, 'childMemberId' | 'ended' | 'lastPaidOn' | 'dueCount' | 'latestDueOn'>;
 
 export interface PocketMockDeps {
   id: () => number;
@@ -73,13 +75,26 @@ export function createPocketMock(deps: PocketMockDeps) {
   };
   const scheduleOf = (r: Pick<Row, 'frequency' | 'weekday' | 'dayOfMonth'>) => ({ frequency: r.frequency, weekday: r.weekday ?? 1, dayOfMonth: r.dayOfMonth ?? 1, month: 1 });
 
+  /** The rule's due dates from nextDueOn through `last` (an active rule only, never after its end). */
+  function dueDates(row: Row, last: string): string[] {
+    const ended = row.endsOn !== null && row.nextDueOn > row.endsOn;
+    if (row.paused || row.archived || ended) return [];
+    const until = row.endsOn !== null && row.endsOn < last ? row.endsOn : last;
+    const out: string[] = [];
+    for (let d = row.nextDueOn; d <= until; d = nextDueAfter({ ...row, nextDueOn: d })) out.push(d);
+    return out;
+  }
+
   function out(h: S['HouseholdDetail'], row: Row): Rule {
     const dues = [...(stateOf(h.id).paid.get(row.id)?.keys() ?? [])].sort();
+    const open = dueDates(row, todayOf(h));
     return {
       ...row,
       childMemberId: childOf(h, row.toAccountId)?.id ?? null,
       ended: row.endsOn !== null && row.nextDueOn > row.endsOn,
       lastPaidOn: dues.at(-1) ?? null,
+      dueCount: open.length,
+      latestDueOn: open.at(-1) ?? null,
     };
   }
 
@@ -219,21 +234,31 @@ export function createPocketMock(deps: PocketMockDeps) {
         }
         return json(200, out(h, rule));
       }
+      if (body.skipEarlier !== undefined && typeof body.skipEarlier !== 'boolean') return error(400, 'bad_request', 'Notoʻgʻri soʻrov');
       const paidTx = dues.has(dueOn) ? deps.txs(h.id).find((tx) => tx.id === dues.get(dueOn)) : undefined;
-      if (paidTx) return json(200, { rule: out(h, rule), transaction: paidTx, created: false });
+      if (paidTx) return json(200, { rule: out(h, rule), transaction: paidTx, created: false, skipped: 0 });
       if (rule.archived) return conflict('archived');
       if (rule.paused) return conflict('paused');
       if (rule.endsOn !== null && rule.nextDueOn > rule.endsOn) return conflict('ended');
-      if (dueOn !== rule.nextDueOn) return conflict('moved');
+      // "Faqat oxirgisini": the dates before dueOn are skipped — only once the payment is sure to go through.
+      let skipped = 0;
+      if (body.skipEarlier === true && dueOn > rule.nextDueOn) {
+        if (dueOn > todayOf(h)) return invalid('dueOn', 'out_of_range');
+        if (rule.endsOn !== null && dueOn > rule.endsOn) return conflict('ended');
+        const open = dueDates(rule, dueOn);
+        if (open.at(-1) !== dueOn) return conflict('moved');
+        skipped = open.length - 1;
+      } else if (dueOn !== rule.nextDueOn) return conflict('moved');
       if (!childOf(h, rule.toAccountId)) return invalid('toAccountId', 'not_child');
       const accounts = deps.accounts(h.id);
       for (const field of ['accountId', 'toAccountId'] as const) {
         if (accounts.find((a) => a.id === rule[field])?.archived) return error(422, 'archived', 'Hisob arxivlangan', { fields: { [field]: 'archived' } });
       }
+      rule.nextDueOn = dueOn;
       const transaction = deps.transfer(h, rule);
       dues.set(dueOn, transaction.id);
       rule.nextDueOn = nextDueAfter(rule);
-      return json(201, { rule: out(h, rule), transaction, created: true });
+      return json(201, { rule: out(h, rule), transaction, created: true, skipped });
     }
     return null;
   }

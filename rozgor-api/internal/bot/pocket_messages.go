@@ -20,6 +20,8 @@ const (
 	msgBtnPocketPay     = "btn_pocket_pay"
 	msgBtnPocketSkip    = "btn_pocket_skip"
 	msgBtnPocketPayOf   = "btn_pocket_pay_of"
+	// msgBtnPocketPayLatest: /chontak, a rule behind by several periods.
+	msgBtnPocketPayLatest = "btn_pocket_pay_latest"
 
 	msgPocketPaid        = "pocket_paid"
 	msgPocketPaidLine    = "pocket_paid_line"
@@ -34,14 +36,17 @@ const (
 	msgPocketNotChild    = "pocket_not_child"
 	msgPocketSourceChild = "pocket_source_child"
 	msgPocketSkipped     = "pocket_skipped"
-	msgPocketPaidToast   = "pocket_paid_toast"
-	msgPocketClosedToast = "pocket_closed_toast"
+	// msgPocketSkippedEarlier: «Faqat oxirgisi» skipped that many due dates.
+	msgPocketSkippedEarlier = "pocket_skipped_earlier"
+	msgPocketPaidToast      = "pocket_paid_toast"
+	msgPocketClosedToast    = "pocket_closed_toast"
 
 	msgPocketListTitle  = "pocket_list_title"
 	msgPocketListLine   = "pocket_list_line"
 	msgPocketListNext   = "pocket_list_next"
 	msgPocketListDue    = "pocket_list_due"
 	msgPocketListLate   = "pocket_list_late"
+	msgPocketListBehind = "pocket_list_behind"
 	msgPocketListPaused = "pocket_list_paused"
 	msgPocketListEnded  = "pocket_list_ended"
 	msgPocketListNone   = "pocket_list_none"
@@ -78,10 +83,11 @@ var pocketCatalog = map[string]map[string]string{
 		msgPocketNote:       "📝 %s", // HTML
 		msgPocketHint: "«Oʻtkazish» — pul shu zahoti bolaning hamyoniga oʻtadi. " +
 			"«Oʻtkazib yuborish» — bu safar berilmaydi. Pul oʻzi hech qachon oʻtmaydi.",
-		msgPocketViewerHint: "Oʻtkazishni xonadon boshligʻi yoki katta aʼzo qiladi.",
-		msgBtnPocketPay:     "💸 Oʻtkazish",
-		msgBtnPocketSkip:    "⏭ Oʻtkazib yuborish",
-		msgBtnPocketPayOf:   "💸 %s",
+		msgPocketViewerHint:   "Oʻtkazishni xonadon boshligʻi yoki katta aʼzo qiladi.",
+		msgBtnPocketPay:       "💸 Oʻtkazish",
+		msgBtnPocketSkip:      "⏭ Oʻtkazib yuborish",
+		msgBtnPocketPayOf:     "💸 %s",
+		msgBtnPocketPayLatest: "⏩ %s: faqat oxirgisi (%s)",
 
 		msgPocketPaid:     "✅ <b>Choʻntak puli oʻtkazildi</b>",                                                    // HTML
 		msgPocketPaidLine: "<b>%s</b>: %s → %s",                                                                   // HTML
@@ -91,26 +97,29 @@ var pocketCatalog = map[string]map[string]string{
 		msgPocketAlready:  "ℹ️ %s uchun choʻntak puli allaqachon oʻtkazilgan (%s) — ikkinchi marta oʻtkazilmadi.", // HTML
 		msgPocketMoved: "ℹ️ %s muddati yopilgan (oʻtkazib yuborilgan, oʻtkazmasi oʻchirilgan yoki qoida oʻzgargan) — " + // HTML
 			"pul oʻtkazilmadi.",
-		msgPocketPaused:      "⏸ Bu qoida toʻxtatib qoʻyilgan — pul oʻtkazilmadi.",
-		msgPocketArchived:    "Bu qoida arxivlangan — pul oʻtkazilmadi.",
-		msgPocketEnded:       "Bu qoidaning muddati tugagan — pul oʻtkazilmadi.",
-		msgPocketNotChild:    "Bu hamyon endi bolaniki emas — pul oʻtkazilmadi. Qoidani ilovada tuzating.",
-		msgPocketSourceChild: "Pul olinadigan hisob endi bolaning hamyoni — pul oʻtkazilmadi. Qoidani ilovada tuzating.",
-		msgPocketSkipped:     "⏭ %s choʻntak puli oʻtkazib yuborildi — pul oʻtkazilmadi.", // HTML
-		msgPocketPaidToast:   "Oʻtkazildi",
-		msgPocketClosedToast: "Bu muddat allaqachon yopilgan",
+		msgPocketPaused:         "⏸ Bu qoida toʻxtatib qoʻyilgan — pul oʻtkazilmadi.",
+		msgPocketArchived:       "Bu qoida arxivlangan — pul oʻtkazilmadi.",
+		msgPocketEnded:          "Bu qoidaning muddati tugagan — pul oʻtkazilmadi.",
+		msgPocketNotChild:       "Bu hamyon endi bolaniki emas — pul oʻtkazilmadi. Qoidani ilovada tuzating.",
+		msgPocketSourceChild:    "Pul olinadigan hisob endi bolaning hamyoni — pul oʻtkazilmadi. Qoidani ilovada tuzating.",
+		msgPocketSkipped:        "⏭ %s choʻntak puli oʻtkazib yuborildi — pul oʻtkazilmadi.", // HTML
+		msgPocketSkippedEarlier: "⏭ Oldingi %d ta muddat oʻtkazib yuborildi — ular uchun pul soʻralmaydi.",
+		msgPocketPaidToast:      "Oʻtkazildi",
+		msgPocketClosedToast:    "Bu muddat allaqachon yopilgan",
 
 		msgPocketListTitle:  "👛 <b>Choʻntak puli</b> · «%s»", // HTML
 		msgPocketListLine:   "• <b>%s</b>: %s, %s",           // HTML
 		msgPocketListNext:   "   Keyingisi: %s",              // HTML
 		msgPocketListDue:    "   💸 Bugun berilishi kerak",
-		msgPocketListLate:   "   ⏰ %s kuni berilishi kerak edi", // HTML
+		msgPocketListLate:   "   ⏰ %s kuni berilishi kerak edi",              // HTML
+		msgPocketListBehind: "   ⏰ %d ta muddat berilmagan, birinchisi — %s", // HTML
 		msgPocketListPaused: "   ⏸ Toʻxtatib qoʻyilgan",
 		msgPocketListEnded:  "   Tugagan",
 		msgPocketListNone: "Choʻntak puli qoidalari hali yoʻq. Ilovada «Bolalar» boʻlimida bolaning hamyoniga " +
 			"haftalik yoki oylik choʻntak puli belgilash mumkin.",
-		msgPocketListHint: "Qoida qoʻshish va tahrirlash — ilovada. Muddat kuni men eslataman.",
-		msgPocketNoChild:  "hamyon bolaniki emas",
+		msgPocketListHint: "Qoida qoʻshish va tahrirlash — ilovada. Muddat kuni men eslataman. " +
+			"Bir necha muddat kechikkan boʻlsa, «⏩ faqat oxirgisi» oldingilarini oʻtkazib yuborib, oxirgisini oʻtkazadi.",
+		msgPocketNoChild: "hamyon bolaniki emas",
 
 		msgPocketKidTitle:   "💰 <b>Choʻntak puli keldi!</b>",                  // HTML
 		msgPocketKidLead:    "<b>%s</b> sizga <b>%s</b> choʻntak puli berdi.", // HTML

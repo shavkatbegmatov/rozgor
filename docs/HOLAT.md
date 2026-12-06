@@ -28,7 +28,9 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   keldi (2026-11-17). Shu fayl parol bilan ochildi va lokal PostgreSQL 17 dagi boʻsh bazaga (sxema —
   ilovaning oʻsha versiyasidan) `psql` bilan toʻliq tiklandi: 31 jadval, har birida qatorlar soni fayl
   bilan bir xil; ikki yoqlama yozuv, 89 tashqi kalit va 27 ketma-ketlik toʻgʻri; hisob balanslari
-  ilovada koʻringanlari bilan bir xil. Vaqtinchalik baza va ochiq fayl oʻchirildi.
+  ilovada koʻringanlari bilan bir xil. Vaqtinchalik baza va ochiq fayl oʻchirildi. 49 MB dan katta
+  nusxa boʻlaklarda keladi (PR #39; DEPLOY.md, "Nusxa boʻlaklarda kelgan boʻlsa") — haqiqiy
+  Telegram'da hali bunday hajm boʻlmagan.
 - **Real ishlatish boshlandi** (2026-11-16 kechqurundan): egasi brauzerdan bot orqali kirdi, xonadon
   ochdi, hisoblar va amallar kiritdi. Bazada endi haqiqiy maʼlumot bor.
 - **2026-11-17 kechasi yozilgan funksiyalar prod'da** (2026-11-17 dan, versiya `1d8cabc`): gap
@@ -136,7 +138,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Kirill va rus tillari | Go va TS transliteratsiyasi umumiy test vektorlari bilan, rus matnlari toʻliqligi testda; ona tilida soʻzlashuvchi koʻrmagan; `/til` va buyruqlar menyusi haqiqiy Telegram'da sinalmagan | real ishlatishda |
 | Chekdan summa va mahsulotlar | faqat ochiq manbalardan tuzilgan oʻylab topilgan namunalar va soxta server bilan; haqiqiy soliq tizimiga birorta soʻrov yuborilmagan | yoqishdan oldin, haqiqiy chek bilan |
 | `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
-| Tungi zaxira: serverning oʻzida tiklash, Telegram'ning aniq hajm chegarasi | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham); nusxa paytidagi xotira lokalda oʻlchangan — baza hajmidan qatʼi nazar +1 MB atrofida (2026-11-23, "Unumdorlik") | kerak boʻlganda |
+| Tungi zaxira: serverning oʻzida tiklash, Telegram'ning aniq hajm chegarasi, boʻlaklab yuborish | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham); boʻlaklar ham shunday — kichik chegara bilan koʻp boʻlakka boʻlinib, `cat` tartibida qoʻshiladi, haqiqiy `openssl` bilan ochilib, `psql` bilan tiklanadi; DEPLOY.md'dagi PowerShell qoʻshish buyrugʻi Windows PowerShell 5.1 da sinalgan; nusxa paytidagi xotira lokalda oʻlchangan — baza hajmidan qatʼi nazar +1 MB atrofida (2026-11-23, "Unumdorlik") | kerak boʻlganda (boʻlaklar — nusxa 49 MB dan oshganda) |
 
 ## Unumdorlik
 
@@ -188,8 +190,10 @@ sekinroq chiqqan boʻlishi mumkin.
 
   Xotira baza hajmiga bogʻliq emas: nusxa oqim bilan (COPY → gzip → shifr → multipart) yoziladi, fayl
   xotirada ham, diskda ham yigʻilmaydi. 96 MB limitli konteynerga xavf yoʻq. Fayl hajmi amallar
-  soniga chiziqli (~93 bayt/amal): 49 MB chegarasi taxminan yarim million amalda. PostgreSQL
-  tomonidagi xotira oʻlchanmagan.
+  soniga chiziqli (~93 bayt/amal): 49 MB chegarasi taxminan yarim million amalda. Undan kattasi
+  boʻlaklarda ketadi (PR #39): 20 boʻlak × 49 MB — taxminan 10 million amal. Boʻlaklash xotirani
+  oshirmaydi (oʻqish buferi 32 KB), lekin nusxa tranzaksiyasi boʻlaklar yuklanguncha ochiq turadi.
+  PostgreSQL tomonidagi xotira oʻlchanmagan.
 
 Sekinlashish sababi (`EXPLAIN ANALYZE`, ilova roli bilan, 52 ming amalda):
 
@@ -224,9 +228,6 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
 - **Gap va choʻntak puli boʻyicha ochiq qarorlar:** gap badalini ledger'ga yozishning toʻgʻri usuli
   (hozir yozilmaydi — badal xarajat emas); eʼtiborsiz qolgan choʻntak puli qoidasining oʻtgan davrlarini
   avtomatik oʻtkazib yuborish (hozir har bosish bitta davrni toʻlaydi).
-- **Zaxira faylini boʻlaklarga boʻlish.** Telegram bot orqali 50 MB gacha fayl qabul qiladi; shifrlangan
-  nusxa 49 MB dan oshsa yuborilmaydi va egasiga ogohlantirish keladi. 52 ming amalli baza 4,9 MB
-  boʻldi ("Unumdorlik"): chegara taxminan yarim million amalda — hamma xonadonlar birgalikda.
 
 ## Maʼlum kamchiliklar va murosalar
 
@@ -403,8 +404,12 @@ chegarasiga uriladi:
   2026-12-06). Oldin ketganlarniki — 0016 migratsiyasi bilan bir marta (audit muallifi — tizim).
   Tasdiqlovchini tanlash bilan chiqish orasidagi poyga aʼzo qulfi bilan yopildi: qulfsiz holatda test
   deyarli har safar ketgan aʼzoda osilib qolgan soʻrovni topgan.
-- #38 (2026-12-06): soatga bogʻliq testlar baza soatiga oʻtkazildi ("Testlar haqida"). Faqat test
-  kodi; prod kodi oʻzgarmagan.
+- #38 (2026-12-06, birlashtirilgan, prod `6a4c290`): soatga bogʻliq testlar baza soatiga oʻtkazildi
+  ("Testlar haqida"). Faqat test kodi; prod kodi oʻzgarmagan.
+- #39 (2026-12-06): 49 MB dan katta zaxira nusxasi boʻlaklarda yuboriladi (`.part01` …, koʻpi bilan
+  20 ta, oxirida nechta boʻlak ekani haqida xabar). Avval bunday nusxa umuman yuborilmasdi — faqat
+  ogohlantirish kelardi ("Rejada bor"dan olib tashlandi). Ochish — boʻlaklarni `cat` bilan qoʻshib,
+  keyin odatdagidek (DEPLOY.md). Migratsiya yoʻq; bitta fayl formati oʻzgarmagan.
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal

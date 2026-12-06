@@ -171,6 +171,13 @@ npm run typecheck && npm run lint && npm test && npm run build
   xonadonlarning maʼlumoti bor. Maʼlumot logga va xato matniga tushmaydi, fayl serverda saqlanmaydi.
 - Fayl standart vositalar bilan ochiladi (`openssl enc`, `gunzip`, `psql`); format oʻzgarsa,
   DEPLOY.md'dagi ochish va tiklash buyruqlari ham shu oʻzgarish bilan birga yangilanadi.
+- Shifrlangan nusxa `MaxSize` (49 MB, Telegram bot 50 MB gacha qabul qiladi) dan katta boʻlsa,
+  boʻlaklarda ketadi: `<fayl>.part01`, `.part02` … (koʻpi bilan `MaxParts` = 20), oxirgisidan keyin
+  nechta boʻlak ekanini aytadigan xabar. Boʻlaklar oddiy kesimlar — `cat` bilan qoʻshilgach fayl
+  odatdagidek ochiladi. Nusxa diskda va xotirada yigʻilmaydi: avval bitta fayl sifatida yuboriladi,
+  chegaradan oshsa — bu yuklash oxiriga yetmasdan uziladi (hech narsa yetkazilmaydi) va nusxa boshidan
+  boʻlaklab olinadi; oldingi tungi nusxa chegaradan katta boʻlgan boʻlsa — darhol boʻlaklab. Bir tunda
+  20 boʻlakka sigʻmasa — `ErrTooLarge`, chatdagi boʻlaklar toʻliq emas deb ogohlantiriladi.
 - CI har safar nusxani haqiqiy `psql` bilan boʻsh bazaga tiklab, hamma jadvalni solishtiradi va
   faylni haqiqiy `openssl` bilan ochadi. Bu test yiqilsa — zaxira ishonchsiz: sababi topiladi,
   test chetlab oʻtilmaydi.

@@ -48,7 +48,8 @@ Brauzer / PWA ──────────────────────
 - **Chek rasmlari** Telegram'da qoladi, bizda faqat `file_id`.
 - **Backup:** har tun butun bazaning maʼlumoti shifrlanib, egasining Telegram'iga fayl boʻlib yuboriladi.
   Nusxani ilovaning oʻzi oladi (distroless image'da `pg_dump` yoʻq); fayl `openssl` va `psql` bilan
-  ochiladi va tiklanadi ([DEPLOY.md](../DEPLOY.md), "Zaxira nusxa").
+  ochiladi va tiklanadi ([DEPLOY.md](../DEPLOY.md), "Zaxira nusxa"). 49 MB dan katta nusxa boʻlaklarda
+  keladi (`cat` bilan bitta faylga qoʻshiladi).
 
 ## 3. Oilalar modeli
 

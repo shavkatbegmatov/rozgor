@@ -195,6 +195,7 @@ func TestCaptionsFitInEveryLanguage(t *testing.T) {
 			msgBackupMonthlyCaption: T(locale, msgBackupMonthlyCaption, name, date),
 			msgCSVCaption:           T(locale, msgCSVCaption, name, date, date),
 			msgDBBackupCaption:      T(locale, msgDBBackupCaption, date+", 03:00"),
+			msgDBBackupPartCaption:  T(locale, msgDBBackupPartCaption, date+", 03:00", 20),
 		} {
 			if n := utf16Len(text); n > maxCaptionUnits || strings.Contains(text, "%!") {
 				t.Errorf("%s %s: %d units: %q", locale, key, n, text)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"strings"
 	"testing"
 	"time"
@@ -41,20 +42,32 @@ func TestBoundary(t *testing.T) {
 	}
 }
 
-// fakeSender records the uploaded files (decrypted and gunzipped).
+// fakeSender records the uploaded files: each one as uploaded (raw, names,
+// parts) and each backup decrypted and gunzipped (files) — a whole file at
+// once, a backup in parts when its summary comes, from its parts joined.
 type fakeSender struct {
-	ready    bool
-	err      error // returned after the file was written
-	files    []string
-	names    []string
-	notices  []Reason
-	writeErr error // the last error of f.Write
+	ready      bool
+	err        error // returned after the file was written
+	partsErr   error // returned by SendBackupParts
+	files      []string
+	names      []string
+	parts      []int
+	raw        [][]byte
+	summaries  []string // "name n"
+	notices    []Reason
+	writeErr   error // the last error of f.Write
+	writeCalls int
+	failPart   int // this part's upload fails before writing
 }
 
 func (s *fakeSender) Enabled() bool { return s.ready }
 
 func (s *fakeSender) SendBackup(ctx context.Context, chatID int64, f File) error {
+	if s.failPart != 0 && f.Part == s.failPart {
+		return errors.New("connection reset")
+	}
 	var buf bytes.Buffer
+	s.writeCalls++
 	if err := f.Write(ctx, &buf); err != nil {
 		s.writeErr = err
 		return err
@@ -62,26 +75,55 @@ func (s *fakeSender) SendBackup(ctx context.Context, chatID int64, f File) error
 	if s.err != nil {
 		return s.err
 	}
-	plain, err := decrypt(buf.Bytes(), testPassphrase)
-	if err != nil {
-		return err
-	}
-	zr, err := gzip.NewReader(bytes.NewReader(plain))
-	if err != nil {
-		return err
-	}
-	text, err := io.ReadAll(zr)
-	if err != nil {
-		return err
-	}
-	s.files = append(s.files, string(text))
 	s.names = append(s.names, f.Name)
+	s.parts = append(s.parts, f.Part)
+	s.raw = append(s.raw, buf.Bytes())
+	if f.Part != 0 {
+		return nil
+	}
+	text, err := open(buf.Bytes())
+	if err != nil {
+		return err
+	}
+	s.files = append(s.files, text)
 	return nil
+}
+
+func (s *fakeSender) SendBackupParts(ctx context.Context, chatID int64, takenAt time.Time, name string, n int) error {
+	s.summaries = append(s.summaries, fmt.Sprintf("%s %d", name, n))
+	if n > len(s.raw) {
+		return fmt.Errorf("summary of %d parts, %d files sent", n, len(s.raw))
+	}
+	for i, p := range s.parts[len(s.parts)-n:] {
+		if p != i+1 || s.names[len(s.names)-n+i] != PartName(name, i+1) {
+			return fmt.Errorf("part %d is %d %q", i+1, p, s.names[len(s.names)-n+i])
+		}
+	}
+	text, err := open(bytes.Join(s.raw[len(s.raw)-n:], nil))
+	if err != nil {
+		return err
+	}
+	s.files = append(s.files, text)
+	return s.partsErr
 }
 
 func (s *fakeSender) SendBackupFailure(ctx context.Context, chatID int64, reason Reason) error {
 	s.notices = append(s.notices, reason)
 	return errors.New("notice errors are ignored")
+}
+
+// open decrypts and gunzips one backup.
+func open(data []byte) (string, error) {
+	plain, err := decrypt(data, testPassphrase)
+	if err != nil {
+		return "", err
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(plain))
+	if err != nil {
+		return "", err
+	}
+	text, err := io.ReadAll(zr)
+	return string(text), err
 }
 
 // fakeHistory is backup_log in memory.
@@ -94,18 +136,18 @@ type fakeHistory struct {
 	dataChecks int
 }
 
-func (h *fakeHistory) LastSent(context.Context) (time.Time, bool, error) {
+func (h *fakeHistory) Last(context.Context) (Entry, bool, error) {
 	h.queries++
 	if h.err != nil {
-		return time.Time{}, false, h.err
+		return Entry{}, false, h.err
 	}
-	var last time.Time
+	var last Entry
 	for _, r := range h.rows {
-		if r.SentAt.After(last) {
-			last = r.SentAt
+		if r.SentAt.After(last.SentAt) {
+			last = r
 		}
 	}
-	return last, !last.IsZero(), nil
+	return last, !last.SentAt.IsZero(), nil
 }
 
 func (h *fakeHistory) Record(_ context.Context, e Entry) error {
@@ -312,35 +354,147 @@ func TestJobBackoffAndNotice(t *testing.T) {
 	}
 }
 
-func TestJobTooLarge(t *testing.T) {
+// incompressible is n pseudo-random bytes (a fixed seed): gzip cannot
+// shrink them.
+func incompressible(n int) string {
+	r := rand.New(rand.NewPCG(1, 2))
+	buf := make([]byte, n)
+	for i := range buf {
+		buf[i] = byte(r.Uint32())
+	}
+	return string(buf)
+}
+
+// A backup larger than the limit goes out in parts. The first time, the
+// one-file upload stops at the limit (nothing delivered) and the backup is
+// taken again in parts; the next night starts in parts at once.
+func TestJobSplit(t *testing.T) {
 	f := newFakeJob(tz(2026, 11, 17, 3, 10))
 	f.MaxSize = 1000
-	// Incompressible payload: gzip cannot bring it under the cap.
-	buf := make([]byte, 4000)
-	for i := range buf {
-		buf[i] = byte(i*7919 + i*i*31 + i>>3)
+	f.payload = incompressible(4000)
+	if sent, err := f.tick(t); !sent || err != nil {
+		t.Fatalf("split: %v %v", sent, err)
 	}
-	f.payload = string(buf)
+	if !errors.Is(f.sender.writeErr, errSplit) || f.dumped != 2 {
+		t.Fatalf("first attempt: %v, %d dumps", f.sender.writeErr, f.dumped)
+	}
+	n := len(f.sender.names)
+	if n != 5 || len(f.sender.summaries) != 1 || f.sender.summaries[0] != "rozgor-20261117-0310.sql.gz.enc 5" {
+		t.Fatalf("parts %v, summaries %v", f.sender.names, f.sender.summaries)
+	}
+	var total int64
+	for i, raw := range f.sender.raw {
+		if f.sender.parts[i] != i+1 || f.sender.names[i] != fmt.Sprintf("rozgor-20261117-0310.sql.gz.enc.part%02d", i+1) ||
+			(i < n-1 && len(raw) != 1000) || len(raw) == 0 || len(raw) > 1000 {
+			t.Fatalf("part %d: %d %q, %d bytes", i+1, f.sender.parts[i], f.sender.names[i], len(raw))
+		}
+		total += int64(len(raw))
+	}
+	if len(f.sender.files) != 1 || f.sender.files[0] != f.payload {
+		t.Fatal("the joined parts do not open into the dump")
+	}
+	if r := f.history.rows; len(r) != 1 || r[0].SizeBytes != total || r[0].Parts != 5 || r[0].RowCount != 7 {
+		t.Fatalf("row: %+v (total %d)", r, total)
+	}
+	if !strings.Contains(f.logs.String(), "parts=5") {
+		t.Fatalf("log: %s", f.logs)
+	}
+
+	// The next night (and after a restart: the size is in backup_log) starts
+	// in parts: one dump.
+	g := newFakeJob(tz(2026, 11, 18, 3, 0))
+	g.history, g.History = f.history, f.history
+	g.MaxSize, g.payload = 1000, f.payload
+	if sent, err := g.tick(t); !sent || err != nil || g.dumped != 1 || g.sender.writeErr != nil || len(g.sender.summaries) != 1 {
+		t.Fatalf("next night: %v %v, %d dumps, %v", sent, err, g.dumped, g.sender.writeErr)
+	}
+	// Smaller again: one file the night after.
+	g.clock, g.payload = tz(2026, 11, 19, 3, 0), "-- small\n"
+	g.sender.names = nil
+	if sent, err := g.tick(t); !sent || err != nil || len(g.sender.names) != 1 || g.sender.names[0] != "rozgor-20261119-0300.sql.gz.enc.part01" {
+		t.Fatalf("smaller: %v %v %v", sent, err, g.sender.names)
+	}
+	g.clock = tz(2026, 11, 20, 3, 0)
+	g.sender.names = nil
+	if sent, err := g.tick(t); !sent || err != nil || len(g.sender.names) != 1 || g.sender.names[0] != "rozgor-20261120-0300.sql.gz.enc" {
+		t.Fatalf("one file again: %v %v %v", sent, err, g.sender.names)
+	}
+}
+
+// A backup of exactly the limit is one file; of exactly two limits, two
+// parts (no empty third).
+func TestJobSplitAtTheLimit(t *testing.T) {
+	size := func(maxSize int64) *fakeJob {
+		f := newFakeJob(tz(2026, 11, 17, 10, 0))
+		f.MaxSize, f.payload = maxSize, incompressible(3000)
+		if sent, err := f.tick(t); !sent || err != nil {
+			t.Fatalf("limit %d: %v %v", maxSize, sent, err)
+		}
+		return f
+	}
+	whole := size(0).history.rows[0].SizeBytes // the encryption pads to 16 bytes: even
+	f := size(whole)
+	if len(f.sender.names) != 1 || f.sender.parts[0] != 0 || f.dumped != 1 || int64(len(f.sender.raw[0])) != whole {
+		t.Fatalf("exactly the limit: %v %v, %d dumps", f.sender.names, f.sender.parts, f.dumped)
+	}
+	f = size(whole / 2)
+	if len(f.sender.names) != 2 || f.sender.summaries[0] != "rozgor-20261117-1000.sql.gz.enc 2" || f.sender.files[0] != f.payload {
+		t.Fatalf("exactly two limits: %v %v", f.sender.names, f.sender.summaries)
+	}
+}
+
+// More than MaxParts parts: too large. The parts sent stay (no summary);
+// the operator gets the too-large notice; the next attempt is the next night.
+func TestJobTooLarge(t *testing.T) {
+	f := newFakeJob(tz(2026, 11, 17, 3, 10))
+	f.MaxSize, f.MaxParts = 1000, 3
+	f.payload = incompressible(4000) // 5 parts
 	_, err := f.tick(t)
 	if !errors.Is(err, ErrTooLarge) || ReasonFor(err) != ReasonTooLarge {
 		t.Fatalf("too large: %v", err)
 	}
-	if len(f.history.rows) != 0 || len(f.sender.notices) != 1 || f.sender.notices[0] != ReasonTooLarge {
-		t.Fatalf("rows %d notices %v", len(f.history.rows), f.sender.notices)
+	if len(f.history.rows) != 0 || len(f.sender.notices) != 1 || f.sender.notices[0] != ReasonTooLarge ||
+		len(f.sender.names) != 3 || len(f.sender.summaries) != 0 {
+		t.Fatalf("rows %d notices %v parts %v summaries %v", len(f.history.rows), f.sender.notices, f.sender.names, f.sender.summaries)
 	}
 	// Retrying the same night cannot help: the next attempt is at 03:00.
-	f.MaxSize = 0
+	f.MaxSize, f.MaxParts = 0, 0
+	dumped := f.dumped
 	for f.clock = f.clock.Add(time.Minute); f.clock.Before(tz(2026, 11, 18, 3, 0)); f.clock = f.clock.Add(13 * time.Minute) {
 		if _, err := f.tick(t); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if f.dumped != 1 {
-		t.Fatalf("retried %d times before the next boundary", f.dumped-1)
+	if f.dumped != dumped {
+		t.Fatalf("retried %d times before the next boundary", f.dumped-dumped)
 	}
 	f.clock = tz(2026, 11, 18, 3, 0)
 	if sent, err := f.tick(t); !sent || err != nil {
 		t.Fatalf("next night: %v %v", sent, err)
+	}
+}
+
+// A part's upload that fails stops the dump and is an ordinary failure
+// (backoff); a lost summary is not a failure.
+func TestJobSplitFailures(t *testing.T) {
+	f := newFakeJob(tz(2026, 11, 17, 3, 10))
+	f.MaxSize, f.payload = 1000, incompressible(4000)
+	f.history.rows = []Entry{{SentAt: tz(2026, 11, 16, 3, 0), SizeBytes: 5000}} // starts in parts
+	f.sender.failPart = 2
+	if sent, err := f.tick(t); sent || err == nil || f.failures != 1 || len(f.sender.notices) != 1 || f.sender.notices[0] != ReasonOther {
+		t.Fatalf("part 2 failed: %v %v %d %v", sent, err, f.failures, f.sender.notices)
+	}
+	if f.sender.writeCalls != 1 || len(f.sender.summaries) != 0 || len(f.history.rows) != 1 {
+		t.Fatalf("writes %d summaries %v rows %d", f.sender.writeCalls, f.sender.summaries, len(f.history.rows))
+	}
+	f.sender.failPart = 0
+	f.sender.partsErr = errors.New("summary lost")
+	f.clock = f.clock.Add(Backoff(1))
+	if sent, err := f.tick(t); !sent || err != nil || f.failures != 0 || len(f.history.rows) != 2 {
+		t.Fatalf("summary lost: %v %v %d rows %d", sent, err, f.failures, len(f.history.rows))
+	}
+	if !strings.Contains(f.logs.String(), "their summary message was not") {
+		t.Fatalf("log: %s", f.logs)
 	}
 }
 

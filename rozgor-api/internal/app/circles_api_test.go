@@ -116,7 +116,9 @@ func newCircleWorld(t *testing.T) *circleWorld {
 
 // privateBody fails when a response of the circle API carries anything of
 // another household beyond its label: a household or member name, or an
-// account, category, member or user id (no such key may appear at all).
+// account, category, member or user id (no such key may appear at all). The
+// one exception is a gap's ledgerAccounts — the caller's own households' gap
+// accounts, which ownGapAccounts checks.
 func privateBody(t *testing.T, what string, r resp) {
 	t.Helper()
 	if strings.Contains(r.raw, "Maxfiy") {
@@ -129,6 +131,9 @@ func privateBody(t *testing.T, what string, r resp) {
 		switch x := v.(type) {
 		case map[string]any:
 			for k, val := range x {
+				if k == "ledgerAccounts" {
+					continue
+				}
 				lk := strings.ToLower(k)
 				if strings.Contains(lk, "account") || strings.Contains(lk, "category") || strings.Contains(lk, "member") && k != "members" ||
 					strings.Contains(lk, "user") {

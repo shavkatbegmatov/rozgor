@@ -60,6 +60,8 @@ export function circleErrorKey(error: unknown, action: CircleAction): CircleKey 
       if (names.includes('circleId')) return 'circle.err.archived';
       if (names.includes('potId')) return 'pot.err.closed';
       if (names.includes('gapId')) return 'gap.err.closed';
+      // The household's gap account itself (contract: GapRecord).
+      if (names.includes('record') || names.includes('gapRecord')) return 'gap.err.ledgerArchived';
       const cause = archivedCause(error);
       if (cause === 'account') return 'tx.err.accountArchived';
       if (cause === 'category') return 'tx.err.categoryArchived';
@@ -75,6 +77,7 @@ export function circleErrorKey(error: unknown, action: CircleAction): CircleKey 
       if (hasReason(error, 'locked')) return 'gap.err.queueLocked';
       if (hasReason(error, 'day_after_28')) return 'gap.err.day';
       if (hasReason(error, 'recipient')) return 'gap.err.recipient';
+      if (hasReason(error, 'gap_account')) return 'gap.err.gapAccount';
       const names = fieldNames(error).map((n) => n.split(/[.[]/)[0]!);
       if (action === 'circle' && names.includes('name')) return 'circle.err.name';
       if (action === 'label' && names.includes('label')) return 'circle.err.label';
@@ -85,6 +88,7 @@ export function circleErrorKey(error: unknown, action: CircleAction): CircleKey 
       if (action === 'gap' && names.includes('queue')) return 'gap.err.queue';
       if (action === 'gap' && names.includes('contributionMinor')) return 'gap.err.contribution';
       if (action === 'gap' && names.includes('startsOn')) return 'gap.err.startsOn';
+      if (names.includes('gapRecord') || (action === 'gapPay' && names.includes('record'))) return 'gap.err.recordAccount';
       if (names.includes('record')) return 'entry.err.record';
     }
   }

@@ -225,8 +225,6 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
 
 - **Shaxsiy inflyatsiya** (goʻsht, yogʻ, un narxining oʻzgarishi): chek mahsulotlari endi `receipt_items`
   jadvalida saqlanadi (#22), lekin chek funksiyasi yoqilib, maʼlumot yigʻilgandan keyin quriladi.
-- **Gap boʻyicha ochiq qaror:** gap badalini ledger'ga yozishning toʻgʻri usuli (hozir yozilmaydi —
-  badal xarajat emas).
 
 ## Maʼlum kamchiliklar va murosalar
 
@@ -246,6 +244,10 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
   chatida); sana kelganda ilova oʻzi ochadi. Haqiqiy qiymatlar `audit_log.hidden` ustunida —
   ilova roli uni oʻqiy olmaydi (CLAUDE.md). Botda yozilgan sirli xarajatni bot faqat oʻchiradi;
   toifa, hisob va summani oʻzgartirish — ilovada.
+- Gap toʻlovining ledgerdagi oʻtkazmasi gap yozuviga bogʻlanmaydi (#41): toʻlov rad etilsa yoki
+  oʻchirilsa, yozilgan oʻtkazmani xonadon oʻzi oʻchiradi yoki tuzatadi — gap hisobi qoldigʻi shunda
+  holatga qaytadi. Hisob tanlash roʻyxatidan faqat shu gapning gap hisoblari chiqariladi: boshqa gapning
+  hisobi tanlansa server rad etadi (`gap_account`, tushunarli xabar bilan).
 
 ## Yangi kompyuterda boshlash
 
@@ -410,13 +412,21 @@ chegarasiga uriladi:
   20 ta, oxirida nechta boʻlak ekani haqida xabar). Avval bunday nusxa umuman yuborilmasdi — faqat
   ogohlantirish kelardi ("Rejada bor"dan olib tashlandi). Ochish — boʻlaklarni `cat` bilan qoʻshib,
   keyin odatdagidek (DEPLOY.md). Migratsiya yoʻq; bitta fayl formati oʻzgarmagan.
-- #40 (2026-12-06): choʻntak puli — «Faqat oxirgisini oʻtkazish». Bir necha davr berilmay qolgan
+- #40 (2026-12-06, birlashtirilgan, prod `a0fcf94`, deploydan keyin `/healthz` tekshirildi): choʻntak puli — «Faqat oxirgisini oʻtkazish». Bir necha davr berilmay qolgan
   qoidada (`dueCount` ≥ 2) oldingi muddatlar oʻtkazib yuboriladi va oxirgisi (bugungacha) toʻlanadi —
   bitta soʻrovda, bitta tranzaksiyada (`skipEarlier`; web'da tasdiq dialogi, botda `/chontak` dagi
   «⏩ … faqat oxirgisi» tugmasi). Avval har bosish bitta davrni toʻlardi va yigʻilgan muddatlarni
   birma-bir oʻtkazib yuborish kerak edi ("Rejada bor"dan olib tashlandi). Avtomatik oʻtkazib yuborish
   yoʻq — qarorni ota-ona qiladi. Migratsiya yoʻq. Lokal brauzerda (ilovaga embed qilingan SPA)
   3 hafta orqada qolgan qoida bilan tekshirildi; haqiqiy Telegram'da bot tugmasi hali sinalmagan.
+- #41 (2026-12-06): gap toʻlovi xonadon ledgerida — ixtiyoriy (egasining tanlovi: "Gap hisobi,
+  ixtiyoriy"). Badal hamon xarajat emas, olingan pul daromad emas; «Toʻladim» oynasida va tasdiqlashda
+  (gap ekrani va bosh sahifa) "oʻtkazma qilib ham yozish" belgisi: badal tanlangan hisobdan xonadonning
+  «Gap: nom» hisobiga, olingan pul undan tanlangan hisobga oʻtadi. Gap hisobi birinchi yozuvda ochiladi,
+  qoldigʻi — gapdagi holat (gap ekranidagi «Gap hisobingiz» boʻlimi), oxirida nol. Migratsiya 0017
+  (`circle_gap_accounts`, RLS — faqat oʻz xonadoni). Bot yozmaydi. Lokal brauzerda soxta server bilan
+  (toʻlov → gap hisobi → hisob sahifasi) koʻrildi; haqiqiy backend bilan brauzerda va telefonda
+  sinalmagan ("Rejada bor"dan olib tashlandi).
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal

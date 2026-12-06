@@ -195,6 +195,9 @@ func fill(t *testing.T, st *store.Store, name string) {
 	ex(`INSERT INTO circle_pot_entries (pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency,
 		  occurred_on, note, confirm_status, created_by, gap_round)
 		VALUES ($1, $2, 'transfer', $3, $4, 50000000, 'UZS', '2026-12-04', '', 'pending', $5, 1)`, gap, circle, hh, hh2, users[0])
+	// 0017: hh records its gap payments through its own gap account.
+	gapAcc := ex(`INSERT INTO accounts (household_id, name, type, currency) VALUES ($1, 'Gap: Opa-singillar gapi', 'other', 'UZS') RETURNING id`, hh)
+	ex(`INSERT INTO circle_gap_accounts (household_id, pot_id, account_id, created_by) VALUES ($1, $2, $3, $4)`, hh, gap, gapAcc, member)
 	// 0012: the parents' household shares its gas with the circle; hh paid November's bill (txid).
 	parents := ex(`INSERT INTO households (name, created_by) VALUES ('Ota-onam', $1) RETURNING id`, users[1])
 	ex(`INSERT INTO circle_households (circle_id, household_id, label) VALUES ($1, $2, 'Ota-onam')`, circle, parents)

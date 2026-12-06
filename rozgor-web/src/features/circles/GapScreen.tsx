@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { useParams } from 'react-router';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleCheck, Clock, ListOrdered, Lock, LockOpen, PartyPopper } from 'lucide-react';
+import { Link, useParams } from 'react-router';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleCheck, Clock, ListOrdered, Lock, LockOpen, PartyPopper, Wallet } from 'lucide-react';
 import type { Circle, GapDetail, GapPayment, GapRound } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
 import { formatDay } from '../../lib/dateLabels';
@@ -12,6 +12,7 @@ import { Button } from '../../ui/Button';
 import { ErrorState, LoadingState } from '../../ui/ErrorState';
 import { Row, Section } from '../../ui/Section';
 import { ConfirmDialog, Sheet } from '../../ui/Sheet';
+import { CheckRow } from '../transactions/formParts';
 import { useCurrentHousehold } from '../households/current';
 import { useCircle, useCreateGapPayment, useGap, useUpdateGap } from './api';
 import { NoCircleAccess } from './CirclesScreen';
@@ -19,7 +20,7 @@ import { circleErrorKey } from './errors';
 import { canClose, canManageGap, canMove, dayOf, focusRound, moveInQueue, movable, queueOf, queuePatch } from './gapModel';
 import { useCt, type CT } from './i18n';
 import { canUseCircles, isId, labelOf } from './model';
-import { ArchivedBanner, EntryConfirm, NotFoundScreen } from './parts';
+import { ArchivedBanner, EntryConfirm, GapAccountField, NotFoundScreen } from './parts';
 
 /**
  * A gap (navbatli jamgʻarma): the round being collected now with who has paid, "Toʻladim" for my
@@ -69,7 +70,7 @@ function MineBadge({ children }: { children: string }) {
 function GapView({ circle, gap }: { circle: Circle; gap: GapDetail }) {
   const { t } = useCt();
   const { haptic } = useShell();
-  const { timezone } = useCurrentHousehold();
+  const { timezone, household } = useCurrentHousehold();
   const update = useUpdateGap(circle.id, gap.id);
   const today = dayKey(new Date(), timezone);
   const money = (v: number | bigint) => formatMoney(v, gap.currency);
@@ -207,6 +208,43 @@ function GapView({ circle, gap }: { circle: Circle; gap: GapDetail }) {
         </ul>
       </Section>
 
+      {gap.ledgerAccounts.length > 0 ? (
+        <Section title={t('gap.ledger.title')}>
+          <ul aria-label={t('gap.ledger.title')}>
+            {gap.ledgerAccounts.map((a) => {
+              const amount = money(a.balanceMinor);
+              const text =
+                gap.ledgerAccounts.length > 1
+                  ? t('gap.ledger.lineOf', { label: label(a.householdId), name: a.name, amount })
+                  : t('gap.ledger.line', { name: a.name, amount });
+              const line = (
+                <Row>
+                  <Wallet size={18} className="shrink-0 text-ink-muted" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 tabular">
+                    {text}
+                    {a.archived ? <span className="text-ink-muted">{` · ${t('gap.ledger.archived')}`}</span> : null}
+                  </span>
+                  {a.householdId === household.id ? <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" /> : null}
+                </Row>
+              );
+              // An account of the household on screen opens; another household's stays a line.
+              return (
+                <li key={a.accountId} className="[&+&]:border-t [&+&]:border-line" data-account={a.accountId}>
+                  {a.householdId === household.id ? (
+                    <Link to={`/accounts/${a.accountId}`} className="block hover:bg-surface-muted">
+                      {line}
+                    </Link>
+                  ) : (
+                    line
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="border-t border-line px-4 py-3 text-[13px] text-ink-muted">{t('gap.ledger.hint')}</p>
+        </Section>
+      ) : null}
+
       {manage && !gap.closed && anyMovable ? (
         <Button variant="secondary" block className="mb-3" icon={<ListOrdered size={18} aria-hidden="true" />} onClick={() => setQueueing(true)}>
           {t('gap.queue.edit')}
@@ -317,7 +355,7 @@ function PaymentItem({
           title={`${from} → ${to}`}
           fromLabel={from}
           toLabel={to}
-          noRecord
+          gap
         />
       ) : null}
     </li>
@@ -326,8 +364,9 @@ function PaymentItem({
 
 /**
  * "Toʻladim": the payment of one round on behalf of one of my households, to the recipient shown
- * (the server refuses it if the queue moved meanwhile). Not written into the household ledger:
- * a gap contribution is not an expense (contract: createGapPayment).
+ * (the server refuses it if the queue moved meanwhile). Never an expense in the household ledger
+ * (a contribution is not one); optionally recorded there as a transfer from an account it picks to
+ * the household's gap account (contract: createGapPayment, GapRecord).
  */
 function PaySheet({
   circle,
@@ -352,10 +391,23 @@ function PaySheet({
   const busy = useRef(false);
   const from = labelOf(circle, payment.householdId, t);
   const to = labelOf(circle, round.recipientHouseholdId, t);
+  const [record, setRecord] = useState(false);
+  const [accountId, setAccountId] = useState<number | null>(null);
+  const [missing, setMissing] = useState(false);
 
   const submit = () => {
     if (busy.current) return;
-    const request = { round: round.round, fromHouseholdId: payment.householdId, toHouseholdId: round.recipientHouseholdId };
+    if (record && accountId === null) {
+      setMissing(true);
+      haptic('error');
+      return;
+    }
+    const request = {
+      round: round.round,
+      fromHouseholdId: payment.householdId,
+      toHouseholdId: round.recipientHouseholdId,
+      ...(record && accountId !== null ? { record: { accountId } } : {}),
+    };
     busy.current = true;
     void pay.mutateAsync({ ...request, clientId: idem.keyFor(request) }).then(
       ({ replayed }) => {
@@ -385,6 +437,22 @@ function PaySheet({
         <p className="text-[20px] font-semibold tabular">{formatMoney(gap.contributionMinor, gap.currency)}</p>
         <p className="text-[14px] text-ink-muted">{t('gap.payHint', { to })}</p>
         <p className="text-[13px] text-ink-muted">{t('gap.payNoLedger')}</p>
+        <CheckRow checked={record} onChange={setRecord} label={t('gap.record.pay')} hint={t('gap.record.payHint')} />
+        {record ? (
+          <GapAccountField
+            circleId={circle.id}
+            gapId={gap.id}
+            hid={payment.householdId}
+            currency={gap.currency}
+            incoming={false}
+            value={accountId}
+            onChange={(next) => {
+              setAccountId(next);
+              setMissing(false);
+            }}
+            error={missing ? t('gap.err.recordAccount') : null}
+          />
+        ) : null}
         {pay.error ? (
           <p role="alert" className="text-[14px] text-danger">
             {t(circleErrorKey(pay.error, 'gapPay'))}

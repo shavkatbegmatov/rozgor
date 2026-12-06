@@ -1724,7 +1724,9 @@ export interface paths {
          *     qayta oʻqib koʻrsatadi. Mijozlar har doim berishi kerak. Gap toʻlovi tasdiqlanib navbat
          *     toʻliq yigʻilsa, oluvchi xonadonning owner va adult aʼzolariga bot xabari boradi. Gap
          *     toʻlovini tasdiqlashda `record` berilmaydi (`422`, `record: not_allowed`) — navbatda
-         *     olingan pul daromad emas.
+         *     olingan pul daromad emas. Uning oʻrniga `gapRecord`: olingan summa xonadonning «Gap: nom»
+         *     hisobidan tanlangan hisobga oʻtkazma boʻlib yoziladi (yuqorida, "Gap"). `gapRecord` faqat
+         *     gap toʻlovini tasdiqlashda; boshqa ishda yoki rad etishda — `422 gapRecord: not_allowed`.
          */
         post: operations["confirmPotEntry"];
         delete?: never;
@@ -1822,8 +1824,10 @@ export interface paths {
          *     `details.reason: recipient_changed`), mijoz gapni qayta oʻqib koʻrsatadi. Shu navbat uchun
          *     xonadonning rad etilmagan toʻlovi bor boʻlsa, yangisi yozilmaydi — oʻsha toʻlov `200` bilan
          *     qaytadi (kim bosganidan qatʼi nazar). Rad etilgan toʻlovdan keyin yangisini yozish mumkin.
-         *     Kelgusi navbatni oldindan toʻlash mumkin. Toʻlov xonadon ledgeriga yozilmaydi (`record`
-         *     yoʻq). Yopilgan gap — `422 archived` (`gapId`).
+         *     Kelgusi navbatni oldindan toʻlash mumkin. Toʻlov xonadon ledgeriga xarajat boʻlib
+         *     yozilmaydi; `record` berilsa — badal tanlangan hisobdan xonadonning «Gap: nom» hisobiga
+         *     oʻtkazma boʻlib ham yoziladi, shu tranzaksiyada (yuqorida, "Gap"). Mavjud toʻlov qaytganda
+         *     (`200`) hech narsa yozilmaydi. Yopilgan gap — `422 archived` (`gapId`).
          */
         post: operations["createGapPayment"];
         delete?: never;
@@ -3352,7 +3356,7 @@ export interface components {
                 potId: number;
                 potTitle: string;
                 /**
-                 * @description gap — gap toʻlovi (tasdiqlashda `record` taklif qilinmaydi)
+                 * @description gap — gap toʻlovi (tasdiqlashda `record` emas, `gapRecord` taklif qilinadi)
                  * @enum {string}
                  */
                 potKind: "event" | "fund" | "gap";
@@ -3571,6 +3575,34 @@ export interface components {
         GapDetail: components["schemas"]["Gap"] & {
             /** @description Hamma navbatlar tartib boʻyicha; `rounds[k-1].recipientHouseholdId` — navbat */
             rounds: components["schemas"]["GapRound"][];
+            /**
+             * @description Soʻrovchining xonadonlarida shu gap uchun ochilgan «Gap: nom» hisoblari (toʻlov
+             *     `record` yoki `gapRecord` bilan yozilgan boʻlsa). Boshqa xonadonlarniki hech qachon
+             *     kelmaydi.
+             */
+            ledgerAccounts: components["schemas"]["GapLedgerAccount"][];
+        };
+        /**
+         * @description Gap toʻlovini oʻz xonadoni ledgeriga oʻtkazma sifatida ham yozish: shu xonadonning gap
+         *     valyutasidagi faol hisobi (gap hisobi emas). Toʻlovda badal shu hisobdan xonadonning gap
+         *     hisobiga, tasdiqlashda olingan summa gap hisobidan shu hisobga oʻtadi.
+         */
+        GapRecord: {
+            /** Format: int64 */
+            accountId: number;
+        };
+        GapLedgerAccount: {
+            /** Format: int64 */
+            householdId: number;
+            /** Format: int64 */
+            accountId: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description Gap valyutasida; musbat — xonadon bergani olganidan koʻp, manfiy — olgani koʻp
+             */
+            balanceMinor: number;
+            archived: boolean;
         };
         GapCreate: {
             title: string;
@@ -3616,6 +3648,7 @@ export interface components {
             note?: string;
             /** Format: uuid */
             clientId?: string;
+            record?: components["schemas"]["GapRecord"];
         };
         SharedUtilityPayment: {
             /** Format: int64 */
@@ -7029,6 +7062,7 @@ export interface operations {
                     /** Format: date-time */
                     updatedAt?: string;
                     record?: components["schemas"]["PotRecord"];
+                    gapRecord?: components["schemas"]["GapRecord"];
                 };
             };
         };

@@ -626,9 +626,10 @@ func (h *Handlers) confirmEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Accept    *bool       `json:"accept"`
-		Record    *recordBody `json:"record"`
-		UpdatedAt *time.Time  `json:"updatedAt"`
+		Accept    *bool          `json:"accept"`
+		Record    *recordBody    `json:"record"`
+		GapRecord *gapRecordBody `json:"gapRecord"`
+		UpdatedAt *time.Time     `json:"updatedAt"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
@@ -639,12 +640,13 @@ func (h *Handlers) confirmEntry(w http.ResponseWriter, r *http.Request) {
 		f.Set("accept", httpx.ReasonRequired)
 	}
 	rec := recordOf(f, in.Record)
+	gapRec := gapRecordOf(f, "gapRecord", in.GapRecord)
 	if err := f.Err(); err != nil {
 		fail(w, r, err)
 		return
 	}
 	out, err := h.Service.ConfirmEntry(r.Context(), userOf(r), ids[0], ids[1], ids[2],
-		Decision{Accept: *in.Accept, Version: in.UpdatedAt, Record: rec})
+		Decision{Accept: *in.Accept, Version: in.UpdatedAt, Record: rec, GapRecord: gapRec})
 	if err != nil {
 		fail(w, r, err)
 		return

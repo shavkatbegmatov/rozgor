@@ -35,8 +35,12 @@
  * today or later, `overdue` a past one not fully paid; `locked` — due today or earlier, or with a
  * payment. A household's payment of a round is its non-rejected one, else its latest rejected one;
  * paying again while one is there answers 200 with it. A payment names the recipient the payer
- * was shown (another one now: 409 `recipient_changed`) and is never recorded in a ledger (no
- * `record`, neither when confirmed). A gap closes when finished or without payments (else 409
+ * was shown (another one now: 409 `recipient_changed`). It is never an expense or an income: a
+ * household may record it as a transfer between its own accounts — paying with `record`, from
+ * the account picked to its gap account «Gap: <title>» (opened on first use, type `other`, shared),
+ * confirming with `gapRecord`, the reverse; a gap account itself is refused (`gap_account`), an
+ * archived gap account answers 422 `archived` on `record`/`gapRecord`. `ledgerAccounts` lists the
+ * gap accounts of the households the user belongs to (the mock user is in all of them). A gap closes when finished or without payments (else 409
  * `unfinished`). Gaps are not in listPots and not in the
  * overview's positions (their transfers are a schedule, not a debt); a gap pot refuses the
  * generic entry and pot writes (409 `gap`); a household in an open gap's queue cannot leave
@@ -61,6 +65,12 @@ export interface CirclesMockDeps {
   addCounterparty: (hid: number, c: Pick<S['Counterparty'], 'name' | 'kind' | 'phone'> & { note?: string }) => S['Counterparty'];
   /** Writes an expense or income into a household's ledger; returns the new transaction id. */
   record: (hid: number, tx: { type: 'expense' | 'income'; accountId: number; categoryId: number; amountMinor: number; currency: string; occurredOn: string; note: string }) => number;
+  /** Opens a shared account of type `other` in a household (a gap account); returns its id. */
+  openAccount: (hid: number, a: { name: string; currency: string }) => number;
+  /** Writes a transfer between two accounts of a household; returns the new transaction id. */
+  transfer: (hid: number, tx: { fromAccountId: number; toAccountId: number; amountMinor: number; currency: string; occurredOn: string; note: string }) => number;
+  /** An account's balance from the household's ledger. */
+  balance: (hid: number, accountId: number) => number;
 }
 
 interface CircleRow {
@@ -154,6 +164,8 @@ export function createCirclesMock(deps: CirclesMockDeps) {
   const invites: InviteRow[] = [];
   const gifts = new Map<number, GiftRow[]>();
   const gapInfo = new Map<number, GapInfo>();
+  /** A household's gap account: `${householdId}:${potId}` → account id (contract: GapRecord). */
+  const gapAccounts = new Map<string, number>();
   const nowIso = () => deps.clock().toISOString();
   const today = () => new Date(deps.clock().getTime() + 5 * 3600_000).toISOString().slice(0, 10);
 
@@ -315,12 +327,69 @@ export function createCirclesMock(deps: CirclesMockDeps) {
       createdByHouseholdId: pot.createdByHouseholdId,
       createdAt: pot.createdAt,
       rounds,
+      ledgerAccounts: ledgerAccountsOf(pot),
     };
   }
 
   function toGap(pot: PotRow): S['Gap'] {
-    const { rounds: _r, ...gap } = toGapDetail(pot);
+    const { rounds: _r, ledgerAccounts: _l, ...gap } = toGapDetail(pot);
     return gap;
+  }
+
+  /** The gap accounts of the households whose ledger the user reads (a child reads none). */
+  function ledgerAccountsOf(pot: PotRow): S['GapLedgerAccount'][] {
+    return deps
+      .households()
+      .filter((h) => h.myRole !== 'child')
+      .flatMap((h) => {
+        const accountId = gapAccounts.get(`${h.id}:${pot.id}`);
+        const account = accountId === undefined ? undefined : deps.accounts(h.id).find((a) => a.id === accountId);
+        if (!account) return [];
+        return [{ householdId: h.id, accountId: account.id, name: account.name, balanceMinor: deps.balance(h.id, account.id), archived: account.archived }];
+      })
+      .sort((a, b) => a.householdId - b.householdId);
+  }
+
+  /**
+   * `record` (paying) or `gapRecord` (confirming) of a gap payment: an active account of the
+   * household in the gap's currency, not a gap account; the household's gap account, once
+   * opened, not archived. Returns the account picked, or null when nothing is to be recorded.
+   */
+  function checkGapRecord(pot: PotRow, hid: number, raw: unknown, field: 'record' | 'gapRecord'): number | Response | null {
+    if (raw === undefined || raw === null) return null;
+    if (typeof raw !== 'object' || Array.isArray(raw)) return error(400, 'bad_request', `Notoʻgʻri maydon: ${field}`);
+    const r = raw as Body;
+    if (Object.keys(r).some((k) => k !== 'accountId')) return error(400, 'bad_request', `Nomaʼlum maydon: ${field}`);
+    if (!isInt(r.accountId)) return invalid(`${field}.accountId`, 'required');
+    const account = deps.accounts(hid).find((a) => a.id === r.accountId);
+    if (!account) return notFound();
+    if ([...gapAccounts.values()].includes(account.id)) return invalid(`${field}.accountId`, 'gap_account');
+    if (account.archived) return error(422, 'archived', 'Hisob arxivlangan', { fields: { [`${field}.accountId`]: 'archived' } });
+    if (account.currency !== pot.currency) return error(422, 'currency_mismatch', 'Valyuta boshqa');
+    const gapAccount = gapAccounts.get(`${hid}:${pot.id}`);
+    if (gapAccount !== undefined && deps.accounts(hid).find((a) => a.id === gapAccount)?.archived)
+      return error(422, 'archived', 'Gap hisobi arxivlangan', { fields: { [field]: 'archived' } });
+    return account.id;
+  }
+
+  /** Writes a gap payment into a household's ledger: paying (out) into its gap account, else out of it. */
+  function recordGap(pot: PotRow, hid: number, accountId: number, out: boolean, e: Pick<EntryRow, 'amountMinor' | 'occurredOn' | 'note'>) {
+    const key = `${hid}:${pot.id}`;
+    let gapAccount = gapAccounts.get(key);
+    if (gapAccount === undefined) {
+      const room = 60 - 'Gap: '.length;
+      const title = [...pot.title].length > room ? [...pot.title].slice(0, room).join('').trim() : pot.title;
+      gapAccount = deps.openAccount(hid, { name: `Gap: ${title}`, currency: pot.currency });
+      gapAccounts.set(key, gapAccount);
+    }
+    deps.transfer(hid, {
+      fromAccountId: out ? accountId : gapAccount,
+      toAccountId: out ? gapAccount : accountId,
+      amountMinor: e.amountMinor,
+      currency: pot.currency,
+      occurredOn: e.occurredOn,
+      note: e.note ? `${pot.title}: ${e.note}` : pot.title,
+    });
   }
 
   const closedGap = () => error(422, 'archived', 'Gap yopilgan', { fields: { gapId: 'archived' } });
@@ -426,7 +495,6 @@ export function createCirclesMock(deps: CirclesMockDeps) {
       const recipient = info.queue[body.round - 1]!;
       if (recipient === body.fromHouseholdId) return invalid('fromHouseholdId', 'recipient');
       if (!isInt(body.toHouseholdId)) return invalid('toHouseholdId', 'required');
-      if (body.record !== undefined) return error(400, 'bad_request', 'Nomaʼlum maydon: record');
       if (circle.archived) return archivedCircle();
       if (pot.closed) return closedGap();
       // The recipient the payer was shown: the queue may have moved since.
@@ -443,7 +511,9 @@ export function createCirclesMock(deps: CirclesMockDeps) {
       if (body.note !== undefined && (!isStr(body.note) || body.note.length > 300)) return invalid('note');
       if (entries.filter((x) => x.fromHouseholdId === body.fromHouseholdId && x.confirmStatus === 'pending').length >= LIMITS.pendingTransfers)
         return limitReached('pending_transfers', LIMITS.pendingTransfers);
-      // A gap payment is not written into the household ledger (no `record`).
+      // Never an expense: with `record`, a transfer into the household's gap account.
+      const record = checkGapRecord(pot, body.fromHouseholdId, body.record, 'record');
+      if (record instanceof Response) return record;
       const occurredOn = isStr(body.occurredOn) ? body.occurredOn : today();
       const note = isStr(body.note) ? body.note : '';
       const row: EntryRow = {
@@ -464,6 +534,7 @@ export function createCirclesMock(deps: CirclesMockDeps) {
         gapRound: body.round,
       };
       entries.push(row);
+      if (record !== null) recordGap(pot, row.fromHouseholdId, record, true, row);
       return json(201, toEntry(row));
     }
     return null;
@@ -772,14 +843,19 @@ export function createCirclesMock(deps: CirclesMockDeps) {
       if (entry.kind !== 'transfer' || !canAct(entry.toHouseholdId)) return forbidden();
       if (entry.confirmStatus !== 'pending') return conflict('Allaqachon hal qilingan');
       if (typeof body.accept !== 'boolean') return invalid('accept');
-      // A gap's pot received is not an income: no `record` (contract: confirmPotEntry).
+      // A gap's pot received is not an income: no `record`; `gapRecord` only accepting a gap
+      // payment (contract: confirmPotEntry).
       if ((!body.accept || pot.kind === 'gap') && body.record !== undefined) return invalid('record', 'not_allowed');
+      if (body.gapRecord !== undefined && body.gapRecord !== null && (!body.accept || pot.kind !== 'gap')) return invalid('gapRecord', 'not_allowed');
       // The entry as the user saw it: changed since → 409.
       if (body.updatedAt !== undefined && body.updatedAt !== entry.updatedAt) return conflict('Yozuv oʻzgargan');
       // A closed pot still lets the receiver decide a pending transfer (contract header).
       const record = body.accept ? checkRecord(entry.toHouseholdId!, body.record, 'income', pot.currency) : null;
       if (record instanceof Response) return record;
+      const gapRecord = body.accept && pot.kind === 'gap' ? checkGapRecord(pot, entry.toHouseholdId!, body.gapRecord, 'gapRecord') : null;
+      if (gapRecord instanceof Response) return gapRecord;
       if (record) deps.record(entry.toHouseholdId!, { type: 'income', ...record, amountMinor: entry.amountMinor, currency: entry.currency, occurredOn: entry.occurredOn, note: entry.note || pot.title });
+      if (gapRecord !== null) recordGap(pot, entry.toHouseholdId!, gapRecord, false, entry);
       entry.confirmStatus = body.accept ? 'confirmed' : 'rejected';
       entry.updatedAt = nowIso();
       return json(200, toEntry(entry));

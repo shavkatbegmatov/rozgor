@@ -111,7 +111,7 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 | 2 | Oldi-berdi va qarzlar, tasdiqlash, eslatmalar | Qarz balansi ikki tomonda bir xil | `master`da (PR #2); mezon testlarda tekshirilgan; haqiqiy Telegram'da sinalmagan |
 | 3 | Kommunal va takrorlanuvchi toʻlovlar | Bir oylik toʻlov sikli botda oʻtadi | `master`da (PR #3); haqiqiy Telegram'da sinalmagan |
 | 4 | Byudjet, maqsadlar, tahlil, valyuta, eksport | Oylik hisobot guruhga keladi | `master`da (PR #4); haqiqiy Telegram'da sinalmagan |
-| 5 | Oila doirasi: jamgʻarma, tadbirlar, toʻyona, gap, vakil | Uch xonadon birga hisob-kitob qiladi | `master`da (PR #5); lokal backendda uch xonadon bilan sinalgan, haqiqiy Telegram'da sinalmagan; "gap" (navbatli jamgʻarma) 2026-11-17 da yozildi (PR #24), xonadonlararo kommunal — PR #25; real ishlatishda sinalmagan |
+| 5 | Oila doirasi: jamgʻarma, tadbirlar, toʻyona, gap, vakil | Uch xonadon birga hisob-kitob qiladi | `master`da (PR #5); lokal backendda uch xonadon bilan sinalgan, haqiqiy Telegram'da sinalmagan; "gap" (navbatli jamgʻarma) 2026-11-17 da yozildi (PR #24), badalni ledger'ga ixtiyoriy oʻtkazma qilib yozish — PR #41, xonadonlararo kommunal — PR #25; real ishlatishda sinalmagan |
 | 6 | Aqlli kiritish (bank xabari, QR chek), bolalar rejimi, PWA oflayn | Namunalarda tekshirilgan | `master`da (PR #6); bank xabari va chek formatlari **haqiqiy namunalarda tekshirilmagan** (oʻylab topilgan namunalar bilan sinalgan); chekdan summa va mahsulotlar 2026-11-17 da yozildi (PR #22), lekin **standart holda oʻchiq** — soliq tizimi soʻrovlarni imzolaydi, haqiqiy chekda sinalmagan |
 
 2026-11-15 da 0–6 bosqichlar kodi `master`ga birlashtirildi; shundan keyin ilova bazada superuser

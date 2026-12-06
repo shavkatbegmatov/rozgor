@@ -22,8 +22,9 @@ import (
 // the pot's members (weight 1, there are no expenses), its settings live in
 // circle_gaps and its queue in circle_gap_rounds. A payment is a transfer
 // entry of the pot with its round (gap_round): it is confirmed, rejected,
-// corrected and deleted exactly as any pot transfer, and "record" writes it
-// into the household's own ledger the same way. Nothing is written by itself:
+// corrected and deleted exactly as any pot transfer. It is never an expense
+// or an income in the household's ledger; a household may record it there as
+// a transfer through its gap account (gap_ledger.go). Nothing is written by itself:
 // reminders remind, the "round paid" notice informs.
 //
 // The gap's calendar ("today": which round is current, which are locked) runs
@@ -143,6 +144,9 @@ type Payment struct {
 type GapDetail struct {
 	Gap
 	Rounds []Round `json:"rounds"`
+	// LedgerAccounts: the gap accounts of the caller's households (filled by
+	// gapDetailTx; empty elsewhere).
+	LedgerAccounts []GapLedgerAccount `json:"ledgerAccounts"`
 }
 
 // GapCreate is a request to open a gap.
@@ -172,9 +176,10 @@ func (p GapPatch) Empty() bool {
 	return p.Title == nil && p.Note == nil && p.RemindDaysBefore == nil && p.Queue == nil && p.Closed == nil
 }
 
-// GapPay records a payer household's payment of a round. There is no
-// "record in my ledger": a gap contribution is not an expense, nor is the
-// pot received an income (CLAUDE.md, debts: lending is not spending).
+// GapPay records a payer household's payment of a round. A gap contribution
+// is not an expense, nor is the pot received an income (CLAUDE.md, debts:
+// lending is not spending); Record writes it into the household's ledger as a
+// transfer to its gap account instead (gap_ledger.go).
 type GapPay struct {
 	Round           int
 	FromHouseholdID int64
@@ -185,6 +190,7 @@ type GapPay struct {
 	Note          string
 	ClientID      string
 	Source        string // ledger.SourceApp (default) or ledger.SourceBot
+	Record        *GapRecord
 }
 
 // DueOn is the due date of round k (1-based) of a gap starting on startsOn.
@@ -411,7 +417,7 @@ func (g *gapState) out(today time.Time, sc *scope) Gap {
 // detail is the gap with every round and every payer's payment, as the
 // caller may act on them.
 func (g *gapState) detail(today time.Time, sc *scope) GapDetail {
-	out := GapDetail{Gap: g.out(today, sc), Rounds: make([]Round, 0, len(g.rounds))}
+	out := GapDetail{Gap: g.out(today, sc), Rounds: make([]Round, 0, len(g.rounds)), LedgerAccounts: []GapLedgerAccount{}}
 	cur := g.current(today)
 	writable := g.pot.ClosedAt == nil && sc.circle.ArchivedAt == nil
 	decidable := sc.circle.ArchivedAt == nil
@@ -601,7 +607,11 @@ func (s *Service) gapDetailTx(ctx context.Context, tx *store.Tx, sc *scope, pot 
 	if err != nil {
 		return GapDetail{}, err
 	}
-	return g.detail(gapToday(s.now()), sc), nil
+	out := g.detail(gapToday(s.now()), sc)
+	if out.LedgerAccounts, err = gapLedgerAccounts(ctx, tx, pot.ID); err != nil {
+		return GapDetail{}, err
+	}
+	return out, nil
 }
 
 // ── Creating and changing ───────────────────────────────────────────────────
@@ -998,7 +1008,7 @@ func (s *Service) PayRound(ctx context.Context, userID, circleID, gapID int64, i
 		out, created, err = s.createEntry(ctx, tx, userID, circleID, gapID, EntryCreate{
 			Kind: KindTransfer, FromHouseholdID: in.FromHouseholdID, ToHouseholdID: &to, AmountMinor: g.contribution,
 			OccurredOn: in.OccurredOn, Note: in.Note, ClientID: in.ClientID, Source: in.Source,
-			gapRound: in.Round,
+			gapRound: in.Round, gapRecord: in.Record,
 		})
 		return err
 	})

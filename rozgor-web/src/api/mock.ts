@@ -368,6 +368,26 @@ export function createMockFetch(options: MockOptions = {}) {
     counterparties: (hid) => ledgerOf(hid).counterparties,
     addCounterparty: (hid, c) => addCounterparty(hid, c),
     record: recordTx,
+    openAccount: (hid, a) => addAccount(hid, { ...a, type: 'other', ownerMemberId: null, cardLast4: null }).id,
+    transfer: (hid, tx) => {
+      const h = state.households.find((x) => x.id === hid)!;
+      return insertTx(hid, {
+        type: 'transfer',
+        occurredAt: `${tx.occurredOn}T07:00:00.000Z`,
+        amountMinor: tx.amountMinor,
+        currency: tx.currency,
+        accountId: tx.fromAccountId,
+        toAccountId: tx.toAccountId,
+        toAmountMinor: tx.amountMinor,
+        toCurrency: tx.currency,
+        categoryId: null,
+        memberId: h.myMemberId,
+        note: tx.note,
+        source: 'app',
+        createdBy: h.myMemberId,
+      }).id;
+    },
+    balance: (hid, accountId) => balances(hid).get(accountId) ?? 0,
   });
   const sharedUtil = createSharedUtilitiesMock({
     id,

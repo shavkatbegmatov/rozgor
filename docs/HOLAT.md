@@ -121,8 +121,23 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
    koʻrib shu faylga yozadi.
 6. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich). HUMO Card boti shakllari #42 da
    qoʻshildi; endi uni haqiqiy Telegram'da sinash: bir nechta xabarni birdaniga forward qilish
-   (bitta roʻyxat kelishi kerak) va bank botining balans javobini 15 daqiqa ichida yuborish. Boshqa
-   banklar (Uzcard, Click, Payme …) va soliq cheki namunalari hali yoʻq.
+   (bitta roʻyxat kelishi kerak) va bank botining balans javobini 15 daqiqa ichida yuborish. Soliq
+   cheki namunalari hali yoʻq.
+
+   **Boshlangan ish — boshqa banklar** (2026-12-07 uyda boshlandi, ishxonada davom etadi; egasining
+   tanlovi: "Boshqa bank xabarlari"). Tarmoq `bank-namunalar` (`master` `43bbd25` dan; hozircha
+   unda faqat shu yozuv, kod yoʻq). Davom ettirish: `git fetch && git switch bank-namunalar`.
+   - Egasi Uzcard, Click, Payme va bank SMS'larining haqiqiy matnlarini yuboradi (ilovadan nusxa
+     yoki skrinshot): xarid, tushum, oʻtkazma, bankomatdan yechish, rad etilgan amal, balans. Har
+     birining qaysi bank yoki botdan ekani yoniga yoziladi.
+   - Har namuna `smartentry.ParseBank` (balans roʻyxati boʻlsa `ParseBalances`) dan oʻtkaziladi va
+     `internal/smartentry/bank_test.go` (`balances_test.go`) ga haqiqiy shakl sifatida qoʻshiladi,
+     HUMO namunalari kabi. **Karta raqamlari, summalar, ism, doʻkon va boshqa shaxsiy maʼlumot
+     commit'dan oldin oʻzgartiriladi**; xom matn repoga ham, logga ham tushmaydi.
+   - Oʻqilmagan shakl uchun qoidalar kengaytiriladi (`bank.go`, `bank_tables.go`); rad etilgan yoki
+     bajarilmagan amal xabari — "amal emas" testlariga.
+   - Keyin shu band, "Haqiqiy muhitda sinalmagan" jadvalidagi bank qatori va PLAN.md 6-qatori
+     yangilanadi; toʻliq `go vet` va `go test`, PR.
 7. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
    manzilini yopish (avval boshqa loyihalarning GitHub App webhook'i va CI secret'larini
    `https://coolify.noesis.uz` ga oʻtkazib).
@@ -437,7 +452,7 @@ chegarasiga uriladi:
   (`circle_gap_accounts`, RLS — faqat oʻz xonadoni). Bot yozmaydi. Lokal brauzerda soxta server bilan
   (toʻlov → gap hisobi → hisob sahifasi) koʻrildi; haqiqiy backend bilan brauzerda va telefonda
   sinalmagan ("Rejada bor"dan olib tashlandi).
-- #42 (2026-12-07): HUMO Card boti xabarlari (egasining tanlovi: uchalasi — "Balans xabari bilan
+- #42 (2026-12-07, birlashtirilgan, prod `43bbd25`, deploydan keyin `/healthz` tekshirildi): HUMO Card boti xabarlari (egasining tanlovi: uchalasi — "Balans xabari bilan
   solishtirish", "Koʻp xabar birdaniga", "Faqat haqiqiy namunalar"). Bot @HUMOcardbot chatini oʻzi
   oʻqiy olmaydi (Telegram bunga yoʻl qoʻymaydi, userbot tavsiya etilmaydi) — xabarlar forward
   qilinadi. Birga forward qilingan xabarlar bitta roʻyxat boʻlib keladi: «Hammasini yozish» tayyorlarini

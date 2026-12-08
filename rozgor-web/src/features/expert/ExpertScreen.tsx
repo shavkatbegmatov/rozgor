@@ -7,7 +7,7 @@
  * Nothing financial is stored: the draft lives in memory (draftMemory keeps it across a Back and
  * forth), view preferences in localStorage.
  */
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarX2, CircleAlert, Filter, MousePointerClick, Scale, SearchX } from 'lucide-react';
@@ -23,6 +23,7 @@ import { useCurrentHousehold } from '../households/current';
 import { useLookups } from '../transactions/lookups';
 import { dropDraft, keepDraft, ownDraft, readTools, saveInFlight, settleDraft, takeDraft, trackSave, writeTools, type ToolMemory } from './data/draftMemory';
 import { sendBatch } from './data/sendBatch';
+import { readStatement, writeStatement } from './data/statementMemory';
 import { TooManyRowsError, MAX_ROWS, useExpertData } from './data/useExpertData';
 import { useCheckpointLists } from './data/useCheckpoints';
 import { useExpertT } from './i18n';
@@ -60,6 +61,7 @@ import {
   type Entry,
   type GridRow,
   type NewRowContext,
+  type Proposal,
   type SkipReason,
   type Summary,
 } from './model/draft';
@@ -102,6 +104,7 @@ import { ReconcileView, type AdjustAsk, type StatementState } from './tools/Reco
 import { ImportDialog, type ImportChoices } from './tools/ImportDialog';
 import { SplitDialog } from './tools/SplitDialog';
 import { MergeDialog } from './tools/MergeDialog';
+import type { StatementHost } from './tools/statement/view';
 import { TopBar } from './chrome/TopBar';
 import { PeriodControl } from './chrome/PeriodControl';
 import { ColumnsMenu, ViewMenu } from './chrome/ViewMenu';
@@ -149,8 +152,10 @@ type Dialog =
 type SaveOutcome = boolean | 'asked';
 /** What the "Vositalar" tab shows: the list, the duplicates, or a reconciliation (which also drives the grid). */
 type ToolView = { kind: 'home' } | { kind: 'dup' } | { kind: 'rec'; accountId: number };
-type ToolDialog = { kind: 'import'; text: string | null } | { kind: 'split'; key: RowKey } | { kind: 'merge'; keys: RowKey[] } | null;
+type ToolDialog = { kind: 'import'; text: string | null } | { kind: 'split'; key: RowKey } | { kind: 'merge'; keys: RowKey[] } | { kind: 'statement' } | null;
 const NO_CHECKPOINTS: ReadonlyMap<RowKey, bigint> = new Map();
+// "Bank koʻchirmasi": the dialog, the file readers and the statement model are their own chunk.
+const StatementDialog = lazy(() => import('./tools/statement/StatementDialog'));
 
 export function ExpertScreen({ viewport }: { viewport: number }) {
   const { t, locale } = useExpertT();
@@ -1323,6 +1328,97 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
     setPickedCheckpoint(null);
     setFilters((f) => (f.pinned ? { ...f, pinned: null } : f));
   };
+
+  // Bank statement. The dialog says what each of its commands did (the toast sits under a dialog);
+  // a command is refused while a save is on its way, like every other change of the draft.
+  // The kept statement lives outside React (data/statementMemory): read on render, re-rendered by hand.
+  const [, setStatementTick] = useState(0);
+  /** The dialog went away to change the period: it comes back once that period's rows are in (or the change was cancelled). */
+  const [statementResume, setStatementResume] = useState<Period | null>(null);
+  if (statementResume && toolDialog === null && dialog === null && !saving) {
+    const loaded = data.isError || (!!data.data && !data.isPlaceholderData && data.data === fed);
+    if (!samePeriod(period, statementResume) || loaded) {
+      setStatementResume(null);
+      setToolDialog({ kind: 'statement' });
+    }
+  }
+  const applyStatement = (proposal: Proposal): number | null => {
+    if (inFlight.current) return null;
+    const id = ++stepSeq.current;
+    dispatch({ type: 'apply', proposal: { ...proposal, id } });
+    return id;
+  };
+  const undoStatement = (id: number): boolean => {
+    if (inFlight.current || topUndoId(draftRef.current) !== id) return false;
+    dispatch({ type: 'undo', id });
+    return true;
+  };
+  /** Rows the statement added: selected in the grid behind the dialog, which keeps the focus. */
+  const landStatement = (keys: readonly RowKey[]) => {
+    setFilters((f) => (f.pinned ? { ...f, pinned: null } : f));
+    setChecked(new Set(keys));
+    if (keys[0]) {
+      setCursor({ key: keys[0], col: 'date' });
+      setAnchor(keys[0]);
+    }
+  };
+  const statementHost = (): StatementHost => ({
+    t,
+    userId,
+    hid,
+    timezone,
+    myMemberId,
+    lookups,
+    accountItems: importChoices.accounts,
+    categoryItems: importChoices.categories,
+    accountName: (id) => accountLabel(id, lookups),
+    rows,
+    draft,
+    rulesCtx,
+    period,
+    loading: !data.isError && (!data.data || data.isPlaceholderData || data.data !== fed),
+    locked: saving,
+    draftOps: draftCount,
+    maxOps: MAX_OPS,
+    initialAccount: recAccountId ?? cursorRow?.tx.accountId ?? null,
+    onApply: applyStatement,
+    onUndo: undoStatement,
+    onLand: landStatement,
+    onPin: (label, keys) => {
+      setToolDialog(null);
+      pinRows(label, keys);
+    },
+    onPeriod: (next) => {
+      setToolDialog(null);
+      setStatementResume(next);
+      changePeriod(next);
+    },
+    onReconcile: (accountId) => {
+      setToolDialog(null);
+      startReconcile(accountId);
+      openPanel('tools');
+    },
+    onClose: () => {
+      setToolDialog(null);
+      setStatementTick((n) => n + 1);
+    },
+  });
+  const keptStatement = readStatement(userId, hid);
+  const statementTool = {
+    kept: keptStatement
+      ? {
+          file: keptStatement.doc.name || t('expert.tools.stmt.pasted'),
+          rows: keptStatement.rows,
+          account: accountLabel(keptStatement.doc.accountId, lookups),
+          touched: keptStatement.doc.touched,
+        }
+      : null,
+    onOpen: () => setToolDialog({ kind: 'statement' }),
+    onForget: () => {
+      writeStatement(userId, hid, null);
+      setStatementTick((n) => n + 1);
+    },
+  };
   /** A checkpoint's line in the grid: its detail in the reconciliation panel. */
   function pickCheckpoint(id: number) {
     setPickedCheckpoint(id);
@@ -1507,6 +1603,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         accounts={importChoices.accounts}
         initialAccount={cursorRow?.tx.accountId ?? null}
         onReconcile={startReconcile}
+        statement={statementTool}
       />
     );
   };
@@ -1876,6 +1973,11 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
           onImport={importRows}
           onClose={() => setToolDialog(null)}
         />
+      ) : null}
+      {toolDialog?.kind === 'statement' ? (
+        <Suspense fallback={null}>
+          <StatementDialog {...statementHost()} />
+        </Suspense>
       ) : null}
       {toolDialog?.kind === 'split' ? renderSplit(toolDialog.key) : null}
       {toolDialog?.kind === 'merge' ? renderMerge(toolDialog.keys) : null}

@@ -537,6 +537,60 @@ npm run typecheck && npm run lint && npm test && npm run build
   (yetti endpoint — `403`, `Transaction.reconciled` doim boʻsh, RLS'da bola siyosati yoʻq). Arxivlangan
   hisobda faqat yangi nuqta yaratish rad etiladi.
 
+## Bank koʻchirmasi (ekspert rejimda)
+
+- «Vositalar» → «Bank koʻchirmasi»: bitta hisobning koʻchirmasi (fayl yoki joylangan jadval) oʻqiladi, oʻz
+  arifmetikasi tekshiriladi va yuklangan davrdagi amallar bilan **ikki tomonlama** solishtiriladi. Kod:
+  `rozgor-web/src/features/expert/tools/statement/` (sof modullar: `layout`, `rows`, `chain`, `match`,
+  `suggest`, `review`, `plan`, `checkpoints`; komponentlar faqat chizadi) va `tools/files/` (oʻquvchilar).
+  Faqat web: server, shartnoma va bogʻliqliklar oʻzgarmagan. Dialog, oʻquvchilar va model — alohida lazy
+  chunk, vosita ochilganda yuklanadi.
+- Oʻquvchilar kutubxonasiz: `.csv`/`.tsv`/`.txt` (kodirovka — BOM, UTF-8, boʻlmasa windows-1251;
+  ajratgich oʻzi aniqlanadi) va `.xlsx` (zip va XML qoʻlda: `DecompressionStream`, `DOMParser`).
+  Chegaralar: fayl ≤ 10 MB, varaqda ≤ 20 000 qator va 64 ustun (ortigʻi kesiladi va aytiladi), ochilgan
+  hajm ≤ 100 MiB. Eski `.xls`, parolli fayl, PDF, rasm va HTML aniq xato bilan rad etiladi — taxmin
+  qilinmaydi. Son hech qachon `float` orqali oʻtmaydi (satr arifmetikasi; Excel'ning ikkilik saqlash
+  qoldigʻi 15 raqamgacha yaxlitlanadi), sana — `YYYY-MM-DD` yoki `YYYY-MM-DD HH:MM:SS`.
+- Koʻchirma faqat xotirada (`data/statementMemory.ts`: foydalanuvchi va xonadon kesimida, chiqishda
+  tozalanadi) — brauzer xotirasiga, URL'ga va logga tushmaydi.
+- Ustunlar: sarlavha qatori birinchi 40 qatordan qidiriladi (bank fayllari sarlavha satrlari bilan
+  boshlanadi) va qoʻlda oʻzgartiriladi. Maydonlar: sana, vaqt, summa (ishorali), chiqim, kirim, qoldiq
+  (amaldan **keyingi**), izoh (bir nechta ustun boʻlishi mumkin), valyuta, yoʻnalish. Qoʻlda tuzilgan
+  CSV uchun kanonik sarlavhalar: `sana; vaqt; summa; qoldiq; izoh` yoki
+  `sana; vaqt; kirim; chiqim; qoldiq; izoh`. Sanasi ham, summasi ham oʻqilmagan qator va ulardan biri
+  yoʻq jami yoki qoldiq satri («Итого», «Jami» …) — "maʼlumot emas" (sanaladi va koʻrsatiladi, jim
+  tashlanmaydi); qolgan hollarda bittasi oʻqilmagani — xato qator: tuzatilmaguncha hech narsada
+  qatnashmaydi. Qator raqami foydalanuvchiga fayldagidek koʻrsatiladi (`TableSheet.lines`: boʻsh
+  qatorlar ham sanaladi).
+- Bank tartibi: qatorlar eskidan yangiga ishlanadi (yoʻnalish sanalardan, ular aytmasa qoldiq
+  zanjiridan aniqlanadi). Bir daqiqadagi qatorlarga shu tartibda :00, :01 … soniya beriladi; vaqt
+  ustuni yoʻq boʻlsa — kunning 12:00:00, 12:00:01 … lahzalari. Bu faqat tartibni saqlash uchun va
+  UI'da aytiladi.
+- Qoldiq zanjiri (`chain.ts`): `qoldiq[i] = qoldiq[i−1] + harakat[i]`. Uzilish turlari: `no_effect`
+  (qoldiq oʻzgarmagan — rad etilgan yoki kutilayotgan toʻlov), `reversed` (yoʻnalish teskari oʻqilgan),
+  `gap` (qator yetishmaydi yoki summa xato). Uzilishlar > max(3, 20 %) boʻlsa ustun zanjir emas va
+  hech narsaga ishlatilmaydi.
+- Solishtirish (`match.ts`) — multiset: bitta amal bitta koʻchirma qatoriga mos keladi. Taʼsir
+  (`draftDelta`) aynan teng boʻlishi shart: 1) shu kun, eng yaqin vaqt; 2) ±N kun (0/1/3/5, standart 3);
+  3) aynan bir lahzadagi ≥ 2 amal yigʻindisi (boʻlingan xarajat, oʻtkazma va komissiyasi). Faqat
+  yuklangan davr ichidagi koʻchirma qatorlari qatnashadi, qolgani oylar boʻyicha sanab koʻrsatiladi.
+  Qoralamadagi qatorlar ham "bor" hisoblanadi: vosita qayta yurgizilsa hech narsa ikki marta
+  qoʻshilmaydi; oʻchirishga belgilangan qator hech narsaga mos kelmaydi. `opening` va `adjustment`
+  solishtirilmaydi (bank ularni koʻrsatmaydi). «Faqat ilovada» — faqat koʻchirma qamragan kunlar
+  ichidagi amallar. «Summasi farq qiladi» — mos kelish emas, taklif: har juftni foydalanuvchi hal qiladi.
+- Hech narsa oʻzi yozilmaydi. Yangi qatorlar, vaqt va summa tuzatishlari qoralamaga bitta buyruq
+  (bitta undo) boʻlib tushadi va odatdagi «Saqlash» bilan yoziladi; tuzatishlar oddiy katak tahriri
+  qoidalaridan oʻtadi (`checkValue`) — muhrlangan sir, bogʻlam, toʻqnashuv va oʻchirishga belgilangan
+  qator oʻtkazib yuboriladi va nechtaligi aytiladi. Yagona darhol yoziladigan narsa — nazorat
+  nuqtalari (mavjud endpoint, alohida tasdiq bilan): koʻchirmaning boshidagi, ixtiyoriy — har oy
+  boshidagi va oxiridagi qoldiq; faqat zanjir uzilishsiz boʻlganda; shu lahzada nuqta bor boʻlsa
+  ustidan yozilmaydi (qoldigʻi boshqa boʻlsa — ziddiyat deb koʻrsatiladi).
+- Toifa taklifi tarixdan (`suggest.ts`): shu turdagi, izohi bir xil amallarning eng koʻp ishlatilgan
+  toifasi. Arxivlangan toifa, «Sirli xarajat» va sirli amal hech qachon manba boʻlmaydi.
+- Hali yoʻq (haqiqiy namunalar kelgach, alohida PR): bank ilovalari ekranidan tanilgan matnni va
+  PDF'ni oʻqish, bank boti chatining Telegram eksporti, HTML koʻrinishidagi `.xls`. Haqiqiy bank fayli
+  bilan sinalmagan — `docs/HOLAT.md`.
+
 ## Mavzu (yorugʻ va qorongʻi)
 
 - Ikki palitra `rozgor-web/src/index.css`da. Komponentlar faqat semantik utilitalarni ishlatadi

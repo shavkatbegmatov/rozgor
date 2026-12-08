@@ -2,7 +2,7 @@
  * Small building blocks of the workbench. Sized in rem: the workbench scales the root font size, and
  * everything here follows.
  */
-import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 
 import { cx } from './cx';
 
@@ -90,7 +90,10 @@ export const inputClass =
 
 export const labelClass = 'mb-1 block text-xs font-medium text-ink-muted';
 
-/** A row of mutually exclusive options. */
+/**
+ * A row of mutually exclusive options — a radio group: one Tab stop (the chosen option, else the
+ * first), the arrows (and Home / End) move the choice within it.
+ */
 export function Choice<T extends string>({
   label,
   value,
@@ -104,15 +107,28 @@ export function Choice<T extends string>({
   onChange: (value: T) => void;
   disabled?: boolean;
 }) {
+  const group = useRef<HTMLDivElement>(null);
+  const chosen = options.findIndex((o) => o.value === value);
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const n = options.length;
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : step !== 0 ? (index + step + n) % n : -1;
+    if (to < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    onChange(options[to]!.value);
+    group.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[to]?.focus();
+  };
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line bg-surface-muted p-0.5">
-      {options.map((o) => (
+    <div ref={group} role="radiogroup" aria-label={label} className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line bg-surface-muted p-0.5">
+      {options.map((o, i) => (
         <button
           key={o.value}
           type="button"
           role="radio"
           aria-checked={o.value === value}
+          tabIndex={i === (chosen < 0 ? 0 : chosen) ? 0 : -1}
           disabled={disabled}
+          onKeyDown={(e) => onKeyDown(e, i)}
           onClick={() => onChange(o.value)}
           className={cx(
             'h-7 rounded-md px-2.5 text-[0.8125rem] whitespace-nowrap transition-colors',

@@ -4,7 +4,7 @@
  * except "Farqni toʻgʻrilash" in the reconciliation, which says so before it writes.
  */
 import { useState, type ReactNode } from 'react';
-import { ClipboardPaste, Copy, Merge, Plus, Scale, Split } from 'lucide-react';
+import { ClipboardPaste, Copy, FileSpreadsheet, Merge, Plus, Scale, Split } from 'lucide-react';
 import type { ExpertT } from '../i18n';
 import { Combobox, type ChoiceItem } from '../ui/Combobox';
 import { Btn, Kbd } from '../ui/primitives';
@@ -14,6 +14,13 @@ export interface ToolAvailability {
   reason: string | null;
   /** The row that blocks it, to show. */
   onShow?: () => void;
+}
+
+/** "Bank koʻchirmasi": the statement kept in memory, if any (the dialog itself is a lazy chunk). */
+export interface StatementTool {
+  kept: { file: string; rows: number; account: string; touched: boolean } | null;
+  onOpen: () => void;
+  onForget: () => void;
 }
 
 export function ToolsHome({
@@ -30,6 +37,7 @@ export function ToolsHome({
   accounts,
   initialAccount,
   onReconcile,
+  statement,
 }: {
   t: ExpertT;
   locked: boolean;
@@ -44,8 +52,16 @@ export function ToolsHome({
   accounts: readonly ChoiceItem[];
   initialAccount: number | null;
   onReconcile: (accountId: number) => void;
+  statement: StatementTool;
 }) {
   const [account, setAccount] = useState<number | null>(initialAccount);
+  const [forgetAsk, setForgetAsk] = useState(false);
+  const kept = statement.kept;
+  const forget = () => {
+    if (kept?.touched && !forgetAsk) return setForgetAsk(true);
+    setForgetAsk(false);
+    statement.onForget();
+  };
   return (
     <div className="divide-y divide-line">
       <Tool icon={<Plus />} title={t('expert.newRow')} body={t('expert.tools.newRow.body')}>
@@ -98,6 +114,38 @@ export function ToolsHome({
             {t('expert.tools.rec.open')}
           </Btn>
         </div>
+      </Tool>
+      <Tool icon={<FileSpreadsheet />} title={t('expert.tools.stmt.title')} body={t('expert.tools.stmt.body')}>
+        {kept ? (
+          <>
+            <p className="w-full truncate text-xs text-ink-muted">{t('expert.tools.stmt.kept', { file: kept.file, count: kept.rows, account: kept.account })}</p>
+            <Btn size="sm" onClick={statement.onOpen}>
+              {t('expert.tools.stmt.continue')}
+            </Btn>
+            {forgetAsk ? null : (
+              <Btn size="sm" variant="ghost" onClick={forget}>
+                {t('expert.tools.stmt.forget')}
+              </Btn>
+            )}
+            {forgetAsk ? (
+              <div className="w-full space-y-2 rounded-lg border border-line p-2.5" role="alert">
+                <p className="text-xs">{t('expert.tools.stmt.forgetAsk')}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Btn size="sm" variant="danger" onClick={forget}>
+                    {t('expert.tools.stmt.forget')}
+                  </Btn>
+                  <Btn size="sm" onClick={() => setForgetAsk(false)}>
+                    {t('common.cancel')}
+                  </Btn>
+                </div>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <Btn size="sm" onClick={statement.onOpen}>
+            {t('expert.tools.stmt.open')}
+          </Btn>
+        )}
       </Tool>
     </div>
   );

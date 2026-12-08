@@ -85,8 +85,7 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   uchun boshlangʻich qoldiq ham shu yerdan koʻchiriladi. Backend (migratsiya 0018, yetti endpoint) va
   ekspert rejimdagi web. Faqat lokalda sinalgan ("Haqiqiy muhitda sinalmagan").
   Qoidalar — CLAUDE.md, "Nazorat nuqtalari va tekshiruv belgisi". Ikkinchi qism.
-- **Bank koʻchirmasi vositasi yozildi, hali `master`da emas** (2026-12-08, tarmoq `kochirma-import`,
-  PR hali ochilmagan): ekspert rejimda bitta hisobning koʻchirmasi (Excel `.xlsx`, CSV yoki joylangan
+- **Bank koʻchirmasi vositasi yozildi, hali `master`da emas** (2026-12-09, PR #50, ochiq): ekspert rejimda bitta hisobning koʻchirmasi (Excel `.xlsx`, CSV yoki joylangan
   jadval) oʻqiladi, oʻz arifmetikasi tekshiriladi (qoldiq zanjiri) va ilovadagi amallar bilan ikki
   tomonlama solishtiriladi: «Mos», «Yangi», «Faqat ilovada», «Summasi farq qiladi». Yetishmagan
   qatorlar va vaqt/summa tuzatishlari qoralamaga tushadi, koʻchirmadagi qoldiqlardan nazorat nuqtalari
@@ -174,8 +173,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
    - *Karta tarixini import qilish* — ikki yarimga boʻlingan. Manbalar (egasining roʻyxati): Excel/CSV,
      PDF va ilova ekranidan nusxalangan matn, bank boti chatining Telegram eksporti, telefon ilovalari
      (Click, Payme, SQB, BRB, Uzum) skrinshotlari; hajmi — bir yildan koʻp tarix.
-     - *Namunalarga bogʻliq boʻlmagan yarmi — yozildi* (tarmoq `kochirma-import`, pastda "Repozitoriy
-       holati"): «Bank koʻchirmasi» vositasi — `.xlsx`, CSV va joylangan jadvalni oʻqiydi, ustunlarni
+     - *Namunalarga bogʻliq boʻlmagan yarmi — yozildi*, PR #50 (pastda, "Repozitoriy holati"): «Bank koʻchirmasi» vositasi — `.xlsx`, CSV va joylangan jadvalni oʻqiydi, ustunlarni
        oʻzi taniydi (qoʻlda oʻzgartiriladi), koʻchirmaning oʻz arifmetikasini tekshiradi va ilova bilan
        ikki tomonlama solishtiradi; natija qoralamaga tushadi, qoldiqlardan nazorat nuqtalari taklif
        qilinadi. Bir yillik tarix — davrma-davr: vosita yuklangan davr ichidagi qatorlarni solishtiradi,
@@ -594,8 +592,8 @@ chegarasiga uriladi:
   Belgining holati oʻqishda hisoblanadi — yozish yoʻlida hech narsa belgilarni yuritmaydi. Web: belgi
   ustuni va filtri, «Hisobni solishtirish» ichida nazorat nuqtalari va boshlangʻich qoldiq, saqlashdan
   oldin ogohlantirish. Boshlangʻich JS oʻzgarmadi (141,3 KB), ekspert rejim boʻlagi 92,4 KB gzip.
-- Tarmoq `kochirma-import` (2026-12-09, #49 ning commit'i ustida; lokal commit bor, push va PR hali
-  yoʻq — egasi aytganda): «Bank koʻchirmasi» vositasi. Faqat `rozgor-web/src/features/expert/`: `tools/files/`
+- #50 (2026-12-09, ochiq, tarmoq `kochirma-import` — #49 ning commit'i ustida, u esa #48 niki ustida;
+  ular birlashtirilgach `master` unga qoʻshiladi): «Bank koʻchirmasi» vositasi. Faqat `rozgor-web/src/features/expert/`: `tools/files/`
   (kutubxonasiz oʻquvchilar: zip, `.xlsx`, CSV, son va sana), `tools/statement/` (sof model va dialog),
   `data/statementMemory.ts`. Server, shartnoma, migratsiya va bogʻliqliklar oʻzgarmagan. Dialog —
   alohida lazy chunk (24,5 KB gzip), faqat vosita ochilganda yuklanadi; ekspert rejim boʻlagi 96,9 KB

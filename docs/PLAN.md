@@ -137,7 +137,7 @@ qoidalari — CLAUDE.md, holati — HOLAT.md; real maʼlumotda hali sinalmagan);
 chiqdi (PR #46: tizimdagidek, yorugʻ yoki qorongʻi — tanlov qurilmada saqlanadi). Shu kuni "tarixni
 tartibga keltirish" boshlandi: davr tanlagich (PR #48) hamda nazorat nuqtalari va tekshiruv belgisi
 (PR #49) yozildi — ikkalasi hali `master`da emas; karta tarixini import qilishning namunalarga bogʻliq
-boʻlmagan yarmi ham yozildi (tarmoq `kochirma-import`: «Bank koʻchirmasi» vositasi — Excel/CSV va
+boʻlmagan yarmi ham yozildi (PR #50, u ham hali `master`da emas: «Bank koʻchirmasi» vositasi — Excel/CSV va
 joylangan jadvalni oʻqish, ilova bilan ikki tomonlama solishtirish), bank ilovalari matni, PDF va
 Telegram eksporti esa haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

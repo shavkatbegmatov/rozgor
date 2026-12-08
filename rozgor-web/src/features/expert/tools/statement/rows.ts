@@ -14,6 +14,19 @@
  *              one of them counts as empty); from a type column's direction word; else from the sign
  *              of the amount by the chosen convention (SignMode, as in "Jadvaldan joylash"). A row the
  *              user flipped ("Yoʻnalishni almashtirish") has the opposite effect.
+ *   direction  a type column decides the direction of every row it is read for, its amount taken
+ *              unsigned. The word: a direction the user chose for it (`typeWords`, by `typeKey`: one
+ *              choice per word, not one retype per row) wins; else `directionOf` — single words
+ *              ("Дебет", "kirim", "+"), type words, then operation phrases by stem, the first word
+ *              that says a direction deciding ("Покупка/Платеж (P2P отправка)" → out, "Пополнение
+ *              счета" → in); a reversal word first ("Возврат покупки", "Отмена пополнения") turns the
+ *              next direction word round, and alone means money in. A phrase saying none ("Перевод")
+ *              is a `type` error. An empty type cell is a word too (key ''): its chosen direction, else
+ *              out when the amount is written negative, else a `missing` error — it never falls to the
+ *              sign convention silently (the convention is not even shown with a type column).
+ *   vocabulary the type column's words over the data rows not left out, with their counts, the
+ *              direction in use and what the word itself says, most frequent first (ties: the file's
+ *              order), at most TYPE_WORDS_MAX of them (`typeWordsMore`: the distinct values beyond).
  *   dates      the existing cell parsers; slashed dates ask once for their order; a date more than
  *              24 h ahead of now is an error. Times are in the household's zone. A date column whose
  *              times are all midnight has no times.
@@ -31,13 +44,19 @@ import { MAX_AMOUNT, MAX_NOTE } from '../../model/rules';
 import { normName, parseAmountText, parseCurrencyCell, parseDateCell, parseTimeCell, parseTypeCell, secondsOfCell, slashOrder, toMinor, type DayOrder } from '../paste/cells';
 import type { SignMode } from '../paste/importRows';
 import { heldLinks } from './chain';
-import type { Mapping, StatementField } from './layout';
+import { stemMatches, type Mapping, type StatementField } from './layout';
 
 export const FUTURE_SLACK_MS = 24 * 3600_000;
+
+/** Type words listed for a choice at most; the rest are fixed row by row. */
+export const TYPE_WORDS_MAX = 24;
 
 export type RowError = 'missing' | 'invalid' | 'ambiguous' | 'order' | 'future' | 'zero' | 'both' | 'too_large' | 'too_precise' | 'currency' | 'type';
 
 export type RowEdits = Partial<Record<StatementField, string>>;
+
+/** A direction the user chose for a type word. */
+export type WordDirection = 'out' | 'in';
 
 export interface ParseSettings {
   headerRow: number | null;
@@ -49,6 +68,8 @@ export interface ParseSettings {
   edits: ReadonlyMap<number, RowEdits>;
   excluded: ReadonlySet<number>;
   flipped: ReadonlySet<number>;
+  /** Directions chosen for the type column's words, by `typeKey` ('' for an empty cell). */
+  typeWords: ReadonlyMap<string, WordDirection>;
 }
 
 export interface ParseContext {
@@ -82,6 +103,20 @@ export function isLive(row: StatementRow): row is LiveRow {
   return !row.excluded && row.day !== null && row.at !== null && row.delta !== null && Object.keys(row.errors).length === 0;
 }
 
+/** One value of the type column, as the vocabulary lists it. */
+export interface TypeWord {
+  /** `typeKey` of the cell ('' for an empty one). */
+  key: string;
+  /** The cell as first written (trimmed). */
+  text: string;
+  /** Data rows, not left out, that carry it. */
+  count: number;
+  /** The direction its rows take (null: they wait for a choice). */
+  direction: -1 | 1 | null;
+  /** What the word itself says (`directionOf`; null for an empty cell). */
+  guess: -1 | 1 | null;
+}
+
 export interface ParsedStatement {
   /** Data rows (good and erroneous), in bank order. */
   rows: StatementRow[];
@@ -96,6 +131,10 @@ export interface ParsedStatement {
   dayOrderConflict: boolean;
   /** A single amount column without a type column: the sign convention matters. */
   signMatters: boolean;
+  /** The type column's words, when it decides directions (empty otherwise); at most TYPE_WORDS_MAX. */
+  typeWords: TypeWord[];
+  /** Distinct type column values beyond the listed ones. */
+  typeWordsMore: number;
   live: number;
   failing: number;
   excluded: number;
@@ -114,13 +153,72 @@ export function readCurrency(text: string): string | null {
 const OUT_WORDS = ['дебет', 'debet', 'chiqim', 'chiqish', 'out', '-', '−'];
 const IN_WORDS = ['кредит', 'kredit', 'kirim', 'in', '+'];
 
+type Way = 'out' | 'in' | 'reversal';
+
+/**
+ * Words of an operation phrase that say its direction, by stem (`*`: any ending): uz (Latin and
+ * Cyrillic), ru, en. A reversal word says "the opposite of what follows".
+ */
+const PHRASE_STEMS: readonly (readonly [Way, readonly string[]])[] = [
+  [
+    'out',
+    [
+      'покупк*', 'оплат*', 'платеж*', 'списан*', 'снят*', 'расход*', 'отправ*', 'выдач*', 'комисс*', 'дебет*', 'погашен*', 'xarid*', "to'lov*", 'chiqim*',
+      'yechi*', 'xarajat*', 'харид*', 'тўлов*', 'чиқим*', 'ечи*', 'харажат*', 'purchase*', 'payment*', 'withdraw*', 'debit*', 'fee', 'fees',
+    ],
+  ],
+  [
+    'in',
+    [
+      'пополнен*', 'зачислен*', 'поступлен*', 'приход*', 'кредит*', 'доход*', 'кэшбэк*', 'кешбэк*', 'kirim*', "to'ldir*", 'tushum*', 'daromad*', 'keshbek*',
+      'кирим*', 'тўлдир*', 'тушум*', 'даромад*', 'кешбек*', 'cashback*', 'deposit*', 'credit*', 'income*',
+    ],
+  ],
+  ['reversal', ['возврат*', 'отмен*', 'реверс*', 'сторн*', 'qaytar*', 'bekor', 'қайтар*', 'бекор', 'refund*', 'reversal*', 'reverse*', 'cancel*']],
+];
+
+function wayOf(word: string): Way | null {
+  for (const [way, stems] of PHRASE_STEMS) if (stems.some((s) => stemMatches(word, s))) return way;
+  return null;
+}
+
+/**
+ * An operation phrase's direction (`normName`d): its words in order, brackets read as plain words;
+ * the first that says a direction decides. A reversal first takes the opposite of the next direction
+ * word ("возврат покупки" → in) and alone means money in. Null: no word says one ("перевод").
+ */
+function phraseDirection(s: string): -1 | 1 | null {
+  let reversed = false;
+  for (const word of s.replace(/ё/g, 'е').match(/[\p{L}\p{N}']+/gu) ?? []) {
+    const way = wayOf(word);
+    if (way === 'reversal') reversed = true;
+    // Money out: an out word as it stands, or an in word turned round by a reversal.
+    else if (way !== null) return (way === 'out') !== reversed ? -1 : 1;
+  }
+  return reversed ? 1 : null;
+}
+
 /** A type cell's direction: −1 money out, +1 money in, null unreadable (a transfer says neither). */
 export function directionOf(text: string): -1 | 1 | null {
   const s = normName(text);
   if (OUT_WORDS.includes(s)) return -1;
   if (IN_WORDS.includes(s)) return 1;
   const type = parseTypeCell(text);
-  return type === 'expense' ? -1 : type === 'income' ? 1 : null;
+  if (type === 'expense') return -1;
+  if (type === 'income') return 1;
+  return phraseDirection(s);
+}
+
+/** The key a type cell's direction is chosen by: the cell as used, compared as names ('' when empty). */
+export const typeKey = (text: string): string => normName(text);
+
+/**
+ * A row whose one problem is its type word's direction, the word listed in the vocabulary (`listed`:
+ * the listed keys): a single choice there fixes it, so it is not one of the rows fixed one by one.
+ */
+export function waitsForWord(row: StatementRow, listed: ReadonlySet<string>): boolean {
+  if (row.excluded || row.errors.type === undefined || Object.keys(row.errors).length !== 1) return false;
+  return listed.has(typeKey(row.text.type ?? ''));
 }
 
 type Read = { ok: true; minor: bigint } | { ok: false; error: RowError };
@@ -140,8 +238,49 @@ function clipNote(note: string): string {
   return note.length > MAX_NOTE ? `${note.slice(0, MAX_NOTE - 1)}…` : note;
 }
 
+/** A row's type word as read: its key, the cell, and the direction the row takes from it. */
+interface RowWord {
+  key: string;
+  text: string;
+  direction: -1 | 1 | null;
+}
+
 interface Draft extends StatementRow {
   seconds: number | null;
+  /** Null: the type column does not decide this row's direction. */
+  word: RowWord | null;
+}
+
+/**
+ * The direction a type cell gives a row: the user's choice for its word, else what the word says; an
+ * empty cell (no choice) only by an amount written negative (`negative`: null when unreadable).
+ */
+function wordOf(typeText: string, negative: boolean | null, chosen: ReadonlyMap<string, WordDirection>): RowWord {
+  const key = typeKey(typeText);
+  const choice = chosen.get(key);
+  const direction = choice !== undefined ? (choice === 'out' ? -1 : 1) : key !== '' ? directionOf(typeText) : negative ? -1 : null;
+  return { key, text: typeText, direction };
+}
+
+/** The type column's words over the rows not left out (source order), most frequent first. */
+function vocabulary(drafts: readonly Draft[]): { words: TypeWord[]; more: number } {
+  const byKey = new Map<string, { word: TypeWord; directions: Set<-1 | 1 | null> }>();
+  for (const r of drafts) {
+    if (r.excluded || r.word === null) continue;
+    const seen = byKey.get(r.word.key);
+    if (seen) {
+      seen.word.count++;
+      seen.directions.add(r.word.direction);
+    } else {
+      const guess = r.word.key === '' ? null : directionOf(r.word.text);
+      byKey.set(r.word.key, { word: { key: r.word.key, text: r.word.text, count: 1, direction: null, guess }, directions: new Set([r.word.direction]) });
+    }
+  }
+  // A word's rows all take one direction, or (an empty cell read by some amounts' minus) they wait.
+  const all = [...byKey.values()].map(({ word, directions }) => ({ ...word, direction: directions.size === 1 ? ([...directions][0] ?? null) : null }));
+  // Array.prototype.sort is stable: equal counts keep the file's order.
+  all.sort((a, b) => b.count - a.count);
+  return { words: all.slice(0, TYPE_WORDS_MAX), more: Math.max(0, all.length - TYPE_WORDS_MAX) };
 }
 
 export function parseStatement(table: readonly (readonly string[])[], settings: ParseSettings, ctx: ParseContext): ParsedStatement {
@@ -229,6 +368,7 @@ export function parseStatement(table: readonly (readonly string[])[], settings: 
     // How much, and which way.
     let delta: bigint | null = null;
     let amountReadable = false;
+    let word: RowWord | null = null;
     const outText = cell(source, 'out').trim();
     const inText = cell(source, 'in').trim();
     if (useOutIn && (outText || inText || !has('amount'))) {
@@ -248,33 +388,31 @@ export function parseStatement(table: readonly (readonly string[])[], settings: 
       }
     } else {
       const aText = cell(source, 'amount').trim();
-      if (!aText) errors.amount = 'missing';
+      const a = aText ? readMoney(aText, ctx.currency) : null;
+      // The type column decides the direction (its word is counted even when the amount is wrong).
+      if (has('type')) word = wordOf(cell(source, 'type').trim(), a?.ok ? a.minor < 0n : null, settings.typeWords);
+      if (!a) errors.amount = 'missing';
       else {
-        const a = readMoney(aText, ctx.currency);
         amountReadable = a.ok || a.error === 'ambiguous' || a.error === 'too_precise';
         if (!a.ok) errors.amount = a.error;
         else if (a.minor === 0n) errors.amount = 'zero';
-        else {
-          const typeText = cell(source, 'type').trim();
-          if (has('type') && typeText) {
-            const dir = directionOf(typeText);
-            if (dir === null) errors.type = 'type';
-            else delta = dir < 0 ? -abs(a.minor) : abs(a.minor);
-          } else {
-            switch (settings.sign) {
-              case 'negativeExpense':
-                delta = a.minor;
-                break;
-              case 'positiveExpense':
-                delta = -a.minor;
-                break;
-              case 'allExpense':
-                delta = -abs(a.minor);
-                break;
-              case 'allIncome':
-                delta = abs(a.minor);
-                break;
-            }
+        else if (word) {
+          if (word.direction === null) errors.type = word.key === '' ? 'missing' : 'type';
+          else delta = word.direction < 0 ? -abs(a.minor) : abs(a.minor);
+        } else {
+          switch (settings.sign) {
+            case 'negativeExpense':
+              delta = a.minor;
+              break;
+            case 'positiveExpense':
+              delta = -a.minor;
+              break;
+            case 'allExpense':
+              delta = -abs(a.minor);
+              break;
+            case 'allIncome':
+              delta = abs(a.minor);
+              break;
           }
         }
       }
@@ -322,8 +460,10 @@ export function parseStatement(table: readonly (readonly string[])[], settings: 
       errors,
       excluded: settings.excluded.has(source),
       flipped,
+      word,
     });
   }
+  const vocab = vocabulary(drafts);
 
   // Which way the file runs.
   const keyOf = (r: Draft) => (r.day === null ? null : `${r.day} ${r.time ?? ''} ${String(r.seconds ?? '').padStart(2, '0')}`);
@@ -373,7 +513,7 @@ export function parseStatement(table: readonly (readonly string[])[], settings: 
     if (r.at > limit) r.errors.date = 'future';
   }
 
-  const rows: StatementRow[] = bank.map(({ seconds: _seconds, ...row }) => row);
+  const rows: StatementRow[] = bank.map(({ seconds: _seconds, word: _word, ...row }) => row);
   const live = rows.filter(isLive).length;
   const excluded = rows.filter((r) => r.excluded).length;
   const failing = rows.filter((r) => !r.excluded && !isLive(r)).length;
@@ -386,6 +526,8 @@ export function parseStatement(table: readonly (readonly string[])[], settings: 
     needsDayOrder: evidence.ambiguous && !settings.dayOrder && !evidence.order,
     dayOrderConflict: evidence.conflict,
     signMatters,
+    typeWords: vocab.words,
+    typeWordsMore: vocab.more,
     live,
     failing,
     excluded,

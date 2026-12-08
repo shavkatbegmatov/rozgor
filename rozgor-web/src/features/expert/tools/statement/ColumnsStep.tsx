@@ -1,8 +1,10 @@
 /**
  * Step 2, "Ustunlar": the sheet, the header row and what each column means (found or guessed by
- * layout.ts, changed here), how to read signs and slashed dates, and the rows that are not data or
- * not readable — shown, fixable by retyping, or left out. Moving on needs a date and an amount column
- * and no row left with an error.
+ * layout.ts, changed here), how to read signs and slashed dates, the direction of each word of a type
+ * column («Yoʻnalish soʻzlari»: one choice per word, the guesses shown), and the rows that are not
+ * data or not readable — shown, fixable by retyping, or left out. A row that only waits for its word's
+ * direction is not listed one by one: the choice above fixes all of them. Moving on needs a date and
+ * an amount column and no row left with an error.
  */
 import { useState } from 'react';
 import { MAX_NOTE } from '../../model/rules';
@@ -10,9 +12,9 @@ import { cx } from '../../ui/cx';
 import { Btn, Checkbox, Choice, inputClass, labelClass } from '../../ui/primitives';
 import { SIGN_MODES, type SignMode } from '../paste/importRows';
 import { lineOf, toggled, withSheet, type StatementDoc } from './doc';
-import { dedupeMapping, fieldOfHeader, guessMapping, HEADER_SCAN, mappingGaps, setColumn, STATEMENT_FIELDS, type StatementField } from './layout';
+import { HEADER_SCAN, mappingFor, mappingGaps, setColumn, STATEMENT_FIELDS, type StatementField } from './layout';
 import { ActionBar, Note, Section } from './parts';
-import type { ParsedStatement, RowError, StatementRow } from './rows';
+import { waitsForWord, type ParsedStatement, type RowError, type StatementRow, type TypeWord, type WordDirection } from './rows';
 import { PAGE, type StatementHost } from './view';
 import type { ExpertT } from '../../i18n';
 
@@ -56,7 +58,10 @@ export function ColumnsStep({
   const preview = table.slice(start, start + PREVIEW_ROWS);
   const gaps = mappingGaps(doc.mapping);
   const outIn = doc.mapping.includes('out') || doc.mapping.includes('in');
-  const problems = parsed.rows.filter((r) => r.excluded || Object.keys(r.errors).length > 0);
+  const listed = new Set(parsed.typeWords.map((w) => w.key));
+  // Rows one word choice fixes are counted, not listed; every other row with an error or left out is.
+  const waiting = parsed.rows.filter((r) => waitsForWord(r, listed));
+  const problems = parsed.rows.filter((r) => (r.excluded || Object.keys(r.errors).length > 0) && !waitsForWord(r, listed));
   const failing = parsed.rows.filter((r) => !r.excluded && Object.keys(r.errors).length > 0);
   const blocker = gaps.date
     ? t('expert.stmt.needDate')
@@ -65,15 +70,16 @@ export function ColumnsStep({
       : parsed.needsDayOrder
         ? t('expert.import.needOrder')
         : failing.length > 0
-          ? t('expert.import.fixFirst')
+          ? failing.length === waiting.length
+            ? t('expert.stmt.needWords')
+            : t('expert.import.fixFirst')
           : null;
 
   const setHeader = (value: string) => {
-    if (value === '') return onPatch({ headerRow: null, mapping: pad(guessMapping(table)) });
-    const row = Number(value);
-    onPatch({ headerRow: row, mapping: pad(dedupeMapping((table[row] ?? []).map((c) => (c.trim() ? fieldOfHeader(c) : null)))) });
+    const headerRow = value === '' ? null : Number(value);
+    onPatch({ headerRow, mapping: mappingFor(table, headerRow) });
   };
-  const pad = (m: readonly (StatementField | null)[]) => Array.from({ length: width }, (_, i) => m[i] ?? null);
+  const chooseWord = (key: string, direction: WordDirection) => onPatch({ typeWords: new Map(doc.typeWords).set(key, direction) });
   const headerOf = (col: number) => (doc.headerRow === null ? '' : clip((table[doc.headerRow]?.[col] ?? '').trim(), 40));
   const retype = (source: number, field: StatementField, value: string) => {
     const edits = new Map(doc.edits);
@@ -84,7 +90,17 @@ export function ColumnsStep({
     const col = doc.mapping.indexOf('date');
     return col < 0 ? undefined : table.slice(start).map((r) => r[col] ?? '').find((v) => /^\s*\d{1,2}\/\d{1,2}\//.test(v));
   })();
-  const orderText = parsed.order === 'asc' ? t('expert.stmt.order.asc') : parsed.orderBy === 'chain' ? t('expert.stmt.order.descChain') : t('expert.stmt.order.desc');
+  // The order is told only when something told it; nothing is said of it when no row has a day.
+  const orderText =
+    parsed.orderBy !== 'none'
+      ? parsed.order === 'asc'
+        ? t('expert.stmt.order.asc')
+        : parsed.orderBy === 'chain'
+          ? t('expert.stmt.order.descChain')
+          : t('expert.stmt.order.desc')
+      : parsed.rows.filter((r) => r.day !== null).length > 1
+        ? t('expert.stmt.order.none')
+        : null;
 
   return (
     <>
@@ -143,7 +159,7 @@ export function ColumnsStep({
       <div className="space-y-1">
         {sheet.truncated ? <Note tone="warning">{t('expert.stmt.truncated', { max: table.length })}</Note> : null}
         {parsed.dayOrderConflict ? <Note tone="danger">{t('expert.import.dayOrderConflict')}</Note> : null}
-        {parsed.rows.length > 1 ? <Note>{orderText}</Note> : null}
+        {orderText ? <Note>{orderText}</Note> : null}
         <Note>{parsed.timed ? t('expert.stmt.seconds.timed') : t('expert.stmt.seconds.untimed')}</Note>
       </div>
 
@@ -197,21 +213,26 @@ export function ColumnsStep({
         </table>
       </div>
 
-      {problems.length > 0 ? (
+      {parsed.typeWords.length > 0 ? <TypeWords t={t} words={parsed.typeWords} more={parsed.typeWordsMore} chosen={doc.typeWords} onChoose={chooseWord} /> : null}
+
+      {problems.length > 0 || waiting.length > 0 ? (
         <Section title={t('expert.stmt.problems')}>
-          <ul className="divide-y divide-line">
-            {problems.slice(0, limit).map((row) => (
-              <ProblemRow
-                key={row.source}
-                t={t}
-                row={row}
-                line={lineOf(doc, row.source)}
-                outIn={outIn}
-                onRetype={retype}
-                onUse={(use) => onPatch({ excluded: toggled(doc.excluded, row.source, !use) })}
-              />
-            ))}
-          </ul>
+          {waiting.length > 0 ? <Note tone="danger">{t('expert.stmt.words.rowsWaiting', { count: waiting.length })}</Note> : null}
+          {problems.length > 0 ? (
+            <ul className="divide-y divide-line">
+              {problems.slice(0, limit).map((row) => (
+                <ProblemRow
+                  key={row.source}
+                  t={t}
+                  row={row}
+                  line={lineOf(doc, row.source)}
+                  outIn={outIn}
+                  onRetype={retype}
+                  onUse={(use) => onPatch({ excluded: toggled(doc.excluded, row.source, !use) })}
+                />
+              ))}
+            </ul>
+          ) : null}
           {problems.length > limit ? (
             <Btn size="sm" variant="ghost" onClick={() => setLimit((l) => l + PAGE)}>
               {t('expert.stmt.more', { count: Math.min(PAGE, problems.length - limit) })}
@@ -266,6 +287,67 @@ export function ColumnsStep({
 
 function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/**
+ * «Yoʻnalish soʻzlari»: each word of the type column, how many rows carry it and the direction they
+ * take — a choice per word (one Tab stop each). A guess is marked as one; a word with no direction
+ * shows no choice and says it waits for one. Words, counts and choices line up as table columns; a
+ * long word is cut, its full text in the tooltip.
+ */
+function TypeWords({
+  t,
+  words,
+  more,
+  chosen,
+  onChoose,
+}: {
+  t: ExpertT;
+  words: readonly TypeWord[];
+  more: number;
+  chosen: ReadonlyMap<string, WordDirection>;
+  onChoose: (key: string, direction: WordDirection) => void;
+}) {
+  const options = [
+    { value: 'out' as const, label: t('expert.stmt.field.out') },
+    { value: 'in' as const, label: t('expert.stmt.field.in') },
+  ];
+  return (
+    <Section title={t('expert.stmt.words.title')}>
+      <Note>{t('expert.stmt.words.hint')}</Note>
+      <table className="w-full border-collapse text-[0.8125rem]">
+        <caption className="sr-only">{t('expert.stmt.words.title')}</caption>
+        <tbody>
+          {words.map((w) => {
+            const name = w.key === '' ? t('expert.stmt.words.empty') : w.text;
+            const value: WordDirection | '' = w.direction === null ? '' : w.direction < 0 ? 'out' : 'in';
+            return (
+              <tr key={w.key} className="border-t border-line first:border-t-0">
+                <th scope="row" title={name} className={cx('w-full max-w-0 truncate py-1 pr-4 text-left font-normal', w.key === '' && 'text-ink-muted italic')}>
+                  {name}
+                </th>
+                <td className="py-1 pr-4 text-right whitespace-nowrap text-ink-muted tabular">{t('expert.stmt.words.rows', { count: w.count })}</td>
+                <td className="py-1 pr-3">
+                  {/* At its own width: the word column takes the rest, and the options never wrap. */}
+                  <div className="w-max">
+                    <Choice label={t('expert.stmt.words.choice', { word: name })} value={value as WordDirection} options={options} onChange={(d) => onChoose(w.key, d)} />
+                  </div>
+                </td>
+                <td className="min-w-20 py-1 text-xs whitespace-nowrap">
+                  {w.direction === null ? (
+                    <span className="font-medium text-danger">{t('expert.stmt.words.waiting')}</span>
+                  ) : chosen.has(w.key) ? null : (
+                    <span className="text-ink-muted">{t('expert.stmt.words.guess')}</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {more > 0 ? <Note>{t('expert.stmt.words.more', { count: more })}</Note> : null}
+    </Section>
+  );
 }
 
 function ProblemRow({

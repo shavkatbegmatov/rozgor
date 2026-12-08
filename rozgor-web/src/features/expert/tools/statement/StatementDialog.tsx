@@ -42,13 +42,14 @@ export default function StatementDialog(host: StatementHost) {
   const edits = doc?.edits;
   const excluded = doc?.excluded;
   const flipped = doc?.flipped;
+  const typeWords = doc?.typeWords;
   // The parse depends on the settings only: decisions taken in the review do not re-read the table.
   const parsed = useMemo(
     () =>
-      sheet && account && mapping && edits && excluded && flipped
-        ? parseStatement(sheet.rows, { headerRow, mapping, dayOrder, sign, edits, excluded, flipped }, { currency: account.currency, timezone, now })
+      sheet && account && mapping && edits && excluded && flipped && typeWords
+        ? parseStatement(sheet.rows, { headerRow, mapping, dayOrder, sign, edits, excluded, flipped, typeWords }, { currency: account.currency, timezone, now })
         : null,
-    [sheet, account, timezone, now, headerRow, mapping, dayOrder, sign, edits, excluded, flipped],
+    [sheet, account, timezone, now, headerRow, mapping, dayOrder, sign, edits, excluded, flipped, typeWords],
   );
 
   // Memory follows the doc, with the row count the tools list shows.

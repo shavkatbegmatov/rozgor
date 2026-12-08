@@ -228,6 +228,65 @@ describe('bank statement dialog', () => {
     expect(screen.getByText(t('expert.stmt.rowNo', { n: 4 }))).toBeInTheDocument();
   });
 
+  it('reads a card history as it comes: operation phrases, a date-time column, no balance', async () => {
+    const user = userEvent.setup();
+    // Newest first, unsigned amounts; the date and time in one cell headed «Vaqt».
+    statement([
+      ['Operatsiya turi', 'Summa', 'Xizmat', 'Vaqt'],
+      ['Покупка/Платеж (P2P отправка)', '120000', 'Taksi', '03.11.2026 14:30:00'],
+      ['Зачисление перевода (P2P зачисление)', '2000000', '', '02.11.2026 10:00:12'],
+      ['Покупка/Платеж (P2P отправка)', '50000', 'Non', '01.11.2026 09:00:41'],
+    ]);
+    render(<Harness server={loaded([nonRow(), ...history()])} />);
+    await readFile(user);
+
+    // Nothing to fix: the columns were read from the header and the cells below it.
+    expect(screen.getByText(t('expert.stmt.counts', { live: 3, failing: 0, excluded: 0, notData: 0 }))).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: t('expert.stmt.columnNamed', { n: 4, name: 'Vaqt' }) })).toHaveDisplayValue(t('expert.stmt.field.date'));
+    expect(screen.getByRole('combobox', { name: t('expert.stmt.columnNamed', { n: 3, name: 'Xizmat' }) })).toHaveDisplayValue(t('expert.stmt.field.note'));
+    expect(screen.getByText(t('expert.stmt.order.desc'))).toBeInTheDocument();
+    // The words of the type column, with the directions guessed.
+    const words = screen.getByRole('region', { name: t('expert.stmt.words.title') });
+    const buy = within(words).getByRole('radiogroup', { name: t('expert.stmt.words.choice', { word: 'Покупка/Платеж (P2P отправка)' }) });
+    expect(within(buy).getByRole('radio', { name: t('expert.stmt.field.out') })).toHaveAttribute('aria-checked', 'true');
+    expect(within(words).getByText(t('expert.stmt.words.rows', { count: 2 }))).toBeInTheDocument();
+    expect(within(words).getAllByText(t('expert.stmt.words.guess'))).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.toReview') }));
+    expect(screen.getByText(t('expert.stmt.chain.none'))).toBeInTheDocument();
+    expectCounts({ matched: 1, fresh: 2, onlyApp: 0, differs: 0 });
+  });
+
+  it('waits for the direction of a word it cannot read; one choice settles every row of it', async () => {
+    const user = userEvent.setup();
+    statement([
+      ['Operatsiya turi', 'Summa', 'Xizmat', 'Vaqt'],
+      ['Перевод', '120000', 'Taksi', '03.11.2026 14:30:00'],
+      ['Покупка/Платеж (P2P отправка)', '50000', 'Non', '01.11.2026 09:00:41'],
+      ['Перевод', '30000', '', '01.11.2026 08:15:00'],
+    ]);
+    render(<Harness server={loaded([nonRow(), ...history()])} />);
+    await readFile(user);
+
+    // Blocked by the word, not by rows to fix one by one: they are counted, not listed.
+    expect(screen.getByText(t('expert.stmt.counts', { live: 1, failing: 2, excluded: 0, notData: 0 }))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.needWords'))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: t('expert.stmt.toReview') })).toBeDisabled();
+    expect(screen.getByText(t('expert.stmt.words.rowsWaiting', { count: 2 }))).toBeInTheDocument();
+    expect(screen.queryByText(t('expert.stmt.rowNo', { n: 2 }))).toBeNull();
+    expect(screen.queryByText(t('expert.stmt.rowNo', { n: 4 }))).toBeNull();
+    const transfer = screen.getByRole('radiogroup', { name: t('expert.stmt.words.choice', { word: 'Перевод' }) });
+    expect(within(transfer).getAllByRole('radio').map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'false']);
+    expect(screen.getByText(t('expert.stmt.words.waiting'))).toBeInTheDocument();
+
+    await user.click(within(transfer).getByRole('radio', { name: t('expert.stmt.field.out') }));
+    expect(screen.getByText(t('expert.stmt.counts', { live: 3, failing: 0, excluded: 0, notData: 0 }))).toBeInTheDocument();
+    expect(screen.queryByText(t('expert.stmt.needWords'))).toBeNull();
+    expect(screen.queryByText(t('expert.stmt.words.waiting'))).toBeNull();
+    expect(within(transfer).getByRole('radio', { name: t('expert.stmt.field.out') })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: t('expert.stmt.toReview') })).toBeEnabled();
+  });
+
   it('leaves a row with no effect on the balance out («Chiqarib tashlash»), and the chain holds', async () => {
     const user = userEvent.setup();
     // A declined payment: the bank lists it, the balance does not move. Row 3 of the file is blank.

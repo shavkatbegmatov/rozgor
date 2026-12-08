@@ -77,7 +77,7 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   oy / chorak / yil), davr turiga qarab yuradigan ‹ ›, klaviatura (`Alt+P`, `Alt+PageUp` /
   `Alt+PageDown`). Faqat web. Bu — "tarixni tartibga keltirish" ishining birinchi qismi
   ("Navbatdagi ish", 3-band).
-- **Nazorat nuqtalari va tekshiruv belgisi yozildi, hali `master`da emas** (2026-12-08): hisobga «shu
+- **Nazorat nuqtalari va tekshiruv belgisi yozildi, hali `master`da emas** (2026-12-08, PR #49, ochiq): hisobga «shu
   paytda bankda shuncha edi» degan nuqta qoʻyiladi, ikki nuqta orasi alohida isbotlanadi (ilovadagi
   oʻzgarish = bankdagi oʻzgarish); teng chiqsa oraliq «Tekshirildi» deb belgilanadi va har qatorga ✓
   tushadi. Tekshirilgan qator baribir tahrirlanadi — oraliq «Buzilgan» boʻladi va aynan qaysi qator
@@ -153,7 +153,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 3. **Tarixni tartibga keltirish — boshlangan** (egasining topshirigʻi, 2026-12-08; uch qism, har biri
    oʻz PR'ida):
    - *Davrlar* — yozildi, PR #48 (pastda, "Repozitoriy holati").
-   - *Nazorat nuqtalari va tekshiruv belgisi* — yozildi, `master`da emas (pastda, "Repozitoriy
+   - *Nazorat nuqtalari va tekshiruv belgisi* — yozildi, PR #49 (pastda, "Repozitoriy
      holati"). Model: hisob uchun «shu lahzada haqiqiy qoldiq shuncha edi» degan nuqta; ikki nuqta orasi
      alohida isbotlanadi (boshlangʻich + harakatlar = yakuniy), teng chiqsa oraliq qatorlariga belgi
      qoʻyiladi. Egasining tanlovi — yumshoq qoida: tekshirilgan qatorni oʻzgartirish mumkin, lekin
@@ -567,8 +567,8 @@ chegarasiga uriladi:
   (yorliqlar; ruschada kun bilan oy qaratqich kelishigida). Masshtab asboblar paneliga sigʻmagani uchun
   tanlagich ichida; kalendar ikki yilni yonma-yon koʻrsatadi. Brauzer xotirasiga faqat tanlangan tayyor
   davrning nomi yoziladi. Boshlangʻich JS oʻzgarmadi (141,3 KB), ekspert rejim boʻlagi 82,2 KB gzip.
-- Nazorat nuqtalari va tekshiruv belgisi (2026-12-08, `ekspert-davrlar` ustida, #48 dan keyin alohida
-  PR): migratsiya 0018 (`account_checkpoints`, `reconciled_entries`), `internal/ledger/reconcile.go`,
+- #49 (2026-12-08, ochiq, tarmoq `nazorat-nuqtalari` — #48 ning commit'i ustida; #48 birlashtirilgach
+  `master` unga qoʻshiladi): nazorat nuqtalari va tekshiruv belgisi. Migratsiya 0018 (`account_checkpoints`, `reconciled_entries`), `internal/ledger/reconcile.go`,
   yetti endpoint, `Account.reconciledUntil`, `Transaction.reconciled`, toʻplamda `type: opening`.
   Belgining holati oʻqishda hisoblanadi — yozish yoʻlida hech narsa belgilarni yuritmaydi. Web: belgi
   ustuni va filtri, «Hisobni solishtirish» ichida nazorat nuqtalari va boshlangʻich qoldiq, saqlashdan

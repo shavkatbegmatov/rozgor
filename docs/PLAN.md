@@ -135,7 +135,7 @@ ekspert rejim yozildi va shu kuni prod'ga chiqdi (PR #44: `/expert`, faqat boshl
 qoidalari — CLAUDE.md, holati — HOLAT.md; real maʼlumotda hali sinalmagan); shu kuni mavzu tanlagich ham
 chiqdi (PR #46: tizimdagidek, yorugʻ yoki qorongʻi — tanlov qurilmada saqlanadi). Shu kuni "tarixni
 tartibga keltirish" boshlandi: davr tanlagich (PR #48) hamda nazorat nuqtalari va tekshiruv belgisi
-yozildi — ikkalasi hali `master`da emas; karta tarixini import qilish haqiqiy namunalarni kutmoqda.
+(PR #49) yozildi — ikkalasi hali `master`da emas; karta tarixini import qilish haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
 bor, lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 

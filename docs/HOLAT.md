@@ -72,11 +72,20 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   `/theme-boot.js` beriladi va service worker roʻyxatida, `index.html` uni chaqiradi, CSP oʻzgarmagan.
   Kirgan holatda, haqiqiy brauzer va telefonda hali koʻrilmagan (koʻrinmasa — `Ctrl+Shift+R`).
   Qoidalar — CLAUDE.md, "Mavzu".
-- **Ekspert rejim: davr tanlagich yozildi, hali `master`da emas** (2026-12-08, PR #48, ochiq): tayyor
+- **Ekspert rejim: davr tanlagich prod'da** (2026-12-09 dan, PR #48, versiya `bf560ab`): tayyor
   davrlar (joriy, oʻtgan, oxirgi), ikki yillik kalendar (oy, chorak, butun yil), masshtab (kun / hafta /
   oy / chorak / yil), davr turiga qarab yuradigan ‹ ›, klaviatura (`Alt+P`, `Alt+PageUp` /
-  `Alt+PageDown`). Faqat web. Bu — "tarixni tartibga keltirish" ishining birinchi qismi
-  ("Navbatdagi ish", 3-band).
+  `Alt+PageDown`). Faqat web. Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi, `/` va
+  `/expert` ochiladi. Kirgan holatda prod'da hali koʻrilmagan (koʻrinmasa — `Ctrl+Shift+R`). Bu —
+  "tarixni tartibga keltirish" ishining birinchi qismi ("Navbatdagi ish", 3-band).
+- **Nazorat nuqtalari va tekshiruv belgisi yozildi, hali `master`da emas** (2026-12-08, PR #49, ochiq): hisobga «shu
+  paytda bankda shuncha edi» degan nuqta qoʻyiladi, ikki nuqta orasi alohida isbotlanadi (ilovadagi
+  oʻzgarish = bankdagi oʻzgarish); teng chiqsa oraliq «Tekshirildi» deb belgilanadi va har qatorga ✓
+  tushadi. Tekshirilgan qator baribir tahrirlanadi — oraliq «Buzilgan» boʻladi va aynan qaysi qator
+  sababchi ekani koʻrsatiladi; qiymat joyiga qaytarilsa belgi oʻzi tiklanadi. Eski tarixni kiritish
+  uchun boshlangʻich qoldiq ham shu yerdan koʻchiriladi. Backend (migratsiya 0018, yetti endpoint) va
+  ekspert rejimdagi web. Faqat lokalda sinalgan ("Haqiqiy muhitda sinalmagan").
+  Qoidalar — CLAUDE.md, "Nazorat nuqtalari va tekshiruv belgisi". Ikkinchi qism.
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -144,14 +153,17 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
    miltillamasligi, telefonda brauzer panelining rangi).
 3. **Tarixni tartibga keltirish — boshlangan** (egasining topshirigʻi, 2026-12-08; uch qism, har biri
    oʻz PR'ida):
-   - *Davrlar* — yozildi, PR #48 (pastda, "Repozitoriy holati").
-   - *Nazorat nuqtalari va tekshiruv belgisi* — yozilmoqda. Model: hisob uchun «shu lahzada haqiqiy
-     qoldiq shuncha edi» degan nuqta; ikki nuqta orasi alohida isbotlanadi (boshlangʻich + harakatlar =
-     yakuniy), teng chiqsa oraliq qatorlariga belgi qoʻyiladi. Egasining tanlovi — yumshoq qoida:
-     tekshirilgan qatorni oʻzgartirish mumkin, lekin summasi oʻzgarsa yoki sanasi nuqtadan oshib oʻtsa
-     belgi oʻsha qatordan tushadi va davr «buzilgan» boʻladi; toifa va izoh belgiga taʼsir qilmaydi.
-     Belgining holati yozishda emas, oʻqishda hisoblanadi (saqlangan nusxa × joriy maʼlumot). Ilovada
-     «tasdiq» soʻzi oʻtkazmani qabul qilish uchun band — bu belgi «tekshirilgan» deb ataladi.
+   - *Davrlar* — prod'da 2026-12-09 dan, PR #48 (pastda, "Repozitoriy holati").
+   - *Nazorat nuqtalari va tekshiruv belgisi* — yozildi, PR #49 (pastda, "Repozitoriy
+     holati"). Model: hisob uchun «shu lahzada haqiqiy qoldiq shuncha edi» degan nuqta; ikki nuqta orasi
+     alohida isbotlanadi (boshlangʻich + harakatlar = yakuniy), teng chiqsa oraliq qatorlariga belgi
+     qoʻyiladi. Egasining tanlovi — yumshoq qoida: tekshirilgan qatorni oʻzgartirish mumkin, lekin
+     summasi oʻzgarsa yoki u boshqa oraliqqa oʻtsa belgi oʻsha qatordan tushadi va davr «buzilgan»
+     boʻladi; toifa va izoh belgiga taʼsir qilmaydi. Belgining holati yozishda emas, oʻqishda
+     hisoblanadi (saqlangan nusxa × joriy maʼlumot). Ilovada «tasdiq» soʻzi oʻtkazmani qabul qilish
+     uchun band — bu belgi «tekshirilgan» deb ataladi. Egasi koʻrib chiqadigan qaror: boshlangʻich
+     qoldiqni keyin qoʻshish faqat toʻplam orqali — "toʻplam uchun alohida yozish yoʻli yoʻq"
+     qoidasidan yagona istisno (CLAUDE.md).
    - *Karta tarixini import qilish* — boshlanmagan, haqiqiy namunalarni kutadi (egasi
      `D:\Projects\ROZGOR\namunalar` ga tashlaydi; repozitoriyga tushmaydi). Manbalar: Excel/CSV, PDF va
      ilova ekranidan nusxalangan matn, bank boti chatining Telegram eksporti, telefon ilovalari (Click,
@@ -194,7 +206,8 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Chekdan summa va mahsulotlar | faqat ochiq manbalardan tuzilgan oʻylab topilgan namunalar va soxta server bilan; haqiqiy soliq tizimiga birorta soʻrov yuborilmagan | yoqishdan oldin, haqiqiy chek bilan |
 | `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
 | Ekspert rejim (`/expert`) | prod'da 2026-12-08 dan (tashqaridan: versiya, sahifa va chunk yuklanishi); qolgani lokalda. Go testlari haqiqiy baza bilan: toʻplam hammasi yoki hech narsa, versiya toʻqnashuvi, rollar va izolyatsiya, bir vaqtdagi toʻplamlar, vaqt va qulf chegarasi, hisob koʻchirmasi. Web testlari soxta server bilan. Haqiqiy backend bilan brauzerda (410 amalli sinov xonadoni): yuklash ~0,7 s, 371 amalli saqlash ~1,9 s, ikkinchi oynadan toʻqnashuv, boʻlish va birlashtirish, dublikatlar, jadvaldan qoʻyish, solishtirish va «Farqni toʻgʻrilash» (balans shu orada oʻzgarganda ham). Joylashuv 1280, 1920, 2560 va 3840 px kenglikda koʻrilgan — brauzer emulyatsiyasida, haqiqiy 2K/4K monitorda emas | prod'da, egasining haqiqiy maʼlumoti va monitorida. Faqat Chromium'da koʻrilgan: Firefox, Safari va ekran oʻquvchi bilan sinalmagan; prod VPS'da katta toʻplam vaqti oʻlchanmagan |
-| Ekspert rejim: davr tanlagich | faqat lokalda: web testlari (birlik chegaralari, hafta dushanbadan, kabisa yili, UTC'dan farq qiladigan mintaqa, ‹ › va masshtab, eslab qolingan davr, yorliqlar uch tilda) va soxta server bilan brauzerda — tanlagich, kalendardan oʻtgan yil oyi, klaviatura, yorugʻ va qorongʻi mavzu. Ruscha va kirillcha yorliqlar brauzerda koʻrilmagan | birlashtirilgach prod'da |
+| Ekspert rejim: davr tanlagich | prod'da 2026-12-09 dan (tashqaridan: versiya, `/` va `/expert` ochilishi); qolgani lokalda: web testlari (birlik chegaralari, hafta dushanbadan, kabisa yili, UTC'dan farq qiladigan mintaqa, ‹ › va masshtab, eslab qolingan davr, yorliqlar uch tilda) va soxta server bilan brauzerda — tanlagich, kalendardan oʻtgan yil oyi, klaviatura, yorugʻ va qorongʻi mavzu. Ruscha va kirillcha yorliqlar brauzerda koʻrilmagan | real ishlatishda: egasining haqiqiy maʼlumoti bilan |
+| Nazorat nuqtalari va tekshiruv belgisi | faqat lokalda. Go testlari haqiqiy baza bilan: oraliq arifmetikasi, belgi holatlari (oʻzgargan, boshqa oraliqqa oʻtgan, oʻchirilgan, belgisiz; qaytarilganda tiklanishi), oraliqni yangi nuqta bilan boʻlish, rollar va izolyatsiya (bola hech narsa koʻrmaydi), qulf tartibi va bir vaqtdagi yozuvchilar, 20 000 amal chegarasi, boshlangʻich qoldiqni toʻplam bilan yaratish; mustaqil review'dan oʻtgan. Web testlari va soxta server bilan brauzerda: nuqta qoʻyish, «Teng», belgilash, tahrirdan keyin ogohlantirish, «Buzilgan» va sababchi qator, qaytarilganda tiklanish, oraliqni boʻlish, boshlangʻich qoldiq oynasi; yorugʻ va qorongʻi. Haqiqiy backend bilan brauzerda (yangi baza, 11 amalli sinov hisobi): migratsiya 0018 boʻsh bazaga qoʻllandi, nuqta qoʻyish, «Teng», belgilash, `Transaction.reconciled` va `Account.reconciledUntil`, boshlangʻich qoldiqni toʻplam bilan yaratish va shundan keyin «Buzilgan»; soʻrovlar 2–17 ms. Haqiqiy backendda koʻrilmagan: tahrirdan keyingi sababchi qator roʻyxati, oraliqni boʻlish, 20 000 chegarasi va `retry` (faqat testlarda va soxta serverda). Ruscha va kirillcha matnlar brauzerda koʻrilmagan; katta hisobda (oʻn minglab amal) oʻqish vaqti oʻlchanmagan — har oʻqishda hisobning butun tarixi SQL'da qayta yigʻiladi | prod'da, egasining haqiqiy koʻchirmasi bilan |
 | Mavzu tanlagich (yorugʻ / qorongʻi) | prod'da 2026-12-08 dan (tashqaridan: versiya, `/theme-boot.js` va uning service worker roʻyxatida turishi, `index.html`dagi havola, CSP); qolgani lokalda: web testlari (tanlov, saqlash, boshqa oynadagi oʻzgarish, Telegram qobigʻi, yuklash skripti, palitra va `index.html` ranglarining mosligi) va soxta server bilan brauzerda, tizim mavzusi emulyatsiya qilinib — qorongʻi tizimda «Yorugʻ», yorugʻ tizimda «Qorongʻi», «Tizimdagidek»ka qaytish, qayta yuklashda kirish ekrani tanlangan mavzuda, ekspert rejim menyusi. Go serverning oʻzi (`internal/webui`) yigʻilgan `dist`dan `/theme-boot.js` ni `text/javascript`, `no-cache` bilan beradi (bir martalik tekshiruv). Sinalmagan: haqiqiy brauzerda birinchi chizishda miltillash yoʻqligi, telefon brauzeri panelining rangi (`theme-color`), oʻrnatilgan PWA, haqiqiy Telegram Mini App (oʻzgarmasligi kerak) | real ishlatishda: kompyuter va telefonda |
 | Tungi zaxira: serverning oʻzida tiklash, Telegram'ning aniq hajm chegarasi, boʻlaklab yuborish | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham); boʻlaklar ham shunday — kichik chegara bilan koʻp boʻlakka boʻlinib, `cat` tartibida qoʻshiladi, haqiqiy `openssl` bilan ochilib, `psql` bilan tiklanadi; DEPLOY.md'dagi PowerShell qoʻshish buyrugʻi Windows PowerShell 5.1 da sinalgan; nusxa paytidagi xotira lokalda oʻlchangan — baza hajmidan qatʼi nazar +1 MB atrofida (2026-11-23, "Unumdorlik") | kerak boʻlganda (boʻlaklar — nusxa 49 MB dan oshganda) |
 
@@ -550,11 +563,17 @@ chegarasiga uriladi:
   qoʻyadi — CSP inline skriptni taqiqlaydi va oʻzgartirilmadi; service worker uni qobiq bilan birga
   keshlaydi. Boshlangʻich JS 141,3 KB gzip (chegara 150). Lokal brauzerda sinalgan ("Haqiqiy muhitda
   sinalmagan").
-- #48 (2026-12-08, ochiq, tarmoq `ekspert-davrlar`): ekspert rejimning davr tanlagichi. Mantiq —
+- #48 (2026-12-09, birlashtirilgan, prod `bf560ab`, deploydan keyin tashqaridan tekshirildi): ekspert rejimning davr tanlagichi. Mantiq —
   `model/period.ts` (sof funksiyalar: birlik, tayyor davr, qadam, masshtab) va `model/periodLabel.ts`
   (yorliqlar; ruschada kun bilan oy qaratqich kelishigida). Masshtab asboblar paneliga sigʻmagani uchun
   tanlagich ichida; kalendar ikki yilni yonma-yon koʻrsatadi. Brauzer xotirasiga faqat tanlangan tayyor
   davrning nomi yoziladi. Boshlangʻich JS oʻzgarmadi (141,3 KB), ekspert rejim boʻlagi 82,2 KB gzip.
+- #49 (2026-12-08, ochiq, tarmoq `nazorat-nuqtalari` — #48 ustida qurilgan; u birlashtirilgach
+  `master` tarmoqqa qoʻshildi): nazorat nuqtalari va tekshiruv belgisi. Migratsiya 0018 (`account_checkpoints`, `reconciled_entries`), `internal/ledger/reconcile.go`,
+  yetti endpoint, `Account.reconciledUntil`, `Transaction.reconciled`, toʻplamda `type: opening`.
+  Belgining holati oʻqishda hisoblanadi — yozish yoʻlida hech narsa belgilarni yuritmaydi. Web: belgi
+  ustuni va filtri, «Hisobni solishtirish» ichida nazorat nuqtalari va boshlangʻich qoldiq, saqlashdan
+  oldin ogohlantirish. Boshlangʻich JS oʻzgarmadi (141,3 KB), ekspert rejim boʻlagi 92,4 KB gzip.
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal

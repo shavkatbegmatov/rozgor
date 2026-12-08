@@ -107,8 +107,11 @@ type BatchOp struct {
 	// earlier operations, so an edit that moves a fee does not make a later
 	// operation on that fee look stale.
 	ExpectedUpdatedAt *time.Time
-	Create            *NewTransaction   // create
-	Patch             *TransactionPatch // update
+	// Create (create): the new transaction; Type TypeOpening is an
+	// account's opening balance (createOpening), which only a batch creates
+	// besides CreateAccount.
+	Create *NewTransaction
+	Patch  *TransactionPatch // update
 	// Invalid: the operation's body already failed the checks its own
 	// endpoint makes before the service (createTransaction's). It is the
 	// operation's error and is reported when the batch reaches it, so that
@@ -144,7 +147,8 @@ func (e *OpError) Unwrap() error { return e.Err }
 // anything else. Each operation goes through the same internals as its own
 // endpoint (create, update, remove), so every rule, audit row, confirmation
 // request and notification is the same, and each check sees the state left
-// by the operations before it.
+// by the operations before it. An opening balance goes through the writer
+// account creation uses (createOpening, recordOpening).
 //
 // One batch runs at a time in a household (LockClassBatch, tried after the
 // checks above): a second one is ErrBatchBusy at once. A batch's
@@ -324,6 +328,9 @@ func (s *Service) apply(ctx context.Context, tx *store.Tx, m access.Membership, 
 	}
 	switch op.Op {
 	case OpCreate:
+		if op.Create.Type == TypeOpening {
+			return s.createOpening(ctx, tx, m, *op.Create)
+		}
 		row, _, err := s.create(ctx, tx, m, *op.Create)
 		return row, err
 	case OpUpdate:

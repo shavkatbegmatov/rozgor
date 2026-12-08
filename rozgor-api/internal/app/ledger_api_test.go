@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
@@ -144,6 +145,26 @@ func (w *world) freshAdjustment() int64 {
 	return int64(r.body["transaction"].(map[string]any)["id"].(float64))
 }
 
+// The tests' checkpoints are a second apart, from a day before the tests
+// started: before every transaction of a world, so that a checkpoint of
+// balance 0 adds up.
+var (
+	checkpointBase = time.Now().UTC().AddDate(0, 0, -1)
+	checkpointSeq  atomic.Int64
+)
+
+func checkpointAt() time.Time {
+	return checkpointBase.Add(-time.Duration(checkpointSeq.Add(1)) * time.Second)
+}
+
+// freshCheckpoint is the path of a new checkpoint (balance 0) of A's cash.
+func (w *world) freshCheckpoint() string {
+	cps := w.pa + "/accounts/" + strconv.FormatInt(w.cashA, 10) + "/checkpoints"
+	r := w.owner.do("POST", cps, map[string]any{"at": checkpointAt(), "balanceMinor": 0}, nil)
+	expect(w.t, "fresh checkpoint", r, 201, "")
+	return cps + "/" + strconv.FormatInt(num(r, "id"), 10)
+}
+
 func (w *world) freshCategory() int64 {
 	r := w.owner.do("POST", w.pa+"/categories", map[string]any{"kind": "expense", "name": "Yangi"}, nil)
 	expect(w.t, "fresh category", r, 201, "")
@@ -271,6 +292,20 @@ func TestRolesAndIsolationEveryEndpoint(t *testing.T) {
 		{"account statement", permRead, 200, func() request {
 			return request{"GET", w.pa + "/accounts/" + id(w.cashA) + "/statement?from=2020-01-01T00:00:00Z&to=2020-12-01T00:00:00Z", nil}
 		}},
+		// Checkpoints read like the accounts and are written like them.
+		{"list checkpoints", permRead, 200, func() request { return request{"GET", w.pa + "/accounts/" + id(w.cashA) + "/checkpoints", nil} }},
+		{"get checkpoint", permRead, 200, func() request { return request{"GET", w.freshCheckpoint(), nil} }},
+		{"create checkpoint", permManage, 201, func() request {
+			return request{"POST", w.pa + "/accounts/" + id(w.cashA) + "/checkpoints", map[string]any{"at": checkpointAt(), "balanceMinor": 0}}
+		}},
+		{"update checkpoint", permManage, 200, func() request { return request{"PATCH", w.freshCheckpoint(), map[string]any{"note": "bank"}} }},
+		{"delete checkpoint", permManage, 204, func() request { return request{"DELETE", w.freshCheckpoint(), nil} }},
+		{"reconcile checkpoint", permManage, 200, func() request { return request{"POST", w.freshCheckpoint() + "/reconcile", nil} }},
+		{"unreconcile checkpoint", permManage, 200, func() request {
+			cp := w.freshCheckpoint()
+			expect(w.t, "reconcile", w.owner.do("POST", cp+"/reconcile", nil, nil), 200, "")
+			return request{"DELETE", cp + "/reconcile", nil}
+		}},
 
 		{"update household", permHousehold, 200, func() request { return request{"PATCH", w.pa, map[string]any{"name": "A uy"}} }},
 		{"add member", permHousehold, 201, func() request {
@@ -356,6 +391,11 @@ func TestForeignIDsInsideOwnHousehold(t *testing.T) {
 	acc := w.freshAccount()
 	cat := w.freshCategory()
 	s := func(v int64) string { return strconv.FormatInt(v, 10) }
+	cpsB := w.pb + "/accounts/" + s(w.cashB) + "/checkpoints"
+	r := w.outsider.do("POST", cpsB, map[string]any{"at": checkpointAt(), "balanceMinor": 0}, nil)
+	expect(t, "B's checkpoint", r, 201, "")
+	cpB := s(num(r, "id"))
+	onB, onA := w.pa+"/accounts/"+s(w.cashB)+"/checkpoints", w.pa+"/accounts/"+s(w.cashA)+"/checkpoints"
 	expense := func(edit map[string]any) map[string]any {
 		b := map[string]any{"type": "expense", "amountMinor": 10, "accountId": w.cashA, "categoryId": w.foodA}
 		for k, v := range edit {
@@ -415,11 +455,27 @@ func TestForeignIDsInsideOwnHousehold(t *testing.T) {
 		{"batch: delete B's debt tx", request{"POST", w.pa + "/transactions/batch", batchOf(opDelete(w.debtTxB))}},
 		{"batch: create on B's account", request{"POST", w.pa + "/transactions/batch", batchOf(opCreate(expense(map[string]any{"accountId": w.cashB})))}},
 		{"batch: patch tx accountId", request{"POST", w.pa + "/transactions/batch", batchOf(opUpdate(tx, map[string]any{"accountId": w.cashB}))}},
+		{"batch: opening of B's account", request{"POST", w.pa + "/transactions/batch", batchOf(opCreate(map[string]any{"type": "opening", "amountMinor": 1, "accountId": w.cashB}))}},
+		// Checkpoints: of B's account, and B's checkpoint under A's account.
+		{"checkpoints of B's account", request{"GET", onB, nil}},
+		{"checkpoint on B's account", request{"POST", onB, map[string]any{"at": checkpointAt(), "balanceMinor": 0}}},
+		{"get B's checkpoint", request{"GET", onB + "/" + cpB, nil}},
+		{"get B's checkpoint under A's account", request{"GET", onA + "/" + cpB, nil}},
+		{"patch B's checkpoint", request{"PATCH", onB + "/" + cpB, map[string]any{"note": "x"}}},
+		{"patch B's checkpoint under A's account", request{"PATCH", onA + "/" + cpB, map[string]any{"balanceMinor": 1}}},
+		{"delete B's checkpoint", request{"DELETE", onB + "/" + cpB, nil}},
+		{"delete B's checkpoint under A's account", request{"DELETE", onA + "/" + cpB, nil}},
+		{"reconcile B's checkpoint", request{"POST", onB + "/" + cpB + "/reconcile", nil}},
+		{"unreconcile B's checkpoint under A's account", request{"DELETE", onA + "/" + cpB + "/reconcile", nil}},
 	} {
 		expect(t, c.name, o.do(c.req.method, c.req.path, c.req.body, nil), 404, httpx.CodeNotFound)
 	}
 	// B's data is unchanged.
-	r := w.outsider.do("GET", w.pb+"/transactions/"+s(w.txB), nil, nil)
+	r = w.outsider.do("GET", cpsB+"/"+cpB, nil, nil)
+	if r.status != 200 || r.body["note"] != "" || num(r, "balanceMinor") != 0 || r.body["reconciledAt"] != nil {
+		t.Fatalf("B's checkpoint changed: %s", r.raw)
+	}
+	r = w.outsider.do("GET", w.pb+"/transactions/"+s(w.txB), nil, nil)
 	if r.status != 200 || r.body["note"] != "" || num(r, "amountMinor") != 5 {
 		t.Fatalf("B's transaction changed: %s", r.raw)
 	}

@@ -187,3 +187,15 @@ describe('getAccountStatement (mock)', () => {
     expect((await call(child.fetch, 'GET', `${child.base}/accounts/${own[0]!.id}/statement?from=2026-10-01T00:00:00Z&to=2026-12-01T00:00:00Z`)).status).toBe(403);
   });
 });
+
+describe('household limits (mock)', () => {
+  it('a refusal names the limit and its value (`details.limit`, `details.max`)', async () => {
+    const m = await setup();
+    const existing = ((await call(m.fetch, 'GET', `${m.base}/accounts?includeArchived=true`)).body!.items as Row[]).length;
+    for (let i = existing; i < 100; i++) expect((await call(m.fetch, 'POST', `${m.base}/accounts`, { name: `Hisob ${i}`, type: 'cash' })).status).toBe(201);
+    expect(await call(m.fetch, 'POST', `${m.base}/accounts`, { name: 'Ortiqcha', type: 'cash' })).toMatchObject({
+      status: 409,
+      body: { error: { code: 'limit_reached', details: { limit: 'accounts', max: 100 } } },
+    });
+  });
+});

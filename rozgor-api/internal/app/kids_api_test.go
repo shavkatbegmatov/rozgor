@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -230,6 +231,11 @@ func TestChildEveryOperation(t *testing.T) {
 		return pa + "/utility-services/" + id(s) + "/readings/" + id(r)
 	}
 	authSkip := "authentication: not household-scoped, no role applies (calling it would replace the kid's session)"
+	// Checkpoints: none of it is a child's, not even of its own wallet.
+	kidCps := pa + "/accounts/" + id(w.kidCash) + "/checkpoints"
+	r := w.owner.do("POST", kidCps, map[string]any{"at": checkpointAt(), "balanceMinor": 0}, nil)
+	expect(t, "checkpoint of the kid's cash", r, 201, "")
+	kidCp := kidCps + "/" + id(num(r, "id"))
 	ops := map[string]kidOp{
 		"getHealth":        {want: 200, prep: func() request { return request{"GET", "/healthz", nil} }},
 		"getConfig":        {want: 200, prep: func() request { return request{"GET", "/api/v1/config", nil} }},
@@ -287,6 +293,15 @@ func TestChildEveryOperation(t *testing.T) {
 		"getAccountStatement": {want: 403, prep: func() request {
 			return request{"GET", pa + "/accounts/" + id(w.kidCash) + "/statement?from=2020-01-01T00:00:00Z&to=2020-12-01T00:00:00Z", nil}
 		}},
+		"listAccountCheckpoints": {want: 403, prep: func() request { return request{"GET", kidCps, nil} }},
+		"createAccountCheckpoint": {want: 403, prep: func() request {
+			return request{"POST", kidCps, map[string]any{"at": checkpointAt(), "balanceMinor": 0}}
+		}},
+		"getAccountCheckpoint":         {want: 403, prep: func() request { return request{"GET", kidCp, nil} }},
+		"updateAccountCheckpoint":      {want: 403, prep: func() request { return request{"PATCH", kidCp, map[string]any{"note": "x"}} }},
+		"deleteAccountCheckpoint":      {want: 403, prep: func() request { return request{"DELETE", kidCp, nil} }},
+		"reconcileAccountCheckpoint":   {want: 403, prep: func() request { return request{"POST", kidCp + "/reconcile", nil} }},
+		"unreconcileAccountCheckpoint": {want: 403, prep: func() request { return request{"DELETE", kidCp + "/reconcile", nil} }},
 		"getSummary": {want: 200, prep: func() request {
 			return request{"GET", pa + "/summary?from=2020-01-01T00:00:00Z&to=2100-01-01T00:00:00Z", nil}
 		}},
@@ -494,7 +509,7 @@ func TestChildEveryOperation(t *testing.T) {
 		}
 	}
 	// The lists that are open to a child show only its own things.
-	r := w.kid.do("GET", "/api/v1/circles", nil, nil)
+	r = w.kid.do("GET", "/api/v1/circles", nil, nil)
 	if items, _ := r.body["items"].([]any); len(items) != 0 {
 		t.Fatalf("circles of a child: %s", r.raw)
 	}
@@ -519,8 +534,19 @@ func TestChildIsolation(t *testing.T) {
 	k := w.kid
 	s := func(v int64) string { return strconv.FormatInt(v, 10) }
 
+	// The parent reconciles the kid's cash; the kid sees neither the marks
+	// nor how far its account is reconciled.
+	cps := w.pa + "/accounts/" + s(w.kidCash) + "/checkpoints"
+	r := w.owner.do("POST", cps, map[string]any{"at": time.Now().UTC(), "balanceMinor": 50_000 - 10_000}, nil)
+	expect(t, "checkpoint of the kid's cash", r, 201, "")
+	expect(t, "reconcile the kid's cash", w.owner.do("POST", cps+"/"+s(num(r, "id"))+"/reconcile", nil, nil), 200, "")
+	r = w.owner.do("GET", w.pa+"/transactions/"+s(w.allowance), nil, nil)
+	if marks, _ := r.body["reconciled"].([]any); len(marks) != 1 {
+		t.Fatalf("the parent sees the allowance's marks: %s", r.raw)
+	}
+
 	// Accounts: its own two, with balances; nothing else.
-	r := k.do("GET", w.pa+"/accounts?includeArchived=true", nil, nil)
+	r = k.do("GET", w.pa+"/accounts?includeArchived=true", nil, nil)
 	if got := ownIDs(r); !slices.Equal(got, []int64{w.kidCash, w.kidCard}) && !slices.Equal(got, []int64{w.kidCard, w.kidCash}) {
 		t.Fatalf("kid's accounts %v: %s", got, r.raw)
 	}
@@ -529,6 +555,9 @@ func TestChildIsolation(t *testing.T) {
 		a := it.(map[string]any)
 		if int64(a["id"].(float64)) == w.kidCash && int64(a["balanceMinor"].(float64)) != 50_000-10_000 {
 			t.Fatalf("kid's cash balance: %s", r.raw)
+		}
+		if a["reconciledUntil"] != nil {
+			t.Fatalf("the kid sees reconciledUntil: %s", r.raw)
 		}
 	}
 
@@ -544,13 +573,16 @@ func TestChildIsolation(t *testing.T) {
 	for _, f := range []string{"id", "type", "occurredAt", "amountMinor", "currency", "accountId", "toAccountId", "toAmountMinor", "toCurrency",
 		"categoryId", "memberId", "note", "source", "createdBy", "createdAt", "updatedAt", "debtId", "debtDeltaMinor", "relatedId", "purpose",
 		"confirmStatus", "confirmMemberId", "utilityServiceId", "utilityPeriod", "recurringRuleId", "receiptRef", "receiptUrl",
-		"secret", "secretUntil"} {
+		"secret", "secretUntil", "reconciled"} {
 		allowed[f] = true
 	}
 	for key := range r.body {
 		if !allowed[key] {
 			t.Fatalf("transaction carries %q: %s", key, r.raw)
 		}
+	}
+	if marks, ok := r.body["reconciled"].([]any); !ok || len(marks) != 0 {
+		t.Fatalf("the kid sees marks: %s", r.raw)
 	}
 
 	// Paths with foreign ids: 404, and nothing changes.

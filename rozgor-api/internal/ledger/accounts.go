@@ -57,7 +57,11 @@ func getAccount(ctx context.Context, tx *store.Tx, householdID, id int64) (Accou
 	if err != nil {
 		return Account{}, err
 	}
-	return accountFrom(a.ID, a.Name, a.Type, a.Currency, a.OwnerMemberID, a.CardLast4, a.SortOrder, a.ArchivedAt, a.CreatedAt, a.BalanceMinor), nil
+	out := []Account{accountFrom(a.ID, a.Name, a.Type, a.Currency, a.OwnerMemberID, a.CardLast4, a.SortOrder, a.ArchivedAt, a.CreatedAt, a.BalanceMinor)}
+	if err := fillReconciledUntil(ctx, tx, householdID, out); err != nil {
+		return Account{}, err
+	}
+	return out[0], nil
 }
 
 // ListAccounts returns the accounts with their balances (from postings),
@@ -70,13 +74,16 @@ func (s *Service) ListAccounts(ctx context.Context, userID, householdID int64, i
 			return err
 		}
 		rows, err := tx.ListAccounts(ctx, db.ListAccountsParams{HouseholdID: householdID, IncludeArchived: includeArchived})
+		if err != nil {
+			return err
+		}
 		for _, a := range rows {
 			if m.IsChild() && (a.OwnerMemberID == nil || *a.OwnerMemberID != m.ID) {
 				continue // RLS hides them too
 			}
 			out = append(out, accountFrom(a.ID, a.Name, a.Type, a.Currency, a.OwnerMemberID, a.CardLast4, a.SortOrder, a.ArchivedAt, a.CreatedAt, a.BalanceMinor))
 		}
-		return err
+		return fillReconciledUntil(ctx, tx, householdID, out)
 	})
 	return out, err
 }
@@ -175,8 +182,8 @@ func (s *Service) CreateAccountTx(ctx context.Context, tx *store.Tx, m access.Me
 			return err
 		}
 		if in.OpeningBalanceMinor != 0 {
-			h := header{Type: TypeOpening, AmountMinor: in.OpeningBalanceMinor, Currency: currency, AccountID: id}
-			if _, _, err := s.record(ctx, tx, m, h, rowMeta{OccurredAt: s.now(), MemberID: ownerOr(in.OwnerMemberID, m.ID), Source: SourceApp}); err != nil {
+			meta := rowMeta{OccurredAt: s.now(), MemberID: ownerOr(in.OwnerMemberID, m.ID), Source: SourceApp}
+			if _, _, err := s.recordOpening(ctx, tx, m, id, currency, in.OpeningBalanceMinor, meta); err != nil {
 				return err
 			}
 		}
@@ -348,7 +355,7 @@ func (s *Service) AdjustAccountWith(ctx context.Context, userID, householdID, id
 		if err != nil {
 			return err
 		}
-		t := transactionFrom(row)
+		t := forMember(m, transactionFrom(row))
 		txn = &t
 		out, err = getAccount(ctx, tx, householdID, id)
 		return err

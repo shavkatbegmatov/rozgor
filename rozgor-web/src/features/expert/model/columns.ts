@@ -3,7 +3,8 @@
  * saved width means the same at every scale. The first three columns are frozen (they stay put while
  * the rest scrolls sideways) and cannot be hidden or moved; date can be resized. A tool's column
  * ("Qoldiq" of the reconciliation) is shown only while its tool is on, right after the amount, and is
- * not in the columns menu.
+ * not in the columns menu. "Tekshirilgan" (reconciliation marks) is an ordinary column, except that
+ * the reconciliation shows it after "Qoldiq" even when it is turned off.
  */
 import { px, type Scale } from './layout';
 import type { EditField } from './types';
@@ -17,6 +18,7 @@ export type ColumnId =
   | 'category'
   | 'amount'
   | 'balance'
+  | 'mark'
   | 'account'
   | 'toAccount'
   | 'toAmount'
@@ -61,11 +63,13 @@ export const COLUMNS: readonly ColumnDef[] = [
   { id: 'category', width: 172, min: 110, field: 'category', sortable: true },
   { id: 'amount', width: 136, min: 100, align: 'end', field: 'amount', sortable: true },
   { id: 'balance', width: 176, min: 110, align: 'end', sortable: false, tool: true },
+  { id: 'mark', width: 34, min: 30, align: 'center', sortable: false, defaultFrom: 'standard' },
   { id: 'account', width: 150, min: 96, field: 'account', sortable: true },
   { id: 'toAccount', width: 150, min: 96, field: 'toAccount', sortable: true },
   { id: 'toAmount', width: 136, min: 96, align: 'end', field: 'toAmount', sortable: true, optional: true },
   { id: 'member', width: 100, min: 80, field: 'member', sortable: true },
-  { id: 'note', width: 176, min: 140, field: 'note', sortable: true, flex: true },
+  // Flex: it takes whatever is left, so its own width only decides what fits without scrolling sideways.
+  { id: 'note', width: 142, min: 140, field: 'note', sortable: true, flex: true },
   { id: 'links', width: 88, min: 64, sortable: false, defaultFrom: 'standard' },
   { id: 'source', width: 76, min: 60, sortable: true, defaultFrom: 'wide' },
   { id: 'createdBy', width: 116, min: 80, sortable: true, defaultFrom: 'wide' },
@@ -119,12 +123,15 @@ export interface LaidColumn {
   readonly width: number;
 }
 
-/** The visible columns, frozen first, with their unscaled widths (`balance`: the reconciliation's column). */
+/**
+ * The visible columns, frozen first, with their unscaled widths (`balance`: the reconciliation's
+ * column, and the marks right after it when they are turned off).
+ */
 export function layoutColumns(prefs: ColumnPrefs, tier: Tier, balance = false): LaidColumn[] {
   const ids = [...FROZEN, ...movableOrder(prefs).filter((id) => isVisible(id, prefs, tier))];
   if (balance) {
     const at = ids.indexOf('amount');
-    ids.splice(at < 0 ? ids.length : at + 1, 0, 'balance');
+    ids.splice(at < 0 ? ids.length : at + 1, 0, ...(ids.includes('mark') ? ['balance' as const] : (['balance', 'mark'] as const)));
   }
   return ids.map((id, index) => ({ def: COLUMN[id], index, width: clampWidth(id, prefs.widths[id] ?? COLUMN[id].width) }));
 }

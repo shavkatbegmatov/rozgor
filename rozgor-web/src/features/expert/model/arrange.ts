@@ -10,7 +10,7 @@
  * the "none" group last. Each group carries money out and money in per currency — currencies are
  * never added together. Rows staged for deletion are left out of every total.
  */
-import type { Account, Member, Transaction, TransactionType } from '../../../api/types';
+import type { Account, AccountCheckpoint, Member, Transaction, TransactionType } from '../../../api/types';
 import { dayKey, timeOfDay } from '../../../lib/dates';
 import { txDirection } from '../../transactions/lookups';
 import type { ColumnId } from './columns';
@@ -20,7 +20,7 @@ import type { RowKey } from './types';
 import type { QueryContext, Source } from './filter';
 
 export type SortDir = 'asc' | 'desc';
-export type SortColumn = Exclude<ColumnId, 'select' | 'status' | 'links' | 'balance'>;
+export type SortColumn = Exclude<ColumnId, 'select' | 'status' | 'links' | 'balance' | 'mark'>;
 export interface SortKey {
   col: SortColumn;
   dir: SortDir;
@@ -214,7 +214,25 @@ export interface GroupInfo {
   keys: readonly RowKey[];
 }
 
-export type ViewItem = { kind: 'group'; group: GroupInfo; collapsed: boolean } | { kind: 'row'; row: GridRow };
+export type ViewItem = { kind: 'group'; group: GroupInfo; collapsed: boolean } | { kind: 'row'; row: GridRow } | { kind: 'checkpoint'; checkpoint: AccountCheckpoint };
+
+/**
+ * A reconciliation's rows (one account, in time order) with a line at each of the account's durable
+ * checkpoints: a checkpoint closes the rows before its instant, so a row at the very instant comes
+ * after the line. `checkpoints` ascending; `desc`: the rows run newest first, and so do the lines.
+ */
+export function withCheckpoints(rows: readonly GridRow[], checkpoints: readonly AccountCheckpoint[], desc: boolean): ViewItem[] {
+  const items: ViewItem[] = [];
+  const order = desc ? [...checkpoints].reverse() : checkpoints;
+  let next = 0;
+  for (const row of rows) {
+    const t = Date.parse(row.tx.occurredAt);
+    while (next < order.length && (desc ? Date.parse(order[next]!.at) > t : Date.parse(order[next]!.at) <= t)) items.push({ kind: 'checkpoint', checkpoint: order[next++]! });
+    items.push({ kind: 'row', row });
+  }
+  while (next < order.length) items.push({ kind: 'checkpoint', checkpoint: order[next++]! });
+  return items;
+}
 
 /** Money out and in per currency (staged deletions left out). */
 export function flowTotals(rows: Iterable<GridRow>, ctx: Pick<QueryContext, 'category'>): Map<string, Flow> {

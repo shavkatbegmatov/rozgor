@@ -10,6 +10,7 @@ import type { Account, Category, Member, Transaction, TransactionType } from '..
 import { parseAmount } from '../../../lib/amount';
 import { currencyInfo } from '../../../lib/money';
 import type { GridRow } from './draft';
+import { markFacet, type MarkFacet } from './marks';
 import { isFeeRow } from './rules';
 import type { RowKey } from './types';
 
@@ -46,6 +47,8 @@ export interface Filters {
   note: NoteFilter;
   /** Any of. */
   links: LinkKind[];
+  /** Reconciliation marks as the server has them (any of). */
+  marks: MarkFacet[];
   search: string;
   /** Only these rows (set by a tool, with the words that say which). */
   pinned: { label: string; keys: readonly RowKey[] } | null;
@@ -62,6 +65,7 @@ export const EMPTY_FILTERS: Filters = {
   changedOnly: false,
   note: 'any',
   links: [],
+  marks: [],
   search: '',
   pinned: null,
 };
@@ -78,6 +82,7 @@ export function activeFilterCount(f: Filters): number {
     (f.changedOnly ? 1 : 0) +
     (f.note !== 'any' ? 1 : 0) +
     (f.links.length > 0 ? 1 : 0) +
+    (f.marks.length > 0 ? 1 : 0) +
     (f.pinned ? 1 : 0)
   );
 }
@@ -229,6 +234,10 @@ export function compileFilters(f: Filters, categories: readonly Category[], inde
     const set = new Set(f.links);
     checks.push((r) => linkKinds(r.tx).some((k) => set.has(k)));
   }
+  if (f.marks.length > 0) {
+    const set = new Set(f.marks);
+    checks.push((r) => set.has(markFacet(r)));
+  }
   const tokens = searchTokens(f.search);
   if (tokens.length > 0) {
     checks.push((r) => {
@@ -252,6 +261,7 @@ export interface Facets {
   members: Map<number, number>;
   sources: Map<Source, number>;
   links: Map<LinkKind, number>;
+  marks: Map<MarkFacet, number>;
   touched: number;
 }
 
@@ -259,7 +269,7 @@ const bump = <K>(map: Map<K, number>, key: K) => map.set(key, (map.get(key) ?? 0
 
 /** How many loaded rows carry each value (counted over all rows, not the filtered ones). */
 export function facetCounts(rows: readonly GridRow[]): Facets {
-  const f: Facets = { types: new Map(), accounts: new Map(), categories: new Map(), members: new Map(), sources: new Map(), links: new Map(), touched: 0 };
+  const f: Facets = { types: new Map(), accounts: new Map(), categories: new Map(), members: new Map(), sources: new Map(), links: new Map(), marks: new Map(), touched: 0 };
   for (const row of rows) {
     const tx = row.tx;
     bump(f.types, tx.type);
@@ -269,6 +279,7 @@ export function facetCounts(rows: readonly GridRow[]): Facets {
     if (tx.memberId !== null) bump(f.members, tx.memberId);
     bump(f.sources, tx.source);
     for (const k of linkKinds(tx)) bump(f.links, k);
+    if (!row.isNew) bump(f.marks, markFacet(row));
     if (isTouched(row)) f.touched++;
   }
   return f;

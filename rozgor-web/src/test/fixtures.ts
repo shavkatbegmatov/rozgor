@@ -34,6 +34,7 @@ export function makeTx(partial: Partial<Transaction> & Pick<Transaction, 'type'>
     receiptUrl: null,
     secret: false,
     secretUntil: null,
+    reconciled: [],
     ...partial,
   };
 }
@@ -70,6 +71,7 @@ export function makeAccount(partial: Partial<Account> & Pick<Account, 'id'>): Ac
     sortOrder: 0,
     archived: false,
     createdAt: '2026-11-01T10:00:00Z',
+    reconciledUntil: null,
     ...partial,
   };
 }

@@ -143,7 +143,21 @@ var (
 	// ErrDuplicateReceipt: the fiscal receipt is already recorded in the
 	// household (6-bosqich). The concrete error is a *DuplicateReceiptError.
 	ErrDuplicateReceipt = errors.New("duplicate receipt")
+	// ErrCheckpointExists: the account already has a checkpoint at that
+	// instant (409 checkpoint_exists).
+	ErrCheckpointExists = errors.New("checkpoint exists")
 )
+
+// BalanceMismatchError: a checkpoint's interval does not add up — its ledger
+// change is not the stated one — so it cannot be reconciled; nothing was
+// written. It maps to 409 balance_mismatch with the three numbers.
+type BalanceMismatchError struct {
+	LedgerDeltaMinor int64
+	StatedDeltaMinor int64
+	DiffMinor        int64
+}
+
+func (e *BalanceMismatchError) Error() string { return "balance mismatch" }
 
 // DuplicateReceiptError is ErrDuplicateReceipt; TransactionID is the
 // transaction that recorded the receipt when the caller can see it (nil
@@ -309,6 +323,7 @@ func HTTP(err error) error {
 	var (
 		ve *ValidationError
 		bc *BalanceChangedError
+		bm *BalanceMismatchError
 	)
 	switch {
 	case err == nil:
@@ -334,6 +349,14 @@ func HTTP(err error) error {
 		e := httpx.E(http.StatusConflict, httpx.CodeBalanceChanged)
 		e.Details = map[string]any{"balanceMinor": bc.BalanceMinor}
 		return e
+	case errors.As(err, &bm):
+		e := httpx.E(http.StatusConflict, httpx.CodeBalanceMismatch)
+		e.Details = map[string]any{
+			"ledgerDeltaMinor": bm.LedgerDeltaMinor, "statedDeltaMinor": bm.StatedDeltaMinor, "diffMinor": bm.DiffMinor,
+		}
+		return e
+	case errors.Is(err, ErrCheckpointExists):
+		return httpx.E(http.StatusConflict, httpx.CodeCheckpointExists)
 	case errors.Is(err, ErrConflict):
 		e := httpx.E(http.StatusConflict, httpx.CodeConflict)
 		var ce *ConflictError

@@ -35,6 +35,11 @@ const (
 	// Ekspert rejim: an adjustment decided on a balance that has moved since
 	// (expectedBalanceMinor), 409 with details.balanceMinor.
 	CodeBalanceChanged = "balance_changed"
+	// Account checkpoints: a second checkpoint at the same instant of an
+	// account, 409; reconciling an interval that does not add up, 409 with
+	// details.ledgerDeltaMinor, statedDeltaMinor and diffMinor.
+	CodeCheckpointExists = "checkpoint_exists"
+	CodeBalanceMismatch  = "balance_mismatch"
 )
 
 // Error is an API error that maps directly onto the contract's error body.

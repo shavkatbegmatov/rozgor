@@ -74,7 +74,8 @@ function error(status: number, code: string, message: string, details?: Record<s
 const invalid = (field: string, reason = 'invalid') => error(422, 'validation_failed', 'Maʼlumot notoʻgʻri', { fields: { [field]: reason } });
 const forbidden = () => error(403, 'forbidden', 'Ruxsat yoʻq');
 const notFound = () => error(404, 'not_found', 'Topilmadi');
-const limitReached = (what: string) => error(409, 'limit_reached', 'Chegara', { limit: what });
+/** `details.limit` names the limit and `details.max` says its value. */
+const limitReached = (what: keyof typeof LIMITS) => error(409, 'limit_reached', 'Chegara', { limit: what, max: LIMITS[what] });
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));

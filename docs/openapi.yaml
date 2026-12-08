@@ -31,6 +31,8 @@ info:
     | Amal qoʻshish, tahrirlash, oʻchirish | ha | ha | ha | yoʻq | faqat oʻz hamyonida |
     | Hisob va toifalarni boshqarish; `opening`/`adjustment` amallarini tahrirlash va oʻchirish | ha | ha | yoʻq | yoʻq | yoʻq |
     | Ekspert rejim: bir nechta amalni bittada oʻzgartirish (`applyTransactionBatch`) | ha | ha | yoʻq | yoʻq | yoʻq |
+    | Nazorat nuqtalari va tasdiq belgilarini oʻqish (`listAccountCheckpoints`, `getAccountCheckpoint`) | ha | ha | ha | ha | yoʻq |
+    | Nazorat nuqtalarini yozish, tasdiqlash va tasdiqni bekor qilish | ha | ha | yoʻq | yoʻq | yoʻq |
     | Aʼzolar, takliflar, xonadon sozlamasi | ha | yoʻq | yoʻq | yoʻq | yoʻq |
 
     Ruxsat yetmasa `403 forbidden`. Bolalar rejimi qoidalari pastda.
@@ -65,7 +67,8 @@ info:
       faqat koʻrinadiganlar ichida ishlaydi.
     - Ota-ona bergan pul (oʻtkazma) bolaga koʻrinadi: `accountId` — manba hisobning raqami, lekin
       uning nomi va balansi yopiq. Bolaga qaytadigan amalda `debtId` va `debtDeltaMinor` har doim
-      `null` (qarzlar unga yopiq), `debtId` filtri esa hech narsa qaytarmaydi. Bolaga oʻtkazma odatdagidek `pending` boʻlib yoziladi va bola
+      `null` (qarzlar unga yopiq), `debtId` filtri esa hech narsa qaytarmaydi; `reconciled` — har doim
+      boʻsh roʻyxat (nazorat nuqtalari unga yopiq). Bolaga oʻtkazma odatdagidek `pending` boʻlib yoziladi va bola
       uni tasdiqlaydi yoki rad etadi. Choʻntak puli — `purpose: allowance` bilan oddiy oʻtkazma;
       choʻntak puli qoidasidan (`payPocketMoney`) yozilgani tasdiq kutmaydi — pastda, «Choʻntak puli».
     - Bola hisob ochmaydi va oʻzgartirmaydi: unga hamyonni ota-ona ochadi (aʼzo qoʻshilganda
@@ -237,6 +240,22 @@ info:
     - `getAccountStatement` — hisobning oraliqdagi harakatlari va har biridan keyingi qoldiq
       (yozuvlardan hisoblanadi): bank koʻchirmasi bilan solishtirish uchun. Oʻqish — hisoblar kabi
       (owner, adult, proxy, viewer); child — `403`.
+    - Nazorat nuqtalari (`…/accounts/{accountId}/checkpoints`) — uzoq tarixni kiritib boʻlgach,
+      hech narsa tushib qolmaganini isbotlash: "shu paytda hisobda shuncha pul bor edi". Qoldiq
+      nuqta vaqtidan (`at`) QATʼIY OLDINGI hamma amalga tegishli; nuqtalar hisob tarixini
+      oraliqlarga boʻladi — `[oldingi nuqta, at)`, birinchisi — birinchi nuqtagacha hammasi. Har
+      oraliqda ledgerdagi oʻzgarish aytilgan oʻzgarishga (shu qoldiq − oldingi qoldiq) teng boʻlsa,
+      oraliqda hech narsa yetishmaydi; shunda nuqtani tasdiqlash mumkin va oraliqdagi har amalga
+      tasdiq belgisi qoʻyiladi (`Transaction.reconciled`). Tasdiqlangan amal baribir oʻzgartiriladi
+      va oʻchiriladi: uning belgisi oʻzi tushadi va oraliq buzilgan (`broken`) koʻrinadi — holatlar
+      yozishda emas, oʻqishda yozuvlardan hisoblanadi. Belgi faqat uni qoʻygan nuqtaning oraligʻida
+      `ok`: amal boshqa oraliqqa tushsa (vaqti oʻzgarsa, oraliq ichiga nuqta qoʻyilsa, nuqta vaqti
+      surilsa) — `moved`. Bitta tasdiqlashda koʻpi bilan 20 000 amal (`409 limit_reached`,
+      `details.limit: reconcile_transactions`). Pulga taʼsiri yoʻq. Oʻqish — owner, adult,
+      proxy, viewer; yozish va tasdiqlash — owner, adult; child — `403`.
+    - `applyTransactionBatch`dagi `create` hisobning boshlangʻich qoldigʻini ham yoza oladi
+      (`type: opening`, `TransactionBatchOpening`): tarix hisob ochilgandan keyin kiritilganda,
+      eng eski amaldan oldingi qoldiq shunday yoziladi.
 
 servers:
   - url: /
@@ -937,6 +956,205 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
 
+  /api/v1/households/{householdId}/accounts/{accountId}/checkpoints:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [accounts]
+      operationId: listAccountCheckpoints
+      summary: Hisobning nazorat nuqtalari va har oraliqning holati
+      description: |
+        Hamma nuqta `at` oʻsish tartibida, har biri oʻz oraligʻining hisoblangan holati bilan
+        (`AccountCheckpoint`): hammasi bitta soʻrovda yozuvlardan hisoblanadi — mijoz yigʻmaydi.
+        Arxivlangan hisob ham oʻqiladi. Oʻqish — owner, adult, proxy, viewer; child — `403`.
+      responses:
+        '200':
+          description: OK (`at` oʻsish tartibida)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/AccountCheckpoint'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [accounts]
+      operationId: createAccountCheckpoint
+      summary: Nazorat nuqtasi qoʻyish (shu paytdagi haqiqiy qoldiq)
+      description: |
+        `balanceMinor` — hisobda `at` paytida turgan pul (hisob valyutasida, ishorali), `at`dan
+        QATʼIY OLDINGI hamma amal hisobga olingan holda. Nuqta tasdiqlanmagan holda yaratiladi.
+
+        Tekshiruvlar: `at` — `required`; hozirdan 24 soatdan keyin yoki aql bovar
+        qilmaydigan yil — `out_of_range`. `balanceMinor` — `required`; moduli 9·10^15 dan katta —
+        `out_of_range`. `note` — koʻpi bilan 200 belgi (`too_long`). Keyin hisob (`404`), keyin
+        arxiv: arxivlangan hisobga yangi nuqta qoʻyilmaydi — `422 archived` (`accountId`). Shu hisobda
+        aynan shu `at` bilan nuqta bor boʻlsa — `409 checkpoint_exists`. Hisobga koʻpi bilan 500 nuqta
+        (`409 limit_reached`, `details.limit: account_checkpoints`). Yozish — owner, adult; proxy,
+        viewer va child — `403`.
+
+        Tasdiqlangan oraliq ichiga qoʻyilgan nuqta uni ikkiga boʻladi. Yangi nuqtadan oldingi
+        amallarning belgilari belgini qoʻygan (keyingi) nuqtaniki boʻlib qoladi, lekin amallar endi
+        yangi nuqtaning oraligʻida: ular `moved` (summa va vaqt oʻsha) va yangi nuqtaning oraligʻida
+        sanaladi. Keyingi nuqta oʻz qismi toʻgʻri kelsa (farq nol, qolgan belgilar `ok`) `reconciled`
+        boʻlib qoladi. Yangi nuqtani tasdiqlash bu belgilarni unga oʻtkazadi — yana `ok`; uni
+        tasdiqlamasdan oʻchirish esa ularni keyingi nuqtaning oraligʻiga qaytaradi — u yerda `ok`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccountCheckpointCreate'}
+      responses:
+        '201':
+          description: Nuqta qoʻyildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountCheckpoint'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/accounts/{accountId}/checkpoints/{checkpointId}:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - $ref: '#/components/parameters/AccountId'
+      - $ref: '#/components/parameters/CheckpointId'
+    get:
+      tags: [accounts]
+      operationId: getAccountCheckpoint
+      summary: Nazorat nuqtasi va oraligʻidagi oʻzgarishlar
+      description: |
+        `AccountCheckpoint` ustiga oraliqning tafsiloti: tasdiq belgisi `ok` boʻlmagan har amal
+        (`changes`: `changed`, `moved`, `deleted`) va belgisiz amallar (`unmarkedTransactionIds`).
+        Har roʻyxat koʻpi bilan 200 ta; qolgani boʻlsa `changesTruncated` / `unmarkedTruncated` —
+        `true` (sonlari `interval.marks`da toʻliq). Boshqa hisobning nuqtasi — `404`. Oʻqish —
+        owner, adult, proxy, viewer; child — `403`.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountCheckpointDetail'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [accounts]
+      operationId: updateAccountCheckpoint
+      summary: Nazorat nuqtasini tahrirlash
+      description: |
+        Tekshiruvlar `createAccountCheckpoint`dagidek (boʻsh tana — `body: required`). Tasdiqlangan
+        nuqtaning `at` yoki `balanceMinor`i oʻzgarsa, tasdiq shu soʻrovning oʻzida bekor boʻladi:
+        oraliqning belgilari oʻchadi, `reconciledAt` — `null` (hisob-kitob boshqa narsa haqida
+        boʻlib qoldi). Faqat `note` oʻzgarsa yoki qiymat avvalgisiga teng boʻlsa — tasdiq qoladi.
+        Arxivlangan hisobning mavjud nuqtasi tahrirlanadi (arxivlangan hisobning eski amallari
+        tuzatilgani kabi). Yozish — owner, adult.
+
+        `at` oʻzgarsa, keyingi nuqta oraligʻining chegarasi ham suriladi; belgilar holati yangi
+        chegaralar boʻyicha hisoblanadi (belgi faqat uni qoʻygan nuqtaning oraligʻida `ok`). Nuqta
+        kechroqqa surilsa, keyingi tasdiqlangan nuqtaning oraligʻidan bu nuqtaning oraligʻiga oʻtgan
+        amallarning belgilari `moved` boʻladi va bu nuqtaning oraligʻida sanaladi; keyingi nuqta oʻz
+        qismi toʻgʻri kelsa `reconciled` boʻlib qoladi. Ertaroqqa surilsa, bu nuqtaning oraligʻidan
+        chiqqan amallar keyingi nuqtaning oraligʻiga oʻtadi; bu nuqta tasdiqlangan boʻlsa, ularning
+        belgilari tasdiq bilan birga oʻchgan — u yerda ular belgisiz va keyingi tasdiqlangan nuqta
+        `broken`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccountCheckpointUpdate'}
+      responses:
+        '200':
+          description: Yangilangan nuqta
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountCheckpoint'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [accounts]
+      operationId: deleteAccountCheckpoint
+      summary: Nazorat nuqtasini oʻchirish
+      description: |
+        Nuqta va uning tasdiq belgilari oʻchadi; amallarga tegilmaydi. Keyingi nuqtaning oraligʻi
+        shu nuqtaning oraligʻini ham qamrab oladi. Yozish — owner, adult.
+      responses:
+        '204': {description: Oʻchirildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/accounts/{accountId}/checkpoints/{checkpointId}/reconcile:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - $ref: '#/components/parameters/AccountId'
+      - $ref: '#/components/parameters/CheckpointId'
+    post:
+      tags: [accounts]
+      operationId: reconcileAccountCheckpoint
+      summary: Oraliqni tasdiqlash — hamma amalga tasdiq belgisi
+      description: |
+        Hisobning qulfi ostida (shu orada hisobga amal yozilmaydi) oraliq farqi
+        (`interval.diffMinor`) qayta hisoblanadi. Nol boʻlmasa — `409 balance_mismatch`, `details`:
+        `ledgerDeltaMinor`, `statedDeltaMinor`, `diffMinor`; hech narsa yozilmaydi.
+
+        Nol boʻlsa: oraliqdagi (`[oldingi nuqta, at)`) hisobga tegadigan har amalga belgi yoziladi —
+        amalning shu hisobga hozirgi taʼsiri va vaqti (boshqa nuqtaga tegishli belgi boʻlsa, u shu
+        nuqtaga oʻtadi va yangilanadi — `moved` belgi shu bilan yana `ok`); oraliqdagi oʻchirilgan
+        amallarning izlari (`deleted`) olib tashlanadi; `reconciledAt` / `reconciledBy` — hozir va
+        soʻrovchi. Shundan keyin oraliq holati — `reconciled`. Takroriy soʻrov xavfsiz: belgilarni
+        qayta yozadi (buzilgan oraliqni shu bilan qayta tasdiqlash ham mumkin).
+
+        Bitta tasdiqlashda koʻpi bilan 20 000 amal: oraliqda undan koʻp boʻlsa — `409 limit_reached`,
+        `details.limit: reconcile_transactions`, `details.max: 20000`; hech narsa yozilmaydi, oraliqni
+        yana bitta nuqta bilan boʻlish kerak. Bu farq tekshiruvidan oldin aniqlanadi (oraliqqa
+        birinchi qarashda va hisob qulfi ostida yana bir bor).
+
+        Bir vaqtda shu oraliqdagi amalni tahrirlash yoki oʻchirish tasdiqlash bilan navbatlashadi:
+        avval boshlangani tugashini tasdiqlash kutadi (oraliq uning natijasi bilan hisoblanadi),
+        keyin boshlangani tasdiqlash tugashini kutadi. `409 conflict`, `details.reason: retry` faqat
+        shunda: tasdiqlash oraliqqa birinchi qaragandan keyin oraliqqa yangi amal kirgan (yozilgan
+        yoki vaqti surilgan) va uni hali tugamagan boshqa yozish ushlab turibdi — hech narsa
+        yozilmagan, soʻrovni qayta yuborish mumkin. Arxivlangan hisobning nuqtasi ham tasdiqlanadi.
+        Yozish — owner, adult.
+      responses:
+        '200':
+          description: Tasdiqlangan nuqta
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountCheckpoint'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [accounts]
+      operationId: unreconcileAccountCheckpoint
+      summary: Tasdiqni bekor qilish
+      description: |
+        Shu nuqta qoʻygan belgilar oʻchadi, `reconciledAt` / `reconciledBy` — `null`. Tasdiqlanmagan
+        nuqtada hech narsa oʻzgarmaydi (oʻsha `200`). Yozish — owner, adult.
+      responses:
+        '200':
+          description: Tasdiqsiz nuqta
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountCheckpoint'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
   # ── Toifalar ───────────────────────────────────────────────────────────────
   /api/v1/households/{householdId}/categories:
     parameters:
@@ -1239,6 +1457,14 @@ paths:
           yangi amal yaratilmaydi, avvalgisi qaytadi (saqlangani farq qilsa — `409 conflict`).
           Shuning uchun mijoz har yangi qatorga `clientId` beradi: javobi yoʻqolgan soʻrovni
           qayta yuborish ikkinchi nusxa yaratmaydi.
+        - `create` bilan `type: opening` (`TransactionBatchOpening`) — hisobning boshlangʻich
+          qoldigʻi: `createAccount` yozadigan amalning oʻzi, oʻsha yoʻldan. Summa ishorali (nol emas —
+          `amountMinor: invalid`; moduli 10^13 dan katta — `out_of_range`); `memberId` — hisob egasi
+          (umumiy hisobda — soʻrovchi); sxemada yoʻq maydon berilsa — `not_allowed`. Hisobda
+          boshlangʻich qoldiq amali allaqachon boʻlsa — `422` (`accountId: opening_exists`, shu
+          toʻplamda yozilgani ham); arxivlangan hisob — `422 archived` (`accountId`). `clientId` takror
+          boʻlsa — `create`dagidek. `createTransaction` bu turni avvalgidek qabul qilmaydi
+          (`type: not_allowed`).
         - `update` — `updateTransaction` bilan bir xil tana va qoidalar.
         - `delete` — `deleteTransaction` bilan bir xil qoidalar.
 
@@ -3796,6 +4022,11 @@ components:
       in: path
       required: true
       schema: {type: integer, format: int64}
+    CheckpointId:
+      name: checkpointId
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
     ServiceId:
       name: serviceId
       in: path
@@ -3878,7 +4109,8 @@ components:
                 `receipt_fetch_disabled` (503), `receipt_fetch_failed` (502,
                 `details.reason`: `unavailable`, `unreadable`, `refund`, `not_sale`);
                 ekspert rejim: `transaction_changed` (409, `applyTransactionBatch`),
-                `balance_changed` (409, `adjustAccountBalance`).
+                `balance_changed` (409, `adjustAccountBalance`); nazorat nuqtalari:
+                `checkpoint_exists` (409), `balance_mismatch` (409, `reconcileAccountCheckpoint`).
             message:
               type: string
               description: Odam oʻqiydigan qisqa izoh (oʻzbekcha)
@@ -4099,8 +4331,14 @@ components:
 
     Account:
       type: object
-      required: [id, name, type, currency, ownerMemberId, cardLast4, balanceMinor, sortOrder, archived, createdAt]
+      required: [id, name, type, currency, ownerMemberId, cardLast4, balanceMinor, sortOrder, archived, createdAt, reconciledUntil]
       properties:
+        reconciledUntil:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Hisobning tasdiqlangan nazorat nuqtalari (holati `reconciled` yoki `broken`) ichida eng
+            kechining `at`i; tasdiqlangani yoʻq boʻlsa (va bolaga) — `null`.
         id: {type: integer, format: int64}
         name: {type: string}
         type: {$ref: '#/components/schemas/AccountType'}
@@ -4241,7 +4479,17 @@ components:
         - receiptUrl
         - secret
         - secretUntil
+        - reconciled
       properties:
+        reconciled:
+          type: array
+          items: {$ref: '#/components/schemas/TransactionReconciledMark'}
+          description: |
+            Amalning tasdiq belgilari: u tasdiqlangan har hisob uchun bittadan (oʻtkazmada — ikkala
+            tomon, har biri oʻz hisobining nazorat nuqtasi bilan). Belgi yoʻq boʻlsa — boʻsh roʻyxat;
+            bolaga — har doim boʻsh. `listTransactions`, `getTransaction`, `createTransaction`,
+            `updateTransaction` va `applyTransactionBatch` javoblarida toʻldiriladi (boshqa javoblarda
+            boʻsh). Belgi amalning bir qismi emas: tasdiqlash `updatedAt`ni oʻzgartirmaydi.
         secret:
           type: boolean
           description: |
@@ -4503,7 +4751,33 @@ components:
       required: [op, transaction]
       properties:
         op: {type: string, enum: [create]}
-        transaction: {$ref: '#/components/schemas/TransactionCreate'}
+        transaction:
+          oneOf:
+            - $ref: '#/components/schemas/TransactionCreate'
+            - $ref: '#/components/schemas/TransactionBatchOpening'
+
+    TransactionBatchOpening:
+      type: object
+      description: |
+        Faqat `applyTransactionBatch`da: hisobning boshlangʻich qoldigʻi (`createAccount` yozadigan
+        `opening` amali). Hisobda u allaqachon boʻlsa — `422` (`accountId: opening_exists`).
+      required: [type, accountId, amountMinor]
+      properties:
+        type: {type: string, enum: [opening]}
+        accountId: {type: integer, format: int64}
+        amountMinor:
+          type: integer
+          format: int64
+          description: Ishorali, noldan farqli, moduli 10^13 gacha (manfiy — masalan, kredit karta qarzi)
+        occurredAt:
+          type: string
+          format: date-time
+          description: Berilmasa — hozir. Odatda hisobning eng eski amalidan oldingi payt
+        note: {type: string, maxLength: 500}
+        clientId:
+          type: string
+          format: uuid
+          description: Mijoz yaratgan kalit; takroriy yuborishdan himoya
 
     TransactionBatchUpdate:
       type: object
@@ -4574,6 +4848,193 @@ components:
           format: int64
           description: Amalning shu hisobga taʼsiri (ishorali; musbat — kirim, manfiy — chiqim)
         balanceMinor: {type: integer, format: int64, description: Shu amaldan keyingi qoldiq}
+
+    TransactionReconciledMark:
+      type: object
+      description: |
+        Amalning bitta hisobdagi tasdiq belgisi. `amountMinor` va `occurredAt` — tasdiqlangan paytdagi
+        holat (keyin oʻzgarmaydi); `state` — uni amalning hozirgi holati bilan solishtirish.
+      required: [accountId, checkpointId, state, amountMinor, occurredAt]
+      properties:
+        accountId: {type: integer, format: int64}
+        checkpointId:
+          type: integer
+          format: int64
+          description: Belgini qoʻygan (tasdiqlangan) nazorat nuqtasi
+        state:
+          type: string
+          enum: [ok, changed, moved]
+          description: |
+            ok — amalning hisobga taʼsiri tasdiqlangandagidek va amal belgini qoʻygan nuqtaning
+            (`checkpointId`) oraligʻida (toifa, izoh, aʼzo oʻzgarishi ahamiyatsiz; qaytarib
+            tuzatilgani ham `ok`); changed — taʼsiri boshqa (summa yoki hisob oʻzgargan, amal endi bu
+            hisobga tegmaydi); moved — taʼsiri oʻsha, lekin amal endi belgini qoʻygan nuqtaning
+            oraligʻida emas: vaqti oʻzgargan yoki oraliq chegarasi surilgan — yangi nuqta qoʻshilgan,
+            oldingi nuqta vaqti oʻzgargan (oxirgi nuqtadan keyingi vaqt ham `moved`: uni hech bir
+            oraliq qamramaydi). Amal hozir turgan oraliqning nuqtasi tasdiqlansa, belgi oʻsha nuqtaga
+            oʻtadi va yana `ok` boʻladi.
+        amountMinor:
+          type: integer
+          format: int64
+          description: Tasdiqlangandagi taʼsir (ishorali; musbat — kirim, manfiy — chiqim)
+        occurredAt: {type: string, format: date-time, description: Tasdiqlangandagi vaqt}
+
+    AccountCheckpointStatus:
+      type: string
+      enum: [open, balanced, reconciled, broken]
+      description: |
+        Tasdiqlanmagan nuqta: balanced — oraliq farqi (`interval.diffMinor`) nol, tasdiqlash mumkin;
+        open — farq bor (amal yetishmaydi yoki ortiqcha). Tasdiqlangan nuqta: reconciled — farq nol
+        va oraliqdagi hamma belgi `ok`; broken — farq bor yoki `changed`, `moved`, `deleted`,
+        `unmarked` dan biri noldan katta (tasdiqdan keyin nimadir oʻzgargan).
+
+    AccountCheckpoint:
+      type: object
+      required: [id, accountId, at, balanceMinor, note, createdBy, createdAt, reconciledAt, reconciledBy,
+                 ledgerBalanceMinor, diffMinor, status, interval]
+      properties:
+        id: {type: integer, format: int64}
+        accountId: {type: integer, format: int64}
+        at:
+          type: string
+          format: date-time
+          description: Qoldiq shu paytdan QATʼIY OLDINGI hamma amalga tegishli
+        balanceMinor:
+          type: integer
+          format: int64
+          description: Aytilgan (haqiqiy) qoldiq, hisob valyutasida, ishorali
+        note: {type: string}
+        createdBy: {type: integer, format: int64, description: Kim qoʻydi (aʼzo)}
+        createdAt: {type: string, format: date-time}
+        reconciledAt:
+          type: [string, 'null']
+          format: date-time
+          description: Oxirgi tasdiq vaqti; tasdiqlanmagan — `null`
+        reconciledBy:
+          type: [integer, 'null']
+          format: int64
+          description: Kim tasdiqladi (aʼzo)
+        ledgerBalanceMinor:
+          type: integer
+          format: int64
+          description: Ledgerdagi qoldiq — hisobning `at`dan oldingi hamma amali yozuvlari yigʻindisi
+        diffMinor:
+          type: integer
+          format: int64
+          description: |
+            `ledgerBalanceMinor − balanceMinor` (butun tarix boʻyicha). Oldingi oraliqdagi xato shu yerga
+            ham oʻtadi; oraliqning oʻz farqi — `interval.diffMinor`.
+        status: {$ref: '#/components/schemas/AccountCheckpointStatus'}
+        interval: {$ref: '#/components/schemas/AccountCheckpointInterval'}
+
+    AccountCheckpointInterval:
+      type: object
+      description: |
+        Nuqtaning oraligʻi — `[from, at)`: hisobga tegadigan, vaqti shu oraliqdagi amallar (hozirgi
+        holati boʻyicha). Oraliq arifmetikasi oldingi oraliqlardagi xatoga bogʻliq emas.
+      required: [from, count, inMinor, outMinor, ledgerDeltaMinor, statedDeltaMinor, diffMinor, marks]
+      properties:
+        from:
+          type: [string, 'null']
+          format: date-time
+          description: Oldingi nuqtaning `at`i (kiradi); birinchi nuqtada `null` — tarix boshidan
+        count: {type: integer, description: Oraliqdagi amallar soni}
+        inMinor:
+          type: integer
+          format: int64
+          description: Musbat taʼsirlar yigʻindisi (≥ 0)
+        outMinor:
+          type: integer
+          format: int64
+          description: Manfiy taʼsirlar yigʻindisi (≤ 0, ishorasi bilan)
+        ledgerDeltaMinor:
+          type: integer
+          format: int64
+          description: Ledgerdagi oʻzgarish — `inMinor + outMinor`
+        statedDeltaMinor:
+          type: integer
+          format: int64
+          description: Aytilgan oʻzgarish — `balanceMinor` − oldingi nuqtaning `balanceMinor`i (birinchisida — `balanceMinor`ning oʻzi)
+        diffMinor:
+          type: integer
+          format: int64
+          description: '`ledgerDeltaMinor − statedDeltaMinor`; nol — oraliqda hech narsa yetishmaydi'
+        marks: {$ref: '#/components/schemas/AccountCheckpointMarks'}
+
+    AccountCheckpointMarks:
+      type: object
+      description: |
+        Oraliqdagi tasdiq belgilari holati boʻyicha. Amal hozirgi vaqti boʻyicha oraliqqa tushadi;
+        oʻchirilgan (`deleted`) va endi bu hisobga tegmaydigan amal — tasdiqlangandagi vaqti boʻyicha.
+        Qaysi nuqta tasdiqlaganidan qatʼi nazar, shu oraliqdagi hamma belgi sanaladi; boshqa nuqta
+        qoʻygan belgi bu yerda hech qachon `ok` emas (taʼsiri oʻsha boʻlsa — `moved`).
+      required: [ok, changed, moved, deleted, unmarked]
+      properties:
+        ok: {type: integer}
+        changed: {type: integer}
+        moved: {type: integer}
+        deleted: {type: integer, description: Tasdiqlangandan keyin oʻchirilgan amallarning izlari}
+        unmarked: {type: integer, description: Oraliqdagi belgisiz amallar}
+
+    AccountCheckpointDetail:
+      allOf:
+        - $ref: '#/components/schemas/AccountCheckpoint'
+        - type: object
+          required: [changes, changesTruncated, unmarkedTransactionIds, unmarkedTruncated]
+          properties:
+            changes:
+              type: array
+              maxItems: 200
+              description: Oraliqdagi `ok` boʻlmagan belgilar, vaqt boʻyicha
+              items: {$ref: '#/components/schemas/AccountCheckpointChange'}
+            changesTruncated: {type: boolean, description: '`changes` 200 ta bilan cheklangan'}
+            unmarkedTransactionIds:
+              type: array
+              maxItems: 200
+              description: Oraliqdagi belgisiz amallar, vaqt boʻyicha
+              items: {type: integer, format: int64}
+            unmarkedTruncated: {type: boolean, description: '`unmarkedTransactionIds` 200 ta bilan cheklangan'}
+
+    AccountCheckpointChange:
+      type: object
+      description: |
+        Oraliqdagi `ok` boʻlmagan bitta belgi (`state` — `TransactionReconciledMark.state` kabi,
+        `deleted` — oʻchirilgan amalning izi). `moved`da tasdiqlangan va hozirgi vaqt teng boʻlishi
+        mumkin: amal joyida qolgan, oraliq chegarasi surilgan (masalan, oraliq ichiga yangi nuqta
+        qoʻyilgan); summa ham teng.
+      required: [state, transactionId, confirmedAmountMinor, confirmedOccurredAt, currentAmountMinor, currentOccurredAt]
+      properties:
+        state: {type: string, enum: [changed, moved, deleted]}
+        transactionId:
+          type: [integer, 'null']
+          format: int64
+          description: Oʻchirilgan amalda `null`
+        confirmedAmountMinor: {type: integer, format: int64, description: Tasdiqlangandagi taʼsir (ishorali)}
+        confirmedOccurredAt: {type: string, format: date-time}
+        currentAmountMinor:
+          type: [integer, 'null']
+          format: int64
+          description: Hozirgi taʼsir; amal endi bu hisobga tegmasa — 0; oʻchirilgan amalda — `null`
+        currentOccurredAt:
+          type: [string, 'null']
+          format: date-time
+          description: Amalning hozirgi vaqti; oʻchirilgan amalda — `null`
+
+    AccountCheckpointCreate:
+      type: object
+      required: [at, balanceMinor]
+      properties:
+        at: {type: string, format: date-time}
+        balanceMinor: {type: integer, format: int64}
+        note: {type: string, maxLength: 200}
+
+    AccountCheckpointUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        at: {type: string, format: date-time}
+        balanceMinor: {type: integer, format: int64}
+        note: {type: string, maxLength: 200}
 
     Summary:
       type: object

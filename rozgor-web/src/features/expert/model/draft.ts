@@ -419,6 +419,7 @@ export function newRowTx(entry: NewEntry, ctx: NewRowContext): Transaction {
     receiptUrl: null,
     secret: false,
     secretUntil: null,
+    reconciled: [],
   };
 }
 

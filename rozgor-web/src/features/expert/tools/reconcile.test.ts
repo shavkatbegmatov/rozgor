@@ -3,7 +3,8 @@ import type { Account, AccountStatement, Transaction } from '../../../api/types'
 import { createMockFetch } from '../../../api/mock';
 import { buildAdd, buildSet, buildToggleDelete, type DraftState } from '../model/draft';
 import { apply, gridRows, loaded, rulesContext, tx } from '../model/testkit';
-import { accountDelta, adjustmentTarget, checkCheckpoints, reconcile } from './reconcile';
+import { accountDelta } from '../model/marks';
+import { adjustmentTarget, checkCheckpoints, reconcile } from './reconcile';
 
 const NOW = new Date('2026-11-15T07:00:00Z');
 

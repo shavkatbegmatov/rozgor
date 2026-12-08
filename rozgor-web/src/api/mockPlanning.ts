@@ -57,6 +57,8 @@ function error(status: number, code: string, message: string, details?: Record<s
 const invalid = (field: string, reason = 'invalid') => error(422, 'validation_failed', 'Maʼlumot notoʻgʻri', { fields: { [field]: reason } });
 const forbidden = () => error(403, 'forbidden', 'Ruxsat yoʻq');
 const notFound = () => error(404, 'not_found', 'Topilmadi');
+/** `details.limit` names the limit and `details.max` says its value. */
+const limitReached = (what: keyof typeof LIMITS) => error(409, 'limit_reached', 'Chegara', { limit: what, max: LIMITS[what] });
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isDate = (v: unknown): v is string => isStr(v) && /^\d{4}-\d{2}-\d{2}$/.test(v) && parseDayKey(v) !== null;
@@ -198,7 +200,7 @@ export function createPlanningMock(deps: PlanningMockDeps) {
       if (!isInt(alert) || alert < 50 || alert > 99) return invalid('alertPercent');
       const active = st.budgets.filter((b) => !b.archived);
       if (active.some((b) => b.categoryId === categoryId && b.currency === currency)) return error(409, 'conflict', 'Byudjet bor');
-      if (active.length >= LIMITS.budgets) return error(409, 'limit_reached', 'Chegara', { limit: 'budgets' });
+      if (active.length >= LIMITS.budgets) return limitReached('budgets');
       const row: BudgetRow = { id: deps.id(), categoryId: categoryId as number | null, currency, amountMinor: body.amountMinor, alertPercent: alert, archived: false };
       st.budgets.push(row);
       return json(201, toBudget(h, row, today(h.timezone).slice(0, 7)));
@@ -215,7 +217,7 @@ export function createPlanningMock(deps: PlanningMockDeps) {
       if (body.archived === false && row.archived) {
         const active = st.budgets.filter((b) => !b.archived);
         if (active.some((b) => b.categoryId === row.categoryId && b.currency === row.currency)) return error(409, 'conflict', 'Byudjet bor');
-        if (active.length >= LIMITS.budgets) return error(409, 'limit_reached', 'Chegara', { limit: 'budgets' });
+        if (active.length >= LIMITS.budgets) return limitReached('budgets');
       }
       if (isInt(body.amountMinor)) row.amountMinor = body.amountMinor;
       if (isInt(body.alertPercent)) row.alertPercent = body.alertPercent;
@@ -249,7 +251,7 @@ export function createPlanningMock(deps: PlanningMockDeps) {
       const bad = checkGoalFields(body, false);
       if (bad) return bad;
       if ((body.accountId === undefined) === (body.newAccount === undefined)) return invalid('accountId', 'exactly_one');
-      if (st.goals.filter((g) => !g.archived).length >= LIMITS.goals) return error(409, 'limit_reached', 'Chegara', { limit: 'goals' });
+      if (st.goals.filter((g) => !g.archived).length >= LIMITS.goals) return limitReached('goals');
       let account: S['Account'] | undefined;
       if (body.accountId !== undefined) {
         account = deps.accounts(hid).find((a) => a.id === body.accountId);
@@ -263,7 +265,7 @@ export function createPlanningMock(deps: PlanningMockDeps) {
         if (!isStr(type) || !ACCOUNT_TYPES.includes(type)) return invalid('newAccount.type');
         const currency = n.currency ?? h.baseCurrency;
         if (!isStr(currency) || !/^[A-Z]{3}$/.test(currency)) return invalid('newAccount.currency');
-        if (deps.accounts(hid).filter((a) => !a.archived).length >= LIMITS.accounts) return error(409, 'limit_reached', 'Chegara', { limit: 'accounts' });
+        if (deps.accounts(hid).filter((a) => !a.archived).length >= LIMITS.accounts) return limitReached('accounts');
         account = deps.addAccount(hid, { name: n.name.trim(), type: type as S['AccountType'], currency, ownerMemberId: (n.ownerMemberId as number | null | undefined) ?? null, cardLast4: null });
       }
       const row: GoalRow = {
@@ -299,7 +301,7 @@ export function createPlanningMock(deps: PlanningMockDeps) {
       }
       const willBeActive = body.archived === false || (body.archived === undefined && !row.archived);
       if (willBeActive && st.goals.some((g) => g.id !== row.id && !g.archived && g.accountId === accountId)) return error(409, 'conflict', 'Hisobda maqsad bor');
-      if (body.archived === false && row.archived && st.goals.filter((g) => !g.archived).length >= LIMITS.goals) return error(409, 'limit_reached', 'Chegara', { limit: 'goals' });
+      if (body.archived === false && row.archived && st.goals.filter((g) => !g.archived).length >= LIMITS.goals) return limitReached('goals');
       if (isStr(body.title)) row.title = body.title.trim();
       if (isStr(body.icon)) row.icon = body.icon;
       if (isInt(body.targetMinor)) row.targetMinor = body.targetMinor;

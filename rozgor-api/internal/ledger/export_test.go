@@ -37,5 +37,14 @@ func SetRevealBatch(n int) {
 	revealBatch = n
 }
 
+// SetReconcileCap sets how many transactions one reconciliation marks at
+// most (0: the default, MaxReconcileTransactions).
+func SetReconcileCap(n int) {
+	if n <= 0 {
+		n = MaxReconcileTransactions
+	}
+	reconcileCap = n
+}
+
 // SetRevealHook sets the hook run before a due secret is opened.
 func SetRevealHook(f func(transactionID int64) error) { revealHook = f }

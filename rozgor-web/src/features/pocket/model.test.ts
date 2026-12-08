@@ -14,6 +14,7 @@ const account = (id: number, ownerMemberId: number | null, extra: Partial<Accoun
   sortOrder: id,
   archived: false,
   createdAt: '2026-01-01T00:00:00Z',
+  reconciledUntil: null,
   ...extra,
 });
 

@@ -1,22 +1,24 @@
 /**
  * One row in detail: its values as editable fields (the same rules as the grid), what changed and what
- * it was, a conflict with a version saved elsewhere, the save error, its links, and the way to the
- * full form for what this screen does not change.
+ * it was, a conflict with a version saved elsewhere, the save error, its reconciliation marks, its
+ * links, and the way to the full form for what this screen does not change.
  */
 import { useState, type ReactNode } from 'react';
-import { ExternalLink, Lock, RotateCcw, Split, Trash2, TriangleAlert, CircleAlert, Undo2 } from 'lucide-react';
+import { CircleCheck, ExternalLink, Lock, RotateCcw, Split, Trash2, TriangleAlert, CircleAlert, Undo2 } from 'lucide-react';
 import type { Transaction } from '../../../api/types';
 import { dayKey } from '../../../lib/dates';
 import { formatDay } from '../../../lib/dateLabels';
 import { debtPartyName, transactionTitle, type Lookups } from '../../transactions/lookups';
 import { direction } from '../model/arrange';
 import type { GridRow } from '../model/draft';
+import type { Loss, RowMarks } from '../model/marks';
 import { editableFields, isCrossCurrency, isFeeRow, isSealed, readOnlyReason } from '../model/rules';
 import type { RowError } from '../model/saveErrors';
 import { FIELD_PATCH, NEW_TYPES, PATCH_FIELDS, type EditField, type FieldValue, type NewType, type PatchField } from '../model/types';
 import { cellText, type FormatContext } from '../table/format';
 import { initialText, parseText } from '../table/fieldText';
 import { StatusIcon } from '../table/cells';
+import { checkpointWhen, confirmedText, onlyMoved } from '../table/markText';
 import { STATUS_LABEL, rowStatus } from '../table/status';
 import type { ExpertT } from '../i18n';
 import { Combobox, type ChoiceItem } from '../ui/Combobox';
@@ -66,6 +68,10 @@ export interface InspectorProps {
   onSetType: (type: NewType) => void;
   /** "Boʻlish…": null when the row cannot be split. */
   onSplit: (() => void) | null;
+  /** The row's reconciliation marks as the grid reads them. */
+  marks: RowMarks;
+  /** A checkpoint's instant, when the account's checkpoints are loaded. */
+  checkpointAt: (accountId: number, checkpointId: number) => string | null;
 }
 
 export function Inspector(p: InspectorProps) {
@@ -134,6 +140,8 @@ export function Inspector(p: InspectorProps) {
           />
         ))}
       </div>
+
+      {p.marks.kind !== 'none' ? <Marks {...p} /> : null}
 
       <Meta {...p} />
 
@@ -316,6 +324,50 @@ function ConflictBlock(p: InspectorProps) {
           {t('expert.inspect.reapply')}
         </Btn>
       </div>
+    </div>
+  );
+}
+
+/** Each account's mark: how it stands (or will, once saved), what was confirmed and by which checkpoint. */
+function Marks({ t, fmt, today, marks, checkpointAt }: InspectorProps) {
+  if (marks.kind === 'none') return null;
+  const why = new Map<number, Loss>();
+  if (marks.kind === 'broken') for (const b of marks.broken) why.set(b.mark.accountId, b.why);
+  if (marks.kind === 'warn') for (const l of marks.losses) why.set(l.mark.accountId, l.why);
+  const name = (id: number) => fmt.account(id)?.name ?? '…';
+  return (
+    <div>
+      <p className={labelClass}>{t('expert.inspect.marks')}</p>
+      <ul className="space-y-2 text-[0.8125rem]">
+        {marks.marks.map((m) => {
+          const loss = why.get(m.accountId) ?? null;
+          const at = checkpointAt(m.accountId, m.checkpointId);
+          return (
+            <li key={m.accountId} className="flex gap-2">
+              {loss === null ? (
+                <CircleCheck className="mt-0.5 size-4 shrink-0 text-positive" aria-hidden="true" />
+              ) : (
+                <TriangleAlert className={cx('mt-0.5 size-4 shrink-0', marks.kind === 'warn' ? 'text-warning' : loss === 'moved' ? 'text-ink-muted' : 'text-danger')} aria-hidden="true" />
+              )}
+              <div className="min-w-0">
+                <p className="font-medium">{t('expert.mark.item', { account: name(m.accountId), state: t(`expert.mark.state.${loss ?? 'ok'}`) })}</p>
+                <p className="text-xs text-ink-muted tabular">{confirmedText(m, fmt, today)}</p>
+                {at ? <p className="text-xs text-ink-muted tabular">{t('expert.inspect.mark.at', { date: checkpointWhen(at, fmt, today) })}</p> : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {marks.kind === 'partial' ? <p className="mt-2 text-xs text-ink-muted">{t('expert.mark.partial', { account: marks.missing.map(name).join(', ') })}</p> : null}
+      {marks.kind === 'broken' ? <p className={cx('mt-2 text-xs', onlyMoved(marks) ? 'text-ink-muted' : 'text-danger')}>{t(onlyMoved(marks) ? 'expert.mark.movedOnly' : 'expert.mark.broken')}</p> : null}
+      {marks.kind === 'warn' ? (
+        <div className="mt-2 space-y-1 rounded-lg bg-warning-soft px-3 py-2 text-[0.8125rem]">
+          {marks.losses.length > 0 ? <p>{t('expert.inspect.mark.lose')}</p> : null}
+          {marks.enters.map((id) => (
+            <p key={id}>{t('expert.inspect.mark.enters', { account: name(id) })}</p>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

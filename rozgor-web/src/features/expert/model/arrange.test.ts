@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { amountStats, arrange, flowTotals, resortRows, sortRows, toggleSort, type ArrangeContext, type SortCache, type SortKey } from './arrange';
+import type { AccountCheckpoint } from '../../../api/types';
+import { amountStats, arrange, flowTotals, resortRows, sortRows, toggleSort, withCheckpoints, type ArrangeContext, type SortCache, type SortKey, type ViewItem } from './arrange';
 import { buildToggleDelete } from './draft';
 import { apply, gridRows, loaded, queryContext, rulesContext, tx } from './testkit';
 import { serverKey as k } from './types';
@@ -126,6 +127,26 @@ describe('grouping', () => {
       ['UZS', { out: 500n, in: 0n }],
       ['USD', { out: 700n, in: 0n }],
     ]);
+  });
+});
+
+describe('checkpoint lines in a reconciliation', () => {
+  const line = (id: number, at: string) => ({ id, at }) as AccountCheckpoint;
+  const shape = (items: readonly ViewItem[]) => items.map((i) => (i.kind === 'checkpoint' ? `c${i.checkpoint.id}` : i.kind === 'row' ? i.row.id : 'g'));
+  const asc = sortRows(rows, [{ col: 'date', dir: 'asc' }], ctx);
+  // c1 between t and d; c2 exactly at b and c's time (a checkpoint counts the rows strictly before it); c3 after all.
+  const lines = [line(1, '2026-11-05T00:00:00Z'), line(2, '2026-11-15T07:00:00Z'), line(3, '2026-11-20T00:00:00Z')];
+
+  it('each line sits after the rows it counts, in time order', () => {
+    expect(shape(withCheckpoints(asc, lines, false))).toEqual([t.id, 'c1', d.id, 'c2', ...ids(asc.slice(2, 4)), a.id, 'c3']);
+  });
+
+  it('flipped: newest first, each line above the rows it counts', () => {
+    expect(shape(withCheckpoints([...asc].reverse(), lines, true))).toEqual(['c3', a.id, ...ids(asc.slice(2, 4)).reverse(), 'c2', d.id, 'c1', t.id]);
+  });
+
+  it('no rows: only the lines', () => {
+    expect(shape(withCheckpoints([], lines, false))).toEqual(['c1', 'c2', 'c3']);
   });
 });
 

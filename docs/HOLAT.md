@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-12-08.
+Yangilangan: 2026-12-09.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi Claude Code sessiyasida davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -78,21 +78,26 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   `Alt+PageDown`). Faqat web. Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi, `/` va
   `/expert` ochiladi. Kirgan holatda prod'da hali koʻrilmagan (koʻrinmasa — `Ctrl+Shift+R`). Bu —
   "tarixni tartibga keltirish" ishining birinchi qismi ("Navbatdagi ish", 3-band).
-- **Nazorat nuqtalari va tekshiruv belgisi yozildi, hali `master`da emas** (2026-12-08, PR #49, ochiq): hisobga «shu
+- **Nazorat nuqtalari va tekshiruv belgisi prod'da** (2026-12-09 dan, PR #49, versiya `6a565d9`): hisobga «shu
   paytda bankda shuncha edi» degan nuqta qoʻyiladi, ikki nuqta orasi alohida isbotlanadi (ilovadagi
   oʻzgarish = bankdagi oʻzgarish); teng chiqsa oraliq «Tekshirildi» deb belgilanadi va har qatorga ✓
   tushadi. Tekshirilgan qator baribir tahrirlanadi — oraliq «Buzilgan» boʻladi va aynan qaysi qator
   sababchi ekani koʻrsatiladi; qiymat joyiga qaytarilsa belgi oʻzi tiklanadi. Eski tarixni kiritish
   uchun boshlangʻich qoldiq ham shu yerdan koʻchiriladi. Backend (migratsiya 0018, yetti endpoint) va
-  ekspert rejimdagi web. Faqat lokalda sinalgan ("Haqiqiy muhitda sinalmagan").
+  ekspert rejimdagi web. Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi (ilova
+  migratsiya 0018 bilan ishga tushdi), yangi endpoint joyida (kirmasdan `401`, yoʻq yoʻl — `404`).
+  Kirgan holatda prod'da hali sinalmagan ("Haqiqiy muhitda sinalmagan").
   Qoidalar — CLAUDE.md, "Nazorat nuqtalari va tekshiruv belgisi". Ikkinchi qism.
-- **Bank koʻchirmasi vositasi yozildi, hali `master`da emas** (2026-12-09, PR #50, ochiq): ekspert rejimda bitta hisobning koʻchirmasi (Excel `.xlsx`, CSV yoki joylangan
+- **Bank koʻchirmasi vositasi prod'da** (2026-12-09 dan, PR #50, versiya `83608b3`): ekspert rejimda
+  bitta hisobning koʻchirmasi (Excel `.xlsx`, CSV yoki joylangan
   jadval) oʻqiladi, oʻz arifmetikasi tekshiriladi (qoldiq zanjiri) va ilovadagi amallar bilan ikki
   tomonlama solishtiriladi: «Mos», «Yangi», «Faqat ilovada», «Summasi farq qiladi». Yetishmagan
   qatorlar va vaqt/summa tuzatishlari qoralamaga tushadi, koʻchirmadagi qoldiqlardan nazorat nuqtalari
   taklif qilinadi. Faqat web: server va shartnoma oʻzgarmagan, yangi bogʻliqlik yoʻq. Bu — uchinchi
   qismning namunalarga bogʻliq boʻlmagan yarmi; haqiqiy bank fayli bilan hali sinalmagan ("Haqiqiy
-  muhitda sinalmagan"). Qoidalar — CLAUDE.md, "Bank koʻchirmasi".
+  muhitda sinalmagan"). Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi, `/` va `/expert`
+  ochiladi, koʻchirma dialogining boʻlagi beriladi va service worker roʻyxatida turibdi (ilovada
+  koʻrinmasa — `Ctrl+Shift+R`). Qoidalar — CLAUDE.md, "Bank koʻchirmasi".
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -158,10 +163,13 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
    Shu yerning oʻzida mavzu tanlagichni (PR #46) ham bir marta koʻrish: «Sozlamalar» → «Mavzu» va
    ekspert rejimning «Koʻrinish» menyusi — kompyuterda va telefon brauzerida (sahifa ochilganda
    miltillamasligi, telefonda brauzer panelining rangi).
-3. **Tarixni tartibga keltirish — boshlangan** (egasining topshirigʻi, 2026-12-08; uch qism, har biri
-   oʻz PR'ida):
+3. **Tarixni tartibga keltirish — kodi prod'da, real sinov va importning ikkinchi yarmi qoldi**
+   (egasining topshirigʻi, 2026-12-08; uch qism, har biri oʻz PR'ida). Egasi kompyuterdan bir marta
+   oʻtkazadi (`/expert`, koʻrinmasa — `Ctrl+Shift+R`): davrni almashtirish; bitta kartaga bankdagi
+   qoldiq bilan nazorat nuqtasi qoʻyish; birinchi haqiqiy koʻchirmani «Vositalar» → «Bank koʻchirmasi»
+   orqali ochish. Birinchi katta saqlashdan oldin oʻsha kungi zaxira fayli kelganiga qarash. Qismlar:
    - *Davrlar* — prod'da 2026-12-09 dan, PR #48 (pastda, "Repozitoriy holati").
-   - *Nazorat nuqtalari va tekshiruv belgisi* — yozildi, PR #49 (pastda, "Repozitoriy
+   - *Nazorat nuqtalari va tekshiruv belgisi* — prod'da 2026-12-09 dan, PR #49 (pastda, "Repozitoriy
      holati"). Model: hisob uchun «shu lahzada haqiqiy qoldiq shuncha edi» degan nuqta; ikki nuqta orasi
      alohida isbotlanadi (boshlangʻich + harakatlar = yakuniy), teng chiqsa oraliq qatorlariga belgi
      qoʻyiladi. Egasining tanlovi — yumshoq qoida: tekshirilgan qatorni oʻzgartirish mumkin, lekin
@@ -174,7 +182,8 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
    - *Karta tarixini import qilish* — ikki yarimga boʻlingan. Manbalar (egasining roʻyxati): Excel/CSV,
      PDF va ilova ekranidan nusxalangan matn, bank boti chatining Telegram eksporti, telefon ilovalari
      (Click, Payme, SQB, BRB, Uzum) skrinshotlari; hajmi — bir yildan koʻp tarix.
-     - *Namunalarga bogʻliq boʻlmagan yarmi — yozildi*, PR #50 (pastda, "Repozitoriy holati"): «Bank koʻchirmasi» vositasi — `.xlsx`, CSV va joylangan jadvalni oʻqiydi, ustunlarni
+     - *Namunalarga bogʻliq boʻlmagan yarmi — prod'da 2026-12-09 dan*, PR #50 (pastda, "Repozitoriy
+       holati"): «Bank koʻchirmasi» vositasi — `.xlsx`, CSV va joylangan jadvalni oʻqiydi, ustunlarni
        oʻzi taniydi (qoʻlda oʻzgartiriladi), koʻchirmaning oʻz arifmetikasini tekshiradi va ilova bilan
        ikki tomonlama solishtiradi; natija qoralamaga tushadi, qoldiqlardan nazorat nuqtalari taklif
        qilinadi. Bir yillik tarix — davrma-davr: vosita yuklangan davr ichidagi qatorlarni solishtiradi,
@@ -225,8 +234,8 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
 | Ekspert rejim (`/expert`) | prod'da 2026-12-08 dan (tashqaridan: versiya, sahifa va chunk yuklanishi); qolgani lokalda. Go testlari haqiqiy baza bilan: toʻplam hammasi yoki hech narsa, versiya toʻqnashuvi, rollar va izolyatsiya, bir vaqtdagi toʻplamlar, vaqt va qulf chegarasi, hisob koʻchirmasi. Web testlari soxta server bilan. Haqiqiy backend bilan brauzerda (410 amalli sinov xonadoni): yuklash ~0,7 s, 371 amalli saqlash ~1,9 s, ikkinchi oynadan toʻqnashuv, boʻlish va birlashtirish, dublikatlar, jadvaldan qoʻyish, solishtirish va «Farqni toʻgʻrilash» (balans shu orada oʻzgarganda ham). Joylashuv 1280, 1920, 2560 va 3840 px kenglikda koʻrilgan — brauzer emulyatsiyasida, haqiqiy 2K/4K monitorda emas | prod'da, egasining haqiqiy maʼlumoti va monitorida. Faqat Chromium'da koʻrilgan: Firefox, Safari va ekran oʻquvchi bilan sinalmagan; prod VPS'da katta toʻplam vaqti oʻlchanmagan |
 | Ekspert rejim: davr tanlagich | prod'da 2026-12-09 dan (tashqaridan: versiya, `/` va `/expert` ochilishi); qolgani lokalda: web testlari (birlik chegaralari, hafta dushanbadan, kabisa yili, UTC'dan farq qiladigan mintaqa, ‹ › va masshtab, eslab qolingan davr, yorliqlar uch tilda) va soxta server bilan brauzerda — tanlagich, kalendardan oʻtgan yil oyi, klaviatura, yorugʻ va qorongʻi mavzu. Ruscha va kirillcha yorliqlar brauzerda koʻrilmagan | real ishlatishda: egasining haqiqiy maʼlumoti bilan |
-| Nazorat nuqtalari va tekshiruv belgisi | faqat lokalda. Go testlari haqiqiy baza bilan: oraliq arifmetikasi, belgi holatlari (oʻzgargan, boshqa oraliqqa oʻtgan, oʻchirilgan, belgisiz; qaytarilganda tiklanishi), oraliqni yangi nuqta bilan boʻlish, rollar va izolyatsiya (bola hech narsa koʻrmaydi), qulf tartibi va bir vaqtdagi yozuvchilar, 20 000 amal chegarasi, boshlangʻich qoldiqni toʻplam bilan yaratish; mustaqil review'dan oʻtgan. Web testlari va soxta server bilan brauzerda: nuqta qoʻyish, «Teng», belgilash, tahrirdan keyin ogohlantirish, «Buzilgan» va sababchi qator, qaytarilganda tiklanish, oraliqni boʻlish, boshlangʻich qoldiq oynasi; yorugʻ va qorongʻi. Haqiqiy backend bilan brauzerda (yangi baza, 11 amalli sinov hisobi): migratsiya 0018 boʻsh bazaga qoʻllandi, nuqta qoʻyish, «Teng», belgilash, `Transaction.reconciled` va `Account.reconciledUntil`, boshlangʻich qoldiqni toʻplam bilan yaratish va shundan keyin «Buzilgan»; soʻrovlar 2–17 ms. Haqiqiy backendda koʻrilmagan: tahrirdan keyingi sababchi qator roʻyxati, oraliqni boʻlish, 20 000 chegarasi va `retry` (faqat testlarda va soxta serverda). Ruscha va kirillcha matnlar brauzerda koʻrilmagan; katta hisobda (oʻn minglab amal) oʻqish vaqti oʻlchanmagan — har oʻqishda hisobning butun tarixi SQL'da qayta yigʻiladi | prod'da, egasining haqiqiy koʻchirmasi bilan |
-| Bank koʻchirmasi vositasi | faqat lokalda va **haqiqiy bank fayli bilan hech qachon**: hamma namuna oʻylab topilgan. Web testlari: oʻquvchilar (kodirovka, ajratgich, qoʻshtirnoq, `.xlsx` ichki tuzilishi, sana va son formatlari, chegaralar, buzilgan va rad etiladigan fayllar), sarlavha va ustunlarni tanish, qatorlarni oʻqish, qoldiq zanjiri, solishtirishning uch bosqichi, toifa taklifi, nazorat nuqtasi takliflari, dialog. Soxta server bilan brauzerda (Chromium): joylangan ruscha sarlavhali jadval — sarlavha qatori, zanjirdagi taʼsirsiz qator, «Mos» (oʻtkazma va komissiyasi guruhi bilan), «Yangi» va qoralamaga qoʻshish, vaqt va summa tuzatishi (jurnaldan ortga qaytarish bilan), ikki nazorat nuqtasi, saqlashdan keyin oraliq «Teng», fayldagi qator raqamlari (boʻsh qator bilan), «qamragan kunlar»; yorugʻ va qorongʻi mavzu; shu kompyuterdagi Excel (ruscha) yasagan haqiqiy `.xlsx` (ikki varaq, sana-vaqt katakchalari, formula qatori, ikkilik qoldiqli son) va windows-1251 kodirovkali `;` ajratgichli CSV fayl tanlash orqali oʻqildi. Koʻrilmagan: haqiqiy backend (oʻzgarish faqat web'da, yangi soʻrov yoʻq), Firefox va Safari (`DecompressionStream` yangi brauzerlarni talab qiladi), 20 000 qatorli fayl tezligi, davr almashganda dialogning qayta ochilishi (faqat testda), LibreOffice va Google Sheets saqlagan `.xlsx` | egasining birinchi haqiqiy koʻchirmasi bilan; bank fayli kutilgandek oʻqilmasa — namunasi `namunalar` papkasiga |
+| Nazorat nuqtalari va tekshiruv belgisi | prod'da 2026-12-09 dan (tashqaridan: versiya, ilova migratsiya 0018 bilan ishga tushgani, yangi endpoint kirmasdan `401`); qolgani lokalda. Go testlari haqiqiy baza bilan: oraliq arifmetikasi, belgi holatlari (oʻzgargan, boshqa oraliqqa oʻtgan, oʻchirilgan, belgisiz; qaytarilganda tiklanishi), oraliqni yangi nuqta bilan boʻlish, rollar va izolyatsiya (bola hech narsa koʻrmaydi), qulf tartibi va bir vaqtdagi yozuvchilar, 20 000 amal chegarasi, boshlangʻich qoldiqni toʻplam bilan yaratish; mustaqil review'dan oʻtgan. Web testlari va soxta server bilan brauzerda: nuqta qoʻyish, «Teng», belgilash, tahrirdan keyin ogohlantirish, «Buzilgan» va sababchi qator, qaytarilganda tiklanish, oraliqni boʻlish, boshlangʻich qoldiq oynasi; yorugʻ va qorongʻi. Haqiqiy backend bilan brauzerda (yangi baza, 11 amalli sinov hisobi): migratsiya 0018 boʻsh bazaga qoʻllandi, nuqta qoʻyish, «Teng», belgilash, `Transaction.reconciled` va `Account.reconciledUntil`, boshlangʻich qoldiqni toʻplam bilan yaratish va shundan keyin «Buzilgan»; soʻrovlar 2–17 ms. Haqiqiy backendda koʻrilmagan: tahrirdan keyingi sababchi qator roʻyxati, oraliqni boʻlish, 20 000 chegarasi va `retry` (faqat testlarda va soxta serverda). Ruscha va kirillcha matnlar brauzerda koʻrilmagan; katta hisobda (oʻn minglab amal) oʻqish vaqti oʻlchanmagan — har oʻqishda hisobning butun tarixi SQL'da qayta yigʻiladi | prod'da, egasining haqiqiy koʻchirmasi bilan |
+| Bank koʻchirmasi vositasi | prod'da 2026-12-09 dan (tashqaridan: versiya, `/` va `/expert` ochilishi, dialog boʻlagining berilishi); qolgani lokalda va **haqiqiy bank fayli bilan hech qachon**: hamma namuna oʻylab topilgan. Web testlari: oʻquvchilar (kodirovka, ajratgich, qoʻshtirnoq, `.xlsx` ichki tuzilishi, sana va son formatlari, chegaralar, buzilgan va rad etiladigan fayllar), sarlavha va ustunlarni tanish, qatorlarni oʻqish, qoldiq zanjiri, solishtirishning uch bosqichi, toifa taklifi, nazorat nuqtasi takliflari, dialog. Soxta server bilan brauzerda (Chromium): joylangan ruscha sarlavhali jadval — sarlavha qatori, zanjirdagi taʼsirsiz qator, «Mos» (oʻtkazma va komissiyasi guruhi bilan), «Yangi» va qoralamaga qoʻshish, vaqt va summa tuzatishi (jurnaldan ortga qaytarish bilan), ikki nazorat nuqtasi, saqlashdan keyin oraliq «Teng», fayldagi qator raqamlari (boʻsh qator bilan), «qamragan kunlar»; yorugʻ va qorongʻi mavzu; shu kompyuterdagi Excel (ruscha) yasagan haqiqiy `.xlsx` (ikki varaq, sana-vaqt katakchalari, formula qatori, ikkilik qoldiqli son) va windows-1251 kodirovkali `;` ajratgichli CSV fayl tanlash orqali oʻqildi. Koʻrilmagan: haqiqiy backend (oʻzgarish faqat web'da, yangi soʻrov yoʻq), Firefox va Safari (`DecompressionStream` yangi brauzerlarni talab qiladi), 20 000 qatorli fayl tezligi, davr almashganda dialogning qayta ochilishi (faqat testda), LibreOffice va Google Sheets saqlagan `.xlsx` | egasining birinchi haqiqiy koʻchirmasi bilan; bank fayli kutilgandek oʻqilmasa — namunasi `namunalar` papkasiga |
 | Mavzu tanlagich (yorugʻ / qorongʻi) | prod'da 2026-12-08 dan (tashqaridan: versiya, `/theme-boot.js` va uning service worker roʻyxatida turishi, `index.html`dagi havola, CSP); qolgani lokalda: web testlari (tanlov, saqlash, boshqa oynadagi oʻzgarish, Telegram qobigʻi, yuklash skripti, palitra va `index.html` ranglarining mosligi) va soxta server bilan brauzerda, tizim mavzusi emulyatsiya qilinib — qorongʻi tizimda «Yorugʻ», yorugʻ tizimda «Qorongʻi», «Tizimdagidek»ka qaytish, qayta yuklashda kirish ekrani tanlangan mavzuda, ekspert rejim menyusi. Go serverning oʻzi (`internal/webui`) yigʻilgan `dist`dan `/theme-boot.js` ni `text/javascript`, `no-cache` bilan beradi (bir martalik tekshiruv). Sinalmagan: haqiqiy brauzerda birinchi chizishda miltillash yoʻqligi, telefon brauzeri panelining rangi (`theme-color`), oʻrnatilgan PWA, haqiqiy Telegram Mini App (oʻzgarmasligi kerak) | real ishlatishda: kompyuter va telefonda |
 | Tungi zaxira: serverning oʻzida tiklash, Telegram'ning aniq hajm chegarasi, boʻlaklab yuborish | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham); boʻlaklar ham shunday — kichik chegara bilan koʻp boʻlakka boʻlinib, `cat` tartibida qoʻshiladi, haqiqiy `openssl` bilan ochilib, `psql` bilan tiklanadi; DEPLOY.md'dagi PowerShell qoʻshish buyrugʻi Windows PowerShell 5.1 da sinalgan; nusxa paytidagi xotira lokalda oʻlchangan — baza hajmidan qatʼi nazar +1 MB atrofida (2026-11-23, "Unumdorlik") | kerak boʻlganda (boʻlaklar — nusxa 49 MB dan oshganda) |
 
@@ -587,14 +596,12 @@ chegarasiga uriladi:
   (yorliqlar; ruschada kun bilan oy qaratqich kelishigida). Masshtab asboblar paneliga sigʻmagani uchun
   tanlagich ichida; kalendar ikki yilni yonma-yon koʻrsatadi. Brauzer xotirasiga faqat tanlangan tayyor
   davrning nomi yoziladi. Boshlangʻich JS oʻzgarmadi (141,3 KB), ekspert rejim boʻlagi 82,2 KB gzip.
-- #49 (2026-12-08, ochiq, tarmoq `nazorat-nuqtalari` — #48 ustida qurilgan; u birlashtirilgach
-  `master` tarmoqqa qoʻshildi): nazorat nuqtalari va tekshiruv belgisi. Migratsiya 0018 (`account_checkpoints`, `reconciled_entries`), `internal/ledger/reconcile.go`,
+- #49 (2026-12-09, birlashtirilgan, prod `6a565d9`, deploydan keyin tashqaridan tekshirildi): nazorat nuqtalari va tekshiruv belgisi. Migratsiya 0018 (`account_checkpoints`, `reconciled_entries`), `internal/ledger/reconcile.go`,
   yetti endpoint, `Account.reconciledUntil`, `Transaction.reconciled`, toʻplamda `type: opening`.
   Belgining holati oʻqishda hisoblanadi — yozish yoʻlida hech narsa belgilarni yuritmaydi. Web: belgi
   ustuni va filtri, «Hisobni solishtirish» ichida nazorat nuqtalari va boshlangʻich qoldiq, saqlashdan
   oldin ogohlantirish. Boshlangʻich JS oʻzgarmadi (141,3 KB), ekspert rejim boʻlagi 92,4 KB gzip.
-- #50 (2026-12-09, ochiq, tarmoq `kochirma-import` — #49 tarmogʻi ustida; #48 birlashtirilgach `master`
-  shu yoʻl bilan qoʻshilgan, #49 dan keyin yana qoʻshiladi): «Bank koʻchirmasi» vositasi. Faqat `rozgor-web/src/features/expert/`: `tools/files/`
+- #50 (2026-12-09, birlashtirilgan, prod `83608b3`, deploydan keyin tashqaridan tekshirildi): «Bank koʻchirmasi» vositasi. Faqat `rozgor-web/src/features/expert/`: `tools/files/`
   (kutubxonasiz oʻquvchilar: zip, `.xlsx`, CSV, son va sana), `tools/statement/` (sof model va dialog),
   `data/statementMemory.ts`. Server, shartnoma, migratsiya va bogʻliqliklar oʻzgarmagan. Dialog —
   alohida lazy chunk (24,5 KB gzip), faqat vosita ochilganda yuklanadi; ekspert rejim boʻlagi 96,9 KB
@@ -603,6 +610,13 @@ chegarasiga uriladi:
   tufayli yigʻuvchi umumiy boʻlaklarni boshqacha boʻldi (16 oʻrniga 19 fayl), farq — fayllar ustamasi.
   Yoʻl-yoʻlakay: `Choice` (radio guruh) endi bitta Tab toʻxtami va strelkalar bilan yuradi, dialogning
   fokus tuzogʻi Tab tartibidan chiqarilgan elementlarni hisobga olmaydi (`ui/Dialog.tsx`).
+- #48–#50 bir-birining ustiga qurilgan tarmoqlar edi (har biri `master`ga qaratilgan). Squash commit
+  boshqa xeshga ega boʻlgani uchun har birlashtirishdan keyin keyingi tarmoq `master` bilan ziddiyat
+  berdi. Yechim: squash commit'ning daraxti birlashtirilgan tarmoq uchi bilan aynan bir xil ekani
+  tekshiriladi (`git diff --quiet <tarmoq uchi> origin/master`), keyin `master` keyingi tarmoqqa uning
+  daraxtini oʻzgartirmaydigan merge bilan qoʻshiladi (`git merge -s ours`) — rebase va force-push'siz.
+  Daraxtlar farq qilsa bu usul yaramaydi: `master`dagi oʻzgarish yoʻqoladi. Deploylar ketma-ket
+  qilindi: keyingi PR oldingisining deploy'i tasdiqlangach birlashtirildi.
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal

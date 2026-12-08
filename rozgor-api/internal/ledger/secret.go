@@ -191,7 +191,8 @@ func guardSecret(ctx context.Context, tx *store.Tx, m access.Membership, row db.
 
 // present turns stored rows into what m sees: forMember, the Secret flag on
 // sealed expenses and — only when ctx asks for it (ShowOwnSecrets) — the
-// real category, note and reveal date of the caller's own ones.
+// real category, note and reveal date of the caller's own ones; and the
+// reconciliation marks (reconcile.go).
 func present(ctx context.Context, tx *store.Tx, m access.Membership, rows ...db.Transaction) ([]Transaction, error) {
 	out := make([]Transaction, 0, len(rows))
 	secretID, err := secretCategoryID(ctx, tx, m.HouseholdID)
@@ -221,6 +222,12 @@ func present(ctx context.Context, tx *store.Tx, m access.Membership, rows ...db.
 			}
 		}
 		out = append(out, t)
+	}
+	// Reconciliation marks are the ledger readers' (a child never sees them).
+	if !m.IsChild() && len(out) > 0 {
+		if err := markTransactions(ctx, tx, m.HouseholdID, out); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

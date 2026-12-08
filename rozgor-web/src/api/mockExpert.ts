@@ -5,6 +5,8 @@
  * every rule of those routes applies, each against the state the previous operations left. It is
  * all or nothing: the household's state is copied first and put back when an operation fails; the
  * failing operation's error then carries `details.index` (and `transactionId` for update/delete).
+ * A create of `type: opening` (an account's opening balance) goes to its own writer, as on the server;
+ * results are presented as createTransaction presents them (secrets of the author, marks).
  */
 import { can } from '../features/households/permissions';
 import type { components } from './schema';
@@ -17,6 +19,10 @@ export interface ExpertMockDeps {
   accounts: (hid: number) => S['Account'][];
   /** The mock's household router (create, update and delete run through it). */
   route: (h: S['HouseholdDetail'], rest: string, method: string, body: Body, url: URL) => Response;
+  /** A create of `type: opening` (TransactionBatchOpening): only a batch writes one. */
+  opening: (h: S['HouseholdDetail'], body: Body) => Response;
+  /** A transaction as the API returns it to this member. */
+  present: (h: S['HouseholdDetail'], tx: S['Transaction']) => S['Transaction'];
   /** Copies the household's state; the returned function restores it. */
   snapshot: (hid: number) => () => void;
   /** What a transaction does to account balances: [accountId, signed amount]. */
@@ -89,7 +95,8 @@ export function createExpertMock(deps: ExpertMockDeps) {
       const op = raw as Body;
       let res: Response;
       if (op.op === 'create') {
-        res = deps.route(h, '/transactions', 'POST', op.transaction as Body, url);
+        const create = op.transaction as Body;
+        res = create.type === 'opening' ? deps.opening(h, create) : deps.route(h, '/transactions', 'POST', create, url);
       } else {
         const id = op.id as number;
         const tx = deps.txs(h.id).find((x) => x.id === id);
@@ -118,7 +125,8 @@ export function createExpertMock(deps: ExpertMockDeps) {
     for (const [i, res] of answers.entries()) {
       const op = ops[i] as Body;
       const id = res.status === 204 ? (op.id as number) : ((await res.json()) as S['Transaction']).id;
-      results.push({ id, transaction: end.get(id) ?? null });
+      const tx = end.get(id);
+      results.push({ id, transaction: tx ? deps.present(h, tx) : null });
     }
     return json(200, { results });
   }

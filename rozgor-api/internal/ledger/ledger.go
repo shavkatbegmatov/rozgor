@@ -143,6 +143,9 @@ type Account struct {
 	SortOrder     int32     `json:"sortOrder"`
 	Archived      bool      `json:"archived"`
 	CreatedAt     time.Time `json:"createdAt"`
+	// ReconciledUntil is the latest instant of the account's reconciled
+	// checkpoints (reconcile.go); nil when none is.
+	ReconciledUntil *time.Time `json:"reconciledUntil"`
 }
 
 // Category is the contract's Category schema.
@@ -206,6 +209,11 @@ type Transaction struct {
 	// createTransaction and updateTransaction): lines are stored with it, so
 	// listReceiptItems is worth calling. Absent elsewhere (lists).
 	HasReceiptItems *bool `json:"hasReceiptItems,omitempty"`
+	// Reconciled: the transaction's reconciliation marks (reconcile.go),
+	// filled by present; every other answer carries an empty list
+	// (forMember). The audit snapshots leave it null: the marks are not part
+	// of the transaction.
+	Reconciled []ReconciledMark `json:"reconciled"`
 }
 
 // Account returns the account id, 0 for a debt_charge or debt_opening (which have none).

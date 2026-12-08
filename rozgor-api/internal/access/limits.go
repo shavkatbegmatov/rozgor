@@ -52,29 +52,33 @@ var (
 	LimitGifts = Limit{"gifts", 5000, lockClassGifts, `SELECT count(*) FROM gift_records WHERE household_id = $1`}
 	// Pocket money rules per household; archived ones count (they can be restored).
 	LimitPocketRules = Limit{"pocket_money_rules", 50, lockClassPocketRules, `SELECT count(*) FROM pocket_money_rules WHERE household_id = $1`}
+	// Checkpoints of one account: $1 is the account id.
+	LimitAccountCheckpoints = Limit{"account_checkpoints", 500, lockClassAccountCheckpoints,
+		`SELECT count(*) FROM account_checkpoints WHERE account_id = $1`}
 )
 
 // Advisory lock classes (the first key of pg_advisory_xact_lock(int, int)).
 // The second key is the household or account id folded into 31 bits; a
 // collision only makes two unrelated writers wait for each other.
 const (
-	lockClassAccounts         int32 = 0x525a0001
-	lockClassCategories       int32 = 0x525a0002
-	lockClassMembers          int32 = 0x525a0003
-	lockClassInvites          int32 = 0x525a0004
-	lockClassDebts            int32 = 0x525a0005
-	lockClassCounterparties   int32 = 0x525a0006
-	lockClassProperties       int32 = 0x525a0007
-	lockClassUtilityServices  int32 = 0x525a0008
-	lockClassRecurringRules   int32 = 0x525a0009
-	lockClassBudgets          int32 = 0x525a000a
-	lockClassGoals            int32 = 0x525a000b
-	lockClassCircles          int32 = 0x525a000c
-	lockClassCircleHouseholds int32 = 0x525a000d
-	lockClassOpenPots         int32 = 0x525a000e
-	lockClassCircleInvites    int32 = 0x525a000f
-	lockClassGifts            int32 = 0x525a0014
-	lockClassPocketRules      int32 = 0x525a0b01
+	lockClassAccounts           int32 = 0x525a0001
+	lockClassCategories         int32 = 0x525a0002
+	lockClassMembers            int32 = 0x525a0003
+	lockClassInvites            int32 = 0x525a0004
+	lockClassDebts              int32 = 0x525a0005
+	lockClassCounterparties     int32 = 0x525a0006
+	lockClassProperties         int32 = 0x525a0007
+	lockClassUtilityServices    int32 = 0x525a0008
+	lockClassRecurringRules     int32 = 0x525a0009
+	lockClassBudgets            int32 = 0x525a000a
+	lockClassGoals              int32 = 0x525a000b
+	lockClassCircles            int32 = 0x525a000c
+	lockClassCircleHouseholds   int32 = 0x525a000d
+	lockClassOpenPots           int32 = 0x525a000e
+	lockClassCircleInvites      int32 = 0x525a000f
+	lockClassGifts              int32 = 0x525a0014
+	lockClassPocketRules        int32 = 0x525a0b01
+	lockClassAccountCheckpoints int32 = 0x525a0b02
 	// LockClassPot serialises the writes of one circle pot (entries, members)
 	// and the checks that depend on its positions (leaving the circle, the
 	// bounds of its sums).

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -365,4 +366,165 @@ func TestAdjustAPIExpectedBalance(t *testing.T) {
 	// The role check and the account's own checks come first.
 	expect(t, "viewer", w.roles["viewer"].do("POST", path, map[string]any{"actualBalanceMinor": 1, "expectedBalanceMinor": 7}, nil), 403, httpx.CodeForbidden)
 	expect(t, "outsider", w.outsider.do("POST", path, map[string]any{"actualBalanceMinor": 1, "expectedBalanceMinor": 7}, nil), 404, httpx.CodeNotFound)
+}
+
+// A batch create of type opening: an account's opening balance entered
+// later; createTransaction keeps refusing the type.
+func TestBatchAPIOpening(t *testing.T) {
+	w := newWorld(t)
+	o := w.owner
+	path := w.pa + "/transactions/batch"
+	acc := w.freshAccount()
+	at := time.Now().UTC().AddDate(0, 0, -40).Truncate(time.Second)
+	opening := map[string]any{"type": "opening", "amountMinor": -2_500, "accountId": acc, "occurredAt": at.Format(time.RFC3339), "note": "eski qarz"}
+	r := o.do("POST", path, batchOf(opCreate(opening)), nil)
+	expect(t, "opening", r, 200, "")
+	tx := r.body["results"].([]any)[0].(map[string]any)["transaction"].(map[string]any)
+	if tx["type"] != "opening" || tx["amountMinor"] != float64(-2_500) || tx["accountId"] != float64(acc) || tx["categoryId"] != nil ||
+		tx["memberId"] != float64(o.memberID) || tx["occurredAt"] != at.Format(time.RFC3339Nano) || tx["note"] != "eski qarz" {
+		t.Fatalf("opening: %s", r.raw)
+	}
+	if marks, ok := tx["reconciled"].([]any); !ok || len(marks) != 0 {
+		t.Fatalf("opening's marks: %s", r.raw)
+	}
+	r = o.do("GET", w.pa+"/accounts", nil, nil)
+	for _, it := range r.body["items"].([]any) {
+		if a := it.(map[string]any); a["id"] == float64(acc) && a["balanceMinor"] != float64(-2_500) {
+			t.Fatalf("balance after the opening: %s", r.raw)
+		}
+	}
+
+	// One per account: 422 accountId opening_exists, at the operation.
+	r = o.do("POST", path, batchOf(opCreate(map[string]any{"type": "expense", "amountMinor": 5, "accountId": acc, "categoryId": w.foodA}), opCreate(opening)), nil)
+	expectOp(t, "second opening", r, 422, httpx.CodeValidationFailed, 1, 0)
+	expectField(t, "second opening", r, "accountId", ledger.ReasonOpeningExists)
+	// Nothing but its own fields.
+	r = o.do("POST", path, batchOf(opCreate(map[string]any{"type": "opening", "amountMinor": 1, "accountId": w.freshAccount(), "categoryId": w.foodA})), nil)
+	expectOp(t, "with a category", r, 422, httpx.CodeValidationFailed, 0, 0)
+	expectField(t, "with a category", r, "categoryId", "not_allowed")
+	// The role: owner and adult, as the batch.
+	expect(t, "proxy", w.roles["proxy"].do("POST", path, batchOf(opCreate(opening)), nil), 403, httpx.CodeForbidden)
+	// The single endpoint refuses it.
+	expectField(t, "createTransaction", o.do("POST", w.pa+"/transactions", map[string]any{"type": "opening", "amountMinor": 1, "accountId": w.freshAccount()}, nil),
+		"type", "not_allowed")
+}
+
+// Checkpoints over HTTP: the wire shapes and the error answers; the
+// semantics are tested in internal/ledger.
+func TestCheckpointAPI(t *testing.T) {
+	w := newWorld(t)
+	o := w.owner
+	s := func(v int64) string { return strconv.FormatInt(v, 10) }
+	jsonOf := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	acc := w.freshAccount()
+	cps := w.pa + "/accounts/" + s(acc) + "/checkpoints"
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	r := o.do("POST", w.pa+"/transactions", map[string]any{"type": "income", "amountMinor": 500, "accountId": acc,
+		"categoryId": w.salaryA, "occurredAt": at.Add(-time.Hour).Format(time.RFC3339)}, nil)
+	expect(t, "income", r, 201, "")
+	income := num(r, "id")
+
+	// Created in another offset, answered in UTC.
+	r = o.do("POST", cps, map[string]any{"at": at.In(time.FixedZone("+05", 5*3600)).Format(time.RFC3339), "balanceMinor": 400, "note": "bank"}, nil)
+	expect(t, "create", r, 201, "")
+	cp := num(r, "id")
+	keys := slices.Sorted(maps.Keys(r.body))
+	if want := []string{"accountId", "at", "balanceMinor", "createdAt", "createdBy", "diffMinor", "id", "interval", "ledgerBalanceMinor",
+		"note", "reconciledAt", "reconciledBy", "status"}; !slices.Equal(keys, want) {
+		t.Fatalf("checkpoint keys %v: %s", keys, r.raw)
+	}
+	if r.body["at"] != at.Format(time.RFC3339Nano) || num(r, "accountId") != acc || num(r, "balanceMinor") != 400 || r.body["note"] != "bank" ||
+		num(r, "createdBy") != o.memberID || r.body["reconciledAt"] != nil || r.body["reconciledBy"] != nil ||
+		num(r, "ledgerBalanceMinor") != 500 || num(r, "diffMinor") != 100 || r.body["status"] != "open" {
+		t.Fatalf("created: %s", r.raw)
+	}
+	if got := jsonOf(r.body["interval"]); got != `{"count":1,"diffMinor":100,"from":null,"inMinor":500,"ledgerDeltaMinor":500,`+
+		`"marks":{"changed":0,"deleted":0,"moved":0,"ok":0,"unmarked":1},"outMinor":0,"statedDeltaMinor":400}` {
+		t.Fatalf("interval: %s", got)
+	}
+
+	// Not adding up: 409 balance_mismatch with the numbers.
+	r = o.do("POST", cps+"/"+s(cp)+"/reconcile", nil, nil)
+	expect(t, "mismatch", r, 409, httpx.CodeBalanceMismatch)
+	if got := jsonOf(errDetails(r)); got != `{"diffMinor":100,"ledgerDeltaMinor":500,"statedDeltaMinor":400}` {
+		t.Fatalf("mismatch details: %s", got)
+	}
+	// One checkpoint per instant: 409 checkpoint_exists.
+	expect(t, "same instant", o.do("POST", cps, map[string]any{"at": at, "balanceMinor": 1}, nil), 409, httpx.CodeCheckpointExists)
+
+	r = o.do("PATCH", cps+"/"+s(cp), map[string]any{"balanceMinor": 500}, nil)
+	expect(t, "restate", r, 200, "")
+	if r.body["status"] != "balanced" || r.body["note"] != "bank" {
+		t.Fatalf("restated: %s", r.raw)
+	}
+	r = o.do("POST", cps+"/"+s(cp)+"/reconcile", nil, nil)
+	expect(t, "reconcile", r, 200, "")
+	if r.body["status"] != "reconciled" || num(r, "reconciledBy") != o.memberID || r.body["reconciledAt"] == nil {
+		t.Fatalf("reconciled: %s", r.raw)
+	}
+
+	// The marks on the transaction (single and listed), reconciledUntil on the account.
+	mark := `[{"accountId":` + s(acc) + `,"amountMinor":500,"checkpointId":` + s(cp) + `,"occurredAt":"` + at.Add(-time.Hour).Format(time.RFC3339Nano) + `","state":"ok"}]`
+	r = o.do("GET", w.pa+"/transactions/"+s(income), nil, nil)
+	if got := jsonOf(r.body["reconciled"]); got != mark {
+		t.Fatalf("marks: %s, want %s", got, mark)
+	}
+	r = o.do("GET", w.pa+"/transactions?accountId="+s(acc), nil, nil)
+	if items := r.body["items"].([]any); len(items) != 1 || jsonOf(items[0].(map[string]any)["reconciled"]) != mark {
+		t.Fatalf("listed marks: %s", r.raw)
+	}
+	r = o.do("GET", w.pa+"/accounts", nil, nil)
+	for _, it := range r.body["items"].([]any) {
+		a := it.(map[string]any)
+		var want any
+		if a["id"] == float64(acc) {
+			want = at.Format(time.RFC3339Nano)
+		}
+		if a["reconciledUntil"] != want {
+			t.Fatalf("reconciledUntil of %v: %s", a["id"], r.raw)
+		}
+	}
+
+	// A new transaction in the interval: broken, the detail names it.
+	r = o.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 100, "accountId": acc,
+		"categoryId": w.foodA, "occurredAt": at.Add(-time.Minute).Format(time.RFC3339)}, nil)
+	expect(t, "expense", r, 201, "")
+	expense := num(r, "id")
+	r = o.do("GET", cps+"/"+s(cp), nil, nil)
+	expect(t, "detail", r, 200, "")
+	if r.body["status"] != "broken" || jsonOf(r.body["changes"]) != `[]` || r.body["changesTruncated"] != false ||
+		jsonOf(r.body["unmarkedTransactionIds"]) != `[`+s(expense)+`]` || r.body["unmarkedTruncated"] != false {
+		t.Fatalf("detail: %s", r.raw)
+	}
+	r = o.do("GET", cps, nil, nil)
+	expect(t, "list", r, 200, "")
+	items := r.body["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["status"] != "broken" || items[0].(map[string]any)["changes"] != nil {
+		t.Fatalf("list: %s", r.raw)
+	}
+	r = o.do("DELETE", cps+"/"+s(cp)+"/reconcile", nil, nil)
+	expect(t, "unreconcile", r, 200, "")
+	if r.body["status"] != "open" || r.body["reconciledAt"] != nil {
+		t.Fatalf("unreconciled: %s", r.raw)
+	}
+
+	// The bodies: required fields 422, malformed values and unknown fields 400.
+	expectField(t, "no at", o.do("POST", cps, map[string]any{"balanceMinor": 0}, nil), "at", httpx.ReasonRequired)
+	expectField(t, "no balance", o.do("POST", cps, map[string]any{"at": at.Add(time.Minute)}, nil), "balanceMinor", httpx.ReasonRequired)
+	expectField(t, "long note", o.do("POST", cps, map[string]any{"at": at.Add(time.Minute), "balanceMinor": 0, "note": strings.Repeat("x", 201)}, nil),
+		"note", httpx.ReasonTooLong)
+	expectField(t, "empty patch", o.do("PATCH", cps+"/"+s(cp), map[string]any{}, nil), "body", httpx.ReasonRequired)
+	for name, body := range map[string]string{
+		"a date":         `{"at": "2026-01-01", "balanceMinor": 0}`,
+		"not an integer": `{"at": "2026-01-01T00:00:00Z", "balanceMinor": 1.5}`,
+		"unknown field":  `{"at": "2026-01-01T00:00:00Z", "balanceMinor": 0, "reconciled": true}`,
+	} {
+		expect(t, name, o.do("POST", cps, body, nil), 400, httpx.CodeBadRequest)
+	}
+	expect(t, "patch a date", o.do("PATCH", cps+"/"+s(cp), `{"at": "2026-01-01"}`, nil), 400, httpx.CodeBadRequest)
+
+	expect(t, "delete", o.do("DELETE", cps+"/"+s(cp), nil, nil), 204, "")
+	expect(t, "deleted", o.do("GET", cps+"/"+s(cp), nil, nil), 404, httpx.CodeNotFound)
+	expect(t, "not a number", o.do("GET", cps+"/abc", nil, nil), 404, httpx.CodeNotFound)
+	expect(t, "unknown account", o.do("GET", w.pa+"/accounts/999999999/checkpoints", nil, nil), 404, httpx.CodeNotFound)
 }

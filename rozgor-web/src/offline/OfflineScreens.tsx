@@ -137,7 +137,7 @@ function OfflineEntryForm({ snapshot }: { snapshot: OfflineSnapshot }) {
   const [type, setType] = useState<'expense' | 'income'>(() => (params.get('type') === 'income' ? 'income' : 'expense'));
   const accounts: Account[] = snapshot.accounts
     .filter((a) => !a.archived && (!child || a.ownerMemberId === snapshot.memberId))
-    .map((a) => ({ ...a, cardLast4: null, balanceMinor: 0, sortOrder: 0, createdAt: '' }));
+    .map((a) => ({ ...a, cardLast4: null, balanceMinor: 0, sortOrder: 0, createdAt: '', reconciledUntil: null }));
   const categories: Category[] = snapshot.categories.map((c) => ({ ...c, systemKey: null }));
   const [accountId, setAccountId] = useState<number | null>(() => defaultAccountId(snapshot.householdId, 'expense', accounts, snapshot.memberId));
   const [amount, setAmount] = useState('');

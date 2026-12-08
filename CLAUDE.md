@@ -447,8 +447,9 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Saqlash — `applyTransactionBatch` (`internal/ledger/batch.go`): yaratish, tahrirlash va oʻchirish
   bitta tranzaksiyada. Har amal bitta amalli endpoint bilan **aynan bitta funksiyadan** oʻtadi
   (tekshiruv, audit, tasdiq soʻrovi, xabarnoma) — toʻplam uchun alohida yozish yoʻli yoʻq va
-  qoʻshilmaydi. Boʻlish, birlashtirish, dublikatni oʻchirish va Excel'dan qoʻyish serverda alohida amal
-  emas: mijoz ularni shu uch amaldan tuzadi.
+  qoʻshilmaydi (yagona istisno — boshlangʻich qoldiq, «Nazorat nuqtalari» boʻlimida). Boʻlish,
+  birlashtirish, dublikatni oʻchirish va Excel'dan qoʻyish serverda alohida amal emas: mijoz ularni shu
+  uch amaldan tuzadi.
 - Toʻplam chegaralari (`batch.go` boshida): 500 amal, 2 MiB tana, 20 soniya, qulfni 5 soniyadan ortiq
   kutmaydi, xonadonda bir vaqtda bitta toʻplam (`LockClassBatch`). Sigʻmasa hech narsa yozilmaydi va
   `409 conflict`, `details.reason: retry` qaytadi; vaqt commit'dan oldin tekshiriladi — "qayta yuboring"
@@ -481,6 +482,60 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Bitta toʻplamdagi N ta oʻtkazma qabul qiluvchi aʼzoga N ta tasdiq soʻrovi yuboradi (mavjud qoida).
 - Soxta server (`src/api/mockExpert.ts`) shartnomani aynan takrorlaydi (hammasi yoki hech narsa,
   versiya tekshiruvi, xato shakllari, chegaralar): shartnoma oʻzgarsa, u ham shu PR'da oʻzgaradi.
+
+## Nazorat nuqtalari va tekshiruv belgisi
+
+- Model `rozgor-api/migrations/0018_account_checkpoints.sql` boshida, kod — `internal/ledger/reconcile.go`.
+  Nazorat nuqtasi (`account_checkpoints`) — "shu paytda (`at`) hisobda shuncha pul bor edi" degan
+  daʼvo (bank ilovasi, koʻchirma, sanalgan naqd pul). Qoldiq `at`dan **qatʼiy oldingi** hamma amalga
+  tegishli. Bitta hisobda bir paytga bitta nuqta (`409 checkpoint_exists`), koʻpi bilan 500 ta.
+- Nuqtalar tarixni oraliqlarga boʻladi: `[oldingi.at, at)`, birinchisi — boshidan. Har oraliq oʻzicha
+  isbotlanadi: ledgerdagi oʻzgarish (shu hisobga tushgan yozuvlar yigʻindisi) aytilgan oʻzgarishga
+  (shu qoldiq − oldingi nuqta qoldigʻi) teng boʻlsa, oraliqda hech narsa tushib qolmagan. Shuning
+  uchun eski oraliqdagi xato keyingi oraliqlarni "buzmaydi" — farq aynan qaysi oraliqda ekani koʻrinadi.
+- Holat (`AccountCheckpointStatus`): `open` — farq bor; `balanced` — teng, hali belgilanmagan;
+  `reconciled` — belgilangan va hamma belgi joyida; `broken` — belgilangan, lekin keyin nimadir
+  oʻzgargan. Belgilash (`reconcileAccountCheckpoint`) faqat farq nol boʻlganda (`409 balance_mismatch`,
+  `details`da uch raqam): oraliqdagi har amal uchun `reconciled_entries`ga belgi — amalning shu hisobga
+  oʻsha paytdagi taʼsiri va vaqti. Bitta amal bitta hisobda bitta belgi oladi (oʻtkazma — ikki hisobda
+  alohida).
+- **Belgi holati oʻqishda hisoblanadi.** Yozish yoʻlida hech narsa belgilarni yangilamaydi — ledger
+  kodi ham, trigger ham. Bitta qoida: belgi `ok` — amalning hisobga taʼsiri belgidagidek **va** amal
+  hozir oʻzini belgilagan nuqtaning oraligʻida boʻlsa. `changed` — taʼsir boshqa (summa yoki hisob);
+  `moved` — taʼsir oʻsha, lekin amal endi boshqa nuqtaning oraligʻida (vaqti oʻzgargan yoki chegara
+  surilgan: orasiga yangi nuqta qoʻyilgan, oldingi nuqtaning vaqti oʻzgargan); `deleted` — amal
+  oʻchirilgan (belgi iz boʻlib qoladi, `transaction_id` NULL — tashqi kalitning oʻz amali); belgisiz —
+  oraliqqa keyin qoʻshilgan amal. Toifa, izoh va oraliq ichidagi vaqt oʻzgarishi belgiga taʼsir
+  qilmaydi; qiymat joyiga qaytarilsa belgi yana `ok`. Bu qoida ikki soʻrovda yozilgan
+  (`checkpointsCTE`, `transactionMarksSQL`) — biri oʻzgarsa, ikkinchisi ham. Yangi yozish yoʻli belgilar
+  uchun hech narsa qilmaydi va "belgini tuzatib qoʻyadigan" kod qoʻshilmaydi: oraliqni faqat
+  foydalanuvchi qayta belgilaydi (qayta belgilash belgilarni shu nuqtaga oʻtkazadi).
+- Bitta belgilash koʻpi bilan 20 000 amalni qamraydi (`409 limit_reached`, `reconcile_transactions`):
+  kattaroq oraliq yana bir nuqta bilan boʻlinadi. Belgilash oraliq qatorlarini hisobdan **oldin**
+  qulflaydi (har ledger yozuvchisi kabi: qator, keyin hisob) — shu orada oraliqdagi amalni tahrirlash
+  kutadi; tartib teskari qilinsa oʻzaro qulf (deadlock) chiqadi.
+- Siyosat yumshoq (egasi qarori, 2026-12-08): tekshirilgan amal tahrirlanadi va oʻchiriladi, hech narsa
+  qulflanmaydi — oraliq buzilgan deb koʻrinadi va aynan qaysi amal sababchi ekani aytiladi
+  (`AccountCheckpointDetail.changes`, `unmarkedTransactionIds`; roʻyxatlar chegaralangan, `…Truncated`).
+- Bu pul emas: `postings`ga tegmaydi, hech qanday amal yozmaydi. Farqni yopish — foydalanuvchining ishi
+  (yetishmagan amalni kiritish, ortiqchasini oʻchirish yoki mavjud «Farqni toʻgʻrilash»).
+- Nomlar: UI'da «Nazorat nuqtasi», «Tekshirilgan», «Tekshirildi deb belgilash», «Belgini olib tashlash»
+  (ru: «Контрольная точка», «Сверено»). «Tasdiq» soʻzi ishlatilmaydi — u oʻtkazma va toʻlov tasdigʻi
+  uchun band (`confirm_status`).
+- Oʻqiladigan joylar: `Account.reconciledUntil` (belgilangan nuqtalarning eng kechi — buzilgani ham
+  kiradi; oraliqlar uzluksiz ekanini bildirmaydi), `Transaction.reconciled` (har hisob uchun belgi va
+  holati; sahifaga bitta soʻrov). Yangi oʻqish yoʻli
+  belgilarni shu ikki maydon orqali oladi, jadvallarni oʻzi qoʻshib oʻqimaydi.
+- Eski tarixni kiritish: hisobning boshlangʻich qoldigʻi amali (`opening`) keyingi hamma qoldiqni
+  suradi, shuning uchun eski davr kiritilganda u tarixning boshiga, bank oʻsha paytda koʻrsatgan qoldiq
+  bilan koʻchiriladi. Boshlangʻich qoldigʻi yoʻq hisobga uni faqat toʻplam yaratadi
+  (`TransactionBatchOpening`, `type: opening`; bor boʻlsa — `422 accountId: opening_exists`);
+  `createTransaction` bilan `opening` yaratilmaydi (`422 type: not_allowed`). Bu "toʻplam uchun alohida
+  yozish yoʻli yoʻq" qoidasidan yagona istisno: boshlangʻich qoldiqning bitta amalli endpointi yoʻq,
+  uning juftligi — hisob yaratish; ikkalasi ham bitta yozuvchidan oʻtadi (`recordOpening`).
+- Ruxsat: oʻqish — owner, adult, proxy, viewer; yozish — owner, adult. Bola hech birini koʻrmaydi
+  (yetti endpoint — `403`, `Transaction.reconciled` doim boʻsh, RLS'da bola siyosati yoʻq). Arxivlangan
+  hisobda faqat yangi nuqta yaratish rad etiladi.
 
 ## Mavzu (yorugʻ va qorongʻi)
 

@@ -29,6 +29,7 @@ const account = (id: number, currency: string, extra: Partial<Account> = {}): Ac
   sortOrder: id,
   archived: false,
   createdAt: '2026-01-01T00:00:00Z',
+  reconciledUntil: null,
   ...extra,
 });
 const category = (id: number, kind: 'expense' | 'income', extra: Partial<Category> = {}): Category => ({
@@ -174,6 +175,7 @@ describe('transaction form — editing', () => {
     receiptUrl: null,
     secret: false,
     secretUntil: null,
+    reconciled: [],
   };
 
   it('prefills from the transaction in the household zone', () => {
@@ -314,6 +316,7 @@ describe('transaction form — editing debt movements', () => {
     receiptUrl: null,
     secret: false,
     secretUntil: null,
+    reconciled: [],
     ...patch,
   });
 
@@ -369,6 +372,7 @@ describe('transaction form — editing what a transfer means', () => {
     receiptUrl: null,
     secret: false,
     secretUntil: null,
+    reconciled: [],
     ...patch,
   });
   const edit = (original: Transaction, loan: 'lend' | 'repay' | null, patch: Partial<TxFormState>) =>

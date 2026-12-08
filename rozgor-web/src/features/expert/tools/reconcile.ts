@@ -21,29 +21,8 @@
  */
 import type { AccountStatement, Transaction } from '../../../api/types';
 import type { GridRow } from '../model/draft';
+import { accountDelta } from '../model/marks';
 import type { RowKey } from '../model/types';
-
-/** What a row does to the account's balance, in minor units. */
-export function accountDelta(tx: Transaction, accountId: number): bigint {
-  const amount = BigInt(tx.amountMinor);
-  switch (tx.type) {
-    case 'expense':
-    case 'debt_out':
-      return tx.accountId === accountId ? -amount : 0n;
-    case 'income':
-    case 'debt_in':
-    case 'opening':
-    case 'adjustment':
-      return tx.accountId === accountId ? amount : 0n;
-    case 'transfer':
-      if (tx.accountId === accountId) return -amount;
-      if (tx.toAccountId === accountId) return BigInt(tx.toAmountMinor ?? tx.amountMinor);
-      return 0n;
-    case 'debt_charge':
-    case 'debt_opening':
-      return 0n;
-  }
-}
 
 const touches = (tx: Transaction | null, accountId: number) => !!tx && (tx.accountId === accountId || tx.toAccountId === accountId);
 

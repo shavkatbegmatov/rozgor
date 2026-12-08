@@ -101,6 +101,12 @@ func fill(t *testing.T, st *store.Store, name string) {
 		ex(`INSERT INTO postings (household_id, transaction_id, leg, category_id, amount_minor, currency) VALUES ($1, $2, 'category', $3, 2500000, 'UZS')`, hh, secretTx, secretCat)
 		ex(`INSERT INTO secret_expenses (transaction_id, household_id, author_member_id, secret_until, category_id, note)
 			VALUES ($1, $2, $3, '2026-12-25', $4, $5)`, secretTx, hh, member, cat, awkward[4])
+		// 0018: a reconciled checkpoint of acc with a mark of a live transaction and one of a deleted one.
+		cp := ex(`INSERT INTO account_checkpoints (household_id, account_id, at, balance_minor, note, created_by, reconciled_at, reconciled_by)
+			VALUES ($1, $2, '2026-11-15T12:00:00.25Z', -4000000, $3, $4, '2026-11-16T09:00:00Z', $4) RETURNING id`, hh, acc, awkward[5], member)
+		ex(`INSERT INTO reconciled_entries (household_id, checkpoint_id, account_id, transaction_id, amount_minor, occurred_at)
+			VALUES ($1, $2, $3, $4, -1500000, '2026-11-15T10:00:00.5+05'), ($1, $2, $3, NULL, -700000, '2026-11-14T08:00:00Z')`,
+			hh, cp, acc, txid)
 		ex(`INSERT INTO audit_log (household_id, actor_member_id, action, entity_id, before, after, hidden)
 			VALUES ($1, $2, 'transaction.delete', 7, NULL, $3::jsonb, $4::jsonb)`, hh, member,
 			`{"note": "a\tb\nc \\ \"q\" oʻ", "n": 1.50, "nested": {"x": [null, true, false]}}`,
@@ -392,7 +398,7 @@ func TestDumpRestoreRoundTrip(t *testing.T) {
 	}
 	for _, s := range []string{"-- Roʻzgʻor data backup, format 1\n", "-- taken at: 2026-11-16T22:00:00Z\n",
 		"-- app version: testv1\n", "-- migrations: 0001_", "0008_backup.sql", names[len(names)-1] + "\n", "\\set ON_ERROR_STOP on\n",
-		"SET LOCAL session_replication_role = replica;\n", "TRUNCATE TABLE public.\"accounts\", ", "\nCOMMIT;\n"} {
+		"SET LOCAL session_replication_role = replica;\n", "TRUNCATE TABLE public.\"account_checkpoints\", public.\"accounts\", ", "\nCOMMIT;\n"} {
 		if !strings.Contains(script, s) {
 			t.Fatalf("script lacks %q", s)
 		}

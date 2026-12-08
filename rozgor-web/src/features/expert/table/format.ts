@@ -26,6 +26,7 @@ export function cellText(col: ColumnId, tx: Transaction, ctx: FormatContext, isN
     case 'select':
     case 'status':
     case 'balance': // the reconciliation's own cell
+    case 'mark': // an icon (the marks are in the inspector)
       return '';
     case 'date':
       return formatDayInput(dayKey(tx.occurredAt, ctx.timezone));

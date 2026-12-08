@@ -53,7 +53,7 @@ describe('columns', () => {
   it('shows the secondary columns by default only on wide screens', () => {
     const standard = layoutColumns(DEFAULT_COLUMN_PREFS, 'standard').map((c) => c.def.id);
     const wide = layoutColumns(DEFAULT_COLUMN_PREFS, 'wide').map((c) => c.def.id);
-    expect(standard).toEqual(['select', 'status', 'date', 'time', 'type', 'category', 'amount', 'account', 'toAccount', 'member', 'note', 'links']);
+    expect(standard).toEqual(['select', 'status', 'date', 'time', 'type', 'category', 'amount', 'mark', 'account', 'toAccount', 'member', 'note', 'links']);
     expect(wide.slice(-4)).toEqual(['source', 'createdBy', 'createdAt', 'updatedAt']);
     expect(wide).not.toContain('toAmount');
   });
@@ -120,6 +120,18 @@ describe('preferences', () => {
     expect(parsePrefs(JSON.stringify({ density: 'compact' })).periodPreset).toBeNull();
   });
 
+  it('shows the marks in a reconciliation even where they are turned off', () => {
+    const ids = (prefs: typeof DEFAULT_COLUMN_PREFS, tier: 'compact' | 'standard', rec: boolean) => layoutColumns(prefs, tier, rec).map((c) => c.def.id);
+    expect(ids(DEFAULT_COLUMN_PREFS, 'compact', false)).not.toContain('mark');
+    expect(ids(DEFAULT_COLUMN_PREFS, 'compact', true).slice(6, 9)).toEqual(['amount', 'balance', 'mark']);
+    const off = { ...DEFAULT_COLUMN_PREFS, visible: { mark: false } };
+    expect(ids(off, 'standard', false)).not.toContain('mark');
+    expect(ids(off, 'standard', true).slice(6, 9)).toEqual(['amount', 'balance', 'mark']);
+    // Turned on and moved elsewhere, it stays where the user put it.
+    const moved = moveColumn(DEFAULT_COLUMN_PREFS, 'mark', 'note');
+    expect(ids(moved, 'standard', true).filter((id) => id === 'mark')).toHaveLength(1);
+  });
+
   it('fold the rail and the panel on compact screens by default', () => {
     expect(isRailOpen(DEFAULT_PREFS, 'compact')).toBe(false);
     expect(isRailOpen(DEFAULT_PREFS, 'standard')).toBe(true);
@@ -135,7 +147,7 @@ describe('a reconciliation on a compact screen', () => {
     const available = 1280 - RAIL.folded - 17 - 2;
     const fitted = fitColumns(laid, available, 100, RECONCILE_DROP);
     const ids = fitted.map((c) => c.def.id);
-    for (const id of ['date', 'type', 'category', 'amount', 'balance', 'account', 'toAccount', 'note'] as const) expect(ids).toContain(id);
+    for (const id of ['date', 'type', 'category', 'amount', 'balance', 'mark', 'account', 'toAccount', 'note'] as const) expect(ids).toContain(id);
     expect(fitted.reduce((sum, c) => sum + px(c.width, 100), 0)).toBeLessThanOrEqual(available);
     expect(fitted.map((c) => c.index)).toEqual(fitted.map((_, i) => i));
     // With room to spare nothing is left out.

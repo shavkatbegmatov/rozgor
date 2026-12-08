@@ -104,6 +104,10 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 - Ekspert rejim (kompyuter ekrani uchun): bir-ikki oyning hamma amali bitta jadvalda — filtrlash,
   ommaviy tuzatish, dublikatlarni topish, boʻlish va birlashtirish, Excel'dan qoʻyish, qoldiqni bank
   koʻchirmasi bilan solishtirish; tuzatishlar qoralamada yigʻilib, bittada saqlanadi.
+- Tarixni tartibga keltirish (ekspert rejimda): davrlar (hafta, oy, chorak, yil boshidan va h.k.),
+  nazorat nuqtalari — bank koʻchirmasidagi qoldiq bilan oraliq arifmetikasi teng chiqsa qatorlarga
+  «tekshirilgan» belgisi; karta tarixini import qilish (Excel/CSV, PDF matni, bank boti xabarlari,
+  ilova ekranidan olingan matn).
 
 ## 5. Bosqichlar
 
@@ -129,7 +133,10 @@ kirill va rus tillari, `.xlsx` eksport, PNG ikonkalar (PR #19–#26, `master`ga 
 chek maʼlumoti yigʻilgach quriladi. 2026-12-08 da egasining topshirigʻi bilan bosqichlardan tashqari
 ekspert rejim yozildi va shu kuni prod'ga chiqdi (PR #44: `/expert`, faqat boshliq va kattalar uchun;
 qoidalari — CLAUDE.md, holati — HOLAT.md; real maʼlumotda hali sinalmagan); shu kuni mavzu tanlagich ham
-chiqdi (PR #46: tizimdagidek, yorugʻ yoki qorongʻi — tanlov qurilmada saqlanadi). Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
+chiqdi (PR #46: tizimdagidek, yorugʻ yoki qorongʻi — tanlov qurilmada saqlanadi). Shu kuni "tarixni
+tartibga keltirish" boshlandi: davr tanlagich (PR #48) hamda nazorat nuqtalari va tekshiruv belgisi
+yozildi — ikkalasi hali `master`da emas; karta tarixini import qilish haqiqiy namunalarni kutmoqda.
+Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
 bor, lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 
 ## 6. Ish tartibi

@@ -894,7 +894,10 @@ describe('while a save is on its way', () => {
     expect(cellOf(a!.id, 'note')).toHaveTextContent('Yoʻlda');
     for (const r of [b!, c!, d!]) expect(cellOf(r.id, 'note')).toHaveTextContent(r.note);
     expect(newRows()).toBe(0);
-  });
+    // Nothing here waits on the clock: some thirty interactions, each re-rendering the whole workbench,
+    // and a dozen full-grid snapshots. About 3–4 s alone (the same before checkpoints), so a full run
+    // that loads every core can push it past the default 5 s.
+  }, 15_000);
 });
 
 describe('keyboard', () => {

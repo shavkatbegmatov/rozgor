@@ -1,8 +1,10 @@
 /**
  * "Hisobni solishtirish": the account's balances over the period (the grid shows its rows in time
- * order with "Qoldiq"), checkpoints from the bank's statement, the first interval where a difference
- * appears with the rows likely behind it, and "Farqni toʻgʻrilash" — the only tool that writes at
- * once, only with an empty draft and a period that reaches today, after a confirmation.
+ * order with "Qoldiq"), the durable checkpoints kept on the server ("Nazorat nuqtalari") and the
+ * opening balance, a quick comparison with the bank's statement kept in this window only ("Tezkor
+ * solishtirish": the first interval where a difference appears, with the rows likely behind it), and
+ * "Farqni toʻgʻrilash". The checkpoints, the opening balance and the correction write at once (the
+ * latter two only with an empty draft); everything else stays in the draft.
  */
 import { useState } from 'react';
 import { CircleAlert, CircleCheck, X } from 'lucide-react';
@@ -20,6 +22,8 @@ import { Btn, IconButton, inputClass, labelClass } from '../ui/primitives';
 import { cx } from '../ui/cx';
 import { Back } from './DuplicatesView';
 import type { CheckpointResult, Discrepancy, Reconciliation } from './reconcile';
+import { CheckpointsSection, type CheckpointsSectionProps } from './CheckpointsSection';
+import { OpeningBalance } from './OpeningBalance';
 
 export type StatementState = { kind: 'loading' } | { kind: 'error'; tooLong: boolean; retry: () => void } | { kind: 'ready'; rec: Reconciliation };
 
@@ -35,6 +39,15 @@ export function ReconcileView({
   t,
   fmt,
   today,
+  hid,
+  periodFrom,
+  periodTo,
+  picked,
+  onPick,
+  loaded,
+  onShowRows,
+  onGoto,
+  onNotice,
   account,
   accountLabel,
   state,
@@ -56,10 +69,13 @@ export function ReconcileView({
   onRefresh,
   onAdjust,
   onClose,
-}: {
+}: Pick<CheckpointsSectionProps, 'hid' | 'picked' | 'onPick' | 'loaded' | 'onShowRows' | 'onGoto' | 'onNotice'> & {
   t: ExpertT;
   fmt: FormatContext;
   today: string;
+  /** The period's days (a new checkpoint starts at its end, a new opening balance at its start). */
+  periodFrom: string;
+  periodTo: string;
   account: Account;
   /** The account's name with its owner ("Naqd pul · Jasur"): several wallets share a name. */
   accountLabel: string;
@@ -103,15 +119,16 @@ export function ReconcileView({
     return parts ? `${parts.date}, ${parts.amount}` : '…';
   };
 
-  let body;
+  let head;
+  let tail = null;
   if (state.kind === 'loading') {
-    body = (
+    head = (
       <p className="p-4 text-sm text-ink-muted" role="status">
         {t('expert.rec.loading')}
       </p>
     );
   } else if (state.kind === 'error') {
-    body = (
+    head = (
       <div className="space-y-2 p-4 text-sm" role="alert">
         <p className="flex gap-2 text-danger">
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -131,7 +148,7 @@ export function ReconcileView({
     const closingShown = r.stale && !r.draftTouches ? (r.projectedClosing ?? r.closing) : r.closing;
     const inAccount = cursorRow !== null && r.order.includes(cursorRow.key);
     const adjustReason = !draftEmpty ? t('expert.rec.adjustNeedsEmpty') : !reachesNow ? t('expert.rec.adjustNeedsNow') : adjustTarget === null ? t('expert.rec.adjustNeedsCheckpoint') : null;
-    body = (
+    head = (
       <>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-b border-line p-4 text-[0.8125rem]">
           <dt className="text-ink-muted">{t('expert.rec.opening')}</dt>
@@ -172,9 +189,15 @@ export function ReconcileView({
           </div>
         ) : null}
         {r.order.length === 0 ? <p className="border-b border-line p-4 text-sm text-ink-muted">{t('expert.rec.noRows')}</p> : null}
-
-        <section className="space-y-3 border-b border-line p-4">
-          <h4 className="text-sm font-semibold">{t('expert.rec.checkpoints')}</h4>
+      </>
+    );
+    tail = (
+      <>
+        {/* In this window only: drawn apart from the durable checkpoints above (dashed, muted). */}
+        <section className="m-4 space-y-3 rounded-xl border border-dashed border-line p-3" aria-labelledby="rec-quick">
+          <h4 id="rec-quick" className="text-sm font-semibold text-ink-muted">
+            {t('expert.rec.checkpoints')}
+          </h4>
           <p className="text-[0.8125rem] text-ink-muted">{t('expert.rec.checkpointHint')}</p>
           {cursorRow && inAccount ? (
             <CheckpointInput
@@ -282,7 +305,23 @@ export function ReconcileView({
   return (
     <div className="flex min-h-full flex-col">
       <Back t={t} onBack={onClose} title={`${t('expert.tools.rec.title')}: ${accountLabel}`} />
-      {body}
+      {head}
+      <CheckpointsSection
+        t={t}
+        fmt={fmt}
+        today={today}
+        hid={hid}
+        account={account}
+        defaultDay={periodTo < today ? periodTo : today}
+        picked={picked}
+        onPick={onPick}
+        loaded={loaded}
+        onShowRows={onShowRows}
+        onGoto={onGoto}
+        onNotice={onNotice}
+      />
+      <OpeningBalance t={t} fmt={fmt} today={today} hid={hid} account={account} draftEmpty={draftEmpty} defaultDay={periodFrom} onNotice={onNotice} />
+      {tail}
       <Dialog
         open={ask !== null}
         title={t('expert.rec.adjust.title')}

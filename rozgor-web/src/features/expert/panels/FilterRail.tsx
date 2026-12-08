@@ -8,6 +8,7 @@ import type { Account, Category, Member, TransactionType } from '../../../api/ty
 import { accountLabelIn } from '../model/arrange';
 import { categoryTree } from '../model/rules';
 import { LINK_KINDS, SOURCES, TYPES, activeFilterCount, normalizeText, type Facets, type Filters, type LinkKind, type NoteFilter, type Source } from '../model/filter';
+import { MARK_FACETS, type MarkFacet } from '../model/marks';
 import type { ExpertT } from '../i18n';
 import { Btn, Checkbox, Choice, IconButton, inputClass } from '../ui/primitives';
 import { cx } from '../ui/cx';
@@ -139,6 +140,17 @@ export function FilterRail({
             t={t}
           />
         </Group>
+        {/* Only once something is reconciled: before that, every row would be "not reconciled". */}
+        {facets.marks.has('reconciled') || facets.marks.has('changed') || filters.marks.length > 0 ? (
+          <Group title={t('expert.filter.marks')} count={filters.marks.length} defaultOpen={false}>
+            <CheckList
+              items={MARK_FACETS.filter((m) => facets.marks.has(m) || filters.marks.includes(m)).map((m) => ({ id: m, label: t(`expert.filter.marks.${m}`), count: facets.marks.get(m) ?? 0 }))}
+              selected={filters.marks}
+              onToggle={(id: MarkFacet) => set('marks', toggle(filters.marks, id))}
+              t={t}
+            />
+          </Group>
+        ) : null}
         <Group title={t('expert.filter.source')} count={filters.sources.length} defaultOpen={false}>
           <CheckList
             items={SOURCES.filter((s) => facets.sources.has(s) || filters.sources.includes(s)).map((s) => ({ id: s, label: t(`expert.source.${s}`), count: facets.sources.get(s) ?? 0 }))}
@@ -163,6 +175,7 @@ const emptyKeepingSearch = (f: Filters): Filters => ({
   changedOnly: false,
   note: 'any',
   links: [],
+  marks: [],
   search: f.search,
   pinned: null,
 });

@@ -59,6 +59,7 @@ describe('account form', () => {
       sortOrder: 0,
       archived: false,
       createdAt: '2026-01-01T00:00:00Z',
+      reconciledUntil: null,
     };
     expect(buildAccountUpdate(account, form).body).toEqual({});
     expect(buildAccountUpdate(account, { ...form, ownerMemberId: null, cardLast4: '' }).body).toEqual({ ownerMemberId: null, cardLast4: null });

@@ -24,8 +24,9 @@ import { useLookups } from '../transactions/lookups';
 import { dropDraft, keepDraft, ownDraft, readTools, saveInFlight, settleDraft, takeDraft, trackSave, writeTools, type ToolMemory } from './data/draftMemory';
 import { sendBatch } from './data/sendBatch';
 import { TooManyRowsError, MAX_ROWS, useExpertData } from './data/useExpertData';
+import { useCheckpointLists } from './data/useCheckpoints';
 import { useExpertT } from './i18n';
-import { accountLabel, amountStats, arrange, resortRows, sortRows, toggleSort, type ArrangeContext, type SortCache, type SortColumn } from './model/arrange';
+import { accountLabel, amountStats, arrange, resortRows, sortRows, toggleSort, withCheckpoints, type ArrangeContext, type SortCache, type SortColumn } from './model/arrange';
 import { COLUMN, RECONCILE_DROP, fitColumns, layoutColumns, moveColumn, type ColumnId, type ColumnPrefs } from './model/columns';
 import {
   EMPTY_DRAFT,
@@ -64,6 +65,7 @@ import {
 } from './model/draft';
 import { EMPTY_FILTERS, activeFilterCount, applyFilters, compileFilters, createSearchIndex, facetCounts, isTouched, type Filters } from './model/filter';
 import { altLabel, globalAction, modLabel, type GlobalAction } from './model/keys';
+import { checkpointRefs, checkpointsIn, intervalPeriod, markImpact, rowMarks, type MarkContext, type MarkImpact, type RowMarks } from './model/marks';
 import { PANEL, RAIL, effectiveScale, headerHeight, px, rowHeight, tierOf } from './model/layout';
 import { MAX_OPS, compileOps, needsConfirm, nextPart, opCounts, type CompileResult, type OpCounts } from './model/ops';
 import { checkBatch, unlisted, type RowNow } from './model/verify';
@@ -113,7 +115,7 @@ import { ChangesPanel } from './panels/ChangesPanel';
 import { SummaryPanel } from './panels/SummaryPanel';
 import { TxGrid, type CheckpointMark, type EditState, type GridCommand, type SelectMode } from './table/TxGrid';
 import { cellTsv, type FormatContext } from './table/format';
-import { indexItems, isGroupKey, moveCursor, rangeKeys, type Cursor } from './table/navigation';
+import { indexItems, isCheckpointKey, isGroupKey, isLineKey, moveCursor, rangeKeys, type Cursor } from './table/navigation';
 import type { Move } from './table/editors';
 import type { ChoiceItem } from './ui/Combobox';
 import { Splitter } from './ui/Splitter';
@@ -141,7 +143,7 @@ type Dialog =
   /** `preset`: the period was chosen by that name (remembered once the change goes through). */
   | { kind: 'period'; next: Period; preset: PresetId | null }
   /** A large or deleting save waits for a yes; `then`: what the step that asked for it does next. */
-  | { kind: 'save'; only?: readonly RowKey[]; counts: OpCounts; notice: string | null; then?: (ok: boolean) => void }
+  | { kind: 'save'; only?: readonly RowKey[]; counts: OpCounts; notice: string | null; impact: MarkImpact; then?: (ok: boolean) => void }
   | null;
 /** A save sent and written (true), refused or failed (false), or waiting for the confirmation dialog. */
 type SaveOutcome = boolean | 'asked';
@@ -327,7 +329,59 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   }, [filtered, recKeys, recDesc, prefs.sort, arrangeCtx, sortCache]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const groupBy = recKeys ? 'none' : prefs.groupBy;
-  const items = useMemo(() => arrange(sorted, groupBy, collapsed, prefs.sort, arrangeCtx), [sorted, groupBy, collapsed, prefs.sort, arrangeCtx]);
+
+  // ── Reconciliation marks and durable checkpoints ──────────────────────────
+  // (The cursor is declared here: the inspected row's marks are read with the lists.)
+  const [cursor, setCursor] = useState<Cursor | null>(null);
+  // Untouched rows show the server's word; a row the draft changes is judged against its accounts'
+  // checkpoints. So the lists are read for the accounts a change may cost a mark on (those with a
+  // reconciled period, while there is a draft), the reconciliation's account (its lines in the grid)
+  // and the inspected row's marked accounts. A stable key: the same set reads the same queries.
+  const subjectMarked = (cursor && !isLineKey(cursor.key) ? rowByKey.get(cursor.key)?.saved?.reconciled : undefined) ?? [];
+  const markKey = [
+    ...new Set([
+      ...(dirty ? lookups.accounts.filter((a) => a.reconciledUntil !== null).map((a) => a.id) : []),
+      ...(recAccountId !== null ? [recAccountId] : []),
+      ...subjectMarked.map((m) => m.accountId),
+    ]),
+  ]
+    .sort((a, b) => a - b)
+    .join(',');
+  const markAccounts = useMemo(() => (markKey ? markKey.split(',').map(Number) : []), [markKey]);
+  const checkpointLists = useCheckpointLists(hid, markAccounts);
+  const accountOf = lookups.account;
+  const markCtx = useMemo<MarkContext>(
+    () => ({
+      checkpoints: checkpointRefs(checkpointLists),
+      reconciledUntil: (id) => {
+        const until = accountOf(id)?.reconciledUntil;
+        return until ? Date.parse(until) : null;
+      },
+    }),
+    [checkpointLists, accountOf],
+  );
+  // Rows are kept between renders while unchanged: each is read once per context.
+  const marksOf = useMemo(() => {
+    const seen = new WeakMap<GridRow, RowMarks>();
+    return (row: GridRow): RowMarks => {
+      let marks = seen.get(row);
+      if (!marks) {
+        marks = rowMarks(row, markCtx);
+        seen.set(row, marks);
+      }
+      return marks;
+    };
+  }, [markCtx]);
+  const checkpointAtOf = (accountId: number, checkpointId: number) => checkpointLists.get(accountId)?.find((c) => c.id === checkpointId)?.at ?? null;
+  // In a reconciliation the account's checkpoints inside the period are lines between its rows.
+  const recList = recAccountId !== null ? checkpointLists.get(recAccountId) : undefined;
+  const recLines = useMemo(() => (recList ? checkpointsIn(recList, bounds) : null), [recList, bounds]);
+  const [pickedCheckpoint, setPickedCheckpoint] = useState<number | null>(null);
+
+  const items = useMemo(
+    () => (recKeys && recLines ? withCheckpoints(sorted, recLines, recDesc) : arrange(sorted, groupBy, collapsed, prefs.sort, arrangeCtx)),
+    [recKeys, recLines, recDesc, sorted, groupBy, collapsed, prefs.sort, arrangeCtx],
+  );
   const itemIndex = useMemo(() => indexItems(items), [items]);
   const facets = useMemo(() => facetCounts(rows), [rows]);
   const touched = useMemo(() => sortRows(rows.filter(isTouched), prefs.sort, arrangeCtx), [rows, prefs.sort, arrangeCtx]);
@@ -338,7 +392,6 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   const draftCount = counts.changed + counts.deleted + counts.created;
 
   // ── Selection, cursor, editor ─────────────────────────────────────────────
-  const [cursor, setCursor] = useState<Cursor | null>(null);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [checked, setChecked] = useState<ReadonlySet<RowKey>>(NO_KEYS);
   const [editing, setEditing] = useState<EditState | null>(null);
@@ -395,7 +448,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   if (checked.size > 0 && [...checked].some((k) => !shownKeys.has(k))) setChecked(new Set([...checked].filter((k) => shownKeys.has(k))));
   const checkedKeys = useMemo(() => sorted.filter((r) => checked.has(r.key)).map((r) => r.key), [sorted, checked]);
   const checkedAll = useMemo(() => [...checked].filter((k) => shownKeys.has(k)), [checked, shownKeys]);
-  const cursorRow = cursor && !isGroupKey(cursor.key) ? (rowByKey.get(cursor.key) ?? null) : null;
+  const cursorRow = cursor && !isLineKey(cursor.key) ? (rowByKey.get(cursor.key) ?? null) : null;
   const subject = checkedAll.length >= 2 ? null : (cursorRow ?? (checkedAll[0] ? (rowByKey.get(checkedAll[0]) ?? null) : null));
   // A save error stays on its row until the row's draft changes.
   const errors = useMemo(() => {
@@ -518,7 +571,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
 
   const onCursor = (next: Cursor, mode: SelectMode) => {
     setCursor(next);
-    if (isGroupKey(next.key)) return setAnchor(next.key);
+    if (isLineKey(next.key)) return setAnchor(next.key);
     if (mode === 'move') return setAnchor(next.key);
     if (mode === 'toggle') {
       setAnchor(next.key);
@@ -536,7 +589,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   };
 
   const onToggleCheck = (key: RowKey, range: boolean) => {
-    if (range && anchor && !isGroupKey(anchor)) {
+    if (range && anchor && !isLineKey(anchor)) {
       const keys = rangeKeys(items, itemIndex, anchor, key);
       setChecked((prev) => new Set([...prev, ...keys]));
     } else {
@@ -576,6 +629,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   const startEdit = (seed: string | null) => {
     if (!cursor || saving) return;
     if (isGroupKey(cursor.key)) return toggleGroup(cursor.key.slice(2));
+    if (isCheckpointKey(cursor.key)) return pickCheckpoint(Number(cursor.key.slice(2)));
     const row = rowByKey.get(cursor.key);
     if (!row) return;
     if (cursor.col === 'select') return onToggleCheck(row.key, false);
@@ -625,7 +679,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   };
 
   const fillDown = () => {
-    if (!cursor || isGroupKey(cursor.key) || saving) return;
+    if (!cursor || isLineKey(cursor.key) || saving) return;
     const field = COLUMN[cursor.col].field;
     if (!field) return;
     // Checked rows: the first one's value goes to the others — a selection gesture, told with Undo.
@@ -657,7 +711,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   const copy = async () => {
     const keys = checkedKeys.length > 0 ? checkedKeys : cursorRow ? [cursorRow.key] : [];
     if (keys.length === 0) return;
-    const cols = columns.map((c) => c.def.id).filter((id) => id !== 'select' && id !== 'status');
+    const cols = columns.map((c) => c.def.id).filter((id) => id !== 'select' && id !== 'status' && id !== 'mark');
     const header = cols.flatMap((id) => (id === 'amount' ? [tsvText(t('expert.col.amount')), tsvText(t('expert.col.currency'))] : [tsvText(t(`expert.col.${id}`))]));
     const lines = keys.map((key) => {
       const row = rowByKey.get(key)!;
@@ -680,6 +734,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
       case 'toggleSelect':
         if (!cursor) return;
         if (isGroupKey(cursor.key)) return toggleGroup(cursor.key.slice(2));
+        if (isCheckpointKey(cursor.key)) return pickCheckpoint(Number(cursor.key.slice(2)));
         return onToggleCheck(cursor.key, false);
       case 'selectAll':
         return setChecked(new Set(filtered.map((r) => r.key)));
@@ -744,10 +799,12 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
     }
     if (!confirmed) {
       const counts = opCounts(compiled.operations);
-      if (needsConfirm(counts)) {
+      // Reconciled rows it changes, and rows it puts into a reconciled period: said before, not refused.
+      const impact = markImpact(rows, markCtx, only ? new Set(compiled.sent) : undefined);
+      if (needsConfirm(counts) || impact.losing + impact.entering > 0) {
         const notice = confirmRequests(state, { myMemberId, account: lookups.account, member: lookups.member }, only ? new Set(compiled.sent) : undefined);
         setEditing(null);
-        setDialog({ kind: 'save', only, counts, notice: noticeText(notice), then });
+        setDialog({ kind: 'save', only, counts, notice: noticeText(notice), impact, then });
         return 'asked';
       }
     }
@@ -1146,7 +1203,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
     const table = parseTsv(text).rows;
     if (table.length === 0) return;
     if (table.length > 1 || table[0]!.length > 1) return setToolDialog({ kind: 'import', text });
-    if (!cursor || isGroupKey(cursor.key)) return;
+    if (!cursor || isLineKey(cursor.key)) return;
     const field = COLUMN[cursor.col].field;
     if (!field) return show(t('expert.paste.noColumn'), 'error');
     const cell = table[0]![0]!;
@@ -1257,12 +1314,31 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   const startReconcile = (accountId: number) => {
     setToolView({ kind: 'rec', accountId });
     setRecDesc(false);
+    setPickedCheckpoint(null);
     setFilters((f) => (f.pinned ? { ...f, pinned: null } : f));
     setCollapsed(new Set());
   };
   const closeReconcile = () => {
     setToolView({ kind: 'home' });
+    setPickedCheckpoint(null);
     setFilters((f) => (f.pinned ? { ...f, pinned: null } : f));
+  };
+  /** A checkpoint's line in the grid: its detail in the reconciliation panel. */
+  function pickCheckpoint(id: number) {
+    setPickedCheckpoint(id);
+    openPanel('tools');
+  }
+  /** "Davrga oʻtish": the checkpoint's interval as the period (cut to 400 days and to today — said). */
+  const gotoInterval = (from: string | null, at: string) => {
+    const { period: interval, clamped } = intervalPeriod(from, at, timezone);
+    const next = interval.to > today ? { from: interval.from <= today ? interval.from : today, to: today } : interval;
+    if (clamped) show(t('expert.cp.clamped'), 'info');
+    changePeriod(next);
+  };
+  /** The rows a checkpoint names, pinned (those loaded in the period). */
+  const showCheckpointRows = (label: string, ids: readonly number[]) => {
+    const keys = ids.map(serverKey).filter((k) => rowByKey.has(k));
+    if (keys.length > 0) pinRows(label, keys);
   };
   // "Farqni toʻgʻrilash" books an absolute balance: target = current balance + the checkpoint's
   // difference. So right before asking, the rows, the balance and the statement are read again, and
@@ -1380,6 +1456,15 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
           t={t}
           fmt={fmt}
           today={today}
+          hid={hid}
+          periodFrom={period.from}
+          periodTo={period.to}
+          picked={pickedCheckpoint}
+          onPick={setPickedCheckpoint}
+          loaded={(id) => rowByKey.has(serverKey(id))}
+          onShowRows={showCheckpointRows}
+          onGoto={gotoInterval}
+          onNotice={show}
           account={recAccount}
           accountLabel={accountLabel(recAccount.id, lookups)}
           state={statementState}
@@ -1507,6 +1592,8 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         onJump={(id) => jumpTo(`t${id}`)}
         onSetType={(type) => apply(buildSetType(draft, subject.key, type))}
         onSplit={splitAvailability.reason === null ? openSplit : null}
+        marks={marksOf(subject)}
+        checkpointAt={checkpointAtOf}
       />
     );
   };
@@ -1602,6 +1689,9 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         balances={rec?.balances ?? null}
         checkpoints={checkpointMarks}
         balanceCurrency={recAccount?.currency ?? ''}
+        marksOf={marksOf}
+        onPickCheckpoint={pickCheckpoint}
+        pickedCheckpoint={pickedCheckpoint}
         onMeasure={setGridWidth}
       />
     );
@@ -1794,6 +1884,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         open={dialog?.kind === 'save'}
         counts={dialog?.kind === 'save' ? dialog.counts : null}
         notice={dialog?.kind === 'save' ? dialog.notice : null}
+        impact={dialog?.kind === 'save' ? dialog.impact : null}
         onCancel={() => {
           setDialog(null);
           focusGrid();

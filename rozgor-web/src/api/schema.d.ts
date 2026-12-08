@@ -417,6 +417,153 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/accounts/{accountId}/checkpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Hisobning nazorat nuqtalari va har oraliqning holati
+         * @description Hamma nuqta `at` oʻsish tartibida, har biri oʻz oraligʻining hisoblangan holati bilan
+         *     (`AccountCheckpoint`): hammasi bitta soʻrovda yozuvlardan hisoblanadi — mijoz yigʻmaydi.
+         *     Arxivlangan hisob ham oʻqiladi. Oʻqish — owner, adult, proxy, viewer; child — `403`.
+         */
+        get: operations["listAccountCheckpoints"];
+        put?: never;
+        /**
+         * Nazorat nuqtasi qoʻyish (shu paytdagi haqiqiy qoldiq)
+         * @description `balanceMinor` — hisobda `at` paytida turgan pul (hisob valyutasida, ishorali), `at`dan
+         *     QATʼIY OLDINGI hamma amal hisobga olingan holda. Nuqta tasdiqlanmagan holda yaratiladi.
+         *
+         *     Tekshiruvlar: `at` — `required`; hozirdan 24 soatdan keyin yoki aql bovar
+         *     qilmaydigan yil — `out_of_range`. `balanceMinor` — `required`; moduli 9·10^15 dan katta —
+         *     `out_of_range`. `note` — koʻpi bilan 200 belgi (`too_long`). Keyin hisob (`404`), keyin
+         *     arxiv: arxivlangan hisobga yangi nuqta qoʻyilmaydi — `422 archived` (`accountId`). Shu hisobda
+         *     aynan shu `at` bilan nuqta bor boʻlsa — `409 checkpoint_exists`. Hisobga koʻpi bilan 500 nuqta
+         *     (`409 limit_reached`, `details.limit: account_checkpoints`). Yozish — owner, adult; proxy,
+         *     viewer va child — `403`.
+         *
+         *     Tasdiqlangan oraliq ichiga qoʻyilgan nuqta uni ikkiga boʻladi. Yangi nuqtadan oldingi
+         *     amallarning belgilari belgini qoʻygan (keyingi) nuqtaniki boʻlib qoladi, lekin amallar endi
+         *     yangi nuqtaning oraligʻida: ular `moved` (summa va vaqt oʻsha) va yangi nuqtaning oraligʻida
+         *     sanaladi. Keyingi nuqta oʻz qismi toʻgʻri kelsa (farq nol, qolgan belgilar `ok`) `reconciled`
+         *     boʻlib qoladi. Yangi nuqtani tasdiqlash bu belgilarni unga oʻtkazadi — yana `ok`; uni
+         *     tasdiqlamasdan oʻchirish esa ularni keyingi nuqtaning oraligʻiga qaytaradi — u yerda `ok`.
+         */
+        post: operations["createAccountCheckpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/accounts/{accountId}/checkpoints/{checkpointId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                accountId: components["parameters"]["AccountId"];
+                checkpointId: components["parameters"]["CheckpointId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Nazorat nuqtasi va oraligʻidagi oʻzgarishlar
+         * @description `AccountCheckpoint` ustiga oraliqning tafsiloti: tasdiq belgisi `ok` boʻlmagan har amal
+         *     (`changes`: `changed`, `moved`, `deleted`) va belgisiz amallar (`unmarkedTransactionIds`).
+         *     Har roʻyxat koʻpi bilan 200 ta; qolgani boʻlsa `changesTruncated` / `unmarkedTruncated` —
+         *     `true` (sonlari `interval.marks`da toʻliq). Boshqa hisobning nuqtasi — `404`. Oʻqish —
+         *     owner, adult, proxy, viewer; child — `403`.
+         */
+        get: operations["getAccountCheckpoint"];
+        put?: never;
+        post?: never;
+        /**
+         * Nazorat nuqtasini oʻchirish
+         * @description Nuqta va uning tasdiq belgilari oʻchadi; amallarga tegilmaydi. Keyingi nuqtaning oraligʻi
+         *     shu nuqtaning oraligʻini ham qamrab oladi. Yozish — owner, adult.
+         */
+        delete: operations["deleteAccountCheckpoint"];
+        options?: never;
+        head?: never;
+        /**
+         * Nazorat nuqtasini tahrirlash
+         * @description Tekshiruvlar `createAccountCheckpoint`dagidek (boʻsh tana — `body: required`). Tasdiqlangan
+         *     nuqtaning `at` yoki `balanceMinor`i oʻzgarsa, tasdiq shu soʻrovning oʻzida bekor boʻladi:
+         *     oraliqning belgilari oʻchadi, `reconciledAt` — `null` (hisob-kitob boshqa narsa haqida
+         *     boʻlib qoldi). Faqat `note` oʻzgarsa yoki qiymat avvalgisiga teng boʻlsa — tasdiq qoladi.
+         *     Arxivlangan hisobning mavjud nuqtasi tahrirlanadi (arxivlangan hisobning eski amallari
+         *     tuzatilgani kabi). Yozish — owner, adult.
+         *
+         *     `at` oʻzgarsa, keyingi nuqta oraligʻining chegarasi ham suriladi; belgilar holati yangi
+         *     chegaralar boʻyicha hisoblanadi (belgi faqat uni qoʻygan nuqtaning oraligʻida `ok`). Nuqta
+         *     kechroqqa surilsa, keyingi tasdiqlangan nuqtaning oraligʻidan bu nuqtaning oraligʻiga oʻtgan
+         *     amallarning belgilari `moved` boʻladi va bu nuqtaning oraligʻida sanaladi; keyingi nuqta oʻz
+         *     qismi toʻgʻri kelsa `reconciled` boʻlib qoladi. Ertaroqqa surilsa, bu nuqtaning oraligʻidan
+         *     chiqqan amallar keyingi nuqtaning oraligʻiga oʻtadi; bu nuqta tasdiqlangan boʻlsa, ularning
+         *     belgilari tasdiq bilan birga oʻchgan — u yerda ular belgisiz va keyingi tasdiqlangan nuqta
+         *     `broken`.
+         */
+        patch: operations["updateAccountCheckpoint"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/accounts/{accountId}/checkpoints/{checkpointId}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                accountId: components["parameters"]["AccountId"];
+                checkpointId: components["parameters"]["CheckpointId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Oraliqni tasdiqlash — hamma amalga tasdiq belgisi
+         * @description Hisobning qulfi ostida (shu orada hisobga amal yozilmaydi) oraliq farqi
+         *     (`interval.diffMinor`) qayta hisoblanadi. Nol boʻlmasa — `409 balance_mismatch`, `details`:
+         *     `ledgerDeltaMinor`, `statedDeltaMinor`, `diffMinor`; hech narsa yozilmaydi.
+         *
+         *     Nol boʻlsa: oraliqdagi (`[oldingi nuqta, at)`) hisobga tegadigan har amalga belgi yoziladi —
+         *     amalning shu hisobga hozirgi taʼsiri va vaqti (boshqa nuqtaga tegishli belgi boʻlsa, u shu
+         *     nuqtaga oʻtadi va yangilanadi — `moved` belgi shu bilan yana `ok`); oraliqdagi oʻchirilgan
+         *     amallarning izlari (`deleted`) olib tashlanadi; `reconciledAt` / `reconciledBy` — hozir va
+         *     soʻrovchi. Shundan keyin oraliq holati — `reconciled`. Takroriy soʻrov xavfsiz: belgilarni
+         *     qayta yozadi (buzilgan oraliqni shu bilan qayta tasdiqlash ham mumkin).
+         *
+         *     Bitta tasdiqlashda koʻpi bilan 20 000 amal: oraliqda undan koʻp boʻlsa — `409 limit_reached`,
+         *     `details.limit: reconcile_transactions`, `details.max: 20000`; hech narsa yozilmaydi, oraliqni
+         *     yana bitta nuqta bilan boʻlish kerak. Bu farq tekshiruvidan oldin aniqlanadi (oraliqqa
+         *     birinchi qarashda va hisob qulfi ostida yana bir bor).
+         *
+         *     Bir vaqtda shu oraliqdagi amalni tahrirlash yoki oʻchirish tasdiqlash bilan navbatlashadi:
+         *     avval boshlangani tugashini tasdiqlash kutadi (oraliq uning natijasi bilan hisoblanadi),
+         *     keyin boshlangani tasdiqlash tugashini kutadi. `409 conflict`, `details.reason: retry` faqat
+         *     shunda: tasdiqlash oraliqqa birinchi qaragandan keyin oraliqqa yangi amal kirgan (yozilgan
+         *     yoki vaqti surilgan) va uni hali tugamagan boshqa yozish ushlab turibdi — hech narsa
+         *     yozilmagan, soʻrovni qayta yuborish mumkin. Arxivlangan hisobning nuqtasi ham tasdiqlanadi.
+         *     Yozish — owner, adult.
+         */
+        post: operations["reconcileAccountCheckpoint"];
+        /**
+         * Tasdiqni bekor qilish
+         * @description Shu nuqta qoʻygan belgilar oʻchadi, `reconciledAt` / `reconciledBy` — `null`. Tasdiqlanmagan
+         *     nuqtada hech narsa oʻzgarmaydi (oʻsha `200`). Yozish — owner, adult.
+         */
+        delete: operations["unreconcileAccountCheckpoint"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/categories": {
         parameters: {
             query?: never;
@@ -625,6 +772,14 @@ export interface paths {
          *       yangi amal yaratilmaydi, avvalgisi qaytadi (saqlangani farq qilsa — `409 conflict`).
          *       Shuning uchun mijoz har yangi qatorga `clientId` beradi: javobi yoʻqolgan soʻrovni
          *       qayta yuborish ikkinchi nusxa yaratmaydi.
+         *     - `create` bilan `type: opening` (`TransactionBatchOpening`) — hisobning boshlangʻich
+         *       qoldigʻi: `createAccount` yozadigan amalning oʻzi, oʻsha yoʻldan. Summa ishorali (nol emas —
+         *       `amountMinor: invalid`; moduli 10^13 dan katta — `out_of_range`); `memberId` — hisob egasi
+         *       (umumiy hisobda — soʻrovchi); sxemada yoʻq maydon berilsa — `not_allowed`. Hisobda
+         *       boshlangʻich qoldiq amali allaqachon boʻlsa — `422` (`accountId: opening_exists`, shu
+         *       toʻplamda yozilgani ham); arxivlangan hisob — `422 archived` (`accountId`). `clientId` takror
+         *       boʻlsa — `create`dagidek. `createTransaction` bu turni avvalgidek qabul qilmaydi
+         *       (`type: not_allowed`).
          *     - `update` — `updateTransaction` bilan bir xil tana va qoidalar.
          *     - `delete` — `deleteTransaction` bilan bir xil qoidalar.
          *
@@ -2275,7 +2430,8 @@ export interface components {
                  *     `receipt_fetch_disabled` (503), `receipt_fetch_failed` (502,
                  *     `details.reason`: `unavailable`, `unreadable`, `refund`, `not_sale`);
                  *     ekspert rejim: `transaction_changed` (409, `applyTransactionBatch`),
-                 *     `balance_changed` (409, `adjustAccountBalance`).
+                 *     `balance_changed` (409, `adjustAccountBalance`); nazorat nuqtalari:
+                 *     `checkpoint_exists` (409), `balance_mismatch` (409, `reconcileAccountCheckpoint`).
                  */
                 code: string;
                 /** @description Odam oʻqiydigan qisqa izoh (oʻzbekcha) */
@@ -2414,6 +2570,12 @@ export interface components {
          */
         AccountType: "cash" | "card" | "deposit" | "ewallet" | "other";
         Account: {
+            /**
+             * Format: date-time
+             * @description Hisobning tasdiqlangan nazorat nuqtalari (holati `reconciled` yoki `broken`) ichida eng
+             *     kechining `at`i; tasdiqlangani yoʻq boʻlsa (va bolaga) — `null`.
+             */
+            reconciledUntil: string | null;
             /** Format: int64 */
             id: number;
             name: string;
@@ -2512,6 +2674,14 @@ export interface components {
          */
         TransactionType: "expense" | "income" | "transfer" | "opening" | "adjustment" | "debt_out" | "debt_in" | "debt_charge" | "debt_opening";
         Transaction: {
+            /**
+             * @description Amalning tasdiq belgilari: u tasdiqlangan har hisob uchun bittadan (oʻtkazmada — ikkala
+             *     tomon, har biri oʻz hisobining nazorat nuqtasi bilan). Belgi yoʻq boʻlsa — boʻsh roʻyxat;
+             *     bolaga — har doim boʻsh. `listTransactions`, `getTransaction`, `createTransaction`,
+             *     `updateTransaction` va `applyTransactionBatch` javoblarida toʻldiriladi (boshqa javoblarda
+             *     boʻsh). Belgi amalning bir qismi emas: tasdiqlash `updatedAt`ni oʻzgartirmaydi.
+             */
+            reconciled: components["schemas"]["TransactionReconciledMark"][];
             /**
              * @description Sirli xarajat (ochilish sanasigacha). Muallifdan boshqalar uchun `categoryId` — "Sirli
              *     xarajat" tizim toifasi, `note` — boʻsh; muallif haqiqiysini koʻradi.
@@ -2774,7 +2944,33 @@ export interface components {
              * @enum {string}
              */
             op: "create";
-            transaction: components["schemas"]["TransactionCreate"];
+            transaction: components["schemas"]["TransactionCreate"] | components["schemas"]["TransactionBatchOpening"];
+        };
+        /**
+         * @description Faqat `applyTransactionBatch`da: hisobning boshlangʻich qoldigʻi (`createAccount` yozadigan
+         *     `opening` amali). Hisobda u allaqachon boʻlsa — `422` (`accountId: opening_exists`).
+         */
+        TransactionBatchOpening: {
+            /** @enum {string} */
+            type: "opening";
+            /** Format: int64 */
+            accountId: number;
+            /**
+             * Format: int64
+             * @description Ishorali, noldan farqli, moduli 10^13 gacha (manfiy — masalan, kredit karta qarzi)
+             */
+            amountMinor: number;
+            /**
+             * Format: date-time
+             * @description Berilmasa — hozir. Odatda hisobning eng eski amalidan oldingi payt
+             */
+            occurredAt?: string;
+            note?: string;
+            /**
+             * Format: uuid
+             * @description Mijoz yaratgan kalit; takroriy yuborishdan himoya
+             */
+            clientId?: string;
         };
         TransactionBatchUpdate: {
             /**
@@ -2852,6 +3048,206 @@ export interface components {
              * @description Shu amaldan keyingi qoldiq
              */
             balanceMinor: number;
+        };
+        /**
+         * @description Amalning bitta hisobdagi tasdiq belgisi. `amountMinor` va `occurredAt` — tasdiqlangan paytdagi
+         *     holat (keyin oʻzgarmaydi); `state` — uni amalning hozirgi holati bilan solishtirish.
+         */
+        TransactionReconciledMark: {
+            /** Format: int64 */
+            accountId: number;
+            /**
+             * Format: int64
+             * @description Belgini qoʻygan (tasdiqlangan) nazorat nuqtasi
+             */
+            checkpointId: number;
+            /**
+             * @description ok — amalning hisobga taʼsiri tasdiqlangandagidek va amal belgini qoʻygan nuqtaning
+             *     (`checkpointId`) oraligʻida (toifa, izoh, aʼzo oʻzgarishi ahamiyatsiz; qaytarib
+             *     tuzatilgani ham `ok`); changed — taʼsiri boshqa (summa yoki hisob oʻzgargan, amal endi bu
+             *     hisobga tegmaydi); moved — taʼsiri oʻsha, lekin amal endi belgini qoʻygan nuqtaning
+             *     oraligʻida emas: vaqti oʻzgargan yoki oraliq chegarasi surilgan — yangi nuqta qoʻshilgan,
+             *     oldingi nuqta vaqti oʻzgargan (oxirgi nuqtadan keyingi vaqt ham `moved`: uni hech bir
+             *     oraliq qamramaydi). Amal hozir turgan oraliqning nuqtasi tasdiqlansa, belgi oʻsha nuqtaga
+             *     oʻtadi va yana `ok` boʻladi.
+             * @enum {string}
+             */
+            state: "ok" | "changed" | "moved";
+            /**
+             * Format: int64
+             * @description Tasdiqlangandagi taʼsir (ishorali; musbat — kirim, manfiy — chiqim)
+             */
+            amountMinor: number;
+            /**
+             * Format: date-time
+             * @description Tasdiqlangandagi vaqt
+             */
+            occurredAt: string;
+        };
+        /**
+         * @description Tasdiqlanmagan nuqta: balanced — oraliq farqi (`interval.diffMinor`) nol, tasdiqlash mumkin;
+         *     open — farq bor (amal yetishmaydi yoki ortiqcha). Tasdiqlangan nuqta: reconciled — farq nol
+         *     va oraliqdagi hamma belgi `ok`; broken — farq bor yoki `changed`, `moved`, `deleted`,
+         *     `unmarked` dan biri noldan katta (tasdiqdan keyin nimadir oʻzgargan).
+         * @enum {string}
+         */
+        AccountCheckpointStatus: "open" | "balanced" | "reconciled" | "broken";
+        AccountCheckpoint: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            accountId: number;
+            /**
+             * Format: date-time
+             * @description Qoldiq shu paytdan QATʼIY OLDINGI hamma amalga tegishli
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description Aytilgan (haqiqiy) qoldiq, hisob valyutasida, ishorali
+             */
+            balanceMinor: number;
+            note: string;
+            /**
+             * Format: int64
+             * @description Kim qoʻydi (aʼzo)
+             */
+            createdBy: number;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Oxirgi tasdiq vaqti; tasdiqlanmagan — `null`
+             */
+            reconciledAt: string | null;
+            /**
+             * Format: int64
+             * @description Kim tasdiqladi (aʼzo)
+             */
+            reconciledBy: number | null;
+            /**
+             * Format: int64
+             * @description Ledgerdagi qoldiq — hisobning `at`dan oldingi hamma amali yozuvlari yigʻindisi
+             */
+            ledgerBalanceMinor: number;
+            /**
+             * Format: int64
+             * @description `ledgerBalanceMinor − balanceMinor` (butun tarix boʻyicha). Oldingi oraliqdagi xato shu yerga
+             *     ham oʻtadi; oraliqning oʻz farqi — `interval.diffMinor`.
+             */
+            diffMinor: number;
+            status: components["schemas"]["AccountCheckpointStatus"];
+            interval: components["schemas"]["AccountCheckpointInterval"];
+        };
+        /**
+         * @description Nuqtaning oraligʻi — `[from, at)`: hisobga tegadigan, vaqti shu oraliqdagi amallar (hozirgi
+         *     holati boʻyicha). Oraliq arifmetikasi oldingi oraliqlardagi xatoga bogʻliq emas.
+         */
+        AccountCheckpointInterval: {
+            /**
+             * Format: date-time
+             * @description Oldingi nuqtaning `at`i (kiradi); birinchi nuqtada `null` — tarix boshidan
+             */
+            from: string | null;
+            /** @description Oraliqdagi amallar soni */
+            count: number;
+            /**
+             * Format: int64
+             * @description Musbat taʼsirlar yigʻindisi (≥ 0)
+             */
+            inMinor: number;
+            /**
+             * Format: int64
+             * @description Manfiy taʼsirlar yigʻindisi (≤ 0, ishorasi bilan)
+             */
+            outMinor: number;
+            /**
+             * Format: int64
+             * @description Ledgerdagi oʻzgarish — `inMinor + outMinor`
+             */
+            ledgerDeltaMinor: number;
+            /**
+             * Format: int64
+             * @description Aytilgan oʻzgarish — `balanceMinor` − oldingi nuqtaning `balanceMinor`i (birinchisida — `balanceMinor`ning oʻzi)
+             */
+            statedDeltaMinor: number;
+            /**
+             * Format: int64
+             * @description `ledgerDeltaMinor − statedDeltaMinor`; nol — oraliqda hech narsa yetishmaydi
+             */
+            diffMinor: number;
+            marks: components["schemas"]["AccountCheckpointMarks"];
+        };
+        /**
+         * @description Oraliqdagi tasdiq belgilari holati boʻyicha. Amal hozirgi vaqti boʻyicha oraliqqa tushadi;
+         *     oʻchirilgan (`deleted`) va endi bu hisobga tegmaydigan amal — tasdiqlangandagi vaqti boʻyicha.
+         *     Qaysi nuqta tasdiqlaganidan qatʼi nazar, shu oraliqdagi hamma belgi sanaladi; boshqa nuqta
+         *     qoʻygan belgi bu yerda hech qachon `ok` emas (taʼsiri oʻsha boʻlsa — `moved`).
+         */
+        AccountCheckpointMarks: {
+            ok: number;
+            changed: number;
+            moved: number;
+            /** @description Tasdiqlangandan keyin oʻchirilgan amallarning izlari */
+            deleted: number;
+            /** @description Oraliqdagi belgisiz amallar */
+            unmarked: number;
+        };
+        AccountCheckpointDetail: components["schemas"]["AccountCheckpoint"] & {
+            /** @description Oraliqdagi `ok` boʻlmagan belgilar, vaqt boʻyicha */
+            changes: components["schemas"]["AccountCheckpointChange"][];
+            /** @description `changes` 200 ta bilan cheklangan */
+            changesTruncated: boolean;
+            /** @description Oraliqdagi belgisiz amallar, vaqt boʻyicha */
+            unmarkedTransactionIds: number[];
+            /** @description `unmarkedTransactionIds` 200 ta bilan cheklangan */
+            unmarkedTruncated: boolean;
+        };
+        /**
+         * @description Oraliqdagi `ok` boʻlmagan bitta belgi (`state` — `TransactionReconciledMark.state` kabi,
+         *     `deleted` — oʻchirilgan amalning izi). `moved`da tasdiqlangan va hozirgi vaqt teng boʻlishi
+         *     mumkin: amal joyida qolgan, oraliq chegarasi surilgan (masalan, oraliq ichiga yangi nuqta
+         *     qoʻyilgan); summa ham teng.
+         */
+        AccountCheckpointChange: {
+            /** @enum {string} */
+            state: "changed" | "moved" | "deleted";
+            /**
+             * Format: int64
+             * @description Oʻchirilgan amalda `null`
+             */
+            transactionId: number | null;
+            /**
+             * Format: int64
+             * @description Tasdiqlangandagi taʼsir (ishorali)
+             */
+            confirmedAmountMinor: number;
+            /** Format: date-time */
+            confirmedOccurredAt: string;
+            /**
+             * Format: int64
+             * @description Hozirgi taʼsir; amal endi bu hisobga tegmasa — 0; oʻchirilgan amalda — `null`
+             */
+            currentAmountMinor: number | null;
+            /**
+             * Format: date-time
+             * @description Amalning hozirgi vaqti; oʻchirilgan amalda — `null`
+             */
+            currentOccurredAt: string | null;
+        };
+        AccountCheckpointCreate: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            balanceMinor: number;
+            note?: string;
+        };
+        AccountCheckpointUpdate: {
+            /** Format: date-time */
+            at?: string;
+            /** Format: int64 */
+            balanceMinor?: number;
+            note?: string;
         };
         Summary: {
             totals: {
@@ -4192,6 +4588,7 @@ export interface components {
         HouseholdId: number;
         MemberId: number;
         AccountId: number;
+        CheckpointId: number;
         ServiceId: number;
         RuleId: number;
         CircleId: number;
@@ -4912,6 +5309,206 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    listAccountCheckpoints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK (`at` oʻsish tartibida) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AccountCheckpoint"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createAccountCheckpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountCheckpointCreate"];
+            };
+        };
+        responses: {
+            /** @description Nuqta qoʻyildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountCheckpoint"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getAccountCheckpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                accountId: components["parameters"]["AccountId"];
+                checkpointId: components["parameters"]["CheckpointId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountCheckpointDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    deleteAccountCheckpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                accountId: components["parameters"]["AccountId"];
+                checkpointId: components["parameters"]["CheckpointId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Oʻchirildi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateAccountCheckpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                accountId: components["parameters"]["AccountId"];
+                checkpointId: components["parameters"]["CheckpointId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountCheckpointUpdate"];
+            };
+        };
+        responses: {
+            /** @description Yangilangan nuqta */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountCheckpoint"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    reconcileAccountCheckpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                accountId: components["parameters"]["AccountId"];
+                checkpointId: components["parameters"]["CheckpointId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tasdiqlangan nuqta */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountCheckpoint"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    unreconcileAccountCheckpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                accountId: components["parameters"]["AccountId"];
+                checkpointId: components["parameters"]["CheckpointId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tasdiqsiz nuqta */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountCheckpoint"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     listCategories: {

@@ -3,16 +3,19 @@
  * cursor cell named by `aria-activedescendant`; arrows move, Enter/F2 or typing edits, Space checks
  * the row. Only the rows in view (plus a few) are in the DOM: row i sits at header + i × rowHeight,
  * all integers, so the maths stays exact at any length. The header sticks to the top, the selection,
- * status and date columns stick to the left.
+ * status and date columns stick to the left. Group headers and a reconciliation's checkpoint lines are
+ * lines across the grid: the cursor stops on them, Enter acts on them.
  */
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleCheck, Flag } from 'lucide-react';
+import type { AccountCheckpoint } from '../../../api/types';
 import type { ViewItem, GroupInfo, SortColumn, SortKey } from '../model/arrange';
 import { groupLabel, type ArrangeContext } from '../model/arrange';
 import { weekStart } from '../model/period';
 import { COLUMN, clampWidth, type ColumnId, type LaidColumn } from '../model/columns';
 import type { GridRow } from '../model/draft';
 import { globalAction, gridAction, type GridAction } from '../model/keys';
+import type { RowMarks } from '../model/marks';
 import { px, type Scale } from '../model/layout';
 import { canEdit, readOnlyReason } from '../model/rules';
 import type { RowError } from '../model/saveErrors';
@@ -22,11 +25,12 @@ import { formatDay, formatMonth } from '../../../lib/dateLabels';
 import { shiftDay } from '../../../lib/dates';
 import { formatMoney } from '../../../lib/money';
 import type { BalanceCell } from '../tools/reconcile';
-import { BalanceCellView, CellContent, StatusIcon } from './cells';
+import { BalanceCellView, CellContent, CheckpointBadge, MarkCell, StatusIcon } from './cells';
+import { checkpointWhen, markTitle } from './markText';
 import { STATUS_LABEL, rowStatus } from './status';
 import { CellEditor, type CommitResult, type Move } from './editors';
 import { cellText, type FormatContext } from './format';
-import { isGroupKey, itemKey, moveCursor, tabCursor, type Cursor, type CursorKey } from './navigation';
+import { isLineKey, itemKey, moveCursor, tabCursor, type Cursor, type CursorKey } from './navigation';
 import type { ChoiceItem } from '../ui/Combobox';
 import { Checkbox } from '../ui/primitives';
 import { cx } from '../ui/cx';
@@ -91,6 +95,11 @@ export interface TxGridProps {
   balanceCurrency?: string;
   /** The grid's inner width, whenever it changes (the screen fits a reconciliation's columns to it). */
   onMeasure?: (width: number) => void;
+  /** A row's reconciliation marks (the same object while the row and what it is judged by stay). */
+  marksOf: (row: GridRow) => RowMarks;
+  /** A checkpoint line: picked by a click or Enter (the panel shows it); the one picked now. */
+  onPickCheckpoint?: (id: number) => void;
+  pickedCheckpoint?: number | null;
 }
 
 export interface SortLock {
@@ -184,7 +193,7 @@ export function TxGrid(props: TxGridProps) {
     const top = scrollTopFor(i, { scrollTop: el.scrollTop, height: v.height, header: headerHeight, row: rowHeight });
     if (top !== el.scrollTop) el.scrollTop = top;
     const c = columns.findIndex((col) => col.def.id === cursorCol);
-    if (c >= 0 && !isGroupKey(cursorKey)) {
+    if (c >= 0 && !isLineKey(cursorKey)) {
       const left = scrollLeftFor(geo.lefts[c]!, geo.widths[c]!, geo.frozen, el.scrollLeft, v.width, !!columns[c]!.def.frozen);
       if (left !== el.scrollLeft) el.scrollLeft = left;
     }
@@ -291,6 +300,28 @@ export function TxGrid(props: TxGridProps) {
       );
       continue;
     }
+    if (item.kind === 'checkpoint') {
+      rows.push(
+        <CheckpointLine
+          key={key}
+          id={`${gridId}-${key}`}
+          rowIndex={i + 2}
+          checkpoint={item.checkpoint}
+          currency={props.balanceCurrency ?? ''}
+          top={top}
+          height={rowHeight}
+          width={geo.total}
+          colCount={columns.length}
+          isCursor={isCursorRow}
+          picked={props.pickedCheckpoint === item.checkpoint.id}
+          fmt={props.fmt}
+          today={props.today}
+          onPointer={(mode) => onCursor({ key, col: cursor?.col ?? columns[0]!.def.id }, mode)}
+          onPick={() => props.onPickCheckpoint?.(item.checkpoint.id)}
+        />,
+      );
+      continue;
+    }
     const row = item.row;
     rows.push(
       <DataRow
@@ -320,11 +351,13 @@ export function TxGrid(props: TxGridProps) {
         balance={props.balances?.get(row.key) ?? null}
         checkpoint={props.checkpoints?.get(row.key) ?? null}
         balanceCurrency={props.balanceCurrency ?? ''}
+        marks={props.marksOf(row)}
+        today={props.today}
       />,
     );
   }
 
-  const activeId = cursor && !editing && index.has(cursor.key) ? (isGroupKey(cursor.key) ? `${gridId}-${cursor.key}` : `${gridId}-${cursor.key}-${cursor.col}`) : undefined;
+  const activeId = cursor && !editing && index.has(cursor.key) ? (isLineKey(cursor.key) ? `${gridId}-${cursor.key}` : `${gridId}-${cursor.key}-${cursor.col}`) : undefined;
 
   return (
     <div
@@ -454,6 +487,11 @@ function HeaderRow({
                 </span>
               ) : id === 'status' ? (
                 <span className="sr-only">{title}</span>
+              ) : id === 'mark' ? (
+                <span className="flex w-full justify-center" title={title}>
+                  <CircleCheck className="size-3.5" aria-hidden="true" />
+                  <span className="sr-only">{title}</span>
+                </span>
               ) : sortable ? (
                 <button
                   type="button"
@@ -536,6 +574,8 @@ interface DataRowProps {
   balance: BalanceCell | null;
   checkpoint: CheckpointMark | null;
   balanceCurrency: string;
+  marks: RowMarks;
+  today: string;
 }
 
 const DataRow = memo(function DataRow(p: DataRowProps) {
@@ -589,10 +629,10 @@ const DataRow = memo(function DataRow(p: DataRowProps) {
               'relative flex shrink-0 items-center overflow-hidden',
               frozen && 'sticky z-10 bg-inherit',
               id === 'date' && 'border-r border-line',
-              id === 'select' || id === 'status' ? 'justify-center' : 'px-2',
+              id === 'select' || id === 'status' || id === 'mark' ? 'justify-center' : 'px-2',
               changed && 'bg-changed-soft font-medium',
               errorHere && 'shadow-[inset_0_0_0_2px_var(--danger)]',
-              gone && id !== 'select' && id !== 'status' && 'text-ink-muted line-through decoration-danger/60',
+              gone && id !== 'select' && id !== 'status' && id !== 'mark' && 'text-ink-muted line-through decoration-danger/60',
               isCursor && !isEditing && 'outline-2 -outline-offset-2 outline-accent',
               isEditing && 'z-20 overflow-visible bg-surface px-0 outline-2 -outline-offset-2 outline-accent',
               id === 'status' && row.conflict && 'shadow-[inset_3px_0_0_var(--warning)]',
@@ -609,6 +649,8 @@ const DataRow = memo(function DataRow(p: DataRowProps) {
               />
             ) : id === 'status' ? (
               <StatusIcon status={status} label={status ? fmt.t(STATUS_LABEL[status]) : ''} />
+            ) : id === 'mark' ? (
+              <MarkCell marks={p.marks} title={markTitle(p.marks, fmt, p.today)} />
             ) : id === 'balance' ? (
               <BalanceCellView value={p.balance?.value ?? null} projected={p.balance?.projected ?? false} currency={p.balanceCurrency} checkpoint={p.checkpoint} fmt={fmt} />
             ) : isEditing && field ? (
@@ -738,3 +780,72 @@ function GroupRow({
   );
 }
 
+
+/**
+ * A reconciliation's line at one of the account's durable checkpoints: its instant, the bank's balance
+ * and the app's, and its status. The rows above it (in time order) are the ones it counts.
+ */
+function CheckpointLine({
+  id,
+  rowIndex,
+  checkpoint,
+  currency,
+  top,
+  height,
+  width,
+  colCount,
+  isCursor,
+  picked,
+  fmt,
+  today,
+  onPointer,
+  onPick,
+}: {
+  id: string;
+  rowIndex: number;
+  checkpoint: AccountCheckpoint;
+  currency: string;
+  top: number;
+  height: number;
+  width: number;
+  colCount: number;
+  isCursor: boolean;
+  picked: boolean;
+  fmt: FormatContext;
+  today: string;
+  onPointer: (mode: SelectMode) => void;
+  onPick: () => void;
+}) {
+  const t = fmt.t;
+  const when = checkpointWhen(checkpoint.at, fmt, today);
+  const status = t(`expert.cp.status.${checkpoint.status}`);
+  return (
+    <div role="row" aria-rowindex={rowIndex} style={{ position: 'absolute', top, height, width }} className={cx('flex border-y border-accent/40', picked ? 'bg-selected' : 'bg-accent-soft/60')}>
+      <div
+        id={id}
+        role="gridcell"
+        aria-colindex={1}
+        aria-colspan={colCount}
+        onPointerDown={() => onPointer('move')}
+        onClick={onPick}
+        className={cx('sticky left-0 flex cursor-pointer items-center gap-3 px-2 text-[0.8125rem] whitespace-nowrap', isCursor && 'outline-2 -outline-offset-2 outline-accent')}
+        style={{ maxWidth: '100vw' }}
+      >
+        <Flag className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+        <span className="font-semibold">{t('expert.cp.line', { date: when })}</span>
+        <span className="text-ink-muted tabular">
+          {t('expert.cp.stated')} <span className="font-medium text-ink">{formatMoney(checkpoint.balanceMinor, currency)}</span>
+        </span>
+        <span className="text-ink-muted tabular">
+          {t('expert.cp.ledger')} <span className="font-medium text-ink">{formatMoney(checkpoint.ledgerBalanceMinor, currency)}</span>
+        </span>
+        {checkpoint.interval.diffMinor !== 0 ? (
+          <span className="font-medium text-danger tabular">
+            {t('expert.cp.diff')} {`${checkpoint.interval.diffMinor > 0 ? '+' : ''}${formatMoney(checkpoint.interval.diffMinor, currency)}`}
+          </span>
+        ) : null}
+        <CheckpointBadge status={checkpoint.status} label={status} />
+      </div>
+    </div>
+  );
+}

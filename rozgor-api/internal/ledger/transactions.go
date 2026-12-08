@@ -33,7 +33,8 @@ const (
 // NewTransaction is a request to record an expense, income, transfer or a
 // movement of an external debt (debt_opening included). Opening and adjustment transactions are
 // created through the account operations (CreateAccount, AdjustAccount),
-// never here.
+// never here; an opening also by a batch create (ApplyBatch, AmountMinor
+// signed).
 type NewTransaction struct {
 	Type          string // TypeExpense, TypeIncome, TypeTransfer, TypeDebtOut, TypeDebtIn, TypeDebtCharge, TypeDebtOpening
 	AmountMinor   int64  // > 0
@@ -358,6 +359,31 @@ func sameRequestOf(ctx context.Context, tx *store.Tx, in NewTransaction, t db.Tr
 	return sameRequest(in, t), nil
 }
 
+// priorRequest resolves in.ClientID: the parsed key and, when the caller
+// already used it, the transaction it recorded (found) — returned with
+// access.ErrConflict unless it is the same request (sameRequestOf).
+func priorRequest(ctx context.Context, tx *store.Tx, m access.Membership, in NewTransaction) (pgtype.UUID, db.Transaction, bool, error) {
+	if in.ClientID == "" {
+		return pgtype.UUID{}, db.Transaction{}, false, nil
+	}
+	clientID, ok := parseUUID(in.ClientID)
+	if !ok {
+		return clientID, db.Transaction{}, false, access.Invalid("clientId", httpx.ReasonInvalid)
+	}
+	row, err := tx.GetTransactionByClientID(ctx, db.GetTransactionByClientIDParams{HouseholdID: m.HouseholdID, CreatedBy: m.ID, ClientID: clientID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return clientID, db.Transaction{}, false, nil
+	}
+	if err != nil {
+		return clientID, db.Transaction{}, false, err
+	}
+	same, err := sameRequestOf(ctx, tx, in, row)
+	if err == nil && !same {
+		err = access.ErrConflict
+	}
+	return clientID, row, true, err
+}
+
 // CreateTransaction records a transaction for userID in householdID.
 //
 // ClientID is an idempotency key, unique per author. When the caller already
@@ -412,26 +438,9 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	if err != nil {
 		return db.Transaction{}, false, err
 	}
-	var clientID pgtype.UUID
-	if in.ClientID != "" {
-		var ok bool
-		if clientID, ok = parseUUID(in.ClientID); !ok {
-			return db.Transaction{}, false, access.Invalid("clientId", httpx.ReasonInvalid)
-		}
-		row, err := tx.GetTransactionByClientID(ctx, db.GetTransactionByClientIDParams{HouseholdID: householdID, CreatedBy: m.ID, ClientID: clientID})
-		if err == nil {
-			same, err := sameRequestOf(ctx, tx, in, row)
-			if err != nil {
-				return row, false, err
-			}
-			if !same {
-				return row, false, access.ErrConflict
-			}
-			return row, false, nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return db.Transaction{}, false, err
-		}
+	clientID, prior, found, err := priorRequest(ctx, tx, m, in)
+	if found || err != nil {
+		return prior, false, err
 	}
 
 	f := access.Fields{}

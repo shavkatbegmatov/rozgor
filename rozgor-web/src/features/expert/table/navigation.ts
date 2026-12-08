@@ -6,7 +6,7 @@ import type { ViewItem } from '../model/arrange';
 import type { ColumnId, LaidColumn } from '../model/columns';
 import type { RowKey } from '../model/types';
 
-/** A row's key, or `g:<group key>` for a group header. */
+/** A row's key, `g:<group key>` for a group header, or `c:<id>` for a checkpoint's line. */
 export type CursorKey = string;
 
 export interface Cursor {
@@ -16,9 +16,20 @@ export interface Cursor {
 
 export const groupCursorKey = (groupKey: string): CursorKey => `g:${groupKey}`;
 export const isGroupKey = (key: CursorKey) => key.startsWith('g:');
+export const checkpointCursorKey = (id: number): CursorKey => `c:${id}`;
+export const isCheckpointKey = (key: CursorKey) => key.startsWith('c:');
+/** A line across the grid (a group header, a checkpoint) — not a row, no cells. */
+export const isLineKey = (key: CursorKey) => isGroupKey(key) || isCheckpointKey(key);
 
 export function itemKey(item: ViewItem): CursorKey {
-  return item.kind === 'group' ? groupCursorKey(item.group.key) : item.row.key;
+  switch (item.kind) {
+    case 'group':
+      return groupCursorKey(item.group.key);
+    case 'checkpoint':
+      return checkpointCursorKey(item.checkpoint.id);
+    case 'row':
+      return item.row.key;
+  }
 }
 
 export function indexItems(items: readonly ViewItem[]): Map<CursorKey, number> {
@@ -60,7 +71,7 @@ export function tabCursor(items: readonly ViewItem[], index: ReadonlyMap<CursorK
   return { key: itemKey(items[nextRow]!), col: columns[dir === 1 ? 0 : columns.length - 1]!.def.id };
 }
 
-/** Row keys between two cursor keys in view order, both ends included (group headers skipped). */
+/** Row keys between two cursor keys in view order, both ends included (lines skipped). */
 export function rangeKeys(items: readonly ViewItem[], index: ReadonlyMap<CursorKey, number>, from: CursorKey, to: CursorKey): RowKey[] {
   const a = index.get(from);
   const b = index.get(to);

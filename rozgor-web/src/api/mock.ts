@@ -52,6 +52,7 @@
  *    `409 transaction_changed`, `details.index`) and `getAccountStatement`.
  */
 import { can, type Capability } from '../features/households/permissions';
+import { createCheckpointMock, type CheckpointRow, type MarkRow } from './mockCheckpoints';
 import { createCirclesMock } from './mockCircles';
 import { createExpertMock } from './mockExpert';
 import { createPlanningMock } from './mockPlanning';
@@ -100,6 +101,8 @@ export interface MockOptions {
    * the parents' household is the user's second household too; `none` — no circle.
    */
   circle?: 'seeded' | 'two' | 'none';
+  /** Most transactions one checkpoint reconciliation marks (the contract's 20 000; tests lower it). */
+  reconcileLimit?: number;
 }
 
 type DebtRow = Omit<S['Debt'], 'balanceMinor'>;
@@ -125,6 +128,9 @@ interface Ledger {
   secrets: Map<number, { author: number; categoryId: number; note: string; until: string }>;
   /** receiptItems stored with a transaction (contract: listReceiptItems). */
   receiptItems: Map<number, S['ReceiptItem'][]>;
+  /** Account checkpoints and the reconciliation marks they placed (mockCheckpoints.ts). */
+  checkpoints: CheckpointRow[];
+  marks: MarkRow[];
 }
 
 type InternalMode = 'lend' | 'repay';
@@ -142,7 +148,8 @@ type TxExtra =
   | 'receiptRef'
   | 'receiptUrl'
   | 'secret'
-  | 'secretUntil';
+  | 'secretUntil'
+  | 'reconciled';
 type TxInsert = Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | TxExtra> & Partial<Pick<S['Transaction'], TxExtra>>;
 const TX_DEFAULTS: Pick<S['Transaction'], TxExtra> = {
   debtId: null,
@@ -158,6 +165,8 @@ const TX_DEFAULTS: Pick<S['Transaction'], TxExtra> = {
   receiptUrl: null,
   secret: false,
   secretUntil: null,
+  // Stored rows carry none: the marks are read with the row (mockCheckpoints.ts).
+  reconciled: [],
 };
 
 /** Account effects of one transaction (what its account postings do to balances). */
@@ -200,7 +209,8 @@ const isStr = (v: unknown): v is string => typeof v === 'string';
 
 /** The contract's "Chegaralar". */
 const LIMITS = { accounts: 100, categories: 300, members: 50, invites: 20, debts: 300, counterparties: 300, txAmount: 10_000_000_000_000, balance: 9_000_000_000_000_000 };
-const limitReached = (what: string) => error(409, 'limit_reached', 'Chegara', { limit: what });
+/** `details.limit` names the limit and `details.max` says its value (the contract's "Chegaralar"). */
+const limitReached = (what: Exclude<keyof typeof LIMITS, 'txAmount' | 'balance'>) => error(409, 'limit_reached', 'Chegara', { limit: what, max: LIMITS[what] });
 const outOfRange = (field: string) => invalid(field, 'out_of_range');
 
 function toHousehold(detail: S['HouseholdDetail']): S['Household'] {
@@ -290,7 +300,7 @@ export function createMockFetch(options: MockOptions = {}) {
   function ledgerOf(hid: number): Ledger {
     let l = state.ledgers.get(hid);
     if (!l) {
-      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map(), secrets: new Map(), receiptItems: new Map() };
+      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map(), secrets: new Map(), receiptItems: new Map(), checkpoints: [], marks: [] };
       state.ledgers.set(hid, l);
     }
     return l;
@@ -333,11 +343,38 @@ export function createMockFetch(options: MockOptions = {}) {
       }),
   });
 
+  // Account checkpoints (mockCheckpoints.ts): derived from the ledger on every read.
+  const checkpoints = createCheckpointMock({
+    id,
+    clock,
+    reconcileLimit: options.reconcileLimit,
+    store: (hid) => ledgerOf(hid),
+    txs: (hid) => ledgerOf(hid).txs,
+    accounts: (hid) => ledgerOf(hid).accounts,
+    effects: accountEffects,
+  });
+
+  /**
+   * A transaction as the API returns it to this member: the real category, note and day of their own
+   * secret expense, and the reconciliation marks (row-level security hides them from a child).
+   */
+  function presentFor(h: S['HouseholdDetail']) {
+    const l = ledgerOf(h.id);
+    const child = h.myRole === 'child';
+    return (tx: S['Transaction']): S['Transaction'] => {
+      const d = l.secrets.get(tx.id);
+      const reconciled = child ? [] : checkpoints.marksOf(h.id, tx);
+      return d && d.author === h.myMemberId ? { ...tx, categoryId: d.categoryId, note: d.note, secretUntil: d.until, reconciled } : { ...tx, reconciled };
+    };
+  }
+
   // Expert mode (mockExpert.ts): the batch runs through this router, all or nothing.
   const expert = createExpertMock({
     txs: (hid) => ledgerOf(hid).txs,
     accounts: (hid) => ledgerOf(hid).accounts,
     route: (h, rest, method, body, url) => householdRoutes(h, rest, method, body, url),
+    opening: (h, body) => createOpening(h, body),
+    present: (h, tx) => presentFor(h)(tx),
     snapshot: (hid) => {
       const l = ledgerOf(hid);
       const saved = structuredClone(l);
@@ -464,12 +501,14 @@ export function createMockFetch(options: MockOptions = {}) {
     return day > today && day <= last;
   }
 
-  function addAccount(hid: number, a: Omit<S['Account'], 'id' | 'balanceMinor' | 'sortOrder' | 'archived' | 'createdAt'> & { archived?: boolean }) {
+  function addAccount(hid: number, a: Omit<S['Account'], 'id' | 'balanceMinor' | 'sortOrder' | 'archived' | 'createdAt' | 'reconciledUntil'> & { archived?: boolean }) {
     const l = ledgerOf(hid);
     const account: S['Account'] = {
       ...a,
       id: id(),
       balanceMinor: 0,
+      // Derived on every read (withBalance).
+      reconciledUntil: null,
       sortOrder: l.accounts.length,
       archived: a.archived ?? false,
       createdAt: nowIso(),
@@ -498,7 +537,7 @@ export function createMockFetch(options: MockOptions = {}) {
 
   function withBalance(hid: number, accounts: S['Account'][]): S['Account'][] {
     const b = balances(hid);
-    return accounts.map((a) => ({ ...a, balanceMinor: b.get(a.id) ?? 0 }));
+    return accounts.map((a) => ({ ...a, balanceMinor: b.get(a.id) ?? 0, reconciledUntil: checkpoints.reconciledUntil(hid, a.id) }));
   }
 
   /** Balances after applying `next` (replacing `replaced`) must stay within ±9·10^15. */
@@ -522,6 +561,61 @@ export function createMockFetch(options: MockOptions = {}) {
     record.receiptUrl = receiptUrlOf(record.receiptRef);
     ledgerOf(hid).txs.push(record);
     return record;
+  }
+
+  /**
+   * A batch create of `type: opening` (contract: TransactionBatchOpening): the account's opening
+   * balance entered afterwards. Checks in the server's order; the member is the account's owner (a
+   * shared account: the caller). One per account.
+   */
+  function createOpening(h: S['HouseholdDetail'], body: Body): Response {
+    const hid = h.id;
+    const l = ledgerOf(hid);
+    // The body's own checks (the handler's), then the service's.
+    if (body.amountMinor === undefined) return invalid('amountMinor', 'required');
+    if (body.accountId === undefined) return invalid('accountId', 'required');
+    const clientId = isStr(body.clientId) && body.clientId !== '' ? body.clientId : null;
+    const knownId = clientId === null ? undefined : l.clientIds.get(clientId);
+    const prior = knownId === undefined ? undefined : l.txs.find((tx) => tx.id === knownId);
+    if (prior) {
+      const same = prior.type === 'opening' && prior.accountId === body.accountId && prior.amountMinor === body.amountMinor;
+      return same ? json(200, presentFor(h)(prior)) : error(409, 'conflict', 'clientId boshqa amalga tegishli');
+    }
+    const refused = ['categoryId', 'toAccountId', 'toAmountMinor', 'debtId', 'internalDebt', 'feeMinor', 'purpose', 'memberId', 'utilityServiceId', 'utilityPeriod', 'recurringRuleId', 'recurringDueOn', 'rememberPhrase', 'secretUntil'].find(
+      (k) => body[k] !== undefined && body[k] !== null,
+    );
+    if (refused) return invalid(refused, 'not_allowed');
+    if (!isInt(body.amountMinor) || body.amountMinor === 0) return invalid('amountMinor');
+    if (Math.abs(body.amountMinor) > LIMITS.txAmount) return outOfRange('amountMinor');
+    if (!isInt(body.accountId) || body.accountId <= 0) return invalid('accountId', 'required');
+    let occurredAt = nowIso();
+    if (body.occurredAt !== undefined) {
+      if (!isStr(body.occurredAt) || Number.isNaN(Date.parse(body.occurredAt))) return invalid('occurredAt');
+      occurredAt = new Date(body.occurredAt).toISOString();
+      if (Date.parse(occurredAt) > clock().getTime() + 24 * 3600_000) return invalid('occurredAt', 'in_future');
+    }
+    const note = body.note === undefined ? '' : body.note;
+    if (!isStr(note) || note.trim().length > 500) return invalid('note', isStr(note) ? 'too_long' : 'invalid');
+    const account = l.accounts.find((a) => a.id === body.accountId);
+    if (!account) return notFound();
+    if (account.archived) return error(422, 'archived', 'Hisob arxivlangan', { fields: { accountId: 'archived' } });
+    if (l.txs.some((tx) => tx.type === 'opening' && tx.accountId === account.id)) return invalid('accountId', 'opening_exists');
+    const fields = { type: 'opening' as const, amountMinor: body.amountMinor, accountId: account.id, toAccountId: null, toAmountMinor: null };
+    const balanceError = checkBalances(hid, fields, null);
+    if (balanceError) return balanceError;
+    const tx = insertTx(hid, {
+      ...fields,
+      occurredAt,
+      currency: account.currency,
+      toCurrency: null,
+      categoryId: null,
+      memberId: account.ownerMemberId ?? h.myMemberId,
+      note: note.trim(),
+      source: 'app',
+      createdBy: h.myMemberId,
+    });
+    if (clientId !== null) l.clientIds.set(clientId, tx.id);
+    return json(201, presentFor(h)(tx));
   }
 
   function addCounterparty(hid: number, c: Omit<S['Counterparty'], 'id' | 'archived' | 'note'> & { note?: string }): S['Counterparty'] {
@@ -930,6 +1024,7 @@ export function createMockFetch(options: MockOptions = {}) {
     | 'receiptUrl'
     | 'secret'
     | 'secretUntil'
+    | 'reconciled'
   > & {
     /** Who would have to confirm a transaction like this one (null: nobody). */
     confirmCandidate: number | null;
@@ -1211,10 +1306,7 @@ export function createMockFetch(options: MockOptions = {}) {
     const own = new Set(l.accounts.filter((a) => a.ownerMemberId === h.myMemberId).map((a) => a.id));
     // A secret expense: its author sees the real category, note and reveal day; everyone else the
     // sealed row as it is stored ("Sirli xarajat", no note, no day).
-    const present = (tx: S['Transaction']): S['Transaction'] => {
-      const d = l.secrets.get(tx.id);
-      return d && d.author === h.myMemberId ? { ...tx, categoryId: d.categoryId, note: d.note, secretUntil: d.until } : tx;
-    };
+    const present = presentFor(h);
     const shown = (tx: S['Transaction']): S['Transaction'] => present(child ? { ...tx, debtId: null, debtDeltaMinor: null } : tx);
     const sealedByOther = (tx: S['Transaction']) => tx.secret && l.secrets.get(tx.id)?.author !== h.myMemberId;
     const visible = (tx: S['Transaction']) => !child || (tx.accountId !== null && own.has(tx.accountId)) || (tx.toAccountId !== null && own.has(tx.toAccountId));
@@ -1280,6 +1372,8 @@ export function createMockFetch(options: MockOptions = {}) {
 
     const statement = expert.statement(h, rest, method, url);
     if (statement) return statement;
+    const checkpointRoutes = checkpoints.routes(h, rest, method, body);
+    if (checkpointRoutes) return checkpointRoutes;
     const sharedRoutes = sharedUtil.householdRoutes(h, rest, method, body);
     if (sharedRoutes) return sharedRoutes;
     const giftRoutes = circles.giftRoutes(h, rest, method, body, url);
@@ -1295,7 +1389,8 @@ export function createMockFetch(options: MockOptions = {}) {
     if (rest === '/accounts' && method === 'GET') {
       const includeArchived = url.searchParams.get('includeArchived') === 'true';
       const list = l.accounts.filter((a) => (includeArchived || !a.archived) && (!child || own.has(a.id))).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
-      return json(200, { items: withBalance(hid, list) });
+      // Row-level security hides the checkpoints from a child.
+      return json(200, { items: withBalance(hid, list).map((a) => (child ? { ...a, reconciledUntil: null } : a)) });
     }
     if (rest === '/accounts' && method === 'POST') {
       const denied = need('ledger.manage');
@@ -1458,6 +1553,9 @@ export function createMockFetch(options: MockOptions = {}) {
       return json(200, { items: page.map(shown), nextCursor });
     }
     if (rest === '/transactions' && method === 'POST') {
+      // The body's own check, before the role: an opening balance comes with its account (or in a
+      // batch), an adjustment from adjustAccountBalance.
+      if (body.type === 'opening' || body.type === 'adjustment') return invalid('type', 'not_allowed');
       if (child) {
         // Contract: a child records only plain movements of their own wallet, as themselves.
         if (body.type !== 'expense' && body.type !== 'income' && body.type !== 'transfer') return forbidden();

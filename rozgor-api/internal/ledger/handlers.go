@@ -53,6 +53,13 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	// Ekspert rejim
 	route("POST "+base+"/transactions/batch", httpx.LargeBody(MaxBatchBodyBytes, h.applyTransactionBatch))
 	route("GET "+base+"/accounts/{accountId}/statement", h.getAccountStatement)
+	route("GET "+base+"/accounts/{accountId}/checkpoints", h.listAccountCheckpoints)
+	route("POST "+base+"/accounts/{accountId}/checkpoints", h.createAccountCheckpoint)
+	route("GET "+base+"/accounts/{accountId}/checkpoints/{checkpointId}", h.getAccountCheckpoint)
+	route("PATCH "+base+"/accounts/{accountId}/checkpoints/{checkpointId}", h.updateAccountCheckpoint)
+	route("DELETE "+base+"/accounts/{accountId}/checkpoints/{checkpointId}", h.deleteAccountCheckpoint)
+	route("POST "+base+"/accounts/{accountId}/checkpoints/{checkpointId}/reconcile", h.reconcileAccountCheckpoint)
+	route("DELETE "+base+"/accounts/{accountId}/checkpoints/{checkpointId}/reconcile", h.unreconcileAccountCheckpoint)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, err error) {
@@ -407,12 +414,13 @@ type createBody struct {
 }
 
 // toNew checks what the body itself decides (the fields its type requires
-// or refuses) and builds the service's input.
-func (in createBody) toNew() (NewTransaction, error) {
+// or refuses) and builds the service's input. An opening balance is taken
+// only where opening says so (a batch create); an adjustment never.
+func (in createBody) toNew(opening bool) (NewTransaction, error) {
 	f := access.Fields{}
 	if in.Type == nil {
 		f.Set("type", httpx.ReasonRequired)
-	} else if *in.Type == TypeOpening || *in.Type == TypeAdjustment {
+	} else if *in.Type == TypeAdjustment || (*in.Type == TypeOpening && !opening) {
 		f.Set("type", access.ReasonNotAllowed)
 	}
 	if in.AmountMinor == nil {
@@ -450,7 +458,7 @@ func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	nt, err := in.toNew()
+	nt, err := in.toNew(false)
 	if err != nil {
 		fail(w, r, err)
 		return
@@ -613,6 +621,147 @@ func (h *Handlers) getAccountStatement(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, s)
 }
 
+// checkpointIDs parses the path of one checkpoint.
+func checkpointIDs(r *http.Request) (userID, householdID, accountID, id int64, err error) {
+	if userID, householdID, accountID, err = ids(r, "accountId"); err != nil {
+		return
+	}
+	id, err = access.PathID(r, "checkpointId")
+	return
+}
+
+func (h *Handlers) listAccountCheckpoints(w http.ResponseWriter, r *http.Request) {
+	uid, hid, acc, err := ids(r, "accountId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	items, err := h.Service.ListCheckpoints(r.Context(), uid, hid, acc)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, struct {
+		Items []Checkpoint `json:"items"`
+	}{items})
+}
+
+func (h *Handlers) createAccountCheckpoint(w http.ResponseWriter, r *http.Request) {
+	uid, hid, acc, err := ids(r, "accountId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in struct {
+		At           *time.Time `json:"at"`
+		BalanceMinor *int64     `json:"balanceMinor"`
+		Note         string     `json:"note"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	f := access.Fields{}
+	if in.At == nil {
+		f.Set("at", httpx.ReasonRequired)
+	}
+	if in.BalanceMinor == nil {
+		f.Set("balanceMinor", httpx.ReasonRequired)
+	}
+	if err := f.Err(); err != nil {
+		fail(w, r, err)
+		return
+	}
+	c, err := h.Service.CreateCheckpoint(r.Context(), uid, hid, acc, CheckpointInput{At: *in.At, BalanceMinor: *in.BalanceMinor, Note: in.Note})
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, c)
+}
+
+func (h *Handlers) getAccountCheckpoint(w http.ResponseWriter, r *http.Request) {
+	uid, hid, acc, id, err := checkpointIDs(r)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	c, err := h.Service.GetCheckpoint(r.Context(), uid, hid, acc, id)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, c)
+}
+
+func (h *Handlers) updateAccountCheckpoint(w http.ResponseWriter, r *http.Request) {
+	uid, hid, acc, id, err := checkpointIDs(r)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in struct {
+		At           *time.Time `json:"at"`
+		BalanceMinor *int64     `json:"balanceMinor"`
+		Note         *string    `json:"note"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	if in.At == nil && in.BalanceMinor == nil && in.Note == nil {
+		fail(w, r, access.Invalid("body", httpx.ReasonRequired))
+		return
+	}
+	c, err := h.Service.UpdateCheckpoint(r.Context(), uid, hid, acc, id, CheckpointPatch{At: in.At, BalanceMinor: in.BalanceMinor, Note: in.Note})
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, c)
+}
+
+func (h *Handlers) deleteAccountCheckpoint(w http.ResponseWriter, r *http.Request) {
+	uid, hid, acc, id, err := checkpointIDs(r)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	if err := h.Service.DeleteCheckpoint(r.Context(), uid, hid, acc, id); err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handlers) reconcileAccountCheckpoint(w http.ResponseWriter, r *http.Request) {
+	uid, hid, acc, id, err := checkpointIDs(r)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	c, err := h.Service.ReconcileCheckpoint(r.Context(), uid, hid, acc, id)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, c)
+}
+
+func (h *Handlers) unreconcileAccountCheckpoint(w http.ResponseWriter, r *http.Request) {
+	uid, hid, acc, id, err := checkpointIDs(r)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	c, err := h.Service.UnreconcileCheckpoint(r.Context(), uid, hid, acc, id)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, c)
+}
+
 // batchOpBody is one element of applyTransactionBatch's operations.
 type batchOpBody struct {
 	Op                string      `json:"op"`
@@ -628,7 +777,7 @@ type batchOpBody struct {
 func (b batchOpBody) op() BatchOp {
 	op := BatchOp{Op: b.Op, ID: b.ID, ExpectedUpdatedAt: b.ExpectedUpdatedAt}
 	if b.Transaction != nil {
-		in, err := b.Transaction.toNew()
+		in, err := b.Transaction.toNew(true)
 		if err != nil {
 			// Kept for the batch's own check, which comes first.
 			in.ReceiptRef, in.ReceiptItems = b.Transaction.ReceiptRef, b.Transaction.ReceiptItems

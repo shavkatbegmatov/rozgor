@@ -10,7 +10,11 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   CircleAlert,
+  CircleCheck,
+  CircleDashed,
   Clock,
+  Contrast,
+  Equal,
   EyeOff,
   FileText,
   Flag,
@@ -26,13 +30,15 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import type { TransactionType } from '../../../api/types';
+import type { AccountCheckpointStatus, TransactionType } from '../../../api/types';
 import { formatMoney } from '../../../lib/money';
 import { accountOwner, direction } from '../model/arrange';
 import type { ColumnId } from '../model/columns';
 import type { GridRow } from '../model/draft';
 import { linkKinds, type LinkKind } from '../model/filter';
+import type { RowMarks } from '../model/marks';
 import { isSealed } from '../model/rules';
+import { onlyMoved } from './markText';
 import type { RowStatus } from './status';
 import { cx } from '../ui/cx';
 import { cellText, type FormatContext } from './format';
@@ -101,6 +107,56 @@ export function StatusIcon({ status, label }: { status: RowStatus; label: string
     <span title={label} className="inline-flex items-center">
       {icon}
       <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+/**
+ * The "Tekshirilgan" cell: a check when every account the row touches is reconciled and holds; half
+ * a circle when only one side of a transfer is; a dashed circle when the row only left the interval
+ * it was checked in (reconciling the checkpoint that covers it now mends it); a red warning when it
+ * changed after the check; an amber one when the draft would cost a mark or land in a reconciled
+ * period. The words are in the tooltip (and for screen readers).
+ */
+export function MarkCell({ marks, title }: { marks: RowMarks; title: string }) {
+  if (marks.kind === 'none') return null;
+  const common = 'size-3.5 shrink-0';
+  const icon =
+    marks.kind === 'ok' ? (
+      <CircleCheck className={cx(common, 'text-positive')} aria-hidden="true" />
+    ) : marks.kind === 'partial' ? (
+      <Contrast className={cx(common, 'text-positive')} aria-hidden="true" />
+    ) : marks.kind === 'broken' ? (
+      onlyMoved(marks) ? (
+        <CircleDashed className={cx(common, 'text-ink-muted')} aria-hidden="true" />
+      ) : (
+        <TriangleAlert className={cx(common, 'text-danger')} aria-hidden="true" />
+      )
+    ) : (
+      <TriangleAlert className={cx(common, 'text-warning')} aria-hidden="true" />
+    );
+  return (
+    <span title={title} className="inline-flex items-center">
+      {icon}
+      <span className="sr-only">{title}</span>
+    </span>
+  );
+}
+
+const CHECKPOINT_LOOK: Record<AccountCheckpointStatus, { icon: LucideIcon; tone: string }> = {
+  open: { icon: CircleAlert, tone: 'bg-warning-soft text-warning' },
+  balanced: { icon: Equal, tone: 'bg-surface-muted text-ink' },
+  reconciled: { icon: CircleCheck, tone: 'bg-kind-income-soft text-positive' },
+  broken: { icon: TriangleAlert, tone: 'bg-danger-soft text-danger' },
+};
+
+/** A durable checkpoint's status: "Farq bor", "Teng", "Tekshirilgan", "Buzilgan" — icon and word. */
+export function CheckpointBadge({ status, label }: { status: AccountCheckpointStatus; label: string }) {
+  const { icon: Icon, tone } = CHECKPOINT_LOOK[status];
+  return (
+    <span className={cx('inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium whitespace-nowrap', tone)}>
+      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+      {label}
     </span>
   );
 }

@@ -1,9 +1,11 @@
 /**
  * The workbench's dialogs: the keyboard sheet, leaving with unsaved changes, changing the period with
- * unsaved changes, discarding the whole draft, and confirming a large or deleting save.
+ * unsaved changes, discarding the whole draft, and confirming a large or deleting save (or one that
+ * touches reconciled rows).
  */
 import { Fragment, type ReactNode } from 'react';
 import type { ExpertKey, ExpertT } from '../i18n';
+import type { MarkImpact } from '../model/marks';
 import type { OpCounts } from '../model/ops';
 import { Dialog } from '../ui/Dialog';
 import { Btn, Kbd } from '../ui/primitives';
@@ -178,6 +180,7 @@ export function SaveConfirmDialog({
   open,
   counts,
   notice,
+  impact,
   onConfirm,
   onCancel,
 }: {
@@ -186,6 +189,8 @@ export function SaveConfirmDialog({
   counts: OpCounts | null;
   /** Transfers that will ask someone to confirm (null: none). */
   notice: string | null;
+  /** Reconciled rows the save changes, and rows it puts into reconciled periods. */
+  impact: MarkImpact | null;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -213,6 +218,8 @@ export function SaveConfirmDialog({
     >
       <p className="text-base font-semibold tabular">{parts.join(' · ')}</p>
       {counts && counts.delete > 0 ? <p className="mt-2 text-sm text-danger">{t('expert.saveConfirm.deleteNote')}</p> : null}
+      {impact && impact.losing > 0 ? <p className="mt-2 rounded-lg bg-warning-soft px-3 py-2 text-sm">{t('expert.saveConfirm.marks', { count: impact.losing })}</p> : null}
+      {impact && impact.entering > 0 ? <p className="mt-2 rounded-lg bg-warning-soft px-3 py-2 text-sm">{t('expert.saveConfirm.enters', { count: impact.entering })}</p> : null}
       {notice ? <p className="mt-2 text-sm text-ink-muted">{notice}</p> : null}
     </Dialog>
   );

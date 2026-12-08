@@ -259,10 +259,14 @@ func LearnedCategory(ctx context.Context, tx *store.Tx, householdID int64, phras
 }
 
 // forMember is t as m may see it: for a child the debt link (debtId,
-// debtDeltaMinor) is hidden — debts are closed to it.
+// debtDeltaMinor) is hidden — debts are closed to it. The reconciliation
+// marks are an empty list until present fills them (never for a child).
 func forMember(m access.Membership, t Transaction) Transaction {
 	if m.IsChild() {
 		t.DebtID, t.DebtDeltaMinor = nil, nil
+	}
+	if t.Reconciled == nil {
+		t.Reconciled = []ReconciledMark{}
 	}
 	return t
 }

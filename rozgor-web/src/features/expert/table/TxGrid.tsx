@@ -8,7 +8,8 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight } from 'lucide-react';
 import type { ViewItem, GroupInfo, SortColumn, SortKey } from '../model/arrange';
-import { groupLabel, weekStart, type ArrangeContext } from '../model/arrange';
+import { groupLabel, type ArrangeContext } from '../model/arrange';
+import { weekStart } from '../model/period';
 import { COLUMN, clampWidth, type ColumnId, type LaidColumn } from '../model/columns';
 import type { GridRow } from '../model/draft';
 import { globalAction, gridAction, type GridAction } from '../model/keys';

@@ -11,10 +11,11 @@
  * never added together. Rows staged for deletion are left out of every total.
  */
 import type { Account, Member, Transaction, TransactionType } from '../../../api/types';
-import { dayKey, shiftDay, timeOfDay, weekday } from '../../../lib/dates';
+import { dayKey, timeOfDay } from '../../../lib/dates';
 import { txDirection } from '../../transactions/lookups';
 import type { ColumnId } from './columns';
 import type { GridRow } from './draft';
+import { weekStart } from './period';
 import type { RowKey } from './types';
 import type { QueryContext, Source } from './filter';
 
@@ -229,11 +230,6 @@ export function flowTotals(rows: Iterable<GridRow>, ctx: Pick<QueryContext, 'cat
     else flow.in += amount;
   }
   return totals;
-}
-
-/** The Monday of the week of a day. */
-export function weekStart(day: string): string {
-  return shiftDay(day, -((weekday(day) + 6) % 7));
 }
 
 function groupOf(row: GridRow, by: Exclude<GroupBy, 'none'>, ctx: ArrangeContext): { key: string; value: string | number | null } {

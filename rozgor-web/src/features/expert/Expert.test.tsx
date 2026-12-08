@@ -997,6 +997,70 @@ describe('keyboard', () => {
   });
 });
 
+describe('the period', () => {
+  const periodButton = () => screen.getByRole('button', { name: new RegExp(`^${E['expert.period.label']}:`) });
+  /** The first instant asked for by the latest list request (1 October in Tashkent: 30 September, 19:00 UTC). */
+  const lastFrom = (mock: ReturnType<typeof recordingMock>) => mock.find('GET', /\/transactions$/).at(-1)!.query.get('from');
+
+  it('Alt+PageUp and Alt+PageDown step it, never past the unit that holds today; Alt+P opens the picker on the current preset', async () => {
+    const { user, mock } = await open();
+    const grid = await ready();
+    await waitFor(() => expect(grid).toHaveFocus());
+    expect(periodButton()).toHaveAccessibleName(new RegExp(`^Davr: ${E['expert.period.last2']}, `));
+    const listed = mock.find('GET', /\/transactions$/).length;
+
+    // Already at today: forward does nothing.
+    await user.keyboard('{Alt>}{PageDown}{/Alt}');
+    expect(mock.find('GET', /\/transactions$/)).toHaveLength(listed);
+    await user.keyboard('{Alt>}{PageUp}{/Alt}');
+    await waitFor(() => expect(periodButton()).toHaveAccessibleName(/avgust.*sentabr/i));
+    await waitFor(() => expect(lastFrom(mock)).toBe('2026-07-31T19:00:00.000Z'));
+    await user.keyboard('{Alt>}{PageDown}{/Alt}');
+    await waitFor(() => expect(periodButton()).toHaveAccessibleName(new RegExp(`^Davr: ${E['expert.period.last2']}, `)));
+
+    await user.keyboard('{Alt>}p{/Alt}');
+    const picker = await screen.findByRole('dialog', { name: E['expert.period.label'] });
+    expect(within(picker).getByRole('button', { name: new RegExp(`^${E['expert.period.last2']}`) })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(periodButton()).toHaveFocus();
+  });
+
+  it('a chosen preset is what the next opening starts with; a period in the URL still wins', async () => {
+    const { user, mock, view } = await open();
+    await ready();
+    await user.click(periodButton());
+    const picker = screen.getByRole('dialog', { name: E['expert.period.label'] });
+    await user.click(within(picker).getByRole('button', { name: new RegExp(`^${E['expert.period.thisMonth']}`) }));
+    await waitFor(() => expect(lastFrom(mock)).toBe('2026-10-31T19:00:00.000Z'));
+    // The view settings are written a moment later; only the preset's name, never its dates.
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('rozgor.expert.view.v1') ?? '{}')).toMatchObject({ periodPreset: 'thisMonth' }));
+    view.unmount();
+
+    const again = await open();
+    await ready();
+    expect(periodButton()).toHaveAccessibleName(/^Davr: Shu oy, Noyabr 2026, 30 kun$/);
+    expect(lastFrom(again.mock)).toBe('2026-10-31T19:00:00.000Z');
+    again.view.unmount();
+
+    await open({}, undefined, '/expert?from=2026-09-01&to=2026-09-30');
+    await ready();
+    expect(periodButton()).toHaveAccessibleName(/^Davr: Sentabr 2026, 30 kun$/);
+  });
+
+  it('the key sheet lists the period’s keys', async () => {
+    const { user } = await open();
+    const grid = await ready();
+    await waitFor(() => expect(grid).toHaveFocus());
+    await user.keyboard('?');
+    const sheet = await screen.findByRole('dialog', { name: E['expert.keys.title'] });
+    for (const key of ['expert.keys.period', 'expert.keys.periodStep', 'expert.keys.periodOpen', 'expert.keys.periodMove', 'expert.keys.periodYear'] as const) {
+      expect(within(sheet).getByText(E[key])).toBeInTheDocument();
+    }
+    expect(sheet).toHaveTextContent(/Alt\s*\+?\s*PgUp/);
+  });
+});
+
 describe('tools', () => {
   /** A plain expense no tool refuses (no link, receipt, rule or confirmation). */
   const free = (tx: Transaction) => plain(tx) && tx.utilityServiceId === null && tx.recurringRuleId === null && tx.receiptRef === null;
@@ -1333,7 +1397,7 @@ describe('leaving', () => {
     );
     await user.click(await screen.findByRole('link', { name: uz['history.expert'] }, { timeout: 5000 }));
     await ready();
-    await user.click(screen.getByRole('button', { name: E['expert.period.prev'] }));
+    await user.click(screen.getByRole('button', { name: new RegExp(`^${E['expert.period.prev']}`) }));
     await waitFor(() => expect(screen.getByRole('button', { name: /avgust.*sentabr/i })).toBeInTheDocument());
     await act(() => probe.go!(-1));
     expect(await screen.findByRole('link', { name: uz['history.expert'] }, { timeout: 5000 })).toBeInTheDocument();

@@ -63,11 +63,23 @@ import {
   type Summary,
 } from './model/draft';
 import { EMPTY_FILTERS, activeFilterCount, applyFilters, compileFilters, createSearchIndex, facetCounts, isTouched, type Filters } from './model/filter';
-import { globalAction, modLabel } from './model/keys';
+import { altLabel, globalAction, modLabel, type GlobalAction } from './model/keys';
 import { PANEL, RAIL, effectiveScale, headerHeight, px, rowHeight, tierOf } from './model/layout';
 import { MAX_OPS, compileOps, needsConfirm, nextPart, opCounts, type CompileResult, type OpCounts } from './model/ops';
 import { checkBatch, unlisted, type RowNow } from './model/verify';
-import { periodBounds, periodFromParams, presetPeriod, todayIn, type Period } from './model/period';
+import {
+  canStepForward,
+  homePeriod,
+  openingPeriod,
+  periodBounds,
+  periodFromParams,
+  presetPeriod,
+  samePeriod,
+  stepPeriod,
+  todayIn,
+  type Period,
+  type PresetId,
+} from './model/period';
 import { isPanelOpen, isRailOpen, loadPrefs, panelWidthOf, savePrefs, type PanelTab, type ViewPrefs } from './model/prefs';
 import { MAX_NOTE, accountChoices, canEdit, categoryChoices, categoryTree, readOnlyReason, type RulesContext } from './model/rules';
 import { classifySaveError, refersToGone, type RowError } from './model/saveErrors';
@@ -126,7 +138,8 @@ type Dialog =
   | { kind: 'help' }
   | { kind: 'discard' }
   | { kind: 'leave' }
-  | { kind: 'period'; next: Period }
+  /** `preset`: the period was chosen by that name (remembered once the change goes through). */
+  | { kind: 'period'; next: Period; preset: PresetId | null }
   /** A large or deleting save waits for a yes; `then`: what the step that asked for it does next. */
   | { kind: 'save'; only?: readonly RowKey[]; counts: OpCounts; notice: string | null; then?: (ok: boolean) => void }
   | null;
@@ -148,7 +161,9 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { client } = useApi();
-  const mod = modLabel(typeof navigator === 'undefined' ? '' : navigator.platform);
+  const platform = typeof navigator === 'undefined' ? '' : navigator.platform;
+  const mod = modLabel(platform);
+  const alt = altLabel(platform);
 
   // ── View preferences (this device) ────────────────────────────────────────
   const [prefs, setPrefs] = useState<ViewPrefs>(loadPrefs);
@@ -188,11 +203,13 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   // The period is the screen's state; the URL only mirrors it, replacing its history entry — so Back
   // and Forward never step between periods (each step would drop the edits of rows it hides). A URL
   // changed from outside (a link, Forward into an old entry) is a period change like any other: with
-  // unsaved changes it asks first (see "the URL asks for another period" below).
+  // unsaved changes it asks first (see "the URL asks for another period" below). Opening without one
+  // takes the kept draft's period, else the preset last chosen by name (as of today), else the default.
   const [params, setParams] = useSearchParams();
   const [kept] = useState(() => takeDraft(userId, hid));
   const today = todayIn(new Date(), timezone);
-  const [period, setPeriod] = useState<Period>(() => (!params.has('from') && kept ? kept.period : periodFromParams(params, today)));
+  const [period, setPeriod] = useState<Period>(() => openingPeriod(params, kept?.period ?? null, prefs.periodPreset, today));
+  const [periodOpen, setPeriodOpen] = useState(false);
   useEffect(() => {
     if (params.get('from') !== period.from || params.get('to') !== period.to) setParams({ from: period.from, to: period.to }, { replace: true });
   }, [params, period, setParams]);
@@ -359,9 +376,9 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   const [seenParams, setSeenParams] = useState(params);
   if (params !== seenParams) {
     setSeenParams(params);
-    const asked = params.has('from') ? periodFromParams(params, today) : null;
-    if (asked && (asked.from !== period.from || asked.to !== period.to)) {
-      if (hasChanges(draft)) setDialog({ kind: 'period', next: asked });
+    const asked = params.has('from') ? (periodFromParams(params) ?? homePeriod(prefs.periodPreset, today)) : null;
+    if (asked && !samePeriod(asked, period)) {
+      if (hasChanges(draft)) setDialog({ kind: 'period', next: asked, preset: null });
       else setPeriod(asked);
     }
   }
@@ -944,10 +961,15 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
     focusGrid();
   }
 
-  const changePeriod = (next: Period) => {
-    if (next.from === period.from && next.to === period.to) return;
-    if (dirty) return setDialog({ kind: 'period', next });
+  /** Shows `next`; a preset chosen by name is remembered (only that: a custom range or a step is not). */
+  const takePeriod = (next: Period, preset: PresetId | null) => {
     setPeriod(next);
+    if (preset) patchPrefs({ periodPreset: preset });
+  };
+  const changePeriod = (next: Period, preset: PresetId | null = null) => {
+    if (samePeriod(next, period)) return takePeriod(period, preset);
+    if (dirty) return setDialog({ kind: 'period', next, preset });
+    takePeriod(next, preset);
   };
 
   const leave = (how: 'keep' | 'drop') => {
@@ -959,13 +981,16 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   };
 
   // ── Keyboard: the whole screen ────────────────────────────────────────────
-  const globalHandlers = useRef<Record<'undo' | 'redo' | 'save' | 'saveNow' | 'search' | 'help', () => void>>({
+  const globalHandlers = useRef<Record<GlobalAction | 'saveNow', () => void>>({
     undo() {},
     redo() {},
     save() {},
     saveNow() {},
     search() {},
     help() {},
+    periodPrev() {},
+    periodNext() {},
+    periodPick() {},
   });
   useLayoutEffect(() => {
     globalHandlers.current = {
@@ -984,6 +1009,9 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         searchEl.current?.select();
       },
       help: () => setDialog({ kind: 'help' }),
+      periodPrev: () => changePeriod(stepPeriod(period, -1)),
+      periodNext: () => canStepForward(period, today) && changePeriod(stepPeriod(period, 1)),
+      periodPick: () => setPeriodOpen(true),
     };
   });
   const dialogOpen = dialog !== null;
@@ -1496,7 +1524,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         title={t('expert.tooMany.title')}
         body={t('expert.tooMany.body', { max: MAX_ROWS.toLocaleString('ru-RU') })}
         action={
-          <Btn variant="primary" onClick={() => changePeriod(presetPeriod('thisMonth', today))}>
+          <Btn variant="primary" onClick={() => changePeriod(presetPeriod('thisMonth', today), 'thisMonth')}>
             {t('expert.tooMany.action')}
           </Btn>
         }
@@ -1616,7 +1644,18 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         t={t}
         householdName={household.name}
         onBack={() => (dirty ? setDialog({ kind: 'leave' }) : leave('keep'))}
-        period={<PeriodControl t={t} period={period} today={today} onChange={changePeriod} compact={compact} />}
+        period={
+          <PeriodControl
+            t={t}
+            period={period}
+            today={today}
+            onChange={changePeriod}
+            open={periodOpen}
+            onOpenChange={setPeriodOpen}
+            compact={compact}
+            alt={alt}
+          />
+        }
         search={filters.search}
         onSearch={(search) => setFilters((f) => ({ ...f, search }))}
         searchRef={searchEl}
@@ -1728,7 +1767,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
       <StatusBar t={t} shown={filtered.length} total={rows.length} selected={checkedAll.length} stats={stats} withDraft={dirty} progress={progress} />
       <ToastView toast={toast} onDismiss={dismiss} dismissLabel={t('expert.dismiss')} />
 
-      <ShortcutSheet t={t} open={dialog?.kind === 'help'} onClose={() => setDialog(null)} mod={mod} />
+      <ShortcutSheet t={t} open={dialog?.kind === 'help'} onClose={() => setDialog(null)} mod={mod} alt={alt} />
       {toolDialog?.kind === 'import' ? (
         <ImportDialog
           t={t}
@@ -1803,14 +1842,14 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         saving={saving}
         onStay={() => setDialog(null)}
         onDiscard={() => {
-          if (dialog?.kind === 'period') setPeriod(dialog.next);
+          if (dialog?.kind === 'period') takePeriod(dialog.next, dialog.preset);
           setDialog(null);
         }}
         onSave={() => {
-          const next = dialog?.kind === 'period' ? dialog.next : null;
+          const asked = dialog?.kind === 'period' ? dialog : null;
           const after = (ok: boolean) => {
             setDialog(null);
-            if (ok && next) setPeriod(next);
+            if (ok && asked) takePeriod(asked.next, asked.preset);
           };
           void save(undefined, false, after).then((r) => r !== 'asked' && after(r));
         }}

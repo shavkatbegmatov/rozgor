@@ -8,7 +8,11 @@ import { cx } from './cx';
 
 type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { label: string; active?: boolean; tone?: 'default' | 'danger' };
 
-/** A square button with an icon; the label is its accessible name and its tooltip. */
+/**
+ * A square button with an icon; the label is its accessible name and its tooltip. `aria-disabled`
+ * looks like `disabled` but keeps the focus (a stepper that reaches its end under the keyboard): the
+ * caller ignores the click.
+ */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
   { label, active, tone = 'default', className, children, type = 'button', ...rest },
   ref,
@@ -20,7 +24,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       aria-label={label}
       title={label}
       className={cx(
-        'inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors disabled:pointer-events-none disabled:opacity-35',
+        'inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors disabled:pointer-events-none disabled:opacity-35 aria-disabled:pointer-events-none aria-disabled:opacity-35',
         tone === 'danger' ? 'text-ink-muted hover:bg-danger-soft hover:text-danger' : 'text-ink-muted hover:bg-hover hover:text-ink',
         active && 'bg-selected text-accent',
         className,

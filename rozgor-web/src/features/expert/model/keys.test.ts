@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { globalAction, gridAction, type KeyLike } from './keys';
+import { altLabel, globalAction, gridAction, modLabel, type KeyLike } from './keys';
 
 const key = (k: string, code: string, mods: Partial<KeyLike> = {}): KeyLike => ({
   key: k,
@@ -33,6 +33,39 @@ describe('global shortcuts', () => {
     expect(globalAction(key(',', 'Slash', { shiftKey: true }), false)).toBe('help');
     expect(globalAction(key('z', 'KeyZ', { ctrlKey: true, altKey: true }), false)).toBeNull();
   });
+
+  it('step the period with Alt+PageUp / Alt+PageDown and open its picker with Alt+P, on any layout', () => {
+    expect(globalAction(key('PageUp', 'PageUp', { altKey: true }), false)).toBe('periodPrev');
+    expect(globalAction(key('PageDown', 'PageDown', { altKey: true }), false)).toBe('periodNext');
+    expect(globalAction(key('p', 'KeyP', { altKey: true }), false)).toBe('periodPick');
+    // Russian layout; macOS, where ⌥P types "π".
+    expect(globalAction(key('з', 'KeyP', { altKey: true }), false)).toBe('periodPick');
+    expect(globalAction(key('π', 'KeyP', { altKey: true }), false)).toBe('periodPick');
+  });
+
+  it('leave the browser’s and the system’s Alt keys alone, and never fire while typing', () => {
+    // Back and Forward.
+    expect(globalAction(key('ArrowLeft', 'ArrowLeft', { altKey: true }), false)).toBeNull();
+    expect(globalAction(key('ArrowRight', 'ArrowRight', { altKey: true }), false)).toBeNull();
+    // Browser menus and the address bar.
+    expect(globalAction(key('d', 'KeyD', { altKey: true }), false)).toBeNull();
+    expect(globalAction(key('f', 'KeyF', { altKey: true }), false)).toBeNull();
+    // AltGr (Ctrl+Alt on Windows) types characters; Shift and ⌘ make other shortcuts.
+    expect(globalAction(key('§', 'KeyP', { altKey: true, ctrlKey: true }), false)).toBeNull();
+    expect(globalAction(key('PageUp', 'PageUp', { altKey: true, shiftKey: true }), false)).toBeNull();
+    expect(globalAction(key('PageUp', 'PageUp', { altKey: true, metaKey: true }), false)).toBeNull();
+    // In a text field or a cell editor nothing happens.
+    expect(globalAction(key('PageUp', 'PageUp', { altKey: true }), true)).toBeNull();
+    expect(globalAction(key('p', 'KeyP', { altKey: true }), true)).toBeNull();
+    // Without Alt the keys stay the grid's (a page up, typing "p").
+    expect(globalAction(key('PageUp', 'PageUp'), false)).toBeNull();
+    expect(globalAction(key('p', 'KeyP'), false)).toBeNull();
+  });
+
+  it('name the modifiers as the platform does', () => {
+    expect([modLabel('Win32'), altLabel('Win32')]).toEqual(['Ctrl', 'Alt']);
+    expect([modLabel('MacIntel'), altLabel('MacIntel')]).toEqual(['⌘', '⌥']);
+  });
 });
 
 describe('grid keys', () => {
@@ -59,6 +92,8 @@ describe('grid keys', () => {
     expect(gridAction(key('Escape', 'Escape'))).toEqual({ type: 'escape' });
     expect(gridAction(key('v', 'KeyV', { ctrlKey: true }))).toBeNull();
     expect(gridAction(key('Shift', 'ShiftLeft', { shiftKey: true }))).toBeNull();
+    // Alt+PageUp/PageDown belong to the period, not to the grid's paging.
+    expect(gridAction(key('PageUp', 'PageUp', { altKey: true }))).toBeNull();
   });
 
   it('add a row with Insert or Ctrl+Enter (Ctrl+V is the paste event, not a key)', () => {

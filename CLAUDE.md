@@ -470,6 +470,14 @@ npm run typecheck && npm run lint && npm test && npm run build
   harakati va balans amallari qoʻshilmaydi).
 - Masshtab ildiz shrift oʻlchami orqali (ekspert rejimdan chiqishda tiklanadi); joylashuv pogʻonalari
   masshtablangandan keyingi kenglikka qarab: ixcham (< 1600), odatiy, keng (≥ 2400).
+- Davr (`model/period.ts`, yorliqlari — `model/periodLabel.ts`): xonadon mintaqasidagi kun kalitlari,
+  ikki cheti ham ichida, koʻpi bilan 400 kun. Tayyor davrlar (joriy, oʻtgan, oxirgi), kalendar (oy,
+  chorak, yil), masshtab va ‹ › — sof funksiyalar; birlik chegarasi hech qachon brauzer mintaqasidan
+  olinmaydi. Joriy birlik toʻliq olinadi (bugun keyinroq yozilgan qator yashirinmaydi); ‹ › kalendar
+  birligini oʻz turi boʻyicha, boshqa oraliqni kunlar soni boʻyicha suradi va bugunni oʻz ichiga olgan
+  birlikdan oldinga oʻtmaydi. Brauzer xotirasiga faqat tanlangan tayyor davrning nomi yoziladi
+  (`periodPreset`), sana emas: ochilganda bugunga nisbatan qayta hisoblanadi. Ochilish tartibi:
+  URL → saqlangan qoralamaning davri → eslab qolingan tayyor davr → standart.
 - Bitta toʻplamdagi N ta oʻtkazma qabul qiluvchi aʼzoga N ta tasdiq soʻrovi yuboradi (mavjud qoida).
 - Soxta server (`src/api/mockExpert.ts`) shartnomani aynan takrorlaydi (hammasi yoki hech narsa,
   versiya tekshiruvi, xato shakllari, chegaralar): shartnoma oʻzgarsa, u ham shu PR'da oʻzgaradi.

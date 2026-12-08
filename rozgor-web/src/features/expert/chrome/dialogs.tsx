@@ -10,7 +10,7 @@ import { Btn, Kbd } from '../ui/primitives';
 
 type Shortcut = { keys: ReactNode[][]; label: ExpertKey };
 
-export function ShortcutSheet({ t, open, onClose, mod }: { t: ExpertT; open: boolean; onClose: () => void; mod: string }) {
+export function ShortcutSheet({ t, open, onClose, mod, alt }: { t: ExpertT; open: boolean; onClose: () => void; mod: string; alt: string }) {
   const k = (...keys: string[]) => keys.map((key) => <Kbd key={key}>{key}</Kbd>);
   const groups: { title: ExpertKey; items: Shortcut[] }[] = [
     {
@@ -56,6 +56,16 @@ export function ShortcutSheet({ t, open, onClose, mod }: { t: ExpertT; open: boo
         { keys: [k(mod, 'S')], label: 'expert.keys.save' },
         { keys: [k('/'), k(mod, 'F')], label: 'expert.keys.search' },
         { keys: [k('?')], label: 'expert.keys.help' },
+      ],
+    },
+    {
+      title: 'expert.keys.period',
+      items: [
+        { keys: [k(alt, 'PgUp'), k(alt, 'PgDn')], label: 'expert.keys.periodStep' },
+        { keys: [k(alt, 'P')], label: 'expert.keys.periodOpen' },
+        { keys: [k('↑', '↓', '←', '→', 'Enter')], label: 'expert.keys.periodMove' },
+        { keys: [k('PgUp'), k('PgDn')], label: 'expert.keys.periodYear' },
+        { keys: [k('Esc')], label: 'expert.keys.periodClose' },
       ],
     },
   ];

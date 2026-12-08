@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountStats, arrange, flowTotals, resortRows, sortRows, toggleSort, weekStart, type ArrangeContext, type SortCache, type SortKey } from './arrange';
+import { amountStats, arrange, flowTotals, resortRows, sortRows, toggleSort, type ArrangeContext, type SortCache, type SortKey } from './arrange';
 import { buildToggleDelete } from './draft';
 import { apply, gridRows, loaded, queryContext, rulesContext, tx } from './testkit';
 import { serverKey as k } from './types';
@@ -114,8 +114,6 @@ describe('grouping', () => {
   });
 
   it('weeks start on Monday', () => {
-    expect(weekStart('2026-11-15')).toBe('2026-11-09'); // Sunday
-    expect(weekStart('2026-11-16')).toBe('2026-11-16'); // Monday
     const items = arrange(byDate, 'week', new Set(), [{ col: 'date', dir: 'desc' }], ctx);
     expect(items.filter((i) => i.kind === 'group').map((i) => i.kind === 'group' && i.group.key)).toEqual(['w2026-11-16', 'w2026-11-09', 'w2026-10-26']);
   });

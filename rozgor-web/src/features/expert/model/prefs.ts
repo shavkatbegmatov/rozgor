@@ -1,12 +1,14 @@
 /**
- * View preferences of this device: density, scale, columns, panel sizes, sort and grouping. Only how
- * the workbench looks — never transactions, filters or the draft. Read defensively (another version
- * of the app may have written it).
+ * View preferences of this device: density, scale, columns, panel sizes, sort, grouping and the
+ * period preset last chosen by name. Only how the workbench looks and which relative period it opens
+ * on (an id such as "thisMonth", never dates) — never transactions, filters or the draft. Read
+ * defensively (another version of the app may have written it).
  */
 import { STORAGE_KEYS, storageGet, storageSet } from '../../../lib/storage';
 import { DEFAULT_SORT, GROUP_BYS, MAX_SORT_LEVELS, type GroupBy, type SortColumn, type SortKey } from './arrange';
 import { COLUMN, COLUMN_IDS, DEFAULT_COLUMN_PREFS, clampWidth, type ColumnId, type ColumnPrefs, type Tier } from './columns';
 import { DENSITIES, PANEL, RAIL, SCALES, type Density, type Scale } from './layout';
+import { isPresetId, type PresetId } from './period';
 
 export type PanelTab = 'selection' | 'changes' | 'summary' | 'tools';
 export const PANEL_TABS: readonly PanelTab[] = ['selection', 'changes', 'summary', 'tools'];
@@ -29,6 +31,8 @@ export interface ViewPrefs {
   panelTab2: PanelTab;
   sort: SortKey[];
   groupBy: GroupBy;
+  /** Opens on this preset, resolved against the day it opens; null: the default one. */
+  periodPreset: PresetId | null;
 }
 
 export const DEFAULT_PREFS: ViewPrefs = {
@@ -44,6 +48,7 @@ export const DEFAULT_PREFS: ViewPrefs = {
   panelTab2: 'changes',
   sort: [...DEFAULT_SORT],
   groupBy: 'none',
+  periodPreset: null,
 };
 
 export const isRailOpen = (p: ViewPrefs, tier: Tier) => p.railOpen[tier] ?? tier !== 'compact';
@@ -113,6 +118,7 @@ export function parsePrefs(raw: string | null): ViewPrefs {
     panelTab2: oneOf(PANEL_TABS, v.panelTab2, DEFAULT_PREFS.panelTab2),
     sort: parseSort(v.sort),
     groupBy: oneOf(GROUP_BYS, v.groupBy, DEFAULT_PREFS.groupBy),
+    periodPreset: isPresetId(v.periodPreset) ? v.periodPreset : null,
   };
 }
 

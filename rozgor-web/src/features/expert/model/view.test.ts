@@ -109,6 +109,17 @@ describe('preferences', () => {
     });
   });
 
+  it('keep a known period preset (an id, never dates) and drop anything else', () => {
+    const preset = (value: unknown) => parsePrefs(JSON.stringify({ periodPreset: value })).periodPreset;
+    expect(DEFAULT_PREFS.periodPreset).toBeNull();
+    expect(preset('thisMonth')).toBe('thisMonth');
+    expect(preset('quarter')).toBe('quarter');
+    expect(preset('last12')).toBe('last12');
+    for (const bad of ['nextMonth', 'THISMONTH', '', 7, null, { from: '2026-12-01', to: '2026-12-31' }, ['thisMonth']]) expect(preset(bad)).toBeNull();
+    // Written before the field existed: the default.
+    expect(parsePrefs(JSON.stringify({ density: 'compact' })).periodPreset).toBeNull();
+  });
+
   it('fold the rail and the panel on compact screens by default', () => {
     expect(isRailOpen(DEFAULT_PREFS, 'compact')).toBe(false);
     expect(isRailOpen(DEFAULT_PREFS, 'standard')).toBe(true);

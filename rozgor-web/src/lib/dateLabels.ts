@@ -32,6 +32,11 @@ export function monthName(t: T, month: number): string {
   return t(MONTH_KEYS[(month - 1 + 12) % 12]!);
 }
 
+/** "shanba" for a day key (lower case: it follows a date). */
+export function weekdayName(t: T, key: string): string {
+  return t(WEEKDAY_KEYS[weekday(key)]!);
+}
+
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** "14-noyabr" or, in another year, "2025-yil 14-noyabr". */
@@ -46,7 +51,7 @@ export function formatDay(t: T, key: string, todayKey: string): string {
 export function formatDayHeading(t: T, key: string, todayKey: string): string {
   if (key === todayKey) return t('date.today');
   if (key === shiftDay(todayKey, -1)) return t('date.yesterday');
-  return `${formatDay(t, key, todayKey)}, ${t(WEEKDAY_KEYS[weekday(key)]!)}`;
+  return `${formatDay(t, key, todayKey)}, ${weekdayName(t, key)}`;
 }
 
 /** "Noyabr" in the current year, "Noyabr 2025" otherwise. */

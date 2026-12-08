@@ -2,6 +2,12 @@
  * The keyboard map. Letters are matched by `event.code` (the physical key), so shortcuts work the
  * same with a Russian or Cyrillic Uzbek layout. Shortcuts never fire while the user types in a field,
  * except save (Ctrl+S) and search (Ctrl+F), which the browser would otherwise take.
+ *
+ * The period has the only Alt (⌥) shortcuts: Alt+PageUp / Alt+PageDown step it (as in Outlook's
+ * calendar; the grid's PageUp/PageDown take no modifier) and Alt+P opens the picker. Alt+← / Alt+→
+ * stay the browser's Back and Forward, Ctrl/⌘+PageUp/PageDown its tabs, ⌘+[ / ⌘+] its history on
+ * macOS; no browser binds Alt+P or Alt+PageUp/PageDown. AltGr (Ctrl+Alt on Windows) types characters
+ * and is left alone.
  */
 export interface KeyLike {
   key: string;
@@ -12,7 +18,7 @@ export interface KeyLike {
   altKey: boolean;
 }
 
-export type GlobalAction = 'undo' | 'redo' | 'save' | 'search' | 'help';
+export type GlobalAction = 'undo' | 'redo' | 'save' | 'search' | 'help' | 'periodPrev' | 'periodNext' | 'periodPick';
 
 export type GridAction =
   /** Arrows; `Infinity` for Ctrl+Arrow (to the edge). */
@@ -36,7 +42,7 @@ const mod = (e: KeyLike) => e.ctrlKey || e.metaKey;
 
 /** Shortcuts of the whole screen (`typing`: focus is in a text field or an open editor). */
 export function globalAction(e: KeyLike, typing: boolean): GlobalAction | null {
-  if (e.altKey) return null;
+  if (e.altKey) return typing || mod(e) || e.shiftKey ? null : periodAction(e);
   if (mod(e)) {
     if (e.code === 'KeyS') return 'save';
     if (e.code === 'KeyF') return 'search';
@@ -49,6 +55,12 @@ export function globalAction(e: KeyLike, typing: boolean): GlobalAction | null {
   if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) return 'help';
   if (e.code === 'Slash' || e.key === '/') return 'search';
   return null;
+}
+
+function periodAction(e: KeyLike): GlobalAction | null {
+  if (e.key === 'PageUp') return 'periodPrev';
+  if (e.key === 'PageDown') return 'periodNext';
+  return e.code === 'KeyP' ? 'periodPick' : null;
 }
 
 const ARROWS: Record<string, [number, number]> = {
@@ -98,7 +110,14 @@ export function gridAction(e: KeyLike): GridAction | null {
   return null;
 }
 
+const isApple = (platform: string) => /Mac|iPhone|iPad/.test(platform);
+
 /** "Ctrl" or "⌘" for shortcut hints. */
 export function modLabel(platform: string): string {
-  return /Mac|iPhone|iPad/.test(platform) ? '⌘' : 'Ctrl';
+  return isApple(platform) ? '⌘' : 'Ctrl';
+}
+
+/** "Alt" or "⌥" for shortcut hints. */
+export function altLabel(platform: string): string {
+  return isApple(platform) ? '⌥' : 'Alt';
 }

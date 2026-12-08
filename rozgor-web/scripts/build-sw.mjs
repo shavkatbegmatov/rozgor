@@ -3,10 +3,11 @@
 //
 //   - the logic is src/sw/logic.ts (unit-tested), transpiled here with the TypeScript compiler
 //     already in devDependencies, its `export`s removed, wrapped in an IIFE with the event wiring
-//   - precache: core = the shell ("/"), the entry chunk with its static imports and the CSS (must all
-//     install); optional = the offline entry screens, the icons and the manifest (best effort). Every
-//     other hashed file is cached the first time it is fetched; unchanged files are reused from the
-//     previous version's cache, both when installing and when activating
+//   - precache: core = the shell ("/"), index.html's classic boot scripts (public/theme-boot.js), the
+//     entry chunk with its static imports and the CSS (must all install); optional = the offline
+//     entry screens, the icons and the manifest (best effort). Every other hashed file is cached the
+//     first time it is fetched; unchanged files are reused from the previous version's cache, both
+//     when installing and when activating
 //   - the version hashes the content of every precached file (index.html, manifest, icons) and the
 //     list of built assets, so a new build is a new worker; the Go server serves sw.js `no-cache`
 import { createHash } from 'node:crypto';
@@ -67,6 +68,23 @@ function iconFiles() {
   return [...files];
 }
 
+/**
+ * The classic scripts index.html runs before the app (<script src> without type="module": the theme
+ * boot, public/theme-boot.js). The shell runs them on every start, offline too, so they are core. Each
+ * must be the app's own file and exist in the build.
+ */
+function bootScripts() {
+  const files = [];
+  for (const m of html.matchAll(/<script\b[^>]*>/g)) {
+    const tag = m[0];
+    const src = /\bsrc="([^"]+)"/.exec(tag)?.[1];
+    if (!src || /\btype="module"/.test(tag)) continue;
+    if (!/^\/(?!\/)/.test(src) || !existsSync(join(dist, src.slice(1)))) fail(`script ${src} is named but not built`);
+    files.push(src);
+  }
+  return files;
+}
+
 function fail(message) {
   console.error(`build-sw: ${message}`);
   process.exit(1);
@@ -87,11 +105,11 @@ function withStaticDeps(start) {
   return seen;
 }
 
-// Core: the shell and everything the first paint needs (entry, its static imports, the CSS). All of
-// it must install, or the previous version stays.
+// Core: the shell and everything the first paint needs (the boot scripts, the entry, its static
+// imports, the CSS). All of it must install, or the previous version stays.
 const entry = [...html.matchAll(/<script[^>]*type="module"[^>]*src="([^"]+)"/g), ...html.matchAll(/<link[^>]*rel="modulepreload"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
 const css = [...html.matchAll(/<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
-const core = ['/', ...new Set([...withStaticDeps(entry), ...css])].sort();
+const core = ['/', ...new Set([...bootScripts(), ...withStaticDeps(entry), ...css])].sort();
 // Optional: what offline entry needs (the offline screens and their static imports), the icons and
 // the manifest. Best effort; every other hashed file is cached the first time it is fetched.
 const offlineChunks = allAssets.filter((p) => /^\/assets\/OfflineScreens-[^/]+\.js$/.test(p));

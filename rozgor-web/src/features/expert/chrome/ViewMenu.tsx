@@ -1,9 +1,13 @@
 /**
- * How the workbench looks on this device: row height, scale, grouping (the "Koʻrinish" menu) and the
- * columns — which are shown and in what order (the "Ustunlar" menu). Saved per device.
+ * How the workbench looks on this device: the app's colour theme, row height, scale, grouping (the
+ * "Koʻrinish" menu) and the columns — which are shown and in what order (the "Ustunlar" menu). Saved
+ * per device. The theme is the whole app's (src/theme, the same choice as in Settings), not a view
+ * preference of the workbench.
  */
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Columns3, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { useShell } from '../../../shell/ShellContext';
+import { THEME_PREFS, setThemePref, useThemePref } from '../../../theme/theme';
 import { GROUP_BYS, type GroupBy } from '../model/arrange';
 import { COLUMN, DEFAULT_COLUMN_PREFS, isVisible, movableOrder, nudgeColumn, type ColumnId, type ColumnPrefs, type Tier } from '../model/columns';
 import { DENSITIES, allowedScales, defaultScale, type Density, type Scale } from '../model/layout';
@@ -34,12 +38,21 @@ export function ViewMenu({
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const scales = allowedScales(viewport);
+  const theme = useThemePref();
+  // The Telegram Mini App follows Telegram's theme: no choice there.
+  const themeChoice = useShell().kind !== 'telegram';
   return (
     <>
       <IconButton ref={setAnchor} label={t('expert.view.label')} aria-haspopup="dialog" aria-expanded={open} active={open} onClick={() => setOpen((o) => !o)}>
         <SlidersHorizontal className="size-4" aria-hidden="true" />
       </IconButton>
       <Floating anchor={anchor} open={open} onClose={() => setOpen(false)} label={t('expert.view.label')} align="end" className="w-[22rem] space-y-4 p-4">
+        {themeChoice ? (
+          <div>
+            <span className={labelClass}>{t('settings.theme')}</span>
+            <Choice label={t('settings.theme')} value={theme} onChange={setThemePref} options={THEME_PREFS.map((p) => ({ value: p, label: t(`settings.theme.${p}`) }))} />
+          </div>
+        ) : null}
         <div>
           <span className={labelClass}>{t('expert.density')}</span>
           <Choice label={t('expert.density')} value={density} onChange={onDensity} options={DENSITIES.map((d) => ({ value: d, label: t(`expert.density.${d}`) }))} />

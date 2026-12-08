@@ -13,12 +13,16 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Roʻzgʻor</title>
+    <!-- This device's theme choice as <html data-theme> before the first paint (src/theme/theme.ts). -->
+    <script src="/theme-boot.js"></script>
     <style>
       /* Critical splash styles: painted before the app CSS arrives, identical to <Splash />. */
+      /* The page background stays this one later too: unlayered, it wins over index.css's base layer. */
       html { background: var(--tg-theme-secondary-bg-color, var(--tg-theme-bg-color, #f6f3ec)); }
       @media (prefers-color-scheme: dark) {
-        html { background: var(--tg-theme-secondary-bg-color, var(--tg-theme-bg-color, #151816)); }
+        html:not([data-theme='light']) { background: var(--tg-theme-secondary-bg-color, var(--tg-theme-bg-color, #151816)); }
       }
+      html[data-theme='dark'] { background: #151816; }
       body { margin: 0; }
       .splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
       .splash-mark { width: 64px; height: 64px; display: block; }

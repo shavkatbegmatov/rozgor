@@ -103,7 +103,8 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   ustunda (sarlavha nomiga qarab faqat vaqt deb olingan — sana ustuni topilmagan); yoʻnalish bank
   iboralarida («Покупка/Платеж (P2P отправка)», «Пополнение счета» …), vosita esa faqat bir soʻzli
   qiymatlarni bilardi; «Xizmat» izoh deb tanilmagan. Tuzatish `kochirma-haqiqiy-fayl` tarmogʻida,
-  **hali prod'da emas** (push, PR va deploy — egasi aytganda; pastda, "Repozitoriy holati").
+  **hali prod'da emas** (PR ochilgan; birlashtirish va deploy — egasi aytganda; pastda, "Repozitoriy
+  holati").
   Tuzatilgan kod shu faylni lokalda toʻliq oʻqidi; prod'da hozircha aylanib oʻtish yoʻli yoʻq («Vaqt»ni
   qoʻlda «Sana» qilish sanani oʻqitadi, lekin yoʻnalish oʻqilmaydi).
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
@@ -622,7 +623,7 @@ chegarasiga uriladi:
   tufayli yigʻuvchi umumiy boʻlaklarni boshqacha boʻldi (16 oʻrniga 19 fayl), farq — fayllar ustamasi.
   Yoʻl-yoʻlakay: `Choice` (radio guruh) endi bitta Tab toʻxtami va strelkalar bilan yuradi, dialogning
   fokus tuzogʻi Tab tartibidan chiqarilgan elementlarni hisobga olmaydi (`ui/Dialog.tsx`).
-- `kochirma-haqiqiy-fayl` (2026-12-09, lokal commit bor, push va PR hali yoʻq): birinchi haqiqiy
+- `kochirma-haqiqiy-fayl` (2026-12-09, PR ochilgan, birlashtirilmagan — prod'da emas): birinchi haqiqiy
   bank fayli oʻqilmagani uchun tuzatish. Faqat `rozgor-web/src/features/expert/tools/statement/` va
   matnlar: sarlavhani kataklar aniqlashtiradi (`layout.ts`: `mappingFor`, `headerClass`; «vaqt» nomli
   ustunda sana boʻlsa — sana, nomi tanilmagan matnli ustun — izoh, «operatsiya» — kuchsiz soʻz),

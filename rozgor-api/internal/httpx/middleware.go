@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -183,10 +184,35 @@ func Recover(log *slog.Logger) Middleware {
 func BodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
-			r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+			r.Body = &limitedBody{ReadCloser: http.MaxBytesReader(w, r.Body, MaxBodyBytes), raw: r.Body}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// limitedBody is a body under BodyLimit's cap. It keeps the uncapped body so
+// that LargeBody can give one route a larger cap instead of stacking a second
+// reader on top of the first (whose cap would still apply).
+type limitedBody struct {
+	io.ReadCloser
+	raw io.ReadCloser
+}
+
+// LargeBody caps the request body of one route at n bytes instead of
+// MaxBodyBytes: for a bulk request whose legitimate size exceeds the general
+// cap. The cap still applies (n bounds what the route accepts); without
+// BodyLimit in front the body is capped at n as well.
+func LargeBody(n int64, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			raw := r.Body
+			if lb, ok := raw.(*limitedBody); ok {
+				raw = lb.raw
+			}
+			r.Body = http.MaxBytesReader(w, raw, n)
+		}
+		h(w, r)
+	}
 }
 
 // ContentSecurityPolicy is the single CSP of the application.

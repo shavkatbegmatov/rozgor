@@ -177,6 +177,28 @@ func TestBalanceLockAgainstAdjust(t *testing.T) {
 	}
 }
 
+// fullAccount is an account at the balance bound: its opening, written
+// directly (the service never writes one that large; the database accepts it).
+func (f *fx) fullAccount() ledger.Account {
+	f.t.Helper()
+	ctx := context.Background()
+	full := f.account("Toʻla", "deposit", "", 0)
+	err := f.st.WithSystem(ctx, func(tx *store.Tx) error {
+		var id int64
+		if err := tx.Raw.QueryRow(ctx, `INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id, member_id, created_by)
+			VALUES ($1, 'opening', now(), $2, 'UZS', $3, $4, $4) RETURNING id`, f.hh, ledger.MaxBalanceMinor, full.ID, f.member).Scan(&id); err != nil {
+			return err
+		}
+		_, err := tx.Raw.Exec(ctx, `INSERT INTO postings (household_id, transaction_id, leg, account_id, amount_minor, currency)
+			VALUES ($1, $2, 'account', $3, $4, 'UZS'), ($1, $2, 'equity', NULL, -$4::bigint, 'UZS')`, f.hh, id, full.ID, ledger.MaxBalanceMinor)
+		return err
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return full
+}
+
 func TestBalanceAndAmountBounds(t *testing.T) {
 	f := newFixture(t, "UZS")
 	ctx := context.Background()
@@ -190,22 +212,7 @@ func TestBalanceAndAmountBounds(t *testing.T) {
 		t.Fatalf("opening over 10^13: %v", err)
 	}
 
-	// A full account: an opening at the balance bound, written directly (the
-	// service never writes one that large; the database accepts it).
-	full := f.account("Toʻla", "deposit", "", 0)
-	err := f.st.WithSystem(ctx, func(tx *store.Tx) error {
-		var id int64
-		if err := tx.Raw.QueryRow(ctx, `INSERT INTO transactions (household_id, type, occurred_at, amount_minor, currency, account_id, member_id, created_by)
-			VALUES ($1, 'opening', now(), $2, 'UZS', $3, $4, $4) RETURNING id`, f.hh, ledger.MaxBalanceMinor, full.ID, f.member).Scan(&id); err != nil {
-			return err
-		}
-		_, err := tx.Raw.Exec(ctx, `INSERT INTO postings (household_id, transaction_id, leg, account_id, amount_minor, currency)
-			VALUES ($1, $2, 'account', $3, $4, 'UZS'), ($1, $2, 'equity', NULL, -$4::bigint, 'UZS')`, f.hh, id, full.ID, ledger.MaxBalanceMinor)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	full := f.fullAccount()
 	e := f.create(ledger.NewTransaction{Type: ledger.TypeExpense, AmountMinor: 100, AccountID: full.ID, CategoryID: f.cats["food"]})
 	if _, _, err := f.svc.CreateTransaction(ctx, f.user, f.hh, ledger.NewTransaction{Type: ledger.TypeIncome, AmountMinor: 101, AccountID: full.ID, CategoryID: f.cats["salary"]}); !isValidation(err, "amountMinor") {
 		t.Fatalf("income past the balance bound: %v", err)

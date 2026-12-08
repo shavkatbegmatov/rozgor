@@ -17,6 +17,7 @@ import { ErrorState, LoadingState } from '../../ui/ErrorState';
 import { Sheet } from '../../ui/Sheet';
 import { Spinner } from '../../ui/Spinner';
 import { useCurrentHousehold } from '../households/current';
+import { ExpertHistoryLink } from '../expert/entry';
 import { groupByDay, type DayTotals } from './grouping';
 import { hasFilters, historyFiltersToParams, parseHistoryFilters, toApiFilters, type HistoryFilters } from './historyFilters';
 import { debtPartyName, useLookups } from './lookups';
@@ -71,14 +72,17 @@ export function HistoryScreen() {
       <ScreenHeader
         title={t('history.title')}
         actions={
-          <button
-            type="button"
-            className={`-mr-2 ${iconButton} ${hasFilters({ ...filters, q: undefined }) ? 'text-accent' : ''}`}
-            aria-label={t('history.filters')}
-            onClick={() => setFiltersOpen(true)}
-          >
-            <SlidersHorizontal size={22} aria-hidden="true" />
-          </button>
+          <>
+            <ExpertHistoryLink />
+            <button
+              type="button"
+              className={`-mr-2 ${iconButton} ${hasFilters({ ...filters, q: undefined }) ? 'text-accent' : ''}`}
+              aria-label={t('history.filters')}
+              onClick={() => setFiltersOpen(true)}
+            >
+              <SlidersHorizontal size={22} aria-hidden="true" />
+            </button>
+          </>
         }
       />
 

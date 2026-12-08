@@ -1,0 +1,172 @@
+/**
+ * Expert mode's endpoints for the mock server (contract: applyTransactionBatch, getAccountStatement).
+ *
+ * The batch runs its operations one by one through the mock's own create/update/delete routes, so
+ * every rule of those routes applies, each against the state the previous operations left. It is
+ * all or nothing: the household's state is copied first and put back when an operation fails; the
+ * failing operation's error then carries `details.index` (and `transactionId` for update/delete).
+ */
+import { can } from '../features/households/permissions';
+import type { components } from './schema';
+
+type S = components['schemas'];
+type Body = Record<string, unknown>;
+
+export interface ExpertMockDeps {
+  txs: (hid: number) => S['Transaction'][];
+  accounts: (hid: number) => S['Account'][];
+  /** The mock's household router (create, update and delete run through it). */
+  route: (h: S['HouseholdDetail'], rest: string, method: string, body: Body, url: URL) => Response;
+  /** Copies the household's state; the returned function restores it. */
+  snapshot: (hid: number) => () => void;
+  /** What a transaction does to account balances: [accountId, signed amount]. */
+  effects: (tx: S['Transaction']) => [number, number][];
+}
+
+/** The contract's limits. */
+const MAX_OPERATIONS = 500;
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_STATEMENT_DAYS = 400;
+const MAX_STATEMENT_LINES = 10_000;
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+function error(status: number, code: string, message: string, details?: Record<string, unknown>): Response {
+  return json(status, { error: { code, message, ...(details ? { details } : {}) } });
+}
+const invalid = (field: string, reason = 'invalid', extra: Record<string, unknown> = {}) =>
+  error(422, 'validation_failed', 'Maʼlumot notoʻgʻri', { fields: { [field]: reason }, ...extra });
+const isObject = (v: unknown): v is Body => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+
+/** An error answer of one operation, re-issued with its place in the batch. */
+async function withIndex(res: Response, index: number, transactionId: number | null): Promise<Response> {
+  const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null;
+  const e = body?.error ?? {};
+  return error(res.status, e.code ?? 'internal', e.message ?? '', { ...e.details, index, ...(transactionId !== null ? { transactionId } : {}) });
+}
+
+export function createExpertMock(deps: ExpertMockDeps) {
+  async function batch(h: S['HouseholdDetail'], body: Body, url: URL): Promise<Response> {
+    if (!can(h.myRole, 'expert')) return error(403, 'forbidden', 'Ruxsat yoʻq');
+    if (new TextEncoder().encode(JSON.stringify(body)).length > MAX_BODY_BYTES) return error(400, 'bad_request', 'Soʻrov juda katta');
+    const ops = body.operations;
+    if (ops === undefined) return invalid('operations', 'required');
+    if (!Array.isArray(ops)) return invalid('operations');
+    if (ops.length < 1 || ops.length > MAX_OPERATIONS) return invalid('operations', 'out_of_range');
+    const seen = new Set<number>();
+    for (const [i, op] of ops.entries()) {
+      const field = (name: string, reason?: string) => invalid(`operations.${i}.${name}`, reason);
+      if (!isObject(op) || op.op === undefined) return field('op', 'required');
+      if (op.op !== 'create' && op.op !== 'update' && op.op !== 'delete') return field('op');
+      const create = op.op === 'create';
+      if (create && op.id !== undefined) return field('id', 'not_allowed');
+      if (!create && op.id === undefined) return field('id', 'required');
+      if (!create && !isId(op.id)) return field('id');
+      if (create ? op.transaction === undefined : op.transaction !== undefined) return field('transaction', create ? 'required' : 'not_allowed');
+      if (create && !isObject(op.transaction)) return field('transaction');
+      // A receipt is written through createTransaction only.
+      if (create && (op.transaction as Body).receiptRef !== undefined) return field('transaction.receiptRef', 'not_allowed');
+      if (create && (op.transaction as Body).receiptItems !== undefined) return field('transaction.receiptItems', 'not_allowed');
+      if (op.op === 'update' ? op.patch === undefined : op.patch !== undefined) return field('patch', op.op === 'update' ? 'required' : 'not_allowed');
+      if (op.op === 'update' && !isObject(op.patch)) return field('patch');
+      if (create && op.expectedUpdatedAt !== undefined) return field('expectedUpdatedAt', 'not_allowed');
+      if (op.expectedUpdatedAt !== undefined && (typeof op.expectedUpdatedAt !== 'string' || Number.isNaN(Date.parse(op.expectedUpdatedAt)))) {
+        return field('expectedUpdatedAt');
+      }
+      if (create) continue;
+      if (seen.has(op.id as number)) return field('id', 'duplicate');
+      seen.add(op.id as number);
+    }
+
+    const restore = deps.snapshot(h.id);
+    // `expectedUpdatedAt` is compared with the state at the start of the batch (an earlier operation
+    // may bump a row it names, e.g. a transfer's fee).
+    const versions = new Map(deps.txs(h.id).map((tx) => [tx.id, tx.updatedAt] as const));
+    const answers: Response[] = [];
+    for (const [i, raw] of ops.entries()) {
+      const op = raw as Body;
+      let res: Response;
+      if (op.op === 'create') {
+        res = deps.route(h, '/transactions', 'POST', op.transaction as Body, url);
+      } else {
+        const id = op.id as number;
+        const tx = deps.txs(h.id).find((x) => x.id === id);
+        if (!tx) {
+          restore();
+          return error(404, 'not_found', 'Topilmadi', { index: i, transactionId: id });
+        }
+        // The exact string, as the server compares it (microseconds): a value rebuilt through a
+        // JavaScript Date does not match.
+        if (typeof op.expectedUpdatedAt === 'string' && op.expectedUpdatedAt !== versions.get(id)) {
+          restore();
+          return error(409, 'transaction_changed', 'Amal boshqa joyda oʻzgargan', { index: i, transactionId: id });
+        }
+        res = deps.route(h, `/transactions/${id}`, op.op === 'update' ? 'PATCH' : 'DELETE', op.op === 'update' ? (op.patch as Body) : {}, url);
+      }
+      if (!res.ok) {
+        restore();
+        return withIndex(res, i, op.op === 'create' ? null : (op.id as number));
+      }
+      answers.push(res);
+    }
+
+    // Each result is the row as the whole batch left it: null when deleted or gone with its transfer.
+    const end = new Map(deps.txs(h.id).map((tx) => [tx.id, tx] as const));
+    const results = [];
+    for (const [i, res] of answers.entries()) {
+      const op = ops[i] as Body;
+      const id = res.status === 204 ? (op.id as number) : ((await res.json()) as S['Transaction']).id;
+      results.push({ id, transaction: end.get(id) ?? null });
+    }
+    return json(200, { results });
+  }
+
+  /** GET /accounts/{id}/statement — read like any ledger list (the caller has checked the role). */
+  function statement(h: S['HouseholdDetail'], rest: string, method: string, url: URL): Response | null {
+    const m = /^\/accounts\/(\d+)\/statement$/.exec(rest);
+    if (!m || method !== 'GET') return null;
+    // The contract's order: the parameters' shape (422), then the account (404), then the range.
+    const accountId = Number(m[1]);
+    const from = url.searchParams.get('from');
+    const to = url.searchParams.get('to');
+    if (!from) return invalid('from', 'required');
+    if (Number.isNaN(Date.parse(from))) return invalid('from');
+    if (!to) return invalid('to', 'required');
+    if (Number.isNaN(Date.parse(to))) return invalid('to');
+    const account = deps.accounts(h.id).find((a) => a.id === accountId);
+    if (!account) return error(404, 'not_found', 'Topilmadi');
+    if (Date.parse(to) <= Date.parse(from)) return invalid('to');
+    if (Date.parse(to) - Date.parse(from) > MAX_STATEMENT_DAYS * 86_400_000) return invalid('to', 'out_of_range');
+    const start = Date.parse(from);
+    const end = Date.parse(to);
+    let opening = 0;
+    const moves: { tx: S['Transaction']; amount: number }[] = [];
+    for (const tx of deps.txs(h.id)) {
+      const amount = deps.effects(tx).reduce((sum, [id, delta]) => (id === accountId ? sum + delta : sum), 0);
+      if (amount === 0 && !deps.effects(tx).some(([id]) => id === accountId)) continue;
+      const at = Date.parse(tx.occurredAt);
+      if (at < start) opening += amount;
+      else if (at < end) moves.push({ tx, amount });
+    }
+    if (moves.length > MAX_STATEMENT_LINES) return invalid('to', 'out_of_range');
+    moves.sort((a, b) => Date.parse(a.tx.occurredAt) - Date.parse(b.tx.occurredAt) || a.tx.id - b.tx.id);
+    let balance = opening;
+    const lines = moves.map(({ tx, amount }) => {
+      balance += amount;
+      return { transactionId: tx.id, occurredAt: tx.occurredAt, amountMinor: amount, balanceMinor: balance };
+    });
+    return json(200, {
+      accountId,
+      currency: account.currency,
+      from: new Date(start).toISOString(),
+      to: new Date(end).toISOString(),
+      openingBalanceMinor: opening,
+      closingBalanceMinor: balance,
+      lines,
+    });
+  }
+
+  return { batch, statement };
+}

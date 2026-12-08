@@ -21,6 +21,7 @@ export const ruCore: Record<keyof typeof uzCore, string> = {
   'error.user_blocked': 'Ваш аккаунт заблокирован.',
   'error.forbidden': 'У вас нет прав на это действие.',
   'error.conflict': 'Данные изменились. Обновите страницу и попробуйте снова.',
+  'error.retry': 'В этот момент записывалось другое изменение, ничего не сохранено. Попробуйте ещё раз.',
   'error.last_owner': 'Вы — единственный глава семьи. Сначала назначьте главой другого участника.',
   'error.currency_mismatch': 'У счетов разные валюты: укажите также, сколько поступило.',
   'error.archived': 'Нельзя выбрать архивный счёт или категорию, а также закрытый долг.',
@@ -169,6 +170,8 @@ export const ruCore: Record<keyof typeof uzCore, string> = {
 
   'history.title': 'История',
   'history.filters': 'Фильтры',
+  'history.expert': 'Режим эксперта',
+  'history.expertHint': 'Все операции периода в одной таблице: быстрая правка, фильтры и клавиатура',
   'history.search': 'Поиск по комментарию',
   'history.empty': 'Операций пока нет.',
   'history.emptyFiltered': 'По этим фильтрам ничего не найдено.',

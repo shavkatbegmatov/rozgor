@@ -146,7 +146,11 @@ func TestBotBalanceList(t *testing.T) {
 	}
 	s.expect("fixed", map[int64]int64{uzc.ID: 21_000_000, s.humo: 105_000_000})
 	// Another account than the list's, or the same press again: nothing.
-	if e = s.press(s.tg, strings.Replace(fix[0], ":"+id64(uzc.ID), ":"+id64(s.cash), 1)); e.toast != T("uz", msgStaleButton) {
+	// The account is the last field; the household and the list token before it
+	// may start with the same digits, so it is replaced by position.
+	parts := strings.Split(fix[0], ":")
+	parts[len(parts)-1] = id64(s.cash)
+	if e = s.press(s.tg, strings.Join(parts, ":")); e.toast != T("uz", msgStaleButton) {
 		t.Fatalf("foreign account: %+v", e)
 	}
 	if n := s.count(" AND type = 'adjustment'"); n != 1 {

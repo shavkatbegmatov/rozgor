@@ -22,6 +22,7 @@ export const uzCore = {
   'error.user_blocked': 'Hisobingiz bloklangan.',
   'error.forbidden': 'Bu amal uchun sizda ruxsat yoʻq.',
   'error.conflict': 'Maʼlumot oʻzgargan. Sahifani yangilab, qayta urinib koʻring.',
+  'error.retry': 'Shu paytda boshqa oʻzgarish ham yozilayotgan edi, hech narsa saqlanmadi. Qayta urinib koʻring.',
   'error.last_owner': 'Siz xonadonning yagona boshligʻisiz. Avval boshqa aʼzoni boshliq qiling.',
   'error.currency_mismatch': 'Hisoblarning valyutasi har xil: qancha tushganini ham kiriting.',
   'error.archived': 'Arxivlangan hisob yoki toifani, yopilgan qarzni tanlab boʻlmaydi.',
@@ -170,6 +171,8 @@ export const uzCore = {
 
   'history.title': 'Tarix',
   'history.filters': 'Filtrlar',
+  'history.expert': 'Ekspert rejim',
+  'history.expertHint': 'Davrdagi hamma amal bitta jadvalda: tez tahrirlash, filtrlar va klaviatura',
   'history.search': 'Izoh boʻyicha qidirish',
   'history.empty': 'Hali amal yoʻq.',
   'history.emptyFiltered': 'Bu filtrlar boʻyicha hech narsa topilmadi.',

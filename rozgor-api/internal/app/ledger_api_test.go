@@ -240,6 +240,9 @@ func TestRolesAndIsolationEveryEndpoint(t *testing.T) {
 		{"adjust account", permManage, 200, func() request {
 			return request{"POST", w.pa + "/accounts/" + id(w.freshAccount()) + "/adjust", map[string]any{"actualBalanceMinor": 42}}
 		}},
+		{"adjust account, expected balance", permManage, 200, func() request {
+			return request{"POST", w.pa + "/accounts/" + id(w.freshAccount()) + "/adjust", map[string]any{"actualBalanceMinor": 42, "expectedBalanceMinor": 0}}
+		}},
 		{"create category", permManage, 201, func() request {
 			return request{"POST", w.pa + "/categories", map[string]any{"kind": "expense", "name": "Non", "parentId": w.foodA}}
 		}},
@@ -255,6 +258,18 @@ func TestRolesAndIsolationEveryEndpoint(t *testing.T) {
 		{"delete opening", permManage, 204, func() request { return request{"DELETE", w.pa + "/transactions/" + id(w.freshOpening()), nil} }},
 		{"delete adjustment", permManage, 204, func() request {
 			return request{"DELETE", w.pa + "/transactions/" + id(w.freshAdjustment()), nil}
+		}},
+		// Ekspert rejim: the batch is owner/adult only (also for plain
+		// transactions); the statement reads like the accounts.
+		{"transaction batch", permManage, 200, func() request {
+			return request{"POST", w.pa + "/transactions/batch", map[string]any{"operations": []any{
+				map[string]any{"op": "create", "transaction": map[string]any{"type": "income", "amountMinor": 7, "accountId": w.cashA, "categoryId": w.salaryA}},
+				map[string]any{"op": "update", "id": w.freshTx(), "patch": map[string]any{"amountMinor": 300}},
+				map[string]any{"op": "delete", "id": w.freshTx()},
+			}}}
+		}},
+		{"account statement", permRead, 200, func() request {
+			return request{"GET", w.pa + "/accounts/" + id(w.cashA) + "/statement?from=2020-01-01T00:00:00Z&to=2020-12-01T00:00:00Z", nil}
 		}},
 
 		{"update household", permHousehold, 200, func() request { return request{"PATCH", w.pa, map[string]any{"name": "A uy"}} }},
@@ -393,6 +408,13 @@ func TestForeignIDsInsideOwnHousehold(t *testing.T) {
 		{"patch B's counterparty", request{"PATCH", w.pa + "/counterparties/" + s(w.cpB), map[string]any{"name": "x"}}},
 		{"non-numeric household", request{"GET", "/api/v1/households/abc/accounts", nil}},
 		{"unknown household", request{"GET", "/api/v1/households/999999999/transactions", nil}},
+		// Ekspert rejim
+		{"statement of B's account", request{"GET", w.pa + "/accounts/" + s(w.cashB) + "/statement?from=2020-01-01T00:00:00Z&to=2020-02-01T00:00:00Z", nil}},
+		{"batch: patch B's tx", request{"POST", w.pa + "/transactions/batch", batchOf(opUpdate(w.txB, map[string]any{"note": "x"}))}},
+		{"batch: delete B's tx", request{"POST", w.pa + "/transactions/batch", batchOf(opDelete(w.txB))}},
+		{"batch: delete B's debt tx", request{"POST", w.pa + "/transactions/batch", batchOf(opDelete(w.debtTxB))}},
+		{"batch: create on B's account", request{"POST", w.pa + "/transactions/batch", batchOf(opCreate(expense(map[string]any{"accountId": w.cashB})))}},
+		{"batch: patch tx accountId", request{"POST", w.pa + "/transactions/batch", batchOf(opUpdate(tx, map[string]any{"accountId": w.cashB}))}},
 	} {
 		expect(t, c.name, o.do(c.req.method, c.req.path, c.req.body, nil), 404, httpx.CodeNotFound)
 	}

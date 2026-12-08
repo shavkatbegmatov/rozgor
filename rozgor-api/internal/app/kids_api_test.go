@@ -277,6 +277,16 @@ func TestChildEveryOperation(t *testing.T) {
 			return request{"PATCH", pa + "/transactions/" + id(w.kidExpense(100)), map[string]any{"note": "tuzatdim"}}
 		}},
 		"deleteTransaction": {want: 204, prep: func() request { return request{"DELETE", pa + "/transactions/" + id(w.kidExpense(100)), nil} }},
+		// Ekspert rejim: neither is part of a child's wallet, not even for its
+		// own account and its own expense.
+		"applyTransactionBatch": {want: 403, prep: func() request {
+			return request{"POST", pa + "/transactions/batch", map[string]any{"operations": []any{
+				map[string]any{"op": "update", "id": w.kidExpense(100), "patch": map[string]any{"note": "x"}},
+			}}}
+		}},
+		"getAccountStatement": {want: 403, prep: func() request {
+			return request{"GET", pa + "/accounts/" + id(w.kidCash) + "/statement?from=2020-01-01T00:00:00Z&to=2020-12-01T00:00:00Z", nil}
+		}},
 		"getSummary": {want: 200, prep: func() request {
 			return request{"GET", pa + "/summary?from=2020-01-01T00:00:00Z&to=2100-01-01T00:00:00Z", nil}
 		}},

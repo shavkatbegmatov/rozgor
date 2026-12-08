@@ -341,18 +341,38 @@ func keepReceiptCurrency(ctx context.Context, tx *store.Tx, householdID, txID in
 	return nil
 }
 
-// markReceiptItems sets t.HasReceiptItems for a receipt transaction: whether
-// lines are stored with it (as the caller sees them). Others keep it nil.
-func markReceiptItems(ctx context.Context, tx *store.Tx, householdID int64, t *Transaction) error {
-	if t.ReceiptRef == nil {
+// markReceiptItems sets HasReceiptItems for each receipt transaction of ts:
+// whether lines are stored with it (as the caller sees them). Others keep it
+// nil. One query however many there are (a batch).
+func markReceiptItems(ctx context.Context, tx *store.Tx, householdID int64, ts ...*Transaction) error {
+	var ids []int64
+	for _, t := range ts {
+		if t.ReceiptRef != nil {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
 		return nil
 	}
-	var has bool
-	if err := tx.Raw.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM receipt_items WHERE transaction_id = $1 AND household_id = $2)`,
-		t.ID, householdID).Scan(&has); err != nil {
+	rows, err := tx.Raw.Query(ctx, `SELECT DISTINCT transaction_id FROM receipt_items
+		WHERE household_id = $1 AND transaction_id = ANY($2::bigint[])`, householdID, ids)
+	if err != nil {
 		return err
 	}
-	t.HasReceiptItems = &has
+	stored, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	has := make(map[int64]bool, len(stored))
+	for _, id := range stored {
+		has[id] = true
+	}
+	for _, t := range ts {
+		if t.ReceiptRef != nil {
+			v := has[t.ID]
+			t.HasReceiptItems = &v
+		}
+	}
 	return nil
 }
 

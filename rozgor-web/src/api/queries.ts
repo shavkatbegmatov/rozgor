@@ -3,6 +3,7 @@ import { useApi } from './ApiContext';
 import { isUnauthorized, unwrap } from './errors';
 import type { HouseholdDetail, Locale, MeResponse, User } from './types';
 import { wipeOfflineData } from '../offline/wipe';
+import { clearDrafts } from '../features/expert/data/logout';
 import { isOnline } from '../offline/online';
 
 export const queryKeys = {
@@ -113,6 +114,8 @@ export function useLogout() {
     onSuccess: (options) => {
       api.tokens.clear();
       wipeOfflineData(options);
+      // Expert mode's unsaved draft (memory only) goes with the rest of the user's data.
+      clearDrafts();
       // Keep the observed `me` query (set to null → session gate shows Login); drop user data.
       queryClient.setQueryData(queryKeys.me, null);
       const keep = new Set<unknown>([queryKeys.config[0], queryKeys.me[0]]);

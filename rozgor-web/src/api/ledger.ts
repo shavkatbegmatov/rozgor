@@ -248,11 +248,16 @@ export function useAdjustAccount(hid: number) {
   const { client } = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, actualBalanceMinor, note }: { id: number; actualBalanceMinor: number; note?: string }) =>
+    /**
+     * `expectedBalanceMinor`: the balance the target was computed from (a reconciliation). If the
+     * account moved meanwhile the server writes nothing and answers `409 balance_changed`. A balance
+     * counted by hand right now (the app's adjust screen) does not send it.
+     */
+    mutationFn: async ({ id, actualBalanceMinor, expectedBalanceMinor, note }: { id: number; actualBalanceMinor: number; expectedBalanceMinor?: number; note?: string }) =>
       unwrap(
         await client.POST('/api/v1/households/{householdId}/accounts/{accountId}/adjust', {
           params: { path: { householdId: hid, accountId: id } },
-          body: { actualBalanceMinor, ...(note ? { note } : {}) },
+          body: { actualBalanceMinor, ...(expectedBalanceMinor !== undefined ? { expectedBalanceMinor } : {}), ...(note ? { note } : {}) },
         }),
       ),
     onSuccess: () => refreshLedger(queryClient, hid),

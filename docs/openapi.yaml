@@ -30,6 +30,7 @@ info:
     | Hisob, toifa, amal, xulosani oʻqish | ha | ha | ha | ha | faqat oʻz hamyoni |
     | Amal qoʻshish, tahrirlash, oʻchirish | ha | ha | ha | yoʻq | faqat oʻz hamyonida |
     | Hisob va toifalarni boshqarish; `opening`/`adjustment` amallarini tahrirlash va oʻchirish | ha | ha | yoʻq | yoʻq | yoʻq |
+    | Ekspert rejim: bir nechta amalni bittada oʻzgartirish (`applyTransactionBatch`) | ha | ha | yoʻq | yoʻq | yoʻq |
     | Aʼzolar, takliflar, xonadon sozlamasi | ha | yoʻq | yoʻq | yoʻq | yoʻq |
 
     Ruxsat yetmasa `403 forbidden`. Bolalar rejimi qoidalari pastda.
@@ -223,6 +224,19 @@ info:
     proxy, viewer); ochish, tahrirlash va harakat yozish — amallar kabi (owner, adult, proxy).
     Qarz berish xarajat emas, qaytarib olish daromad emas: ular xulosaga kirmaydi. Nasiyaga
     xarid va qarzdan kechish (`debt_charge`) toifasi boʻyicha xulosaga kiradi.
+
+    Ekspert rejim (keng ekrandagi ish stoli): xonadon amallarini bir-ikki oylik oraliqda bitta
+    jadvalda ochib, tartibga keltirish. Mijoz tuzatishlarni qoralamada yigʻadi va bittada
+    saqlaydi. Server tomonida ikki narsa:
+    - `applyTransactionBatch` — bir nechta amalni (yaratish, tahrirlash, oʻchirish) BITTA
+      tranzaksiyada qoʻllaydi: hammasi yoziladi yoki hech biri. Faqat owner va adult (proxy,
+      viewer va child — `403`). Har amal oʻzining oddiy endpointi bilan bir xil qoidalar boʻyicha
+      tekshiriladi va oʻsha yoʻldan yoziladi: audit jurnali, tasdiq soʻrovlari va xabarnomalar
+      odatdagidek. Boʻlish, birlashtirish, dublikatni oʻchirish va Excel'dan qoʻyish uchun alohida
+      amal yoʻq — mijoz ularni shu uch amaldan tuzadi.
+    - `getAccountStatement` — hisobning oraliqdagi harakatlari va har biridan keyingi qoldiq
+      (yozuvlardan hisoblanadi): bank koʻchirmasi bilan solishtirish uchun. Oʻqish — hisoblar kabi
+      (owner, adult, proxy, viewer); child — `403`.
 
 servers:
   - url: /
@@ -666,7 +680,9 @@ paths:
         Boshliq boshqa aʼzoni chiqaradi (boshqa boshliqni emas — `403`). Har kim oʻzini
         chiqara oladi; oxirgi boshliq chiqa olmaydi (`409 last_owner`). Aʼzoning hisoblari
         va amallari tarixda qoladi. Undan soʻralgan, hal qilinmagan tasdiqlar bekor boʻladi
-        (`confirmStatus: none`): pul oʻzgarmaydi, amallar oddiy amal boʻlib qoladi.
+        (`confirmStatus: none`): pul oʻzgarmaydi, amallar oddiy amal boʻlib qoladi. Shu paytda
+        yozilayotgan tasdiq soʻrovi bilan toʻqnashsa — `409 conflict`, `details.reason: retry`:
+        hech narsa oʻzgarmagan, soʻrovni qayta yuborish mumkin.
       responses:
         '204': {description: Chiqarildi}
         '401': {$ref: '#/components/responses/Error'}
@@ -838,6 +854,13 @@ paths:
       description: |
         Hamyondagi haqiqiy pul sanab kiritiladi; farq `adjustment` turidagi amal sifatida
         yoziladi. Farq boʻlmasa amal yaratilmaydi va `transaction` — `null`.
+
+        `expectedBalanceMinor` — mijoz farqni hisoblaganda koʻrgan joriy balans. Berilsa va
+        hisobning hozirgi balansi undan farq qilsa (shu orada boshqa amal yozilgan) —
+        `409 balance_changed`, `details.balanceMinor` — hozirgi balans; hech narsa yozilmaydi:
+        mijoz maʼlumotni qayta yuklab, farqni foydalanuvchiga qaytadan koʻrsatadi. Haqiqiy summa
+        hisoblab topilgan (masalan, bank koʻchirmasi bilan solishtirishdan) boʻlsa, mijoz uni
+        har doim beradi; foydalanuvchi pulni hozir sanab kiritgan boʻlsa — shart emas.
       parameters:
         - $ref: '#/components/parameters/HouseholdId'
         - $ref: '#/components/parameters/AccountId'
@@ -850,6 +873,10 @@ paths:
               required: [actualBalanceMinor]
               properties:
                 actualBalanceMinor: {type: integer, format: int64}
+                expectedBalanceMinor:
+                  type: integer
+                  format: int64
+                  description: Mijoz koʻrgan joriy balans; farq qilsa — `409 balance_changed`
                 note: {type: string, maxLength: 500}
       responses:
         '200':
@@ -865,6 +892,46 @@ paths:
                     oneOf:
                       - $ref: '#/components/schemas/Transaction'
                       - type: 'null'
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/accounts/{accountId}/statement:
+    get:
+      tags: [accounts]
+      operationId: getAccountStatement
+      summary: Hisob koʻchirmasi — oraliqdagi harakatlar va har biridan keyingi qoldiq
+      description: |
+        Hisobga tegadigan har amal uchun bitta qator: amalning shu hisobga taʼsiri (`amountMinor`,
+        ishorali: musbat — kirim, manfiy — chiqim) va undan keyingi qoldiq (`balanceMinor`).
+        Hammasi yozuvlardan (`postings`) hisoblanadi — mijoz qoldiqni oʻzi yigʻmaydi. Tartib:
+        `occurredAt` oʻsish boʻyicha, keyin `transactionId`. `openingBalanceMinor` — `from`dan
+        oldingi qoldiq, `closingBalanceMinor` — oxirgi qatordan keyingi qoldiq (qator boʻlmasa
+        ikkalasi teng). Oraliq hozirgi vaqtni ham qamrasa va undan keyin amal boʻlmasa,
+        `closingBalanceMinor` hisobning joriy balansiga (`Account.balanceMinor`) teng.
+
+        Arxivlangan hisob ham oʻqiladi. Sirli xarajat ham qatorda turadi (summa, sana va hisob
+        hammaga koʻrinadi; toifa va izoh bu javobda umuman yoʻq).
+
+        `from` / `to` — vaqt oraligʻi (`to` kirmaydi), koʻpi bilan 400 kun; oraliqda 10 000 dan
+        koʻp qator boʻlsa ham — `422 validation_failed` (`to: out_of_range`): mijoz oraliqni
+        toraytiradi. Notoʻgʻri yoki berilmagan vaqt — `422` (`invalid` / `required`); `from` ≥ `to` —
+        `to: invalid`. Tekshiruv tartibi: avval parametrlar shakli (`422`), keyin hisob (`404`),
+        keyin oraliq uzunligi. Javobdagi vaqtlar UTC'da. Oʻqish — hisoblar kabi (owner, adult,
+        proxy, viewer); child — `403`.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - $ref: '#/components/parameters/AccountId'
+        - {name: from, in: query, required: true, schema: {type: string, format: date-time}, description: 'Shu vaqtdan (kiradi)'}
+        - {name: to, in: query, required: true, schema: {type: string, format: date-time}, description: 'Shu vaqtgacha (kirmaydi)'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountStatement'}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
@@ -1157,6 +1224,97 @@ paths:
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/transactions/batch:
+    post:
+      tags: [transactions]
+      operationId: applyTransactionBatch
+      summary: Bir nechta amalni bitta tranzaksiyada qoʻllash (ekspert rejim)
+      description: |
+        `operations` roʻyxati berilgan tartibda, BITTA baza tranzaksiyasida qoʻllanadi: hammasi
+        yoziladi yoki hech biri. Faqat owner va adult (`403`).
+
+        Amallar:
+        - `create` — `createTransaction` bilan bir xil tana va qoidalar. `clientId` takror boʻlsa
+          yangi amal yaratilmaydi, avvalgisi qaytadi (saqlangani farq qilsa — `409 conflict`).
+          Shuning uchun mijoz har yangi qatorga `clientId` beradi: javobi yoʻqolgan soʻrovni
+          qayta yuborish ikkinchi nusxa yaratmaydi.
+        - `update` — `updateTransaction` bilan bir xil tana va qoidalar.
+        - `delete` — `deleteTransaction` bilan bir xil qoidalar.
+
+        Har amal oʻzining oddiy endpointidagi tekshiruvlardan oʻtadi (ruxsat, arxiv, valyuta, qarz
+        qoldigʻi, sirli xarajat muallifi, doira toʻlovi va h.k.) va oʻsha yoʻldan yoziladi (audit
+        jurnali, tasdiq soʻrovlari, xabarnomalar). Tekshiruv har amaldan keyingi oraliq holatga
+        qarab ishlaydi: masalan, tashqi qarz qoldigʻini vaqtincha manfiy qiladigan tartib rad
+        etiladi.
+
+        Eskirgan qoralamadan himoya: `update` va `delete`da `expectedUpdatedAt` (mijoz koʻrgan
+        `Transaction.updatedAt`) berilsa va amal oʻshandan beri oʻzgargan boʻlsa —
+        `409 transaction_changed`. Mijozlar har doim beradi; berilmasa tekshirilmaydi. Qiymat —
+        `Transaction.updatedAt`ning aynan nusxasi (mikrosekundgacha: millisekundga yaxlitlangan
+        qiymat, masalan JavaScript `Date`dan qayta yasalgani, mos kelmaydi). Solishtirish amalning
+        toʻplam boshlanishidagi holati bilan.
+
+        Xato: birinchi xato butun toʻplamni bekor qiladi. Javob — oʻsha amalning oʻz xatosi (holat
+        kodi, `code`, `message`, `details` — oddiy endpointdagidek), ustiga `details.index`
+        (roʻyxatdagi tartib raqami, noldan) va `update` / `delete` uchun `details.transactionId`.
+        Topilmagan yoki soʻrovchiga koʻrinmaydigan amal — `404 not_found` (`details.index` bilan;
+        aʼzosi boʻlmagan xonadon yoʻlida esa odatdagidek `details`siz `404`). Oʻtkazma oʻchirilsa
+        komissiyasi ham u bilan birga oʻchadi: shundan keyin komissiyani nomlagan amal ham `404`
+        oladi — mijoz oʻchirilayotgan oʻtkazmaning komissiyasi uchun alohida amal yubormaydi.
+
+        Hozir bajarib boʻlmadi — `409 conflict`, `details.reason: retry`: hech narsa yozilmagan,
+        soʻrovni oʻzgarishsiz qayta yuborish mumkin (`clientId` takror yaratishdan saqlaydi).
+        Sabablari: bir vaqtdagi boshqa yozuv bilan toʻqnashuv (bazadagi deadlock yoki serialization
+        xatosi); shu xonadonda boshqa toʻplam bajarilayotgani (bir vaqtda bitta toʻplam); toʻplam
+        vaqt chegarasiga (20 soniya) sigʻmagani yoki biror qulfni 5 soniyadan ortiq kutgani (server
+        uni yarim yoʻlda toʻxtatib, hammasini bekor qiladi — javobi yoʻqolgan, lekin yozilgan
+        toʻplam boʻlmasligi uchun).
+
+        Toʻplamning oʻz tekshiruvlari (`422 validation_failed`, `details.index`siz; rol tekshiruvi
+        ulardan oldin):
+        - `operations` yoʻq — `operations: required`; boʻsh yoki 500 tadan koʻp —
+          `operations: out_of_range`;
+        - `create`da `receiptRef` va `receiptItems` qabul qilinmaydi
+          (`operations.<n>.transaction.receiptRef` / `.receiptItems`: `not_allowed`; boʻsh roʻyxat
+          ham, `null` va boʻsh `receiptRef` esa berilmagan hisoblanadi): chekli amal faqat
+          `createTransaction` orqali yoziladi;
+        - bitta amal `id`si roʻyxatda ikki marta uchrasa — `operations.<n>.id: duplicate`
+          (`<n>` — ikkinchisining tartib raqami);
+        - amal shakli (`operations.<n>.<maydon>`): `op` — `required` / `invalid`; `id` — `update` va
+          `delete`da `required`, `create`da `not_allowed`; `transaction` — `create`da `required`,
+          boshqasida `not_allowed`; `patch` — `update`da `required` (boʻsh obyekt ham), boshqasida
+          `not_allowed`; `expectedUpdatedAt` — `create`da `not_allowed`.
+
+        Soʻrov tanasi koʻpi bilan 2 MiB (oshsa — `400 bad_request`).
+
+        Bitta toʻplamdagi har oʻtkazma, odatdagidek, oʻz tasdiq soʻrovini yuboradi: N ta oʻtkazma
+        qabul qiluvchi aʼzoga N ta xabar boʻlib boradi.
+
+        Javob: har amal uchun bitta natija, soʻrovdagi tartibda. `transaction` — amalning TOʻPLAM
+        TUGAGANDAGI holati (`createTransaction` / `updateTransaction` javobidagidek: muallif oʻz
+        sirli xarajatining haqiqiy toifasi va izohini koʻradi). Toʻplamning keyingi amali uni yana
+        oʻzgartirgan boʻlishi mumkin (masalan, oʻtkazmaning hisobi oʻzgarsa komissiyasi ham
+        koʻchadi) — natijada oxirgi holat turadi. `delete` uchun va toʻplam davomida oʻchib ketgan
+        amal uchun (oʻtkazma bilan birga oʻchgan komissiya) — `null`.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TransactionBatch'}
+      responses:
+        '200':
+          description: Hammasi qoʻllandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TransactionBatchResult'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
 
   /api/v1/households/{householdId}/transactions/{transactionId}/receipt-items:
     parameters:
@@ -3718,7 +3876,9 @@ components:
                 `limit_reached` (409), `currency_mismatch` (422), `archived` (422);
                 6-bosqichdan: `duplicate_receipt` (409); chekdagi mahsulotlar:
                 `receipt_fetch_disabled` (503), `receipt_fetch_failed` (502,
-                `details.reason`: `unavailable`, `unreadable`, `refund`, `not_sale`).
+                `details.reason`: `unavailable`, `unreadable`, `refund`, `not_sale`);
+                ekspert rejim: `transaction_changed` (409, `applyTransactionBatch`),
+                `balance_changed` (409, `adjustAccountBalance`).
             message:
               type: string
               description: Odam oʻqiydigan qisqa izoh (oʻzbekcha)
@@ -4315,6 +4475,105 @@ components:
           type: array
           items: {$ref: '#/components/schemas/Transaction'}
         nextCursor: {type: [string, 'null']}
+
+    TransactionBatch:
+      type: object
+      required: [operations]
+      properties:
+        operations:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: {$ref: '#/components/schemas/TransactionBatchOperation'}
+
+    TransactionBatchOperation:
+      oneOf:
+        - $ref: '#/components/schemas/TransactionBatchCreate'
+        - $ref: '#/components/schemas/TransactionBatchUpdate'
+        - $ref: '#/components/schemas/TransactionBatchDelete'
+      discriminator:
+        propertyName: op
+        mapping:
+          create: '#/components/schemas/TransactionBatchCreate'
+          update: '#/components/schemas/TransactionBatchUpdate'
+          delete: '#/components/schemas/TransactionBatchDelete'
+
+    TransactionBatchCreate:
+      type: object
+      required: [op, transaction]
+      properties:
+        op: {type: string, enum: [create]}
+        transaction: {$ref: '#/components/schemas/TransactionCreate'}
+
+    TransactionBatchUpdate:
+      type: object
+      required: [op, id, patch]
+      properties:
+        op: {type: string, enum: [update]}
+        id: {type: integer, format: int64}
+        expectedUpdatedAt:
+          type: string
+          format: date-time
+          description: Mijoz koʻrgan `Transaction.updatedAt`; farq qilsa — `409 transaction_changed`
+        patch: {$ref: '#/components/schemas/TransactionUpdate'}
+
+    TransactionBatchDelete:
+      type: object
+      required: [op, id]
+      properties:
+        op: {type: string, enum: [delete]}
+        id: {type: integer, format: int64}
+        expectedUpdatedAt:
+          type: string
+          format: date-time
+          description: Mijoz koʻrgan `Transaction.updatedAt`; farq qilsa — `409 transaction_changed`
+
+    TransactionBatchResult:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          description: Soʻrovdagi tartibda, har amal uchun bitta
+          items:
+            type: object
+            required: [id, transaction]
+            properties:
+              id:
+                type: integer
+                format: int64
+                description: Amal raqami (`create` uchun — yangi yoki `clientId` boʻyicha topilgan amal)
+              transaction:
+                oneOf:
+                  - $ref: '#/components/schemas/Transaction'
+                  - type: 'null'
+
+    AccountStatement:
+      type: object
+      required: [accountId, currency, from, to, openingBalanceMinor, closingBalanceMinor, lines]
+      properties:
+        accountId: {type: integer, format: int64}
+        currency: {type: string}
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        openingBalanceMinor: {type: integer, format: int64, description: '`from`dan oldingi qoldiq'}
+        closingBalanceMinor: {type: integer, format: int64, description: Oxirgi qatordan keyingi qoldiq}
+        lines:
+          type: array
+          description: '`occurredAt` oʻsish boʻyicha, keyin `transactionId`'
+          items: {$ref: '#/components/schemas/AccountStatementLine'}
+
+    AccountStatementLine:
+      type: object
+      required: [transactionId, occurredAt, amountMinor, balanceMinor]
+      properties:
+        transactionId: {type: integer, format: int64}
+        occurredAt: {type: string, format: date-time}
+        amountMinor:
+          type: integer
+          format: int64
+          description: Amalning shu hisobga taʼsiri (ishorali; musbat — kirim, manfiy — chiqim)
+        balanceMinor: {type: integer, format: int64, description: Shu amaldan keyingi qoldiq}
 
     Summary:
       type: object

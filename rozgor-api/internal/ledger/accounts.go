@@ -275,14 +275,17 @@ type AdjustOptions struct {
 	// Source of the adjustment (SourceApp when empty).
 	Source string
 	// Expected, when set, is the balance the user saw when deciding: once the
-	// balance has moved since, nothing is written (ErrConflict,
-	// "balance_changed") — the bot's "tenglashtirish" after a bank's balance
-	// list must not swallow a transaction recorded in between.
+	// balance has moved since, nothing is written (*access.BalanceChangedError
+	// with the balance now: ErrConflict, "balance_changed") — the bot's
+	// "tenglashtirish" after a bank's balance list and the API's
+	// expectedBalanceMinor must not swallow a transaction recorded in
+	// between. It is compared under the account's balance lock, in the
+	// transaction that writes the adjustment.
 	Expected *int64
 }
 
 // ReasonBalanceChanged is AdjustOptions.Expected's conflict.
-const ReasonBalanceChanged = "balance_changed"
+const ReasonBalanceChanged = access.ReasonBalanceChanged
 
 // AdjustAccountWith is AdjustAccount with its source and an optional check
 // of the balance the user saw.
@@ -330,7 +333,7 @@ func (s *Service) AdjustAccountWith(ctx context.Context, userID, householdID, id
 			return access.Archived("accountId")
 		}
 		if o.Expected != nil && *o.Expected != acc.BalanceMinor {
-			return access.Conflict(ReasonBalanceChanged)
+			return &access.BalanceChangedError{BalanceMinor: acc.BalanceMinor}
 		}
 		diff := actual - acc.BalanceMinor // both within ±MaxBalanceMinor: no overflow
 		if diff == 0 {

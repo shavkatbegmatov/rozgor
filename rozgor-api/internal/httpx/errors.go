@@ -29,6 +29,12 @@ const (
 	// Chekdagi mahsulotlar: fetchReceipt is off (503) or got no usable answer (502).
 	CodeReceiptFetchDisabled = "receipt_fetch_disabled"
 	CodeReceiptFetchFailed   = "receipt_fetch_failed"
+	// Ekspert rejim: a batch operation names a transaction that changed since
+	// the client read it (expectedUpdatedAt), 409.
+	CodeTransactionChanged = "transaction_changed"
+	// Ekspert rejim: an adjustment decided on a balance that has moved since
+	// (expectedBalanceMinor), 409 with details.balanceMinor.
+	CodeBalanceChanged = "balance_changed"
 )
 
 // Error is an API error that maps directly onto the contract's error body.

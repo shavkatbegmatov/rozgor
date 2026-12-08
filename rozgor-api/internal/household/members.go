@@ -167,8 +167,13 @@ func (s *Service) UpdateMember(ctx context.Context, userID, householdID, memberI
 // last owner cannot leave (ErrLastOwner). Accounts and history stay; the
 // confirmations still pending for the member are cancelled
 // (ledger.MemberLeft), since nobody could decide them any more.
+//
+// MemberLeft takes the member's confirmation lock before the rows it
+// cancels, while a ledger write asking that member holds its row first; the
+// database resolves that rare deadlock by aborting one of the two. Aborted
+// here, it is ErrConflict with access.ReasonRetry: nothing was changed.
 func (s *Service) RemoveMember(ctx context.Context, userID, householdID, memberID int64) error {
-	return s.withUser(ctx, userID, func(tx *store.Tx) error {
+	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
 		m, err := access.Load(ctx, tx, userID, householdID)
 		if err != nil {
 			return err
@@ -217,6 +222,7 @@ func (s *Service) RemoveMember(ctx context.Context, userID, householdID, memberI
 		}
 		return ledger.MemberLeft(ctx, tx, householdID, memberID, m.ID)
 	})
+	return access.RetryIfAborted(ctx, err, "removing a member", "household_id", householdID, "member_id", memberID)
 }
 
 // UpdateInput changes household settings; nil = unchanged.

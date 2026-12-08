@@ -2,6 +2,8 @@ package httpx
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -35,6 +37,36 @@ func TestDecodeJSONStrict(t *testing.T) {
 			if e, isE := err.(*Error); !isE || e.Status != 400 || e.Code != CodeBadRequest {
 				t.Errorf("%.40q: want 400 bad_request, got %v", body, err)
 			}
+		}
+	}
+}
+
+// TestLargeBody: under BodyLimit a route wrapped in LargeBody reads up to its
+// own limit (more or less than MaxBodyBytes), the others up to MaxBodyBytes.
+func TestLargeBody(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		limit int64 // 0: not wrapped
+		n     int
+		ok    bool
+	}{
+		{"plain, at the limit", 0, MaxBodyBytes, true},
+		{"plain, over it", 0, MaxBodyBytes + 1, false},
+		{"large, over the plain limit", 3 * MaxBodyBytes, 3 * MaxBodyBytes, true},
+		{"large, over its own", 3 * MaxBodyBytes, 3*MaxBodyBytes + 1, false},
+		{"smaller", 10, 11, false},
+	} {
+		var err error
+		var h http.HandlerFunc = func(w http.ResponseWriter, r *http.Request) {
+			_, err = io.Copy(io.Discard, r.Body)
+		}
+		if c.limit > 0 {
+			h = LargeBody(c.limit, h)
+		}
+		BodyLimit(h).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader(strings.Repeat("x", c.n))))
+		var mbe *http.MaxBytesError
+		if (err == nil) != c.ok || (err != nil && !errors.As(err, &mbe)) {
+			t.Errorf("%s: %v", c.name, err)
 		}
 	}
 }

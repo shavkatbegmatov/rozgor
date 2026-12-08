@@ -19,7 +19,7 @@ import { useT } from '../../i18n/context';
 import { formatDay, monthName } from '../../lib/dateLabels';
 import { dayKey, monthKey, parseMonthKey, shiftDay, shiftMonth } from '../../lib/dates';
 import { minorToInput } from '../../lib/amount';
-import { archivedKey, errorKey, isFeeCurrency, isOutOfRange } from '../../lib/errorMessage';
+import { errorKey, transactionErrorKey } from '../../lib/errorMessage';
 import { formatMoney } from '../../lib/money';
 import { uuid } from '../../lib/uuid';
 import { useShell } from '../../shell/ShellContext';
@@ -116,18 +116,8 @@ function txErrorKey(field: TxField, code: TxErrorCode): MessageKey {
   return code === 'required' ? REQUIRED[field] : BY_CODE[code];
 }
 
-/** Server errors on save, worded for this form; anything else falls back to the generic texts. */
-function saveErrorKey(error: unknown, debtMovement = false, picked: Parameters<typeof archivedKey>[1] = {}): MessageKey {
-  if (isFeeCurrency(error)) return 'tx.err.feeCurrency';
-  if (error instanceof ApiError) {
-    if (error.code === 'duplicate_receipt') return 'tx.err.duplicateReceipt';
-    if (error.code === 'conflict') return 'tx.err.conflict';
-    if (error.code === 'currency_mismatch') return 'tx.err.currencyMismatch';
-    if (error.code === 'archived') return archivedKey(error, picked, debtMovement);
-    if (debtMovement && isOutOfRange(error)) return 'debt.err.overpayServer';
-  }
-  return errorKey(error);
-}
+/** Server errors on save (shared with expert mode). */
+const saveErrorKey = transactionErrorKey;
 
 // ── Screens ────────────────────────────────────────────────────────────────
 

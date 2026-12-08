@@ -24,6 +24,8 @@ var messages = map[string]map[string]string{
 		CodeDuplicateReceipt:      "Bu chek allaqachon yozilgan",
 		CodeReceiptFetchDisabled:  "Chekni soliq tizimidan olish yoqilmagan — summani qoʻlda kiriting",
 		CodeReceiptFetchFailed:    "Chek maʼlumotini soliq tizimidan olib boʻlmadi — summani qoʻlda kiriting",
+		CodeTransactionChanged:    "Amal siz koʻrganingizdan keyin oʻzgargan — roʻyxatni yangilab, qaytadan urinib koʻring",
+		CodeBalanceChanged:        "Hisob balansi siz koʻrganingizdan keyin oʻzgargan — maʼlumotni yangilab, farqni qaytadan koʻring",
 		"method_not_allowed":      "Bu HTTP usuli qoʻllab-quvvatlanmaydi",
 		"database_unavailable":    "Maʼlumotlar bazasi bilan aloqa yoʻq",
 

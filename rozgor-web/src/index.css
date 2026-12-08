@@ -19,6 +19,15 @@
   --link: #1f6b58;
   --danger: #b4362b;
   --section-title: #6d746c;
+  /* Expert mode: money in, a staged (unsaved) change, a warning (conflict). */
+  --positive: #1d7346;
+  --changed: #a86a0a;
+  --warning: #b25a00;
+  /* Expert mode: the kinds of a transaction (the type mark). */
+  --kind-expense: #9b4a3b;
+  --kind-transfer: #2d5f9a;
+  --kind-debt: #74519b;
+  --kind-balance: #56636e;
 
   /* Safe areas: the larger of the browser insets and Telegram's (safe + content) insets. */
   --inset-top: max(
@@ -48,7 +57,25 @@
     --link: #7fcdb4;
     --danger: #ef7a6e;
     --section-title: #8d938b;
+    --positive: #6fcb96;
+    --changed: #e3b25c;
+    --warning: #f0a15a;
+    --kind-expense: #e59d8d;
+    --kind-transfer: #8fb6ec;
+    --kind-debt: #c4a3e8;
+    --kind-balance: #a7b3bd;
   }
+}
+
+/* Telegram supplies the base palette; the expert-mode accents follow its scheme. */
+:root[data-shell='telegram'][data-color-scheme='dark'] {
+  --positive: #6fcb96;
+  --changed: #e3b25c;
+  --warning: #f0a15a;
+  --kind-expense: #e59d8d;
+  --kind-transfer: #8fb6ec;
+  --kind-debt: #c4a3e8;
+  --kind-balance: #a7b3bd;
 }
 
 @theme inline {
@@ -64,6 +91,25 @@
   --color-link: var(--link);
   --color-danger: var(--danger);
   --color-section-title: var(--section-title);
+  --color-positive: var(--positive);
+  --color-changed: var(--changed);
+  --color-warning: var(--warning);
+  /* Opaque tints (frozen grid cells sit over scrolled content, so they cannot be see-through). */
+  --color-changed-soft: color-mix(in oklab, var(--changed) 13%, var(--surface));
+  --color-danger-soft: color-mix(in oklab, var(--danger) 11%, var(--surface));
+  --color-warning-soft: color-mix(in oklab, var(--warning) 13%, var(--surface));
+  --color-selected: color-mix(in oklab, var(--accent) 12%, var(--surface));
+  --color-hover: color-mix(in oklab, var(--ink) 4%, var(--surface));
+  --color-kind-expense: var(--kind-expense);
+  --color-kind-income: var(--positive);
+  --color-kind-transfer: var(--kind-transfer);
+  --color-kind-debt: var(--kind-debt);
+  --color-kind-balance: var(--kind-balance);
+  --color-kind-expense-soft: color-mix(in oklab, var(--kind-expense) 12%, var(--surface));
+  --color-kind-income-soft: color-mix(in oklab, var(--positive) 12%, var(--surface));
+  --color-kind-transfer-soft: color-mix(in oklab, var(--kind-transfer) 12%, var(--surface));
+  --color-kind-debt-soft: color-mix(in oklab, var(--kind-debt) 12%, var(--surface));
+  --color-kind-balance-soft: color-mix(in oklab, var(--kind-balance) 12%, var(--surface));
   --font-sans:
     system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial, sans-serif;
 }

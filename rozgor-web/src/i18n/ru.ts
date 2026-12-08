@@ -15,6 +15,7 @@ import { ruCircle } from '../features/circles/strings.ru';
 import { ruGift } from '../features/gifts/strings.ru';
 import { ruPocket } from '../features/pocket/strings.ru';
 import { ruShared } from '../features/sharedUtilities/strings.ru';
+import { ruExpert } from '../features/expert/strings.ru';
 
 export const ru = {
   ...ruCore,
@@ -28,4 +29,5 @@ export const ru = {
   ...ruGift,
   ...ruPocket,
   ...ruShared,
+  ...ruExpert,
 };

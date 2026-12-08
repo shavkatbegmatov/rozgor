@@ -562,6 +562,23 @@ npm run typecheck && npm run lint && npm test && npm run build
   tashlanmaydi); qolgan hollarda bittasi oʻqilmagani — xato qator: tuzatilmaguncha hech narsada
   qatnashmaydi. Qator raqami foydalanuvchiga fayldagidek koʻrsatiladi (`TableSheet.lines`: boʻsh
   qatorlar ham sanaladi).
+- Sarlavha ustunni nomlaydi, kataklar esa unda nima borligini aytadi (`layout.ts`, `mappingFor` —
+  oʻzi topilgan va qoʻlda tanlangan sarlavha qatori bitta yoʻldan oʻqiladi): sana ustuni nomlanmagan
+  boʻlsa va «vaqt» deb nomlangan ustunning kataklari sana boʻlsa (`01.11.2026 01:14:34`) — u sana
+  ustuni, vaqti va soniyasi bilan; izoh ustuni nomlanmagan boʻlsa, sarlavhasi hech narsani
+  bildirmaydigan birinchi matnli ustun — izoh (sarlavhasi boʻyicha ataylab tashlangan «Статус», «Код»
+  kabi ustun emas). «Operatsiya» / «Операция» / «Transaction» — kuchsiz soʻz: katakda boshqa maydon
+  nomi boʻlmasagina izoh («Operatsiya turi» — yoʻnalish, «Операция санаси» — sana).
+- Yoʻnalish soʻzlari (`rows.ts`: `directionOf`, `typeWords`): yoʻnalish ustuni boʻlsa, summa ishorasiz
+  olinadi va yoʻnalishni soʻz hal qiladi. Soʻz bank iborasidan oʻzaklar boʻyicha oʻqiladi — yoʻnalishni
+  aytgan birinchi soʻz («Покупка/Платеж (P2P отправка)» — chiqim, «Пополнение счета» — kirim);
+  qaytarish soʻzi («Возврат», «Отмена») oʻzidan keyingi yoʻnalishni teskari qiladi («Возврат покупки» —
+  kirim), yolgʻiz oʻzi — kirim. Bu taxmin, va u yashirin emas: ustundagi har xil qiymat «Yoʻnalish
+  soʻzlari» roʻyxatida qatorlar soni bilan turadi (koʻpi bilan 24 ta, `TYPE_WORDS_MAX`), foydalanuvchi
+  har soʻzga bir marta «Chiqim | Kirim» tanlaydi va tanlov taxmindan ustun. Yoʻnalishi aytilmagan soʻz
+  («Перевод») va boʻsh katak (summasi minus bilan yozilmagan boʻlsa) tanlanmaguncha xato: hech bir
+  qator jim holda ishora qoidasiga tushmaydi. Yangi bank lugʻati — oʻzaklar roʻyxatiga qoʻshimcha va
+  jadval testi; toʻliq iboralar roʻyxati yuritilmaydi.
 - Bank tartibi: qatorlar eskidan yangiga ishlanadi (yoʻnalish sanalardan, ular aytmasa qoldiq
   zanjiridan aniqlanadi). Bir daqiqadagi qatorlarga shu tartibda :00, :01 … soniya beriladi; vaqt
   ustuni yoʻq boʻlsa — kunning 12:00:00, 12:00:01 … lahzalari. Bu faqat tartibni saqlash uchun va
@@ -588,8 +605,8 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Toifa taklifi tarixdan (`suggest.ts`): shu turdagi, izohi bir xil amallarning eng koʻp ishlatilgan
   toifasi. Arxivlangan toifa, «Sirli xarajat» va sirli amal hech qachon manba boʻlmaydi.
 - Hali yoʻq (haqiqiy namunalar kelgach, alohida PR): bank ilovalari ekranidan tanilgan matnni va
-  PDF'ni oʻqish, bank boti chatining Telegram eksporti, HTML koʻrinishidagi `.xls`. Haqiqiy bank fayli
-  bilan sinalmagan — `docs/HOLAT.md`.
+  PDF'ni oʻqish, bank boti chatining Telegram eksporti, HTML koʻrinishidagi `.xls`. Qaysi haqiqiy bank
+  fayllari bilan sinalgani — `docs/HOLAT.md`.
 
 ## Mavzu (yorugʻ va qorongʻi)
 

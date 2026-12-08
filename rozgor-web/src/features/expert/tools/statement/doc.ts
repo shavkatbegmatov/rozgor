@@ -13,7 +13,7 @@ import type { TableSheet } from '../files/readTable';
 import { initialLayout, type Mapping } from './layout';
 import { DEFAULT_WINDOW, type Window } from './match';
 import type { Decision } from './review';
-import type { RowEdits } from './rows';
+import type { RowEdits, WordDirection } from './rows';
 
 export type Step = 'source' | 'columns' | 'review';
 
@@ -30,6 +30,8 @@ export interface StatementDoc {
   edits: ReadonlyMap<number, RowEdits>;
   excluded: ReadonlySet<number>;
   flipped: ReadonlySet<number>;
+  /** Directions chosen for the type column's words («Yoʻnalish soʻzlari»), by `typeKey`. */
+  typeWords: ReadonlyMap<string, WordDirection>;
   window: Window;
   /** Loose matches undone ("Mos emas"). */
   rejected: ReadonlySet<string>;
@@ -70,6 +72,7 @@ export function withSheet(doc: StatementDoc, sheet: number): StatementDoc {
     edits: new Map(),
     excluded: new Set(),
     flipped: new Set(),
+    typeWords: new Map(),
     rejected: new Set(),
     decisions: new Map(),
     skipped: new Set(),
@@ -91,6 +94,7 @@ export function newDoc(name: string, sheets: TableSheet[], accountId: number, de
     edits: new Map(),
     excluded: new Set(),
     flipped: new Set(),
+    typeWords: new Map(),
     window: DEFAULT_WINDOW,
     rejected: new Set(),
     decisions: new Map(),

@@ -138,8 +138,9 @@ chiqdi (PR #46: tizimdagidek, yorugʻ yoki qorongʻi — tanlov qurilmada saqlan
 tartibga keltirish" boshlandi va 2026-12-09 da uch PR prod'ga chiqdi: davr tanlagich (PR #48), nazorat
 nuqtalari va tekshiruv belgisi (PR #49), karta tarixini import qilishning namunalarga bogʻliq boʻlmagan
 yarmi (PR #50: «Bank koʻchirmasi» vositasi — Excel/CSV va joylangan jadvalni oʻqish, ilova bilan ikki
-tomonlama solishtirish). Uchalasi ham real maʼlumotda hali sinalmagan; bank ilovalari matni, PDF va
-Telegram eksporti haqiqiy namunalarni kutmoqda.
+tomonlama solishtirish). Birinchi haqiqiy bank fayli (2026-12-09) vositada oʻqilmadi — tuzatish
+tarmoqda, hali prod'da emas (HOLAT.md); davr tanlagich va nazorat nuqtalari real maʼlumotda hali
+sinalmagan; bank ilovalari matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
 bor, lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 

@@ -19,7 +19,7 @@ const table = [
 ];
 const parsed = parseStatement(
   table,
-  { headerRow: 0, mapping: ['date', 'time', 'amount', 'balance', 'note'], dayOrder: null, sign: 'negativeExpense', edits: new Map(), excluded: new Set(), flipped: new Set() },
+  { headerRow: 0, mapping: ['date', 'time', 'amount', 'balance', 'note'], dayOrder: null, sign: 'negativeExpense', edits: new Map(), excluded: new Set(), flipped: new Set(), typeWords: new Map() },
   { currency: 'UZS', timezone: TZ, now: NOW },
 );
 
@@ -103,7 +103,7 @@ describe('the days the statement covers', () => {
       ['05.12.2026', '12:00', '-20000', '947000', 'Dorixona'],
       ['07.12.2026', '18:00', '-77000', '870000', 'Kafe'],
     ],
-    { headerRow: 0, mapping: ['date', 'time', 'amount', 'balance', 'note'], dayOrder: null, sign: 'negativeExpense', edits: new Map(), excluded: new Set(), flipped: new Set() },
+    { headerRow: 0, mapping: ['date', 'time', 'amount', 'balance', 'note'], dayOrder: null, sign: 'negativeExpense', edits: new Map(), excluded: new Set(), flipped: new Set(), typeWords: new Map() },
     { currency: 'UZS', timezone: TZ, now: new Date('2026-12-20T09:00:00Z') },
   );
   const early = tx({ type: 'expense', accountId: 2, amountMinor: 1_500_000, occurredAt: '2026-12-01T05:00:00Z' }); // before, unmatched

@@ -14,13 +14,24 @@
  *             операции" → balance). Two refinements: an amount word followed by a direction or balance
  *             word is that ("Сумма списания" → out), and a date beside a time is the date. A first
  *             word naming a code, a status, a number or a card ("Код операции", "Номер карты") makes
- *             the column nothing.
- *   content   without a header, columns are guessed from their cells: a date column, a time column, a
+ *             the column nothing (`skip`: left out on purpose, unlike a header naming nothing).
+ *   weak      words naming an operation as such ("Операция", "Operatsiya", "Transaction") name the
+ *             note only when no other word of the cell names a field: Uzbek puts the head word last
+ *             ("Operatsiya sanasi" → date, "Operatsiya turi" → type), Russian and English first
+ *             ("Дата операции", "Transaction date" → date), so the field word decides wherever it is.
+ *   content   below a chosen header row the cells refine what the header said (a sample of the first
+ *             CONTENT_SAMPLE non-empty cells of a column): with no date column named, a column named
+ *             a time whose cells mostly read as dates ("01.11.2026 01:14:34") is the date — rows.ts
+ *             takes its times from it, seconds included; with no note column named, the first column
+ *             whose header is written but names nothing (not one left out by its header) and whose
+ *             cells mostly hold letters is the note.
+ *   guess     without a header, columns are guessed from their cells: a date column, a time column, a
  *             currency column, a type column; among the numeric ones two that are rarely both filled
  *             are out and in, and a column that forms a running chain with the amounts is the balance
  *             (which assignment of out and in makes the chain hold decides between them; else the
  *             left one is out). The first text column is the note.
- * The user can change the header row and every column afterwards.
+ * The user can change the header row and every column afterwards; a header row chosen by hand is read
+ * the same way (`mappingFor`).
  */
 import { normName, parseAmountText, parseCurrencyCell, parseDateCell, parseTimeCell, parseTypeCell } from '../paste/cells';
 
@@ -34,6 +45,15 @@ export type Mapping = readonly (StatementField | null)[];
 /** How many rows from the top are looked at for the header. */
 export const HEADER_SCAN = 40;
 
+/** Cells looked at per column when the content refines a header's mapping. */
+export const CONTENT_SAMPLE = 200;
+/** Share of a named time column's cells that must read as dates for it to be the date. */
+const DATE_SHARE = 0.6;
+/** Share of a column's cells that must hold letters for it to be the note. */
+const NOTE_SHARE = 0.5;
+
+/** What a header cell names: a field, a column left out on purpose (`skip`), or nothing (null). */
+export type HeaderClass = StatementField | 'skip' | null;
 type WordClass = StatementField | 'skip';
 
 /** Stems: a trailing `*` matches any ending, otherwise the word must be exactly this. */
@@ -51,16 +71,21 @@ const STEMS: readonly (readonly [WordClass, readonly string[]])[] = [
     'note',
     [
       'izoh*', 'изоҳ*', 'tavsif*', 'тавсиф*', 'maqsad*', 'мақсад*', 'mazmun*', 'мазмун*', 'назначен*', 'описан*', 'детал*', 'торгов*', 'комментар*',
-      'примечан*', 'контрагент*', 'получател*', 'отправител*', 'наименован*', 'операц*', 'мерчант*', 'merchant*', 'descr*', 'detail*', 'note*', 'memo*',
-      'comment*', 'narrat*', 'payee*', 'particular*',
+      'примечан*', 'контрагент*', 'получател*', 'отправител*', 'наименован*', 'мерчант*', 'merchant*', 'descr*', 'detail*', 'note*', 'memo*',
+      'comment*', 'narrat*', 'payee*', 'particular*', 'xizmat*', 'хизмат*', 'услуг*', 'service*', 'поставщик*', 'provayder*', 'provider*', 'savdo*',
+      'савдо*',
     ],
   ],
 ];
 
-const wordMatches = (word: string, stem: string) => (stem.endsWith('*') ? word.startsWith(stem.slice(0, -1)) : word === stem);
+/** Words naming an operation as such: the note, but only when nothing else in the cell names a field. */
+const WEAK_NOTE: readonly string[] = ['операц*', 'operatsiya*', 'operation*', 'amaliyot*', 'амалиёт*', 'транзакц*', 'tranzaksiya*', 'transaction*'];
+
+/** A stem (a trailing `*` matches any ending) matches a word. */
+export const stemMatches = (word: string, stem: string) => (stem.endsWith('*') ? word.startsWith(stem.slice(0, -1)) : word === stem);
 
 function classOf(word: string): WordClass | null {
-  for (const [cls, stems] of STEMS) if (stems.some((s) => wordMatches(word, s))) return cls;
+  for (const [cls, stems] of STEMS) if (stems.some((s) => stemMatches(word, s))) return cls;
   return null;
 }
 
@@ -70,19 +95,25 @@ export function headerWords(text: string): string[] {
   return s.match(/[\p{L}\p{N}'№]+/gu) ?? [];
 }
 
-/** The field a header cell names (null: none, or a column to leave out). */
-export function fieldOfHeader(text: string): StatementField | null {
-  const found = headerWords(text)
-    .map(classOf)
-    .filter((c): c is WordClass => c !== null);
+/** What a header cell names: a field, `skip` (a code, a status, a number, a card), or nothing. */
+export function headerClass(text: string): HeaderClass {
+  const words = headerWords(text);
+  const found = words.map(classOf).filter((c): c is WordClass => c !== null);
   const first = found[0];
-  if (first === undefined || first === 'skip') return null;
+  if (first === undefined) return words.some((w) => WEAK_NOTE.some((s) => stemMatches(w, s))) ? 'note' : null;
+  if (first === 'skip') return 'skip';
   if (first === 'amount') {
     const strong = found.find((c): c is 'out' | 'in' | 'balance' => c === 'out' || c === 'in' || c === 'balance');
     if (strong) return strong;
   }
   if (first === 'time' && found.includes('date')) return 'date';
   return first;
+}
+
+/** The field a header cell names (null: none, or a column to leave out). */
+export function fieldOfHeader(text: string): StatementField | null {
+  const c = headerClass(text);
+  return c === 'skip' ? null : c;
 }
 
 /** One column per field (the first), except the fields that may repeat. */
@@ -122,11 +153,12 @@ export function detectHeader(table: readonly (readonly string[])[]): { row: numb
 
 // ── Guessing from content ───────────────────────────────────────────────────
 
-/** Share of a column's non-empty cells that pass a test (0 for an empty column). */
-function share(rows: readonly (readonly string[])[], col: number, test: (v: string) => boolean): number {
+/** Share of a column's non-empty cells (the first `max` of them) that pass a test (0 for an empty column). */
+function share(rows: readonly (readonly string[])[], col: number, test: (v: string) => boolean, max = Infinity): number {
   let n = 0;
   let yes = 0;
   for (const r of rows) {
+    if (n >= max) break;
     const v = (r[col] ?? '').trim();
     if (!v) continue;
     n++;
@@ -134,6 +166,8 @@ function share(rows: readonly (readonly string[])[], col: number, test: (v: stri
   }
   return n === 0 ? 0 : yes / n;
 }
+
+const hasLetter = (v: string) => /\p{L}/u.test(v);
 
 /** A number cell as a signed BigInt of its written digits (scale-free: for comparing columns only). */
 function rawNumber(v: string, scale: number): bigint | null {
@@ -280,7 +314,7 @@ export function guessMapping(rows: readonly (readonly string[])[]): (StatementFi
 
   // The first column still free that holds text is the note.
   for (let col = 0; col < width; col++) {
-    if (free(col) && share(rows, col, (v) => /\p{L}/u.test(v)) >= 0.5) {
+    if (free(col) && share(rows, col, hasLetter) >= NOTE_SHARE) {
       mapping[col] = 'note';
       break;
     }
@@ -288,13 +322,48 @@ export function guessMapping(rows: readonly (readonly string[])[]): (StatementFi
   return mapping;
 }
 
+// ── A chosen header row ─────────────────────────────────────────────────────
+
+/**
+ * What the cells below a header refine in its mapping: a named time column that holds dates is the
+ * date, and without a named note the first text column whose header names nothing is the note.
+ */
+function refineByContent(header: readonly string[], rows: readonly (readonly string[])[], mapping: readonly (StatementField | null)[]): (StatementField | null)[] {
+  const next = [...mapping];
+  if (!next.includes('date')) {
+    const col = next.indexOf('time');
+    if (col >= 0 && share(rows, col, isDateText, CONTENT_SAMPLE) >= DATE_SHARE) next[col] = 'date';
+  }
+  if (!next.includes('note')) {
+    const namesNothing = (col: number) => {
+      const text = (header[col] ?? '').trim();
+      return text !== '' && headerClass(text) === null;
+    };
+    const col = next.findIndex((f, c) => f === null && namesNothing(c) && share(rows, c, hasLetter, CONTENT_SAMPLE) >= NOTE_SHARE);
+    if (col >= 0) next[col] = 'note';
+  }
+  return next;
+}
+
+/**
+ * The columns for a header row (null: no header — a guess from the content): what the header's cells
+ * name, one column per field, refined by the cells below. As wide as the widest row.
+ */
+export function mappingFor(table: readonly (readonly string[])[], headerRow: number | null): (StatementField | null)[] {
+  const width = table.reduce((w, r) => Math.max(w, r.length), 0);
+  if (headerRow === null) {
+    const guessed = guessMapping(table);
+    return Array.from({ length: width }, (_, c) => guessed[c] ?? null);
+  }
+  const header = Array.from({ length: width }, (_, c) => table[headerRow]?.[c] ?? '');
+  const named = dedupeMapping(header.map((c) => (c.trim() ? fieldOfHeader(c) : null)));
+  return refineByContent(header, table.slice(headerRow + 1), named);
+}
+
 /** The layout to start from: the header found, or no header and a guess from the content. */
 export function initialLayout(table: readonly (readonly string[])[]): { headerRow: number | null; mapping: (StatementField | null)[] } {
-  const width = table.reduce((w, r) => Math.max(w, r.length), 0);
-  const pad = (m: (StatementField | null)[]) => Array.from({ length: width }, (_, i) => m[i] ?? null);
-  const header = detectHeader(table);
-  if (header) return { headerRow: header.row, mapping: pad(header.mapping) };
-  return { headerRow: null, mapping: pad(guessMapping(table)) };
+  const headerRow = detectHeader(table)?.row ?? null;
+  return { headerRow, mapping: mappingFor(table, headerRow) };
 }
 
 /** The mapping after the user sets column `col` to `field` (a single field leaves its old column). */

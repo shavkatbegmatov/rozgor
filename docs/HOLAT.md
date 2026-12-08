@@ -51,8 +51,8 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
 - **Unumdorlik lokalda oʻlchandi** (2026-11-23, pastda "Unumdorlik"): real hajmda byudjet katta zaxira
   bilan bajariladi; agregat hisobotlar tarix bilan sekinlashadi, lekin chegaraga yillar bor — kod
   oʻzgartirilmadi.
-- **Ekspert rejim yozildi** (2026-12-08, PR #44, tarmoq `ekspert-rejim`; prod'ga birlashtirilgach
-  chiqadi): `/expert` — kompyuter ekrani uchun ish stoli, faqat boshliq va kattalarga. Tanlangan oraliqning
+- **Ekspert rejim prod'da** (2026-12-08 dan, PR #44, versiya `7001a7f`): `/expert` — kompyuter
+  ekrani uchun ish stoli, faqat boshliq va kattalarga. Tanlangan oraliqning
   (standart — oxirgi ikki oy, koʻpi bilan 400 kun) hamma amali bitta jadvalda: filtr, qidiruv,
   saralash, guruhlash, katakchada tahrir, ommaviy tuzatish, Excel'dan qoʻyish, dublikatlarni topish,
   boʻlish va birlashtirish, hisob qoldigʻini bank koʻchirmasi bilan solishtirish. Tuzatishlar
@@ -60,7 +60,9 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   Serverda ikkita yangi endpoint (`applyTransactionBatch`, `getAccountStatement`) va
   `adjustAccountBalance`da `expectedBalanceMinor`; migratsiya yoʻq. Backend va web alohida mustaqil
   review'dan oʻtgan, topilmalari tuzatilgan; lokalda haqiqiy backend bilan brauzerda sinalgan
-  (pastdagi jadval), real maʼlumotda — yoʻq. Qoidalar — CLAUDE.md, "Ekspert rejim".
+  (pastdagi jadval). Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi, `/expert`
+  sahifasi va ekspert rejim chunk'i yuklanadi. Kirgan holatda va real maʼlumotda hali sinalmagan.
+  Qoidalar — CLAUDE.md, "Ekspert rejim".
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -117,8 +119,9 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 1. **Zaxira parolini almashtirish:** 2026-11-17 da u ekran rasmida koʻrinib qolgan (DEPLOY.md, "Zaxira
    nusxa" → "Parolni almashtirish"). Yangi parol faqat egasining parol menejerida turadi — usiz nusxalar
    ochilmaydi. Har ertalab botdan yangi fayl kelayotganiga qarab turish.
-2. **Ekspert rejim** (PR #44): egasi koʻrib chiqadi; birlashtirilgach prod'da
-   kompyuterdan bir marta oʻtkazish — haqiqiy bir-ikki oyni ochish, bir nechta amalni tuzatib saqlash,
+2. **Ekspert rejim** (PR #44, prod'da 2026-12-08 dan): kompyuterdan bir marta oʻtkazish —
+   «Sozlamalar» yoki «Tarix»dagi havola orqali (koʻrinmasa — `Ctrl+Shift+R`: PWA eski qobiqni
+   keshlagan boʻlishi mumkin); haqiqiy bir-ikki oyni ochish, bir nechta amalni tuzatib saqlash,
    bitta kartani bank koʻchirmasi bilan solishtirish, bank jadvalidan nusxalangan qatorlarni qoʻyish.
    Birinchi katta saqlashdan oldin oʻsha kungi zaxira fayli kelganiga qarash: toʻplam bitta
    tranzaksiya va har oʻzgarish `audit_log`da turadi, lekin u koʻp amalni birdan oʻzgartiradi.
@@ -156,7 +159,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Kirill va rus tillari | Go va TS transliteratsiyasi umumiy test vektorlari bilan, rus matnlari toʻliqligi testda; ona tilida soʻzlashuvchi koʻrmagan; `/til` va buyruqlar menyusi haqiqiy Telegram'da sinalmagan | real ishlatishda |
 | Chekdan summa va mahsulotlar | faqat ochiq manbalardan tuzilgan oʻylab topilgan namunalar va soxta server bilan; haqiqiy soliq tizimiga birorta soʻrov yuborilmagan | yoqishdan oldin, haqiqiy chek bilan |
 | `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
-| Ekspert rejim (`/expert`) | lokalda (2026-12-08). Go testlari haqiqiy baza bilan: toʻplam hammasi yoki hech narsa, versiya toʻqnashuvi, rollar va izolyatsiya, bir vaqtdagi toʻplamlar, vaqt va qulf chegarasi, hisob koʻchirmasi. Web testlari soxta server bilan. Haqiqiy backend bilan brauzerda (410 amalli sinov xonadoni): yuklash ~0,7 s, 371 amalli saqlash ~1,9 s, ikkinchi oynadan toʻqnashuv, boʻlish va birlashtirish, dublikatlar, jadvaldan qoʻyish, solishtirish va «Farqni toʻgʻrilash» (balans shu orada oʻzgarganda ham). Joylashuv 1280, 1920, 2560 va 3840 px kenglikda koʻrilgan — brauzer emulyatsiyasida, haqiqiy 2K/4K monitorda emas | prod'da, egasining haqiqiy maʼlumoti va monitorida. Faqat Chromium'da koʻrilgan: Firefox, Safari va ekran oʻquvchi bilan sinalmagan; prod VPS'da katta toʻplam vaqti oʻlchanmagan |
+| Ekspert rejim (`/expert`) | prod'da 2026-12-08 dan (tashqaridan: versiya, sahifa va chunk yuklanishi); qolgani lokalda. Go testlari haqiqiy baza bilan: toʻplam hammasi yoki hech narsa, versiya toʻqnashuvi, rollar va izolyatsiya, bir vaqtdagi toʻplamlar, vaqt va qulf chegarasi, hisob koʻchirmasi. Web testlari soxta server bilan. Haqiqiy backend bilan brauzerda (410 amalli sinov xonadoni): yuklash ~0,7 s, 371 amalli saqlash ~1,9 s, ikkinchi oynadan toʻqnashuv, boʻlish va birlashtirish, dublikatlar, jadvaldan qoʻyish, solishtirish va «Farqni toʻgʻrilash» (balans shu orada oʻzgarganda ham). Joylashuv 1280, 1920, 2560 va 3840 px kenglikda koʻrilgan — brauzer emulyatsiyasida, haqiqiy 2K/4K monitorda emas | prod'da, egasining haqiqiy maʼlumoti va monitorida. Faqat Chromium'da koʻrilgan: Firefox, Safari va ekran oʻquvchi bilan sinalmagan; prod VPS'da katta toʻplam vaqti oʻlchanmagan |
 | Tungi zaxira: serverning oʻzida tiklash, Telegram'ning aniq hajm chegarasi, boʻlaklab yuborish | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham); boʻlaklar ham shunday — kichik chegara bilan koʻp boʻlakka boʻlinib, `cat` tartibida qoʻshiladi, haqiqiy `openssl` bilan ochilib, `psql` bilan tiklanadi; DEPLOY.md'dagi PowerShell qoʻshish buyrugʻi Windows PowerShell 5.1 da sinalgan; nusxa paytidagi xotira lokalda oʻlchangan — baza hajmidan qatʼi nazar +1 MB atrofida (2026-11-23, "Unumdorlik") | kerak boʻlganda (boʻlaklar — nusxa 49 MB dan oshganda) |
 
 ## Unumdorlik
@@ -491,7 +494,8 @@ chegarasiga uriladi:
   `ledger.AdjustAccountWith`). Haqiqiy HUMO shakllari (toʻlov xabari, balans roʻyxati; raqamlari
   oʻzgartirilgan) tahlil testlarida, balans roʻyxati uchun fuzz testi. Migratsiya va API oʻzgarishi
   yoʻq. Haqiqiy Telegram'da sinalmagan.
-- #44 (2026-12-08, tarmoq `ekspert-rejim`): ekspert rejim. Egasining tanlovi:
+- #44 (2026-12-08, birlashtirilgan, prod `7001a7f`, deploydan keyin `/healthz` tekshirildi): ekspert
+  rejim. Egasining tanlovi:
   toʻrtala vosita birinchi versiyada ("Dublikatlarni topish", "Boʻlish va birlashtirish", "Qoldiqni
   solishtirish", "Excel'dan qoʻyish"), saqlash — "Qoralama, bittada saqlash", kirish — "Boshliq va
   kattalar". Server tomoni ataylab kichik: bitta umumiy atomik toʻplam endpointi va hisob koʻchirmasi;

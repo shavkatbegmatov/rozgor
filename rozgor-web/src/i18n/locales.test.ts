@@ -14,6 +14,7 @@ import { uzCircle } from '../features/circles/strings';
 import { uzGift } from '../features/gifts/strings';
 import { uzPocket } from '../features/pocket/strings';
 import { uzShared } from '../features/sharedUtilities/strings';
+import { uzExpert } from '../features/expert/strings';
 import { ruCore } from './ru.core';
 import { ruMore } from './ru.more';
 import { ruKids } from './ru.kids';
@@ -25,6 +26,7 @@ import { ruCircle } from '../features/circles/strings.ru';
 import { ruGift } from '../features/gifts/strings.ru';
 import { ruPocket } from '../features/pocket/strings.ru';
 import { ruShared } from '../features/sharedUtilities/strings.ru';
+import { ruExpert } from '../features/expert/strings.ru';
 import { ru } from './ru';
 import { translit } from './translit';
 import { translateUtil } from '../features/utilities/i18n';
@@ -42,6 +44,7 @@ const parts: [string, Record<string, string>, Record<string, string>][] = [
   ['gifts', uzGift, ruGift],
   ['pocket', uzPocket, ruPocket],
   ['sharedUtilities', uzShared, ruShared],
+  ['expert', uzExpert, ruExpert],
 ];
 
 /** Placeholder names of a template ({name}, {name|dat}, {count:a|b|c} all name their parameter). */

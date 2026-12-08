@@ -1,6 +1,8 @@
 package ledger
 
 import (
+	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -48,6 +50,9 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	// Chekdagi mahsulotlar
 	route("POST "+base+"/receipts/fetch", h.fetchReceipt)
 	route("GET "+base+"/transactions/{transactionId}/receipt-items", h.listReceiptItems)
+	// Ekspert rejim
+	route("POST "+base+"/transactions/batch", httpx.LargeBody(MaxBatchBodyBytes, h.applyTransactionBatch))
+	route("GET "+base+"/accounts/{accountId}/statement", h.getAccountStatement)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, err error) {
@@ -210,7 +215,10 @@ func (h *Handlers) adjustAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		ActualBalanceMinor *int64 `json:"actualBalanceMinor"`
-		Note               string `json:"note"`
+		// The balance the client computed the difference from (nil: absent,
+		// no check; 0 is a balance).
+		ExpectedBalanceMinor *int64 `json:"expectedBalanceMinor"`
+		Note                 string `json:"note"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
@@ -220,7 +228,8 @@ func (h *Handlers) adjustAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, access.Invalid("actualBalanceMinor", httpx.ReasonRequired))
 		return
 	}
-	a, t, err := h.Service.AdjustAccount(r.Context(), uid, hid, id, *in.ActualBalanceMinor, in.Note)
+	a, t, err := h.Service.AdjustAccountWith(r.Context(), uid, hid, id, *in.ActualBalanceMinor, in.Note,
+		AdjustOptions{Expected: in.ExpectedBalanceMinor})
 	if err != nil {
 		fail(w, r, err)
 		return
@@ -368,43 +377,38 @@ func (h *Handlers) listTransactions(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, page)
 }
 
-func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
-	uid, hid, _, err := ids(r, "")
-	if err != nil {
-		fail(w, r, err)
-		return
-	}
-	var in struct {
-		Type          *string    `json:"type"`
-		AmountMinor   *int64     `json:"amountMinor"`
-		AccountID     *int64     `json:"accountId"`
-		CategoryID    int64      `json:"categoryId"`
-		ToAccountID   int64      `json:"toAccountId"`
-		ToAmountMinor *int64     `json:"toAmountMinor"`
-		DebtID        int64      `json:"debtId"`
-		InternalDebt  string     `json:"internalDebt"`
-		FeeMinor      int64      `json:"feeMinor"`
-		Purpose       string     `json:"purpose"`
-		OccurredAt    *time.Time `json:"occurredAt"`
-		MemberID      *int64     `json:"memberId"`
-		Note          string     `json:"note"`
-		ClientID      string     `json:"clientId"`
-		// 3-bosqich
-		UtilityServiceID int64     `json:"utilityServiceId"`
-		UtilityPeriod    *Period   `json:"utilityPeriod"`
-		RecurringRuleID  int64     `json:"recurringRuleId"`
-		RecurringDueOn   *jsonDate `json:"recurringDueOn"`
-		// 6-bosqich
-		ReceiptRef     string             `json:"receiptRef"`
-		ReceiptItems   []ReceiptItemInput `json:"receiptItems"`
-		RememberPhrase string             `json:"rememberPhrase"`
-		// Sirli xarajat
-		SecretUntil *jsonDate `json:"secretUntil"`
-	}
-	if err := httpx.DecodeJSON(r, &in); err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
+// createBody is createTransaction's body, also a batch create's "transaction".
+type createBody struct {
+	Type          *string    `json:"type"`
+	AmountMinor   *int64     `json:"amountMinor"`
+	AccountID     *int64     `json:"accountId"`
+	CategoryID    int64      `json:"categoryId"`
+	ToAccountID   int64      `json:"toAccountId"`
+	ToAmountMinor *int64     `json:"toAmountMinor"`
+	DebtID        int64      `json:"debtId"`
+	InternalDebt  string     `json:"internalDebt"`
+	FeeMinor      int64      `json:"feeMinor"`
+	Purpose       string     `json:"purpose"`
+	OccurredAt    *time.Time `json:"occurredAt"`
+	MemberID      *int64     `json:"memberId"`
+	Note          string     `json:"note"`
+	ClientID      string     `json:"clientId"`
+	// 3-bosqich
+	UtilityServiceID int64     `json:"utilityServiceId"`
+	UtilityPeriod    *Period   `json:"utilityPeriod"`
+	RecurringRuleID  int64     `json:"recurringRuleId"`
+	RecurringDueOn   *jsonDate `json:"recurringDueOn"`
+	// 6-bosqich
+	ReceiptRef     string             `json:"receiptRef"`
+	ReceiptItems   []ReceiptItemInput `json:"receiptItems"`
+	RememberPhrase string             `json:"rememberPhrase"`
+	// Sirli xarajat
+	SecretUntil *jsonDate `json:"secretUntil"`
+}
+
+// toNew checks what the body itself decides (the fields its type requires
+// or refuses) and builds the service's input.
+func (in createBody) toNew() (NewTransaction, error) {
 	f := access.Fields{}
 	if in.Type == nil {
 		f.Set("type", httpx.ReasonRequired)
@@ -421,15 +425,10 @@ func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
 		f.Set("accountId", access.ReasonNotAllowed)
 	}
 	if err := f.Err(); err != nil {
-		fail(w, r, err)
-		return
+		return NewTransaction{}, err
 	}
-	var accountID int64
-	if in.AccountID != nil {
-		accountID = *in.AccountID
-	}
-	t, created, err := h.Service.CreateTransaction(ShowOwnSecrets(r.Context()), uid, hid, NewTransaction{
-		Type: *in.Type, AmountMinor: *in.AmountMinor, AccountID: accountID, CategoryID: in.CategoryID,
+	return NewTransaction{
+		Type: *in.Type, AmountMinor: *in.AmountMinor, AccountID: deref(in.AccountID), CategoryID: in.CategoryID,
 		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, DebtID: in.DebtID,
 		InternalDebt: in.InternalDebt, FeeMinor: in.FeeMinor, Purpose: in.Purpose, OccurredAt: in.OccurredAt,
 		MemberID: in.MemberID, Note: in.Note, ClientID: in.ClientID, Source: SourceApp,
@@ -437,7 +436,26 @@ func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
 		RecurringRuleID: in.RecurringRuleID, RecurringDueOn: in.RecurringDueOn.ptr(),
 		ReceiptRef: in.ReceiptRef, ReceiptItems: in.ReceiptItems, RememberPhrase: in.RememberPhrase,
 		SecretUntil: in.SecretUntil.ptr(),
-	})
+	}, nil
+}
+
+func (h *Handlers) createTransaction(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in createBody
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	nt, err := in.toNew()
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	t, created, err := h.Service.CreateTransaction(ShowOwnSecrets(r.Context()), uid, hid, nt)
 	if err != nil {
 		fail(w, r, err)
 		return
@@ -463,41 +481,48 @@ func (h *Handlers) getTransaction(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, t)
 }
 
-func (h *Handlers) updateTransaction(w http.ResponseWriter, r *http.Request) {
-	uid, hid, id, err := ids(r, "transactionId")
-	if err != nil {
-		fail(w, r, err)
-		return
-	}
-	var in struct {
-		AmountMinor   *int64                 `json:"amountMinor"`
-		AccountID     *int64                 `json:"accountId"`
-		CategoryID    *int64                 `json:"categoryId"`
-		ToAccountID   *int64                 `json:"toAccountId"`
-		ToAmountMinor *int64                 `json:"toAmountMinor"`
-		OccurredAt    *time.Time             `json:"occurredAt"`
-		MemberID      *int64                 `json:"memberId"`
-		Note          *string                `json:"note"`
-		DebtID        *int64                 `json:"debtId"`
-		InternalDebt  httpx.Optional[string] `json:"internalDebt"`
-		Purpose       httpx.Optional[string] `json:"purpose"`
-		// 3-bosqich
-		UtilityServiceID httpx.Optional[int64] `json:"utilityServiceId"`
-		UtilityPeriod    *Period               `json:"utilityPeriod"`
-		// Sirli xarajat
-		SecretUntil httpx.Optional[jsonDate] `json:"secretUntil"`
-	}
-	if err := httpx.DecodeJSON(r, &in); err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-	p := TransactionPatch{
+// patchBody is updateTransaction's body, also a batch update's "patch".
+type patchBody struct {
+	AmountMinor   *int64                 `json:"amountMinor"`
+	AccountID     *int64                 `json:"accountId"`
+	CategoryID    *int64                 `json:"categoryId"`
+	ToAccountID   *int64                 `json:"toAccountId"`
+	ToAmountMinor *int64                 `json:"toAmountMinor"`
+	OccurredAt    *time.Time             `json:"occurredAt"`
+	MemberID      *int64                 `json:"memberId"`
+	Note          *string                `json:"note"`
+	DebtID        *int64                 `json:"debtId"`
+	InternalDebt  httpx.Optional[string] `json:"internalDebt"`
+	Purpose       httpx.Optional[string] `json:"purpose"`
+	// 3-bosqich
+	UtilityServiceID httpx.Optional[int64] `json:"utilityServiceId"`
+	UtilityPeriod    *Period               `json:"utilityPeriod"`
+	// Sirli xarajat
+	SecretUntil httpx.Optional[jsonDate] `json:"secretUntil"`
+}
+
+func (in patchBody) toPatch() TransactionPatch {
+	return TransactionPatch{
 		AmountMinor: in.AmountMinor, AccountID: in.AccountID, CategoryID: in.CategoryID,
 		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, OccurredAt: in.OccurredAt,
 		MemberID: in.MemberID, Note: in.Note, DebtID: in.DebtID, InternalDebt: in.InternalDebt, Purpose: in.Purpose,
 		UtilityServiceID: in.UtilityServiceID, UtilityPeriod: in.UtilityPeriod.Ptr(),
 		SecretUntil: httpx.Optional[time.Time]{Set: in.SecretUntil.Set, Null: in.SecretUntil.Null, Value: in.SecretUntil.Value.Time},
 	}
+}
+
+func (h *Handlers) updateTransaction(w http.ResponseWriter, r *http.Request) {
+	uid, hid, id, err := ids(r, "transactionId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in patchBody
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	p := in.toPatch()
 	if p.Empty() {
 		fail(w, r, access.Invalid("body", httpx.ReasonRequired))
 		return
@@ -523,15 +548,10 @@ func (h *Handlers) deleteTransaction(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handlers) summary(w http.ResponseWriter, r *http.Request) {
-	uid, hid, _, err := ids(r, "")
-	if err != nil {
-		fail(w, r, err)
-		return
-	}
-	q := r.URL.Query()
+// queryRange reads the required from and to query parameters.
+func queryRange(q url.Values) (from, to time.Time, err error) {
 	f := access.Fields{}
-	from, to := queryTime(q, "from", f), queryTime(q, "to", f)
+	fp, tp := queryTime(q, "from", f), queryTime(q, "to", f)
 	if q.Get("from") == "" {
 		f.Set("from", httpx.ReasonRequired)
 	}
@@ -539,13 +559,144 @@ func (h *Handlers) summary(w http.ResponseWriter, r *http.Request) {
 		f.Set("to", httpx.ReasonRequired)
 	}
 	if err := f.Err(); err != nil {
+		return from, to, err
+	}
+	return *fp, *tp, nil
+}
+
+func (h *Handlers) summary(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
 		fail(w, r, err)
 		return
 	}
-	s, err := h.Service.Summary(r.Context(), uid, hid, *from, *to)
+	from, to, err := queryRange(r.URL.Query())
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	s, err := h.Service.Summary(r.Context(), uid, hid, from, to)
 	if err != nil {
 		fail(w, r, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, s)
+}
+
+// ── Ekspert rejim ───────────────────────────────────────────────────────────
+
+// MaxBatchBodyBytes caps applyTransactionBatch's body instead of
+// httpx.MaxBodyBytes. A create with every field at its longest, a note of
+// MaxNoteRunes and a phrase of MaxPhraseRunes 4-byte characters is about
+// 2.9 KB as UTF-8 JSON (what JSON.stringify writes): MaxBatchOperations of
+// them are 1.4 MiB. A client that \u-escapes all non-ASCII text still fits
+// with such notes in the Basic Multilingual Plane (1.9 MiB), not with notes
+// full of emoji; receipt lines are not allowed in a batch.
+const MaxBatchBodyBytes = 2 << 20
+
+func (h *Handlers) getAccountStatement(w http.ResponseWriter, r *http.Request) {
+	uid, hid, id, err := ids(r, "accountId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	from, to, err := queryRange(r.URL.Query())
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	s, err := h.Service.Statement(r.Context(), uid, hid, id, from, to)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, s)
+}
+
+// batchOpBody is one element of applyTransactionBatch's operations.
+type batchOpBody struct {
+	Op                string      `json:"op"`
+	ID                *int64      `json:"id"`
+	ExpectedUpdatedAt *time.Time  `json:"expectedUpdatedAt"`
+	Transaction       *createBody `json:"transaction"`
+	Patch             *patchBody  `json:"patch"`
+}
+
+// op builds the service's operation. A create body that its own endpoint
+// would refuse travels as the operation's Invalid error: the service checks
+// the caller's role first and reports operations in list order.
+func (b batchOpBody) op() BatchOp {
+	op := BatchOp{Op: b.Op, ID: b.ID, ExpectedUpdatedAt: b.ExpectedUpdatedAt}
+	if b.Transaction != nil {
+		in, err := b.Transaction.toNew()
+		if err != nil {
+			// Kept for the batch's own check, which comes first.
+			in.ReceiptRef, in.ReceiptItems = b.Transaction.ReceiptRef, b.Transaction.ReceiptItems
+		}
+		op.Create, op.Invalid = &in, err
+	}
+	if b.Patch != nil {
+		p := b.Patch.toPatch()
+		op.Patch = &p
+	}
+	return op
+}
+
+func (h *Handlers) applyTransactionBatch(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in struct {
+		Operations []batchOpBody `json:"operations"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	var ops []BatchOp // nil when operations is absent: "required"
+	if in.Operations != nil {
+		ops = make([]BatchOp, len(in.Operations))
+		for i, b := range in.Operations {
+			ops[i] = b.op()
+		}
+	}
+	results, err := h.Service.ApplyBatch(ShowOwnSecrets(r.Context()), uid, hid, ops)
+	if err != nil {
+		batchFail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, struct {
+		Results []BatchResult `json:"results"`
+	}{results})
+}
+
+// batchFail answers a failed batch. A failing operation gets the answer its
+// own endpoint would give, with details.index (its position) and, for an
+// update or delete, details.transactionId added.
+func batchFail(w http.ResponseWriter, r *http.Request, err error) {
+	var e *httpx.Error
+	switch {
+	case errors.Is(err, ErrTransactionChanged):
+		e = httpx.E(http.StatusConflict, httpx.CodeTransactionChanged)
+	case !errors.As(access.HTTP(err), &e) || e.Status >= http.StatusInternalServerError:
+		fail(w, r, err)
+		return
+	}
+	var oe *OpError
+	if errors.As(err, &oe) {
+		// A copy: the error found may be a value other code shares.
+		c := *e
+		c.Details = maps.Clone(e.Details)
+		if c.Details == nil {
+			c.Details = map[string]any{}
+		}
+		c.Details["index"] = oe.Index
+		if oe.TransactionID != 0 {
+			c.Details["transactionId"] = oe.TransactionID
+		}
+		e = &c
+	}
+	httpx.WriteError(w, r, e)
 }

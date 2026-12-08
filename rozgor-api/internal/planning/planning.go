@@ -50,8 +50,8 @@ const (
 
 // Limits of the analytics and export ranges (contract).
 const (
-	MaxMonths     = 24  // analytics/monthly: months, both ends included
-	MaxRangeDays  = 400 // analytics/breakdown and the CSV export
+	MaxMonths     = 24                  // analytics/monthly: months, both ends included
+	MaxRangeDays  = ledger.MaxRangeDays // analytics/breakdown and the CSV export
 	maxBreakdown  = 20_000
 	defaultPage   = 500
 	minYear       = 1900

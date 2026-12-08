@@ -420,6 +420,60 @@ npm run typecheck && npm run lint && npm test && npm run build
   saqlanadi), qatorlarni tahrirlash, qaytarish va avans/kredit cheklari, imzoli soʻrov (egasining
   qarori bilan, rasmiy kirish orqali).
 
+## Ekspert rejim (keng ekrandagi ish stoli)
+
+- `/expert` (`rozgor-web/src/features/expert/`): tanlangan oraliqning (koʻpi bilan 400 kun) hamma
+  amali bitta virtual jadvalda — bir-ikki oyni bittada ochib tartibga keltirish uchun. Faqat owner va
+  adult (`expert` ruxsati; serverda `access.BatchTransactions`); 1100 px dan tor ekranda — tushuntirish.
+  `AppLayout`dan tashqarida, alohida lazy chunk va oʻz matnlari (`strings.ts`, `strings.ru.ts`) bilan:
+  boshlangʻich bundle'ga faqat marshrut, ruxsat va kirish havolalari tushadi. Boshlangʻich bundle
+  import qiladigan fayllar (`entry.tsx`, `viewport.ts`, `data/logout.ts`) ish stolining oʻz modullarini
+  import qilmaydi — aks holda qoralama modeli hamma foydalanuvchiga yuklanadi.
+- Tuzilishi: `model/` — sof mantiq (qoralama, amallarga yigʻish, filtr/saralash/guruhlash, oraliq, TSV,
+  klaviatura), React'siz va testlari bilan; `table/` — qoʻlda yozilgan virtual jadval (kutubxonasiz);
+  `panels/`, `chrome/`, `tools/` — koʻrinish. Mantiq komponentga koʻchirilmaydi.
+- Tuzatishlar **qoralamada** yigʻiladi (yamalar, oʻchirishlar, yangi qatorlar, undo/redo) va bittada
+  saqlanadi. Server qiymatiga teng yama — oʻzgarish emas: qayta yuklangandan keyin qoralama shu tufayli
+  oʻzi moslashadi; boshqa joyda oʻzgargan qator toʻqnashuv deb belgilanadi va hal qilinmaguncha
+  saqlanmaydi. Boʻlish va birlashtirish — bogʻlam (`bundle`): toʻliq qoʻllanadi yoki toʻliq bekor
+  boʻladi, bitta qatori alohida qaytarilmaydi (aks holda pul yoʻqoladi yoki ikki marta sanaladi).
+- Qoralama va solishtirishdagi tekshiruv nuqtalari faqat xotirada (foydalanuvchi va xonadon kesimida),
+  chiqishda tozalanadi. Brauzer xotirasiga (`rozgor.expert.view.v1`) faqat koʻrinish sozlamalari
+  yoziladi — moliyaviy maʼlumot hech qachon. Qoralama foydalanuvchiga aytilmasdan tashlanmaydi.
+- Koʻrinmaydigan narsa oʻzgarmaydi: tanlov har doim filtrlangan koʻrinishning ichida; koʻp qatorga
+  tegadigan har harakat nechta qatorga tegishini koʻrsatadi va bitta undo qadami; oʻchirish bor yoki
+  kamida 20 amalli saqlash tasdiq soʻraydi; saqlash ketayotganda qoralama oʻzgarmaydi. Begona muallifning muhrlangan sirli xarajati hamma
+  yoʻlda (tahrir, ommaviy tahrir, qoʻyish, boʻlish, birlashtirish, dublikat, oʻchirish) faqat oʻqiladi.
+- Saqlash — `applyTransactionBatch` (`internal/ledger/batch.go`): yaratish, tahrirlash va oʻchirish
+  bitta tranzaksiyada. Har amal bitta amalli endpoint bilan **aynan bitta funksiyadan** oʻtadi
+  (tekshiruv, audit, tasdiq soʻrovi, xabarnoma) — toʻplam uchun alohida yozish yoʻli yoʻq va
+  qoʻshilmaydi. Boʻlish, birlashtirish, dublikatni oʻchirish va Excel'dan qoʻyish serverda alohida amal
+  emas: mijoz ularni shu uch amaldan tuzadi.
+- Toʻplam chegaralari (`batch.go` boshida): 500 amal, 2 MiB tana, 20 soniya, qulfni 5 soniyadan ortiq
+  kutmaydi, xonadonda bir vaqtda bitta toʻplam (`LockClassBatch`). Sigʻmasa hech narsa yozilmaydi va
+  `409 conflict`, `details.reason: retry` qaytadi; vaqt commit'dan oldin tekshiriladi — "qayta yuboring"
+  deb javob berilgan toʻplam yozilgan boʻlmasligi shart. Chekli amal toʻplamda yaratilmaydi.
+- `expectedUpdatedAt` — `updatedAt`ning aynan nusxasi (mikrosekundgacha): mijoz uni satr holida
+  saqlaydi va `Date` orqali qayta yasamaydi; farq — `409 transaction_changed`. Toʻplam javobi — har
+  amalning toʻplam tugagandagi holati (oxirida qayta oʻqiladi), oʻchgani — `null`.
+- Toʻplam ichida hisob balanslari xotirada kuzatiladi (har yozuvdan keyin butun tarixni qayta
+  yigʻmaslik uchun) va commit'dan oldin haqiqiy yozuvlar bilan solishtiriladi — farq boʻlsa hammasi
+  bekor. Shuning uchun yozuvlar (`postings`) faqat `writePostings` / `deletePostings` orqali yoziladi va
+  oʻchiriladi; kaskadga yoki triggerga tayanib yozuv oʻzgartiradigan yoʻl qoʻshilmaydi.
+- Qoldiqni solishtirish — `getAccountStatement` (`internal/ledger/statement.go`): har amaldan keyingi
+  qoldiq yozuvlardan, SQL'da hisoblanadi (≤ 400 kun, ≤ 10 000 qator). Mijoz qoldiqni oʻzi yigʻmaydi;
+  saqlanmagan qoralamaning taʼsiri "≈" bilan, taxminiy deb koʻrsatiladi. «Farqni toʻgʻrilash» mavjud
+  `adjustAccountBalance`ni `expectedBalanceMinor` bilan chaqiradi: balans shu orada oʻzgargan boʻlsa —
+  `409 balance_changed`, hech narsa yozilmaydi.
+- Yigʻindilar: «Xulosa» paneli — serverdan (`getSummary`); pastki satr — koʻrsatilgan yoki tanlangan
+  qatorlarning jadvalcha yigʻindisi, valyuta va tur kesimida (xarajat va daromad alohida; oʻtkazma, qarz
+  harakati va balans amallari qoʻshilmaydi).
+- Masshtab ildiz shrift oʻlchami orqali (ekspert rejimdan chiqishda tiklanadi); joylashuv pogʻonalari
+  masshtablangandan keyingi kenglikka qarab: ixcham (< 1600), odatiy, keng (≥ 2400).
+- Bitta toʻplamdagi N ta oʻtkazma qabul qiluvchi aʼzoga N ta tasdiq soʻrovi yuboradi (mavjud qoida).
+- Soxta server (`src/api/mockExpert.ts`) shartnomani aynan takrorlaydi (hammasi yoki hech narsa,
+  versiya tekshiruvi, xato shakllari, chegaralar): shartnoma oʻzgarsa, u ham shu PR'da oʻzgaradi.
+
 ## Tillar
 
 - Uch til: `uz` (lotin) — manba, `ru` — qoʻlda tarjima, `uz-Cyrl` — **hech qayerda yozilmaydi**:

@@ -1,6 +1,27 @@
 package ledger
 
+import (
+	"context"
+	"time"
+)
+
 // Test hooks for the external ledger_test package.
+
+// SetBatchTimeouts sets a batch's deadline and lock timeout (0: the default,
+// BatchTimeout and BatchLockTimeout).
+func SetBatchTimeouts(total, lock time.Duration) {
+	if total <= 0 {
+		total = BatchTimeout
+	}
+	if lock <= 0 {
+		lock = BatchLockTimeout
+	}
+	batchTimeout, batchLockTimeout = total, lock
+}
+
+// SetBatchHook sets the hook run with a batch's context right before the
+// check that keeps a batch past its deadline from committing (nil: none).
+func SetBatchHook(f func(ctx context.Context)) { batchHook = f }
 
 // SetAfterSmartParse sets the hook run right after a draft's text is parsed.
 func SetAfterSmartParse(f func()) { afterSmartParse = f }

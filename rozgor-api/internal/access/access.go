@@ -47,6 +47,11 @@ const (
 	ReadWallet  // ReadLedger, or a child: its own accounts, their transactions, summary, goals
 	WriteWallet // WriteTransactions, or a child: plain transactions inside its own wallet
 	ManageGoals // goals: owner, adult, or a child for a goal on its own account
+
+	// Ekspert rejim: applyTransactionBatch, its own row of the role table
+	// (owner and adult only; a batch may also edit opening and adjustment
+	// transactions).
+	BatchTransactions
 )
 
 var allowed = map[Permission]map[string]bool{
@@ -57,6 +62,7 @@ var allowed = map[Permission]map[string]bool{
 	ReadWallet:        {RoleOwner: true, RoleAdult: true, RoleProxy: true, RoleViewer: true, RoleChild: true},
 	WriteWallet:       {RoleOwner: true, RoleAdult: true, RoleProxy: true, RoleChild: true},
 	ManageGoals:       {RoleOwner: true, RoleAdult: true, RoleChild: true},
+	BatchTransactions: {RoleOwner: true, RoleAdult: true},
 }
 
 // IsChild reports whether the membership is a child's (bolalar rejimi): it
@@ -150,6 +156,22 @@ func (e *DuplicateReceiptError) Error() string { return "duplicate receipt" }
 
 func (e *DuplicateReceiptError) Is(target error) bool { return target == ErrDuplicateReceipt }
 
+// ReasonBalanceChanged is the reason of a BalanceChangedError's conflict.
+const ReasonBalanceChanged = "balance_changed"
+
+// BalanceChangedError: an account's balance is no longer the one the user
+// decided an adjustment on (ledger.AdjustOptions.Expected); nothing was
+// written. It is ErrConflict with ReasonBalanceChanged (what the bot checks)
+// and maps to 409 balance_changed with details.balanceMinor, the balance
+// now.
+type BalanceChangedError struct {
+	BalanceMinor int64
+}
+
+func (e *BalanceChangedError) Error() string { return "conflict: " + ReasonBalanceChanged }
+
+func (e *BalanceChangedError) Unwrap() error { return &ConflictError{Reason: ReasonBalanceChanged} }
+
 // ArchivedError is ErrArchived for one request field: debtId (a closed
 // debt), accountId / toAccountId (an archived account), categoryId,
 // counterpartyId, parentId. It maps to 422 archived with details.fields
@@ -174,6 +196,30 @@ func (e *ConflictError) Is(target error) bool { return target == ErrConflict }
 
 // Conflict returns ErrConflict with reason.
 func Conflict(reason string) error { return &ConflictError{Reason: reason} }
+
+// ReasonRetry (details.reason of a 409 conflict): the request met concurrent
+// work it could not wait out — the database aborted it to resolve a lock
+// conflict, or it did not get its turn or its locks in time. Nothing was
+// written; the same request can be sent again.
+const ReasonRetry = "retry"
+
+// Aborted reports whether the database aborted the transaction to resolve a
+// lock conflict: a deadlock (40P01) or a serialization failure (40001).
+func Aborted(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "40001")
+}
+
+// RetryIfAborted turns an error that Aborted reports into
+// Conflict(ReasonRetry), logged as what with args; other errors pass
+// unchanged.
+func RetryIfAborted(ctx context.Context, err error, what string, args ...any) error {
+	if !Aborted(err) {
+		return err
+	}
+	slog.WarnContext(ctx, what+" aborted by the database, the client may retry", append(args, "error", err)...)
+	return Conflict(ReasonRetry)
+}
 
 // Archived returns ErrArchived for field.
 func Archived(field string) error { return &ArchivedError{Field: field} }
@@ -260,7 +306,10 @@ const (
 // HTTP maps a domain error onto the API error contract; other errors pass
 // through (and become 500 in httpx.WriteError).
 func HTTP(err error) error {
-	var ve *ValidationError
+	var (
+		ve *ValidationError
+		bc *BalanceChangedError
+	)
 	switch {
 	case err == nil:
 		return nil
@@ -281,6 +330,10 @@ func HTTP(err error) error {
 		return httpx.E(http.StatusUnprocessableEntity, httpx.CodeCurrencyMismatch)
 	case errors.Is(err, ErrLastOwner):
 		return httpx.E(http.StatusConflict, httpx.CodeLastOwner)
+	case errors.As(err, &bc):
+		e := httpx.E(http.StatusConflict, httpx.CodeBalanceChanged)
+		e.Details = map[string]any{"balanceMinor": bc.BalanceMinor}
+		return e
 	case errors.Is(err, ErrConflict):
 		e := httpx.E(http.StatusConflict, httpx.CodeConflict)
 		var ce *ConflictError

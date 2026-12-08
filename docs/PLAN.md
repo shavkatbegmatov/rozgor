@@ -101,6 +101,9 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 - Bolalar hamyoni va jamgʻarish maqsadi.
 - Shaxsiy inflyatsiya: cheklardan goʻsht, yogʻ, un narxi oʻzgarishi.
 - "Sirli xarajat": sovgʻa belgilangan sanagacha boshqalardan yashirin turadi.
+- Ekspert rejim (kompyuter ekrani uchun): bir-ikki oyning hamma amali bitta jadvalda — filtrlash,
+  ommaviy tuzatish, dublikatlarni topish, boʻlish va birlashtirish, Excel'dan qoʻyish, qoldiqni bank
+  koʻchirmasi bilan solishtirish; tuzatishlar qoralamada yigʻilib, bittada saqlanadi.
 
 ## 5. Bosqichlar
 
@@ -123,7 +126,9 @@ qoʻshildi va yoqildi (PR #16). Shu kechasi egasining topshirigʻi bilan rejadag
 ham yozildi — gap, sirli xarajat, choʻntak puli, xonadonlararo kommunal, chekdan summa va mahsulotlar,
 kirill va rus tillari, `.xlsx` eksport, PNG ikonkalar (PR #19–#26, `master`ga birgalikda #27 bilan;
 2026-11-17 dan prod'da, real ishlatishda hali sinalmagan); shaxsiy inflyatsiya
-chek maʼlumoti yigʻilgach quriladi. Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
+chek maʼlumoti yigʻilgach quriladi. 2026-12-08 da egasining topshirigʻi bilan bosqichlardan tashqari
+ekspert rejim yozildi (PR #44: `/expert`, faqat boshliq va kattalar uchun; qoidalari — CLAUDE.md,
+holati — HOLAT.md). Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
 bor, lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 
 ## 6. Ish tartibi

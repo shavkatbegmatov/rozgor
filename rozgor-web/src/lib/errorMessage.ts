@@ -85,8 +85,38 @@ export function archivedKey(
   return debtMovement ? 'debt.err.archivedUnknown' : 'tx.err.archived';
 }
 
+/**
+ * Server errors on saving a transaction (the form and expert mode), worded for transactions; anything
+ * else falls back to the generic texts.
+ */
+export function transactionErrorKey(
+  error: unknown,
+  debtMovement = false,
+  picked: Parameters<typeof archivedKey>[1] = {},
+): MessageKey {
+  if (isFeeCurrency(error)) return 'tx.err.feeCurrency';
+  if (error instanceof ApiError) {
+    if (error.code === 'duplicate_receipt') return 'tx.err.duplicateReceipt';
+    if (isRetryConflict(error)) return 'error.retry';
+    if (error.code === 'conflict') return 'tx.err.conflict';
+    if (error.code === 'currency_mismatch') return 'tx.err.currencyMismatch';
+    if (error.code === 'archived') return archivedKey(error, picked, debtMovement);
+    if (debtMovement && isOutOfRange(error)) return 'debt.err.overpayServer';
+  }
+  return errorKey(error);
+}
+
+/**
+ * `409 conflict` with `details.reason: retry`: the write met another one in the database and nothing
+ * was written — the same step can simply be tried again (no reload, nothing "changed").
+ */
+export function isRetryConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && error.code === 'conflict' && error.details?.reason === 'retry';
+}
+
 /** Maps any thrown value to a dictionary key. The server's `message` is not shown verbatim. */
 export function errorKey(error: unknown): MessageKey {
+  if (isRetryConflict(error)) return 'error.retry';
   if (isOutOfRange(error)) return 'error.out_of_range';
   if (isFeeCurrency(error)) return 'tx.err.feeCurrency';
   if (error instanceof ApiError) return BY_CODE[error.code] ?? 'error.generic';

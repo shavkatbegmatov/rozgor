@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-12-07.
+Yangilangan: 2026-12-08.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi Claude Code sessiyasida davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -51,6 +51,16 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
 - **Unumdorlik lokalda oʻlchandi** (2026-11-23, pastda "Unumdorlik"): real hajmda byudjet katta zaxira
   bilan bajariladi; agregat hisobotlar tarix bilan sekinlashadi, lekin chegaraga yillar bor — kod
   oʻzgartirilmadi.
+- **Ekspert rejim yozildi** (2026-12-08, PR #44, tarmoq `ekspert-rejim`; prod'ga birlashtirilgach
+  chiqadi): `/expert` — kompyuter ekrani uchun ish stoli, faqat boshliq va kattalarga. Tanlangan oraliqning
+  (standart — oxirgi ikki oy, koʻpi bilan 400 kun) hamma amali bitta jadvalda: filtr, qidiruv,
+  saralash, guruhlash, katakchada tahrir, ommaviy tuzatish, Excel'dan qoʻyish, dublikatlarni topish,
+  boʻlish va birlashtirish, hisob qoldigʻini bank koʻchirmasi bilan solishtirish. Tuzatishlar
+  qoralamada yigʻiladi (undo/redo) va bitta soʻrov bilan saqlanadi — hammasi yoki hech narsa.
+  Serverda ikkita yangi endpoint (`applyTransactionBatch`, `getAccountStatement`) va
+  `adjustAccountBalance`da `expectedBalanceMinor`; migratsiya yoʻq. Backend va web alohida mustaqil
+  review'dan oʻtgan, topilmalari tuzatilgan; lokalda haqiqiy backend bilan brauzerda sinalgan
+  (pastdagi jadval), real maʼlumotda — yoʻq. Qoidalar — CLAUDE.md, "Ekspert rejim".
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -107,23 +117,28 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 1. **Zaxira parolini almashtirish:** 2026-11-17 da u ekran rasmida koʻrinib qolgan (DEPLOY.md, "Zaxira
    nusxa" → "Parolni almashtirish"). Yangi parol faqat egasining parol menejerida turadi — usiz nusxalar
    ochilmaydi. Har ertalab botdan yangi fayl kelayotganiga qarab turish.
-2. **Yangi funksiyalarni koʻrib chiqish va real sinash** (prod'da, PR #19–#26 tavsiflari): har PR'ning
+2. **Ekspert rejim** (PR #44): egasi koʻrib chiqadi; birlashtirilgach prod'da
+   kompyuterdan bir marta oʻtkazish — haqiqiy bir-ikki oyni ochish, bir nechta amalni tuzatib saqlash,
+   bitta kartani bank koʻchirmasi bilan solishtirish, bank jadvalidan nusxalangan qatorlarni qoʻyish.
+   Birinchi katta saqlashdan oldin oʻsha kungi zaxira fayli kelganiga qarash: toʻplam bitta
+   tranzaksiya va har oʻzgarish `audit_log`da turadi, lekin u koʻp amalni birdan oʻzgartiradi.
+3. **Yangi funksiyalarni koʻrib chiqish va real sinash** (prod'da, PR #19–#26 tavsiflari): har PR'ning
    "Egasi koʻrib chiqadi" qarorlarini tasdiqlash yoki oʻzgartirish; har birini telefonda va haqiqiy
    Telegram'da bir marta oʻtkazish (gap — ikki xonadon bilan, kommunal — doiradagi ikki xonadon bilan,
    choʻntak puli — bola aʼzo bilan). Rus tarjimasini rus tilini biladigan kishi bir marta koʻrib chiqsin.
-3. **Chek funksiyasi** (#22): soliq tizimi soʻrovlarni imzolaydi, imzosiz soʻrov rad etilishi kutiladi.
+4. **Chek funksiyasi** (#22): soliq tizimi soʻrovlarni imzolaydi, imzosiz soʻrov rad etilishi kutiladi.
    Yoqishdan oldin bitta haqiqiy chek bilan sinash (`RECEIPT_FETCH_URL`, DEPLOY.md) yoki soliq
    qoʻmitasidan rasmiy ruxsat soʻrash; boʻlmasa oʻchiq qoladi.
-4. Mini App'ni (botdagi menyu tugmasi) sinash; brauzerdan bot orqali kirish 2026-11-17 da ishladi.
-5. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
+5. Mini App'ni (botdagi menyu tugmasi) sinash; brauzerdan bot orqali kirish 2026-11-17 da ishladi.
+6. Xonadon ochish, oila aʼzolarini taklif qilish, guruhga ulash — 1-bosqichning "oila bir hafta real
    ishlatadi" mezoni. Guruh ulangan boʻlsa, 1-dekabr 09:00 da birinchi oylik hisobot guruhga kelishi,
    10:00 da boshliqlarga xonadon nusxasi (JSON) kelishi kerak edi (4-bosqich mezoni) — kelganmi, egasi
    koʻrib shu faylga yozadi.
-6. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich). HUMO Card boti shakllari #42 da
+7. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich). HUMO Card boti shakllari #42 da
    qoʻshildi; endi uni haqiqiy Telegram'da sinash: bir nechta xabarni birdaniga forward qilish
    (bitta roʻyxat kelishi kerak) va bank botining balans javobini 15 daqiqa ichida yuborish. Boshqa
    banklar (Uzcard, Click, Payme …) va soliq cheki namunalari hali yoʻq.
-7. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
+8. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
    manzilini yopish (avval boshqa loyihalarning GitHub App webhook'i va CI secret'larini
    `https://coolify.noesis.uz` ga oʻtkazib).
 
@@ -141,6 +156,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Kirill va rus tillari | Go va TS transliteratsiyasi umumiy test vektorlari bilan, rus matnlari toʻliqligi testda; ona tilida soʻzlashuvchi koʻrmagan; `/til` va buyruqlar menyusi haqiqiy Telegram'da sinalmagan | real ishlatishda |
 | Chekdan summa va mahsulotlar | faqat ochiq manbalardan tuzilgan oʻylab topilgan namunalar va soxta server bilan; haqiqiy soliq tizimiga birorta soʻrov yuborilmagan | yoqishdan oldin, haqiqiy chek bilan |
 | `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
+| Ekspert rejim (`/expert`) | lokalda (2026-12-08). Go testlari haqiqiy baza bilan: toʻplam hammasi yoki hech narsa, versiya toʻqnashuvi, rollar va izolyatsiya, bir vaqtdagi toʻplamlar, vaqt va qulf chegarasi, hisob koʻchirmasi. Web testlari soxta server bilan. Haqiqiy backend bilan brauzerda (410 amalli sinov xonadoni): yuklash ~0,7 s, 371 amalli saqlash ~1,9 s, ikkinchi oynadan toʻqnashuv, boʻlish va birlashtirish, dublikatlar, jadvaldan qoʻyish, solishtirish va «Farqni toʻgʻrilash» (balans shu orada oʻzgarganda ham). Joylashuv 1280, 1920, 2560 va 3840 px kenglikda koʻrilgan — brauzer emulyatsiyasida, haqiqiy 2K/4K monitorda emas | prod'da, egasining haqiqiy maʼlumoti va monitorida. Faqat Chromium'da koʻrilgan: Firefox, Safari va ekran oʻquvchi bilan sinalmagan; prod VPS'da katta toʻplam vaqti oʻlchanmagan |
 | Tungi zaxira: serverning oʻzida tiklash, Telegram'ning aniq hajm chegarasi, boʻlaklab yuborish | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham); boʻlaklar ham shunday — kichik chegara bilan koʻp boʻlakka boʻlinib, `cat` tartibida qoʻshiladi, haqiqiy `openssl` bilan ochilib, `psql` bilan tiklanadi; DEPLOY.md'dagi PowerShell qoʻshish buyrugʻi Windows PowerShell 5.1 da sinalgan; nusxa paytidagi xotira lokalda oʻlchangan — baza hajmidan qatʼi nazar +1 MB atrofida (2026-11-23, "Unumdorlik") | kerak boʻlganda (boʻlaklar — nusxa 49 MB dan oshganda) |
 
 ## Unumdorlik
@@ -258,6 +274,27 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
 - Bank balansi roʻyxatidan hisobni toʻgʻrilash faqat roʻyxat bank yuborganidan 15 daqiqa ichida
   (forward vaqti boʻyicha) va faqat owner/adult uchun. Qoʻlda koʻchirilgan (forward qilinmagan)
   roʻyxatning vaqti nomaʼlum — u faqat solishtiriladi.
+- Ekspert rejim (2026-12-08):
+  - faqat keng ekranda (1100 px dan boshlab) va faqat boshliq va kattalar uchun; telefonda — tushuntirish;
+  - saqlanmagan qoralama faqat shu brauzer oynasining xotirasida: sahifa qayta yuklansa yoki oyna
+    yopilsa yoʻqoladi (brauzer oldindan ogohlantiradi). Moliyaviy maʼlumot brauzer xotirasiga
+    yozilmasligi uchun shunday qilingan;
+  - bitta saqlash — koʻpi bilan 500 amal; undan koʻpi yuborilmaydi (ilova oldindan aytadi), boʻlib
+    saqlanadi;
+  - bitta saqlashdagi har oʻtkazma qabul qiluvchi aʼzoga alohida tasdiq soʻrovi yuboradi (mavjud
+    qoida): 50 ta oʻtkazma tuzatilsa — botda 50 ta xabar;
+  - toʻplam band boʻlsa (xonadonda boshqa toʻplam yurgan, qulf 5 soniyadan ortiq kutilgan yoki 20
+    soniyaga sigʻmagan) hech narsa yozilmaydi va "qayta urinib koʻring" chiqadi. 20 soniyaga baza
+    ulanishini kutish vaqti ham kiradi (`DB_MAX_CONNS=5`);
+  - toʻplamda chekli amal yaratilmaydi (chek — faqat oddiy forma orqali); chekli amalni tahrirlash
+    va oʻchirish mumkin;
+  - bitta amalli endpointlar (yaratish, tahrirlash, oʻchirish) deadlock qurboni boʻlsa hamon `500`
+    qaytaradi (avvaldan shunday, juda kam uchraydi); toʻplam va aʼzoni chiqarish — qayta urinsa
+    boʻladigan `409`;
+  - yangi SQL qoʻlda (`tx.Raw`) yozilgan, sqlc qayta yurgizilmagan (bu kompyuterda yoʻq): generatsiya
+    qilingan `DeletePostings` endi ishlatilmaydi — sqlc bor joyda soʻrov fayllaridan olib tashlanadi;
+  - API xato matnlari (`transaction_changed`, `balance_changed`) faqat oʻzbekcha — boshqa xato
+    matnlari kabi; ekspert rejim oʻz matnlarini (uz, ru) kod boʻyicha oʻzi koʻrsatadi.
 
 ## Yangi kompyuterda boshlash
 
@@ -296,6 +333,12 @@ initdb -D <papka> -U rozgor --pwfile=<parol yozilgan fayl> -A scram-sha-256 -E U
 pg_ctl -D <papka> -l <papka>/server.log -o "-p 5439 -c listen_addresses=127.0.0.1" start
 createdb -h 127.0.0.1 -p 5439 -U rozgor rozgor
 ```
+
+Klaster xabarlari inglizcha boʻlsin: toʻrtta test (`TestChildSQL`, `TestChildTightenedPolicies`,
+`TestChatLinkingSystemPath`, `TestRuleRolesDirectSQL`) baza xatosidan "permission denied" matnini
+qidiradi va ruscha Windows'da ochilgan klasterda yiqiladi. `initdb` ga `--lc-messages=C` qoʻshiladi
+yoki tayyor klasterda bir marta: `ALTER SYSTEM SET lc_messages = 'C'; SELECT pg_reload_conf();`
+(2026-12-08 da uydagi yangi klasterda shunday boʻldi).
 
 Windows'da `postgres.exe` administrator huquqli oynadan ishlamaydi — `pg_ctl` orqali ishga
 tushiriladi. **5432-portdagi PostgreSQL boshqa loyihalarniki: unga tegilmaydi.** Bunday klaster
@@ -382,8 +425,9 @@ chegarasiga uriladi:
   `master`ga birlashtirish va deploy — faqat egasi aytganda (`master` = prod).
 - Claude Code xotirasi va sessiya tarixi kompyuterdan kompyuterga oʻtmaydi. Kerakli hamma narsa
   shu faylda va repozitoriyda; yangi sessiyani "docs/HOLAT.md ni oʻqi" deb boshlash yetarli.
-- `.claude/launch.json` — preview serverlari: `rozgor-api` (:8080, dev-kirish yoqilgan) va
-  `rozgor-web` (:5173). `rozgor-api` buyrugʻi PowerShell orqali yozilgan (Windows).
+- `.claude/launch.json` — preview serverlari: `rozgor-api` (:8080, dev-kirish yoqilgan),
+  `rozgor-web` (:5173) va `rozgor-web-mock` (:5173, backendsiz — soxta server bilan; sahifa qayta
+  yuklansa kirish qaytadan soʻraladi). `rozgor-api` buyrugʻi PowerShell orqali yozilgan (Windows).
 - **Ikki kompyuterdan ishlash** (uy va ishxona, bir vaqtda ham). Sessiyalar bir-birini koʻrmaydi, shuning
   uchun:
   - bitta vazifa — bitta sessiya; bir xil taklifni ikki joyda tasdiqlamang (PR #9 dagi testni ikki
@@ -447,6 +491,18 @@ chegarasiga uriladi:
   `ledger.AdjustAccountWith`). Haqiqiy HUMO shakllari (toʻlov xabari, balans roʻyxati; raqamlari
   oʻzgartirilgan) tahlil testlarida, balans roʻyxati uchun fuzz testi. Migratsiya va API oʻzgarishi
   yoʻq. Haqiqiy Telegram'da sinalmagan.
+- #44 (2026-12-08, tarmoq `ekspert-rejim`): ekspert rejim. Egasining tanlovi:
+  toʻrtala vosita birinchi versiyada ("Dublikatlarni topish", "Boʻlish va birlashtirish", "Qoldiqni
+  solishtirish", "Excel'dan qoʻyish"), saqlash — "Qoralama, bittada saqlash", kirish — "Boshliq va
+  kattalar". Server tomoni ataylab kichik: bitta umumiy atomik toʻplam endpointi va hisob koʻchirmasi;
+  boʻlish, birlashtirish, dublikat va qoʻyish — mijozda, shu toʻplamdan tuziladi. Tahrirlash va
+  oʻchirish yoʻllari tranzaksiya ichida ishlaydigan funksiyalarga ajratildi — bitta amalli endpoint ham,
+  toʻplam ham aynan shulardan oʻtadi. Yoʻl-yoʻlakay: aʼzoni chiqarish tasdiq soʻrovi bilan toʻqnashsa
+  endi `500` emas, qayta urinsa boʻladigan `409` (`access.RetryIfAborted`); `TestBotBalanceList`
+  toza `master`da ham olti martadan birida yiqilardi (test tugmaning notoʻgʻri maydonini almashtirardi) —
+  tuzatildi, 60 marta ketma-ket oʻtdi. Boshlangʻich JS 140,8 KB gzip (chegara 150), ekspert rejim —
+  alohida ~79 KB gzip chunk, faqat ochilganda yuklanadi. Migratsiya yoʻq. Lokal brauzerda haqiqiy
+  backend bilan sinalgan ("Haqiqiy muhitda sinalmagan"); real maʼlumotda sinalmagan.
 - 2026-11-17: egasining qarori bilan #18 (sanaga bogʻliq testlar) va #19–#26 (funksiyalar) alohida
   birlashtirilmadi — hammasi integratsiya PR #27 orqali bitta squash commit (`1d8cabc`) boʻlib kirdi.
   Toʻqnashuvlar va oʻzaro moslashuvlar (rus matnlari, eksport tili, sirli xarajat × chek) #27 da hal

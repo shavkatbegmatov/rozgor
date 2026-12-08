@@ -13,6 +13,8 @@ const TABLE: Record<Capability, Role[]> = {
   // Phase 6: a child sees only their own wallet; smart and offline entry for whoever records.
   'wallet.own': ['child'],
   'smart.entry': ['owner', 'adult', 'proxy', 'child'],
+  // Expert mode: the workbench and its batch save.
+  expert: ['owner', 'adult'],
 };
 const ROLES: Role[] = ['owner', 'adult', 'proxy', 'viewer', 'child'];
 

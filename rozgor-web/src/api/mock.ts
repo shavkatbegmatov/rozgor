@@ -48,9 +48,12 @@
  *    contract's 403 / 404 / 422 for the rest. Smart entry (mockSmart.ts): bank-message and receipt
  *    drafts, `rememberPhrase`, `receiptRef` with `409 duplicate_receipt`; the seed has a taught
  *    merchant, a bank message already recorded and a receipt already recorded.
+ *  - expert mode (mockExpert.ts): `applyTransactionBatch` (atomic, `expectedUpdatedAt` →
+ *    `409 transaction_changed`, `details.index`) and `getAccountStatement`.
  */
 import { can, type Capability } from '../features/households/permissions';
 import { createCirclesMock } from './mockCircles';
+import { createExpertMock } from './mockExpert';
 import { createPlanningMock } from './mockPlanning';
 import { createPocketMock } from './mockPocket';
 import { createUtilitiesMock, periodOf } from './mockUtilities';
@@ -255,6 +258,11 @@ export function createMockFetch(options: MockOptions = {}) {
     typeof latency === 'function' ? latency({ method: request.method.toUpperCase(), path: new URL(request.url).pathname }) : latency;
   const clock = options.now ?? (() => new Date());
   const nowIso = () => clock().toISOString();
+  // A transaction's version as the server writes it: microseconds (PostgreSQL), so a value rebuilt
+  // through a JavaScript Date (milliseconds) no longer matches. The extra digits count writes, so two
+  // writes within one millisecond (a frozen test clock) are still two versions.
+  let versions = 0;
+  const versionIso = () => clock().toISOString().replace(/Z$/, `${String(++versions % 1000).padStart(3, '0')}Z`);
   let nextId = 100;
   const id = () => nextId++;
 
@@ -323,6 +331,23 @@ export function createMockFetch(options: MockOptions = {}) {
         confirmStatus: 'none',
         confirmMemberId: null,
       }),
+  });
+
+  // Expert mode (mockExpert.ts): the batch runs through this router, all or nothing.
+  const expert = createExpertMock({
+    txs: (hid) => ledgerOf(hid).txs,
+    accounts: (hid) => ledgerOf(hid).accounts,
+    route: (h, rest, method, body, url) => householdRoutes(h, rest, method, body, url),
+    snapshot: (hid) => {
+      const l = ledgerOf(hid);
+      const saved = structuredClone(l);
+      const restoreUtilities = util.snapshot(hid);
+      return () => {
+        Object.assign(l, saved);
+        restoreUtilities();
+      };
+    },
+    effects: accountEffects,
   });
 
   const ratesParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mock-rates') : null;
@@ -491,7 +516,8 @@ export function createMockFetch(options: MockOptions = {}) {
   }
 
   function insertTx(hid: number, tx: TxInsert): S['Transaction'] {
-    const record: S['Transaction'] = { ...TX_DEFAULTS, ...tx, id: id(), createdAt: nowIso(), updatedAt: nowIso() };
+    const stamp = versionIso();
+    const record: S['Transaction'] = { ...TX_DEFAULTS, ...tx, id: id(), createdAt: stamp, updatedAt: stamp };
     // The server builds the link to the tax site from the receipt reference.
     record.receiptUrl = receiptUrlOf(record.receiptRef);
     ledgerOf(hid).txs.push(record);
@@ -1125,7 +1151,7 @@ export function createMockFetch(options: MockOptions = {}) {
           if (tx.confirmStatus === 'pending' && tx.confirmMemberId === target.id) {
             tx.confirmStatus = 'none';
             tx.confirmMemberId = null;
-            tx.updatedAt = nowIso();
+            tx.updatedAt = versionIso();
           }
         }
         if (target.isMe) state.households = state.households.filter((x) => x.id !== hid);
@@ -1252,6 +1278,8 @@ export function createMockFetch(options: MockOptions = {}) {
       return json(200, content);
     }
 
+    const statement = expert.statement(h, rest, method, url);
+    if (statement) return statement;
     const sharedRoutes = sharedUtil.householdRoutes(h, rest, method, body);
     if (sharedRoutes) return sharedRoutes;
     const giftRoutes = circles.giftRoutes(h, rest, method, body, url);
@@ -1304,7 +1332,11 @@ export function createMockFetch(options: MockOptions = {}) {
       if (m[2] && method === 'POST') {
         if (!isInt(body.actualBalanceMinor)) return invalid('actualBalanceMinor');
         if (body.note !== undefined && (!isStr(body.note) || body.note.length > 500)) return invalid('note');
-        const diff = body.actualBalanceMinor - (balances(hid).get(account.id) ?? 0);
+        if (body.expectedBalanceMinor !== undefined && !isInt(body.expectedBalanceMinor)) return invalid('expectedBalanceMinor');
+        const current = balances(hid).get(account.id) ?? 0;
+        // The balance the client computed from moved meanwhile: nothing is written.
+        if (body.expectedBalanceMinor !== undefined && body.expectedBalanceMinor !== current) return error(409, 'balance_changed', 'Balans oʻzgargan', { balanceMinor: current });
+        const diff = body.actualBalanceMinor - current;
         const transaction =
           diff === 0
             ? null
@@ -1531,7 +1563,7 @@ export function createMockFetch(options: MockOptions = {}) {
       if (tx.confirmMemberId !== h.myMemberId) return forbidden();
       if (tx.confirmStatus !== 'pending') return error(409, 'conflict', 'Allaqachon hal qilingan');
       tx.confirmStatus = body.accept ? 'confirmed' : 'rejected';
-      tx.updatedAt = nowIso();
+      tx.updatedAt = versionIso();
       return json(200, tx);
     }
     if ((m = /^\/transactions\/(\d+)$/.exec(rest))) {
@@ -1633,7 +1665,7 @@ export function createMockFetch(options: MockOptions = {}) {
         if (linkError) return linkError;
         if (internalMode) l.internalModes.set(tx.id, internalMode);
         else l.internalModes.delete(tx.id);
-        Object.assign(tx, fields, { confirmStatus, confirmMemberId, updatedAt: nowIso() });
+        Object.assign(tx, fields, { confirmStatus, confirmMemberId, updatedAt: versionIso() });
         if (until !== null) {
           l.secrets.set(tx.id, { author: tx.createdBy, categoryId: tx.categoryId!, note: tx.note, until });
           Object.assign(tx, { categoryId: secretCategory(hid).id, note: '', secret: true });
@@ -1641,7 +1673,7 @@ export function createMockFetch(options: MockOptions = {}) {
           l.secrets.delete(tx.id);
           tx.secret = false;
         }
-        if (fee && fee.accountId !== tx.accountId) Object.assign(fee, { accountId: tx.accountId, updatedAt: nowIso() });
+        if (fee && fee.accountId !== tx.accountId) Object.assign(fee, { accountId: tx.accountId, updatedAt: versionIso() });
         return json(200, present(tx));
       }
     }
@@ -1947,6 +1979,7 @@ export function createMockFetch(options: MockOptions = {}) {
     if (match) {
       const household = state.households.find((h) => h.id === Number(match[1]));
       if (!household) return notFound();
+      if (match[2] === '/transactions/batch' && method === 'POST') return expert.batch(household, body, url);
       return householdRoutes(household, match[2] ?? '', method, body, url);
     }
     return error(404, 'not_found', `mock: ${method} ${path}`);

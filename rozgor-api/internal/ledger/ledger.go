@@ -14,6 +14,8 @@ package ledger
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -356,10 +358,16 @@ func inRange(v int64) bool { return v >= -MaxAmountMinor && v <= MaxAmountMinor 
 // the accounts UPDATE policy, which a proxy (who may edit and delete
 // transactions) does not have.
 func lockAccounts(ctx context.Context, tx *store.Tx, ids ...int64) error {
-	ids = slices.Clone(ids)
-	slices.Sort(ids)
-	for _, id := range slices.Compact(ids) {
-		if err := access.XactLock(ctx, tx, access.LockClassAccountBalance, id); err != nil {
+	return xactLocks(ctx, tx, access.LockClassAccountBalance, ids)
+}
+
+// xactLocks takes the advisory locks of class for keys, each once, in
+// ascending order.
+func xactLocks(ctx context.Context, tx *store.Tx, class int32, keys []int64) error {
+	keys = slices.Clone(keys)
+	slices.Sort(keys)
+	for _, k := range slices.Compact(keys) {
+		if err := access.XactLock(ctx, tx, class, k); err != nil {
 			return err
 		}
 	}
@@ -376,14 +384,107 @@ SELECT EXISTS (
 
 // checkBalances runs after a write (with the accounts locked): if any of the
 // accounts' balances left ±MaxBalanceMinor, the write is rejected as field
-// out_of_range (the transaction rolls back).
+// out_of_range (the transaction rolls back). Inside a batch that tracks all
+// of the accounts it reads the tracked balances instead of the postings.
 func checkBalances(ctx context.Context, tx *store.Tx, householdID int64, field string, ids ...int64) error {
 	var bad bool
-	if err := tx.Raw.QueryRow(ctx, balancesOutOfRangeSQL, householdID, ids, MaxBalanceMinor).Scan(&bad); err != nil {
+	if b := batchBalancesOf(ctx); b.tracks(ids) {
+		for _, id := range ids {
+			bad = bad || b[id] > MaxBalanceMinor || b[id] < -MaxBalanceMinor
+		}
+	} else if err := tx.Raw.QueryRow(ctx, balancesOutOfRangeSQL, householdID, ids, MaxBalanceMinor).Scan(&bad); err != nil {
 		return err
 	}
 	if bad {
 		return access.Invalid(field, access.ReasonOutOfRange)
+	}
+	return nil
+}
+
+// batchBalances are the balances of the accounts a batch has locked, read
+// once and then moved by the batch's own writes: every write of postings goes
+// through writePostings or deletePostings, which apply it here. Summing an
+// account's postings after each operation, as a single write does, made a
+// 1000-operation batch on an account with years of history take seconds per
+// hundred operations. The batch's end checks them against the postings
+// (reconcile), so a write that bypassed the two functions fails the batch
+// rather than having passed a check on a wrong number. Only a batch carries
+// them (withBatchBalances); nil tracks nothing.
+type batchBalances map[int64]int64
+
+type batchBalancesKey struct{}
+
+func withBatchBalances(ctx context.Context, b batchBalances) context.Context {
+	return context.WithValue(ctx, batchBalancesKey{}, b)
+}
+
+func batchBalancesOf(ctx context.Context) batchBalances {
+	b, _ := ctx.Value(batchBalancesKey{}).(batchBalances)
+	return b
+}
+
+const accountBalancesSQL = `
+SELECT account_id, SUM(amount_minor)::bigint FROM postings
+WHERE household_id = $1 AND account_id = ANY($2::bigint[])
+GROUP BY account_id`
+
+// readBalances returns the balances of the accounts ids (0 for an account
+// without postings). The caller holds the accounts' locks.
+func readBalances(ctx context.Context, tx *store.Tx, householdID int64, ids []int64) (batchBalances, error) {
+	b := make(batchBalances, len(ids))
+	for _, id := range ids {
+		b[id] = 0
+	}
+	rows, err := tx.Raw.Query(ctx, accountBalancesSQL, householdID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, balance int64
+		if err := rows.Scan(&id, &balance); err != nil {
+			return nil, err
+		}
+		b[id] = balance
+	}
+	return b, rows.Err()
+}
+
+// tracks reports whether all of ids are tracked.
+func (b batchBalances) tracks(ids []int64) bool {
+	if b == nil {
+		return false
+	}
+	for _, id := range ids {
+		if _, ok := b[id]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// move applies a posting written (amount) or deleted (-amount) to its
+// account, if tracked.
+func (b batchBalances) move(accountID *int64, amount int64) {
+	if accountID == nil {
+		return
+	}
+	if v, ok := b[*accountID]; ok {
+		b[*accountID] = v + amount
+	}
+}
+
+// reconcile compares the tracked balances with the postings; a difference
+// is a ledger bug (ErrLedgerInvariant: 500, the batch rolls back).
+func (b batchBalances) reconcile(ctx context.Context, tx *store.Tx, householdID int64) error {
+	actual, err := readBalances(ctx, tx, householdID, slices.Collect(maps.Keys(b)))
+	if err != nil {
+		return err
+	}
+	for id, v := range b {
+		if actual[id] != v {
+			return fmt.Errorf("ledger: batch tracked balance %d of account %d, its postings sum to %d: %w", v, id, actual[id], access.ErrLedgerInvariant)
+		}
 	}
 	return nil
 }

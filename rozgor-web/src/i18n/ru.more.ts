@@ -431,6 +431,8 @@ export const ruMore: Record<keyof typeof uzMore, string> = {
   'record.noAccounts': 'Нет активного счёта в валюте {currency}.',
   'settings.circles': 'Семейный круг',
   'settings.gifts': 'Книга туёны',
+  'settings.expert': 'Режим эксперта',
+  'settings.expertHint': 'Для большого экрана: все операции периода в одной таблице, быстрая правка, изменение нескольких сразу и горячие клавиши.',
   'summary.prevMonth': 'Предыдущий месяц',
   'summary.nextMonth': 'Следующий месяц',
   'summary.totals': 'Итого',

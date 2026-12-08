@@ -21,6 +21,9 @@ import type { Role, TransactionType } from '../../api/types';
  *   smart.entry      — phase 6: drafts from a bank message or a receipt QR (parseBankMessage,
  *                      parseReceipt) and offline entry — whoever records transactions, and a child
  *                      for their own wallet.
+ *   expert           — expert mode: the desktop workbench over many transactions and its batch save
+ *                      (applyTransactionBatch: owner, adult). The account statement it also reads is
+ *                      ledger.read.
  */
 export type Capability =
   | 'ledger.read'
@@ -30,11 +33,12 @@ export type Capability =
   | 'utilities.manage'
   | 'plan.manage'
   | 'wallet.own'
-  | 'smart.entry';
+  | 'smart.entry'
+  | 'expert';
 
 const TABLE: Record<Role, readonly Capability[]> = {
-  owner: ['ledger.read', 'tx.write', 'ledger.manage', 'household.manage', 'utilities.manage', 'plan.manage', 'smart.entry'],
-  adult: ['ledger.read', 'tx.write', 'ledger.manage', 'utilities.manage', 'plan.manage', 'smart.entry'],
+  owner: ['ledger.read', 'tx.write', 'ledger.manage', 'household.manage', 'utilities.manage', 'plan.manage', 'smart.entry', 'expert'],
+  adult: ['ledger.read', 'tx.write', 'ledger.manage', 'utilities.manage', 'plan.manage', 'smart.entry', 'expert'],
   proxy: ['ledger.read', 'tx.write', 'smart.entry'],
   viewer: ['ledger.read'],
   child: ['wallet.own', 'smart.entry'],

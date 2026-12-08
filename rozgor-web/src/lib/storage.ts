@@ -41,4 +41,6 @@ export const STORAGE_KEYS = {
   telegramToken: 'rozgor.tgToken',
   /** + `${householdId}.${type}` — the account last used for that transaction type. */
   lastAccountPrefix: 'rozgor.lastAccount.',
+  /** Expert mode's view preferences on this device (density, scale, columns, panels) — never data. */
+  expertView: 'rozgor.expert.view.v1',
 } as const;

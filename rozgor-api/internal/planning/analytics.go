@@ -6,6 +6,7 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
 )
@@ -50,18 +51,9 @@ func CheckMonths(from, to time.Time) error {
 	return nil
 }
 
-// CheckRange validates a [from, to) time range of at most MaxRangeDays days.
-func CheckRange(from, to time.Time) error {
-	switch {
-	case !from.Before(to):
-		return access.Invalid("to", httpx.ReasonInvalid)
-	case to.Sub(from) > MaxRangeDays*24*time.Hour:
-		return access.Invalid("to", access.ReasonOutOfRange)
-	case !validYear(from) || !validYear(to):
-		return access.Invalid("from", access.ReasonOutOfRange)
-	}
-	return nil
-}
+// CheckRange validates a [from, to) time range of at most MaxRangeDays days
+// (ledger.CheckRange: the account statement shares the rule).
+func CheckRange(from, to time.Time) error { return ledger.CheckRange(from, to) }
 
 // Monthly returns expense and income per month and currency for the months
 // from..to (first days of months, both included, household time zone).

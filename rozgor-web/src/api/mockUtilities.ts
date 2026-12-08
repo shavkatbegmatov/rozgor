@@ -730,5 +730,11 @@ export function createUtilitiesMock(deps: UtilityMockDeps) {
   /** The household's active services with a billing day (the seed shares one). */
   const billedServices = (hid: number) => stateOf(hid).services.filter((s) => !serviceArchived(stateOf(hid), s) && s.billingDay !== null).map((s) => ({ id: s.id, kind: s.kind }));
 
-  return { routes, beforeCreate, afterCreate, patchLink, matchesFilters, seed, serviceInfo, billedServices };
+  /** A copy of the household's state and a function that puts it back (an all-or-nothing batch). */
+  function snapshot(hid: number): () => void {
+    const saved = structuredClone(stateOf(hid));
+    return () => void states.set(hid, saved);
+  }
+
+  return { routes, beforeCreate, afterCreate, patchLink, matchesFilters, seed, serviceInfo, billedServices, snapshot };
 }

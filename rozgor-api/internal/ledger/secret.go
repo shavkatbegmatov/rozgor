@@ -379,7 +379,7 @@ func unseal(ctx context.Context, tx *store.Tx, actor int64, row db.Transaction, 
 	if err != nil {
 		return err
 	}
-	if err := tx.DeletePostings(ctx, db.DeletePostingsParams{TransactionID: row.ID, HouseholdID: row.HouseholdID}); err != nil {
+	if err := deletePostings(ctx, tx, row.HouseholdID, row.ID); err != nil {
 		return err
 	}
 	if err := writePostings(ctx, tx, row.HouseholdID, row.ID, ps); err != nil {

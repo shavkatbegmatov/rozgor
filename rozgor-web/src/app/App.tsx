@@ -101,6 +101,8 @@ const offlineScreens = () => withStrings(import('../offline/OfflineScreens'));
 const OutboxScreen = lazy(() => offlineScreens().then((m) => ({ default: m.OutboxScreen })));
 const OfflineApp = lazy(() => offlineScreens().then((m) => ({ default: m.OfflineApp })));
 const ForeignOutboxGate = lazy(() => offlineScreens().then((m) => ({ default: m.ForeignOutboxGate })));
+// Expert mode: a full-screen workbench outside the app layout, with its own strings (lazy as well).
+const ExpertRoute = lazy(() => withStrings(import('../features/expert/ExpertRoute')).then((m) => ({ default: m.ExpertRoute })));
 const GiftPersonScreen = lazy(() => withStrings(import('../features/gifts/GiftPersonScreen')).then((m) => ({ default: m.GiftPersonScreen })));
 
 /**
@@ -198,6 +200,7 @@ function SignedIn({ me }: { me: MeResponse }) {
       <RoleGate household={current.household}>
       <KeepSnapshot me={me} current={current} />
       <Routes>
+        {current.can('expert') ? <Route path="expert" element={<Suspense fallback={<Splash />}><ExpertRoute /></Suspense>} /> : null}
         <Route element={<AppLayout />}>
           <Route index element={<OnlineOr><HomeScreen me={me} /></OnlineOr>} />
           <Route path="history" element={<OnlineOr><HistoryScreen /></OnlineOr>} />

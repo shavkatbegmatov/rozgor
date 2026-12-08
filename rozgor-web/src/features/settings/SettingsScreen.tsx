@@ -18,6 +18,7 @@ import { Button } from '../../ui/Button';
 import { Row, Section } from '../../ui/Section';
 import { Spinner } from '../../ui/Spinner';
 import { useCurrentHousehold, useMembers } from '../households/current';
+import { ExpertSettingsSection } from '../expert/entry';
 import { ROLE_KEY } from '../households/roles';
 import { setSelectedHouseholdId } from '../households/selection';
 
@@ -289,6 +290,8 @@ function HouseholdSection() {
           </Link>
         ))}
       </Section>
+
+      <ExpertSettingsSection />
 
       {family.length > 0 ? (
         <Section title={t('settings.family')}>

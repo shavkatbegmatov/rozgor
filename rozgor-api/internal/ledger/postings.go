@@ -147,6 +147,7 @@ FROM unnest($3::text[], $4::bigint[], $5::bigint[], $6::bigint[], $7::text[], $8
   AS u(leg, account_id, category_id, amount_minor, currency, debt_id)`
 
 // writePostings inserts the postings of one transaction in a single statement.
+// Every write of postings goes through it (batchBalances relies on that).
 func writePostings(ctx context.Context, tx *store.Tx, householdID, transactionID int64, ps []Posting) error {
 	legs := make([]string, len(ps))
 	accs := make([]*int64, len(ps))
@@ -157,6 +158,37 @@ func writePostings(ctx context.Context, tx *store.Tx, householdID, transactionID
 	for i, p := range ps {
 		legs[i], accs[i], cats[i], amts[i], curs[i], debts[i] = p.Leg, p.AccountID, p.CategoryID, p.AmountMinor, p.Currency, p.DebtID
 	}
-	_, err := tx.Raw.Exec(ctx, insertPostingsSQL, householdID, transactionID, legs, accs, cats, amts, curs, debts)
-	return err
+	if _, err := tx.Raw.Exec(ctx, insertPostingsSQL, householdID, transactionID, legs, accs, cats, amts, curs, debts); err != nil {
+		return err
+	}
+	b := batchBalancesOf(ctx)
+	for _, p := range ps {
+		b.move(p.AccountID, p.AmountMinor)
+	}
+	return nil
+}
+
+const deletePostingsSQL = `
+DELETE FROM postings WHERE household_id = $1 AND transaction_id = ANY($2::bigint[])
+RETURNING account_id, amount_minor`
+
+// deletePostings deletes the postings of the transactions ids — every
+// removal of postings goes through it (or the foreign key's cascade when the
+// transaction itself goes, which remove avoids for this reason).
+func deletePostings(ctx context.Context, tx *store.Tx, householdID int64, ids ...int64) error {
+	rows, err := tx.Raw.Query(ctx, deletePostingsSQL, householdID, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	b := batchBalancesOf(ctx)
+	for rows.Next() {
+		var account *int64
+		var amount int64
+		if err := rows.Scan(&account, &amount); err != nil {
+			return err
+		}
+		b.move(account, -amount)
+	}
+	return rows.Err()
 }

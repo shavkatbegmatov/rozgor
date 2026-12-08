@@ -112,6 +112,11 @@ const (
 	// (ledger.MemberLeft). A row lock would need the memberships UPDATE
 	// policy, which most writers (adult, proxy) do not have.
 	LockClassConfirmMember int32 = 0x525a0019
+	// LockClassBatch (key: the household) lets one transaction batch
+	// (ledger.ApplyBatch) run at a time in a household. It is only ever
+	// tried (TryXactLock): a second batch is answered at once instead of
+	// queueing behind the first.
+	LockClassBatch int32 = 0x525a001a
 )
 
 // LimitError is the concrete ErrLimitReached.
@@ -139,6 +144,14 @@ func XactLock(ctx context.Context, tx *store.Tx, class int32, id int64) error {
 func XactLockShared(ctx context.Context, tx *store.Tx, class int32, id int64) error {
 	_, err := tx.Raw.Exec(ctx, "SELECT pg_advisory_xact_lock_shared($1::int, $2::int)", class, int32(id&0x7fffffff))
 	return err
+}
+
+// TryXactLock is XactLock without waiting: it reports whether the lock was
+// granted, and a granted lock is held until the end of the transaction.
+func TryXactLock(ctx context.Context, tx *store.Tx, class int32, id int64) (bool, error) {
+	var ok bool
+	err := tx.Raw.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1::int, $2::int)", class, int32(id&0x7fffffff)).Scan(&ok)
+	return ok, err
 }
 
 // Room serialises creations of l's kind in the household until the end of

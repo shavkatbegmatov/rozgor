@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -946,467 +947,8 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 		if err != nil {
 			return err
 		}
-		if err := childPatch(m, p); err != nil {
-			return err
-		}
-		w, err := LoadWallet(ctx, tx, m)
+		row, err := s.update(ctx, tx, m, id, p)
 		if err != nil {
-			return err
-		}
-		old, err := lockForChange(ctx, tx, m, w, id)
-		if err != nil {
-			return err
-		}
-		// A sealed secret expense (only its author gets here): the real
-		// category and note are the starting point of the edit.
-		secretID, err := secretCategoryID(ctx, tx, householdID)
-		if err != nil {
-			return err
-		}
-		sealed := isSealed(old, secretID)
-		var sec secretDetails
-		if sealed {
-			var ok bool
-			if sec, ok, err = secretOf(ctx, tx, old); err != nil {
-				return err
-			}
-			if !ok || old.CreatedBy != m.ID {
-				return access.ErrForbidden // sealed by another member meanwhile
-			}
-		}
-
-		f := access.Fields{}
-		notAllowed := func(field string, set bool) {
-			if set {
-				f.Set(field, access.ReasonNotAllowed)
-			}
-		}
-		// seal: whether the result is a sealed secret expense, until when. An
-		// expense is sealed only when created: one everybody has already seen
-		// (reports, exports, learned phrases) is not made secret afterwards.
-		seal, until := sealed, sec.Until
-		if v := p.SecretUntil; v.Set {
-			switch {
-			case old.CreatedBy != m.ID:
-				return access.ErrForbidden // only the author moves or opens it
-			case v.Null:
-				seal = false
-			case !sealed:
-				f.Set("secretUntil", access.ReasonNotAllowed)
-			default:
-				checkSecretUntil(f, v.Value, s.today(m.Timezone))
-				until = civilDate(v.Value)
-			}
-		}
-		if seal {
-			notAllowed("utilityServiceId", p.UtilityServiceID.Set && !p.UtilityServiceID.Null)
-			notAllowed("utilityPeriod", p.UtilityPeriod != nil)
-			notAllowed("internalDebt", p.InternalDebt.Set && !p.InternalDebt.Null)
-		}
-		signed := old.Type == TypeOpening || old.Type == TypeAdjustment
-		purpose := old.Purpose
-		if v := p.Purpose; v.Set {
-			switch {
-			case old.Type != TypeTransfer:
-				f.Set("purpose", access.ReasonNotAllowed)
-			case v.Null:
-				purpose = nil
-			case !purposes[v.Value]:
-				f.Set("purpose", httpx.ReasonInvalid)
-			default:
-				purpose = &v.Value
-			}
-		}
-		switch old.Type {
-		case TypeExpense, TypeIncome:
-			notAllowed("toAccountId", p.ToAccountID != nil)
-			notAllowed("toAmountMinor", p.ToAmountMinor != nil)
-			notAllowed("debtId", p.DebtID != nil)
-			if old.Type == TypeIncome {
-				notAllowed("internalDebt", p.InternalDebt.Set)
-			} else if p.InternalDebt.Set && !p.InternalDebt.Null && p.InternalDebt.Value != InternalLend {
-				f.Set("internalDebt", httpx.ReasonInvalid)
-			}
-		case TypeTransfer:
-			notAllowed("categoryId", p.CategoryID != nil)
-			notAllowed("debtId", p.DebtID != nil)
-			if v := p.InternalDebt; v.Set && !v.Null && v.Value != InternalLend && v.Value != InternalRepay {
-				f.Set("internalDebt", httpx.ReasonInvalid)
-			}
-		case TypeDebtOut, TypeDebtIn, TypeDebtCharge, TypeDebtOpening:
-			notAllowed("toAccountId", p.ToAccountID != nil)
-			notAllowed("toAmountMinor", p.ToAmountMinor != nil)
-			notAllowed("internalDebt", p.InternalDebt.Set)
-			notAllowed("accountId", !hasAccount(old.Type) && p.AccountID != nil)
-			notAllowed("categoryId", old.Type != TypeDebtCharge && p.CategoryID != nil)
-			if p.DebtID != nil && *p.DebtID <= 0 {
-				f.Set("debtId", httpx.ReasonInvalid)
-			}
-		default: // opening, adjustment
-			for field, set := range map[string]bool{
-				"accountId": p.AccountID != nil, "categoryId": p.CategoryID != nil,
-				"toAccountId": p.ToAccountID != nil, "toAmountMinor": p.ToAmountMinor != nil,
-				"memberId": p.MemberID != nil, "debtId": p.DebtID != nil, "internalDebt": p.InternalDebt.Set,
-			} {
-				notAllowed(field, set)
-			}
-		}
-		amount := old.AmountMinor
-		if p.AmountMinor != nil {
-			amount = *p.AmountMinor
-			if signed {
-				if amount == 0 {
-					f.Set("amountMinor", httpx.ReasonInvalid)
-				} else if !inRange(amount) {
-					f.Set("amountMinor", access.ReasonOutOfRange)
-				}
-			} else {
-				checkPositive(f, "amountMinor", amount)
-			}
-		}
-		if p.ToAmountMinor != nil {
-			checkPositive(f, "toAmountMinor", *p.ToAmountMinor)
-		}
-		occurredAt := old.OccurredAt
-		if p.OccurredAt != nil {
-			occurredAt = *p.OccurredAt
-			if occurredAt.After(s.now().Add(MaxFuture)) {
-				f.Set("occurredAt", ReasonInFuture)
-			}
-		}
-		note := old.Note
-		if sealed {
-			note = sec.Note
-		}
-		if p.Note != nil {
-			var reason string
-			if note, reason = cleanNote(*p.Note); reason != "" {
-				f.Set("note", reason)
-			}
-		}
-		if err := f.Err(); err != nil {
-			return err
-		}
-
-		h := header{Type: old.Type, AmountMinor: amount}
-		archived := "" // the first newly referenced archived field
-		archive := func(field string, is bool) {
-			if is && archived == "" {
-				archived = field
-			}
-		}
-		var acc, toAcc db.GetAccountRefRow
-		if hasAccount(old.Type) {
-			accountID := *old.AccountID
-			if p.AccountID != nil {
-				accountID = *p.AccountID
-			}
-			if acc, err = walletRef(ctx, tx, m, w, accountID, "accountId"); err != nil {
-				return err
-			}
-			if old.ReceiptRef != nil && acc.Currency != old.Currency {
-				// Receipt lines stay in their currency: no move to another one.
-				if err := keepReceiptCurrency(ctx, tx, householdID, id, acc.Currency); err != nil {
-					return err
-				}
-			}
-			if acc.Currency != old.Currency && p.AmountMinor == nil {
-				return access.ErrCurrencyMismatch // the old amount is in the old currency
-			}
-			archive("accountId", accountID != *old.AccountID && acc.ArchivedAt != nil)
-			h.Currency, h.AccountID = acc.Currency, acc.ID
-		}
-		switch old.Type {
-		case TypeExpense, TypeIncome:
-			catID := *old.CategoryID
-			if sealed {
-				catID = sec.CategoryID
-			}
-			if p.CategoryID != nil && *p.CategoryID != catID {
-				cat, err := categoryRef(ctx, tx, householdID, *p.CategoryID)
-				if err != nil {
-					return err
-				}
-				if cat.Kind != old.Type {
-					return access.Invalid("categoryId", ReasonKindMismatch)
-				}
-				archive("categoryId", cat.ArchivedAt != nil)
-				catID = cat.ID
-			}
-			h.CategoryID = &catID
-		case TypeDebtCharge:
-			catID := *old.CategoryID
-			if p.CategoryID != nil {
-				catID = *p.CategoryID
-			}
-			cat, err := categoryRef(ctx, tx, householdID, catID)
-			if err != nil {
-				return err
-			}
-			archive("categoryId", catID != *old.CategoryID && cat.ArchivedAt != nil)
-			h.CategoryID, h.CategoryKind = &cat.ID, cat.Kind
-		case TypeTransfer:
-			toID := *old.ToAccountID
-			if p.ToAccountID != nil {
-				toID = *p.ToAccountID
-			}
-			if toAcc, err = walletRef(ctx, tx, m, w, toID, "toAccountId"); err != nil {
-				return err
-			}
-			if toID == acc.ID {
-				return access.Invalid("toAccountId", ReasonSameAccount)
-			}
-			archive("toAccountId", toID != *old.ToAccountID && toAcc.ArchivedAt != nil)
-			// The old destination amount may stay only in its own currency;
-			// otherwise a cross-currency result needs toAmountMinor.
-			var keep *int64
-			if toAcc.Currency == *old.ToCurrency {
-				keep = old.ToAmountMinor
-			}
-			to, amt, cur, err := transferLeg(acc.Currency, toAcc, amount, p.ToAmountMinor, keep)
-			if err != nil {
-				return err
-			}
-			h.ToAccountID, h.ToAmountMinor, h.ToCurrency = &to, &amt, &cur
-		}
-		serviceID, period := old.UtilityServiceID, old.UtilityPeriod
-		if v := p.UtilityServiceID; v.Set {
-			switch {
-			case old.Type != TypeExpense:
-				return access.Invalid("utilityServiceId", access.ReasonNotAllowed)
-			case v.Null:
-				serviceID, period = nil, nil
-			case old.UtilityServiceID == nil || *old.UtilityServiceID != v.Value:
-				ref, err := serviceRef(ctx, tx, householdID, v.Value)
-				if err != nil {
-					return err
-				}
-				archive("utilityServiceId", ref.ArchivedAt != nil || ref.PropertyArchivedAt != nil)
-				serviceID = &ref.ID
-				if period == nil {
-					pp := PeriodAt(occurredAt, m.Timezone)
-					period = &pp
-				}
-			}
-		}
-		if p.UtilityPeriod != nil {
-			switch {
-			case serviceID == nil:
-				return access.Invalid("utilityPeriod", access.ReasonNotAllowed)
-			case !validDate(*p.UtilityPeriod):
-				return access.Invalid("utilityPeriod", access.ReasonOutOfRange)
-			}
-			pp := PeriodOf(*p.UtilityPeriod)
-			period = &pp
-		}
-		memberID := old.MemberID
-		if p.MemberID != nil && *p.MemberID != old.MemberID {
-			if err := checkMember(ctx, tx, householdID, *p.MemberID, "memberId"); err != nil {
-				return err
-			}
-			memberID = *p.MemberID
-		}
-
-		// The debt link. Debts are locked before accounts (as everywhere).
-		debts := map[int64]db.Debt{}
-		switch old.Type {
-		case TypeDebtOut, TypeDebtIn, TypeDebtCharge, TypeDebtOpening:
-			debtID := *old.DebtID
-			if p.DebtID != nil {
-				debtID = *p.DebtID
-			}
-			if debts, err = lockDebts(ctx, tx, householdID, *old.DebtID, debtID); err != nil {
-				return err
-			}
-			nd := debts[debtID]
-			if !hasAccount(old.Type) {
-				if nd.Currency != old.Currency && p.AmountMinor == nil {
-					return access.ErrCurrencyMismatch
-				}
-				h.Currency = nd.Currency
-			}
-			if err := linkExternal(&h, nd, debtID != *old.DebtID); err != nil {
-				return err
-			}
-			// A closed debt's balance must not move: neither by changing this
-			// movement nor by moving it to or away from that debt.
-			// (linkExternal refused a newly chosen closed debt.)
-			if od := debts[*old.DebtID]; od.ClosedAt != nil && (debtID != od.ID || *h.DebtDelta != *old.DebtDeltaMinor) {
-				return access.Archived("debtId")
-			}
-		case TypeTransfer, TypeExpense:
-			linked := old.DebtID != nil
-			if p.InternalDebt.Set {
-				linked = !p.InternalDebt.Null
-			}
-			// The pair is decided once, when the link is made. It is
-			// recomputed from the accounts' current owners only when what
-			// determines it changes (an account, the member of an expense, or
-			// a new link); otherwise the link stays (an owner changed since
-			// must not move the debt to another pair) and only the amount is
-			// re-signed.
-			pairChanged := old.DebtID == nil || h.AccountID != *old.AccountID ||
-				!sameID(h.ToAccountID, old.ToAccountID) || (old.Type == TypeExpense && memberID != old.MemberID)
-			if linked {
-				var d db.Debt
-				if pairChanged {
-					if err := s.linkInternal(ctx, tx, m, &h, acc, toAcc, memberID); err != nil {
-						return err
-					}
-					if d, err = lockedDebt(ctx, tx, householdID, *h.DebtID); err != nil {
-						return err
-					}
-				} else {
-					if d, err = lockedDebt(ctx, tx, householdID, *old.DebtID); err != nil {
-						return err
-					}
-					if err := keepInternal(&h, d, *old.DebtDeltaMinor); err != nil {
-						return err
-					}
-				}
-				debts[d.ID] = d
-			}
-		}
-		if archived != "" {
-			return access.Archived(archived)
-		}
-
-		// The fee of a transfer follows its source account (same currency only).
-		var fees []db.Transaction
-		if old.Type == TypeTransfer && h.AccountID != *old.AccountID {
-			related, err := tx.ListRelatedTransactions(ctx, db.ListRelatedTransactionsParams{ID: &id, HouseholdID: householdID})
-			if err != nil {
-				return err
-			}
-			for _, r := range related {
-				if r.Type != TypeExpense || r.AccountID == nil || *r.AccountID != *old.AccountID {
-					continue // only a fee taken from the old source moves with it
-				}
-				if r.Currency != h.Currency {
-					return access.Invalid("accountId", ReasonFeeCurrency)
-				}
-				fees = append(fees, r)
-			}
-		}
-
-		// Confirmation: decided again only when what the member confirms
-		// changed (the amount, an account, the debt link). Anything else (a
-		// note, the date, a category) keeps it exactly as it was: a note-only
-		// edit never starts a request, also not on a transfer recorded before
-		// confirmations existed or to a member who was virtual then.
-		relevant := amount != old.AmountMinor || !sameID(ptrIf(h.AccountID), old.AccountID) ||
-			!sameID(h.ToAccountID, old.ToAccountID) || !sameID(h.ToAmountMinor, old.ToAmountMinor) ||
-			!sameID(h.DebtID, old.DebtID) || !sameID(h.DebtDelta, old.DebtDeltaMinor) ||
-			(old.Type == TypeExpense && h.DebtID != nil && memberID != old.MemberID)
-		status, confirmMember, decidedAt := old.ConfirmStatus, old.ConfirmMemberID, old.ConfirmDecidedAt
-		ask := false
-		if relevant {
-			target, err := confirmTarget(ctx, tx, householdID, old.CreatedBy, h, toAcc)
-			if err != nil {
-				return err
-			}
-			switch {
-			case target == nil:
-				status, confirmMember, decidedAt = ConfirmNone, nil, nil
-			case *target == m.ID:
-				// The member who would be asked made the change themselves.
-				now := s.now()
-				status, confirmMember, decidedAt = ConfirmConfirmed, target, &now
-			default:
-				status, confirmMember, decidedAt, ask = ConfirmPending, target, nil, true
-			}
-		}
-
-		// A sealed result: nothing linked that could tell what it was, and
-		// the header in the "Sirli xarajat" category with an empty note (the
-		// real category and note go to secret_expenses below).
-		headerNote := note
-		var secret secretDetails
-		if seal { // (only an expense sealed when it was created)
-			if serviceID != nil || h.DebtID != nil || old.RecurringRuleID != nil || old.ReceiptRef != nil ||
-				old.RelatedID != nil || confirmMember != nil {
-				return access.Invalid("secretUntil", access.ReasonNotAllowed)
-			}
-			secret = secretDetails{Until: until, CategoryID: *h.CategoryID, Note: note}
-			h.CategoryID, headerNote = &secretID, ""
-		}
-
-		// Every account whose balance changes: the old and the new postings'.
-		accounts := append(headerAccounts(h), rowAccounts(old)...)
-		if err := lockAccounts(ctx, tx, accounts...); err != nil {
-			return err
-		}
-		before, err := loadSnapshot(ctx, tx, old)
-		if err != nil {
-			return err
-		}
-		ps, err := postingsFor(h)
-		if err != nil {
-			return err
-		}
-		testHook("update")
-		row, err := tx.UpdateTransactionHeader(ctx, db.UpdateTransactionHeaderParams{
-			OccurredAt: occurredAt, AmountMinor: h.AmountMinor, Currency: h.Currency, AccountID: ptrIf(h.AccountID),
-			ToAccountID: h.ToAccountID, ToAmountMinor: h.ToAmountMinor, ToCurrency: h.ToCurrency,
-			CategoryID: h.CategoryID, MemberID: memberID, Note: headerNote,
-			DebtID: h.DebtID, DebtDeltaMinor: h.DebtDelta, Purpose: purpose,
-			ConfirmStatus: status, ConfirmMemberID: confirmMember, ConfirmDecidedAt: decidedAt,
-			UtilityServiceID: serviceID, UtilityPeriod: period, ID: id, HouseholdID: householdID,
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return access.ErrNotFound // the row left the caller's reach meanwhile (RLS)
-		}
-		if err != nil {
-			return err
-		}
-		if err := tx.DeletePostings(ctx, db.DeletePostingsParams{TransactionID: id, HouseholdID: householdID}); err != nil {
-			return err
-		}
-		if err := writePostings(ctx, tx, householdID, id, ps); err != nil {
-			return err
-		}
-		var was, now *secretDetails // for audit_log.hidden
-		switch {
-		case seal:
-			if err := writeSecret(ctx, tx, row, secret, false); err != nil {
-				return err
-			}
-			was, now = &sec, &secret
-		case sealed: // the author opened it
-			if err := deleteSecret(ctx, tx, row); err != nil {
-				return err
-			}
-			was = &sec
-		}
-		for _, fee := range fees {
-			if err := moveFee(ctx, tx, m, fee, h.AccountID); err != nil {
-				return err
-			}
-		}
-		if err := checkBalances(ctx, tx, householdID, "amountMinor", accounts...); err != nil {
-			return err
-		}
-		if old.DebtID != nil && debts[*old.DebtID].ID == 0 {
-			// An unlinked internal debt: only its bound is checked.
-			d, err := tx.GetDebt(ctx, db.GetDebtParams{ID: *old.DebtID, HouseholdID: householdID})
-			if err != nil {
-				return err
-			}
-			debts[d.ID] = debtFromRow(d)
-		}
-		for _, d := range debts {
-			if err := checkDebt(ctx, tx, d, "amountMinor"); err != nil {
-				return err
-			}
-		}
-		if ask {
-			if err := s.requestConfirmation(ctx, tx, row, "changed"); err != nil {
-				return err
-			}
-		}
-		// The snapshots keep the sealed form while the expense is secret; the
-		// real fields before and after go to audit_log.hidden.
-		if err := auditSecret(ctx, tx, householdID, m.ID, "transaction.update", id, before, snapshot{transactionFrom(row), ps}, was, now); err != nil {
 			return err
 		}
 		if out, err = presentOne(ctx, tx, m, row); err != nil {
@@ -1417,21 +959,509 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, householdID, id
 	return out, err
 }
 
-// moveFee moves a transfer's fee expense to the transfer's new source account
-// (same currency; the caller holds the account locks): header, postings and
-// an audit row, like any other update.
-func moveFee(ctx context.Context, tx *store.Tx, m access.Membership, seen db.Transaction, accountID int64) error {
-	// Re-read under a row lock: the fee may have changed since it was listed.
-	fee, err := tx.LockTransaction(ctx, db.LockTransactionParams{ID: seen.ID, HouseholdID: seen.HouseholdID})
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !sameID(fee.AccountID, seen.AccountID)) {
-		return nil // deleted or moved meanwhile: nothing to follow
+// update is UpdateTransaction inside an open database transaction, for a
+// caller whose role already passed (WriteWallet or BatchTransactions). It
+// returns the stored row as written.
+func (s *Service) update(ctx context.Context, tx *store.Tx, m access.Membership, id int64, p TransactionPatch) (db.Transaction, error) {
+	householdID := m.HouseholdID
+	if err := childPatch(m, p); err != nil {
+		return db.Transaction{}, err
+	}
+	w, err := LoadWallet(ctx, tx, m)
+	if err != nil {
+		return db.Transaction{}, err
+	}
+	old, err := lockForChange(ctx, tx, m, w, id)
+	if err != nil {
+		return db.Transaction{}, err
+	}
+	// A transfer's fee follows a new source account (below). Its row is
+	// locked now, right after the transfer's and before any debt or account
+	// lock — the order every writer follows (a transaction, then the
+	// transactions linked to it, then debts, rules and accounts). Locking it
+	// only when it is moved, after the accounts, could deadlock against an
+	// edit of the fee itself.
+	var fees []db.Transaction
+	if old.Type == TypeTransfer && p.AccountID != nil && *p.AccountID != *old.AccountID {
+		if fees, err = lockRelated(ctx, tx, old); err != nil {
+			return db.Transaction{}, err
+		}
+	}
+	// A sealed secret expense (only its author gets here): the real
+	// category and note are the starting point of the edit.
+	secretID, err := secretCategoryID(ctx, tx, householdID)
+	if err != nil {
+		return db.Transaction{}, err
+	}
+	sealed := isSealed(old, secretID)
+	var sec secretDetails
+	if sealed {
+		var ok bool
+		if sec, ok, err = secretOf(ctx, tx, old); err != nil {
+			return db.Transaction{}, err
+		}
+		if !ok || old.CreatedBy != m.ID {
+			return db.Transaction{}, access.ErrForbidden // sealed by another member meanwhile
+		}
+	}
+
+	f := access.Fields{}
+	notAllowed := func(field string, set bool) {
+		if set {
+			f.Set(field, access.ReasonNotAllowed)
+		}
+	}
+	// seal: whether the result is a sealed secret expense, until when. An
+	// expense is sealed only when created: one everybody has already seen
+	// (reports, exports, learned phrases) is not made secret afterwards.
+	seal, until := sealed, sec.Until
+	if v := p.SecretUntil; v.Set {
+		switch {
+		case old.CreatedBy != m.ID:
+			return db.Transaction{}, access.ErrForbidden // only the author moves or opens it
+		case v.Null:
+			seal = false
+		case !sealed:
+			f.Set("secretUntil", access.ReasonNotAllowed)
+		default:
+			checkSecretUntil(f, v.Value, s.today(m.Timezone))
+			until = civilDate(v.Value)
+		}
+	}
+	if seal {
+		notAllowed("utilityServiceId", p.UtilityServiceID.Set && !p.UtilityServiceID.Null)
+		notAllowed("utilityPeriod", p.UtilityPeriod != nil)
+		notAllowed("internalDebt", p.InternalDebt.Set && !p.InternalDebt.Null)
+	}
+	signed := old.Type == TypeOpening || old.Type == TypeAdjustment
+	purpose := old.Purpose
+	if v := p.Purpose; v.Set {
+		switch {
+		case old.Type != TypeTransfer:
+			f.Set("purpose", access.ReasonNotAllowed)
+		case v.Null:
+			purpose = nil
+		case !purposes[v.Value]:
+			f.Set("purpose", httpx.ReasonInvalid)
+		default:
+			purpose = &v.Value
+		}
+	}
+	switch old.Type {
+	case TypeExpense, TypeIncome:
+		notAllowed("toAccountId", p.ToAccountID != nil)
+		notAllowed("toAmountMinor", p.ToAmountMinor != nil)
+		notAllowed("debtId", p.DebtID != nil)
+		if old.Type == TypeIncome {
+			notAllowed("internalDebt", p.InternalDebt.Set)
+		} else if p.InternalDebt.Set && !p.InternalDebt.Null && p.InternalDebt.Value != InternalLend {
+			f.Set("internalDebt", httpx.ReasonInvalid)
+		}
+	case TypeTransfer:
+		notAllowed("categoryId", p.CategoryID != nil)
+		notAllowed("debtId", p.DebtID != nil)
+		if v := p.InternalDebt; v.Set && !v.Null && v.Value != InternalLend && v.Value != InternalRepay {
+			f.Set("internalDebt", httpx.ReasonInvalid)
+		}
+	case TypeDebtOut, TypeDebtIn, TypeDebtCharge, TypeDebtOpening:
+		notAllowed("toAccountId", p.ToAccountID != nil)
+		notAllowed("toAmountMinor", p.ToAmountMinor != nil)
+		notAllowed("internalDebt", p.InternalDebt.Set)
+		notAllowed("accountId", !hasAccount(old.Type) && p.AccountID != nil)
+		notAllowed("categoryId", old.Type != TypeDebtCharge && p.CategoryID != nil)
+		if p.DebtID != nil && *p.DebtID <= 0 {
+			f.Set("debtId", httpx.ReasonInvalid)
+		}
+	default: // opening, adjustment
+		for field, set := range map[string]bool{
+			"accountId": p.AccountID != nil, "categoryId": p.CategoryID != nil,
+			"toAccountId": p.ToAccountID != nil, "toAmountMinor": p.ToAmountMinor != nil,
+			"memberId": p.MemberID != nil, "debtId": p.DebtID != nil, "internalDebt": p.InternalDebt.Set,
+		} {
+			notAllowed(field, set)
+		}
+	}
+	amount := old.AmountMinor
+	if p.AmountMinor != nil {
+		amount = *p.AmountMinor
+		if signed {
+			if amount == 0 {
+				f.Set("amountMinor", httpx.ReasonInvalid)
+			} else if !inRange(amount) {
+				f.Set("amountMinor", access.ReasonOutOfRange)
+			}
+		} else {
+			checkPositive(f, "amountMinor", amount)
+		}
+	}
+	if p.ToAmountMinor != nil {
+		checkPositive(f, "toAmountMinor", *p.ToAmountMinor)
+	}
+	occurredAt := old.OccurredAt
+	if p.OccurredAt != nil {
+		occurredAt = *p.OccurredAt
+		if occurredAt.After(s.now().Add(MaxFuture)) {
+			f.Set("occurredAt", ReasonInFuture)
+		}
+	}
+	note := old.Note
+	if sealed {
+		note = sec.Note
+	}
+	if p.Note != nil {
+		var reason string
+		if note, reason = cleanNote(*p.Note); reason != "" {
+			f.Set("note", reason)
+		}
+	}
+	if err := f.Err(); err != nil {
+		return db.Transaction{}, err
+	}
+
+	h := header{Type: old.Type, AmountMinor: amount}
+	archived := "" // the first newly referenced archived field
+	archive := func(field string, is bool) {
+		if is && archived == "" {
+			archived = field
+		}
+	}
+	var acc, toAcc db.GetAccountRefRow
+	if hasAccount(old.Type) {
+		accountID := *old.AccountID
+		if p.AccountID != nil {
+			accountID = *p.AccountID
+		}
+		if acc, err = walletRef(ctx, tx, m, w, accountID, "accountId"); err != nil {
+			return db.Transaction{}, err
+		}
+		if old.ReceiptRef != nil && acc.Currency != old.Currency {
+			// Receipt lines stay in their currency: no move to another one.
+			if err := keepReceiptCurrency(ctx, tx, householdID, id, acc.Currency); err != nil {
+				return db.Transaction{}, err
+			}
+		}
+		if acc.Currency != old.Currency && p.AmountMinor == nil {
+			return db.Transaction{}, access.ErrCurrencyMismatch // the old amount is in the old currency
+		}
+		archive("accountId", accountID != *old.AccountID && acc.ArchivedAt != nil)
+		h.Currency, h.AccountID = acc.Currency, acc.ID
+	}
+	switch old.Type {
+	case TypeExpense, TypeIncome:
+		catID := *old.CategoryID
+		if sealed {
+			catID = sec.CategoryID
+		}
+		if p.CategoryID != nil && *p.CategoryID != catID {
+			cat, err := categoryRef(ctx, tx, householdID, *p.CategoryID)
+			if err != nil {
+				return db.Transaction{}, err
+			}
+			if cat.Kind != old.Type {
+				return db.Transaction{}, access.Invalid("categoryId", ReasonKindMismatch)
+			}
+			archive("categoryId", cat.ArchivedAt != nil)
+			catID = cat.ID
+		}
+		h.CategoryID = &catID
+	case TypeDebtCharge:
+		catID := *old.CategoryID
+		if p.CategoryID != nil {
+			catID = *p.CategoryID
+		}
+		cat, err := categoryRef(ctx, tx, householdID, catID)
+		if err != nil {
+			return db.Transaction{}, err
+		}
+		archive("categoryId", catID != *old.CategoryID && cat.ArchivedAt != nil)
+		h.CategoryID, h.CategoryKind = &cat.ID, cat.Kind
+	case TypeTransfer:
+		toID := *old.ToAccountID
+		if p.ToAccountID != nil {
+			toID = *p.ToAccountID
+		}
+		if toAcc, err = walletRef(ctx, tx, m, w, toID, "toAccountId"); err != nil {
+			return db.Transaction{}, err
+		}
+		if toID == acc.ID {
+			return db.Transaction{}, access.Invalid("toAccountId", ReasonSameAccount)
+		}
+		archive("toAccountId", toID != *old.ToAccountID && toAcc.ArchivedAt != nil)
+		// The old destination amount may stay only in its own currency;
+		// otherwise a cross-currency result needs toAmountMinor.
+		var keep *int64
+		if toAcc.Currency == *old.ToCurrency {
+			keep = old.ToAmountMinor
+		}
+		to, amt, cur, err := transferLeg(acc.Currency, toAcc, amount, p.ToAmountMinor, keep)
+		if err != nil {
+			return db.Transaction{}, err
+		}
+		h.ToAccountID, h.ToAmountMinor, h.ToCurrency = &to, &amt, &cur
+	}
+	serviceID, period := old.UtilityServiceID, old.UtilityPeriod
+	if v := p.UtilityServiceID; v.Set {
+		switch {
+		case old.Type != TypeExpense:
+			return db.Transaction{}, access.Invalid("utilityServiceId", access.ReasonNotAllowed)
+		case v.Null:
+			serviceID, period = nil, nil
+		case old.UtilityServiceID == nil || *old.UtilityServiceID != v.Value:
+			ref, err := serviceRef(ctx, tx, householdID, v.Value)
+			if err != nil {
+				return db.Transaction{}, err
+			}
+			archive("utilityServiceId", ref.ArchivedAt != nil || ref.PropertyArchivedAt != nil)
+			serviceID = &ref.ID
+			if period == nil {
+				pp := PeriodAt(occurredAt, m.Timezone)
+				period = &pp
+			}
+		}
+	}
+	if p.UtilityPeriod != nil {
+		switch {
+		case serviceID == nil:
+			return db.Transaction{}, access.Invalid("utilityPeriod", access.ReasonNotAllowed)
+		case !validDate(*p.UtilityPeriod):
+			return db.Transaction{}, access.Invalid("utilityPeriod", access.ReasonOutOfRange)
+		}
+		pp := PeriodOf(*p.UtilityPeriod)
+		period = &pp
+	}
+	memberID := old.MemberID
+	if p.MemberID != nil && *p.MemberID != old.MemberID {
+		if err := checkMember(ctx, tx, householdID, *p.MemberID, "memberId"); err != nil {
+			return db.Transaction{}, err
+		}
+		memberID = *p.MemberID
+	}
+
+	// The debt link. Debts are locked before accounts (as everywhere).
+	debts := map[int64]db.Debt{}
+	switch old.Type {
+	case TypeDebtOut, TypeDebtIn, TypeDebtCharge, TypeDebtOpening:
+		debtID := *old.DebtID
+		if p.DebtID != nil {
+			debtID = *p.DebtID
+		}
+		if debts, err = lockDebts(ctx, tx, householdID, *old.DebtID, debtID); err != nil {
+			return db.Transaction{}, err
+		}
+		nd := debts[debtID]
+		if !hasAccount(old.Type) {
+			if nd.Currency != old.Currency && p.AmountMinor == nil {
+				return db.Transaction{}, access.ErrCurrencyMismatch
+			}
+			h.Currency = nd.Currency
+		}
+		if err := linkExternal(&h, nd, debtID != *old.DebtID); err != nil {
+			return db.Transaction{}, err
+		}
+		// A closed debt's balance must not move: neither by changing this
+		// movement nor by moving it to or away from that debt.
+		// (linkExternal refused a newly chosen closed debt.)
+		if od := debts[*old.DebtID]; od.ClosedAt != nil && (debtID != od.ID || *h.DebtDelta != *old.DebtDeltaMinor) {
+			return db.Transaction{}, access.Archived("debtId")
+		}
+	case TypeTransfer, TypeExpense:
+		linked := old.DebtID != nil
+		if p.InternalDebt.Set {
+			linked = !p.InternalDebt.Null
+		}
+		// The pair is decided once, when the link is made. It is
+		// recomputed from the accounts' current owners only when what
+		// determines it changes (an account, the member of an expense, or
+		// a new link); otherwise the link stays (an owner changed since
+		// must not move the debt to another pair) and only the amount is
+		// re-signed.
+		pairChanged := old.DebtID == nil || h.AccountID != *old.AccountID ||
+			!sameID(h.ToAccountID, old.ToAccountID) || (old.Type == TypeExpense && memberID != old.MemberID)
+		if linked {
+			var d db.Debt
+			if pairChanged {
+				if err := s.linkInternal(ctx, tx, m, &h, acc, toAcc, memberID); err != nil {
+					return db.Transaction{}, err
+				}
+				if d, err = lockedDebt(ctx, tx, householdID, *h.DebtID); err != nil {
+					return db.Transaction{}, err
+				}
+			} else {
+				if d, err = lockedDebt(ctx, tx, householdID, *old.DebtID); err != nil {
+					return db.Transaction{}, err
+				}
+				if err := keepInternal(&h, d, *old.DebtDeltaMinor); err != nil {
+					return db.Transaction{}, err
+				}
+			}
+			debts[d.ID] = d
+		}
+	}
+	if archived != "" {
+		return db.Transaction{}, access.Archived(archived)
+	}
+
+	// The fee of a transfer follows its source account (same currency
+	// only); fees holds the linked rows, locked above.
+	fees = slices.DeleteFunc(fees, func(r db.Transaction) bool {
+		return r.Type != TypeExpense || r.AccountID == nil || *r.AccountID != *old.AccountID // only a fee taken from the old source moves
+	})
+	for _, r := range fees {
+		if r.Currency != h.Currency {
+			return db.Transaction{}, access.Invalid("accountId", ReasonFeeCurrency)
+		}
+	}
+
+	// Confirmation: decided again only when what the member confirms
+	// changed (the amount, an account, the debt link). Anything else (a
+	// note, the date, a category) keeps it exactly as it was: a note-only
+	// edit never starts a request, also not on a transfer recorded before
+	// confirmations existed or to a member who was virtual then.
+	relevant := amount != old.AmountMinor || !sameID(ptrIf(h.AccountID), old.AccountID) ||
+		!sameID(h.ToAccountID, old.ToAccountID) || !sameID(h.ToAmountMinor, old.ToAmountMinor) ||
+		!sameID(h.DebtID, old.DebtID) || !sameID(h.DebtDelta, old.DebtDeltaMinor) ||
+		(old.Type == TypeExpense && h.DebtID != nil && memberID != old.MemberID)
+	status, confirmMember, decidedAt := old.ConfirmStatus, old.ConfirmMemberID, old.ConfirmDecidedAt
+	ask := false
+	if relevant {
+		target, err := confirmTarget(ctx, tx, householdID, old.CreatedBy, h, toAcc)
+		if err != nil {
+			return db.Transaction{}, err
+		}
+		switch {
+		case target == nil:
+			status, confirmMember, decidedAt = ConfirmNone, nil, nil
+		case *target == m.ID:
+			// The member who would be asked made the change themselves.
+			now := s.now()
+			status, confirmMember, decidedAt = ConfirmConfirmed, target, &now
+		default:
+			status, confirmMember, decidedAt, ask = ConfirmPending, target, nil, true
+		}
+	}
+
+	// A sealed result: nothing linked that could tell what it was, and
+	// the header in the "Sirli xarajat" category with an empty note (the
+	// real category and note go to secret_expenses below).
+	headerNote := note
+	var secret secretDetails
+	if seal { // (only an expense sealed when it was created)
+		if serviceID != nil || h.DebtID != nil || old.RecurringRuleID != nil || old.ReceiptRef != nil ||
+			old.RelatedID != nil || confirmMember != nil {
+			return db.Transaction{}, access.Invalid("secretUntil", access.ReasonNotAllowed)
+		}
+		secret = secretDetails{Until: until, CategoryID: *h.CategoryID, Note: note}
+		h.CategoryID, headerNote = &secretID, ""
+	}
+
+	// Every account whose balance changes: the old and the new postings'.
+	accounts := append(headerAccounts(h), rowAccounts(old)...)
+	if err := lockAccounts(ctx, tx, accounts...); err != nil {
+		return db.Transaction{}, err
+	}
+	before, err := loadSnapshot(ctx, tx, old)
+	if err != nil {
+		return db.Transaction{}, err
+	}
+	ps, err := postingsFor(h)
+	if err != nil {
+		return db.Transaction{}, err
+	}
+	testHook("update")
+	row, err := tx.UpdateTransactionHeader(ctx, db.UpdateTransactionHeaderParams{
+		OccurredAt: occurredAt, AmountMinor: h.AmountMinor, Currency: h.Currency, AccountID: ptrIf(h.AccountID),
+		ToAccountID: h.ToAccountID, ToAmountMinor: h.ToAmountMinor, ToCurrency: h.ToCurrency,
+		CategoryID: h.CategoryID, MemberID: memberID, Note: headerNote,
+		DebtID: h.DebtID, DebtDeltaMinor: h.DebtDelta, Purpose: purpose,
+		ConfirmStatus: status, ConfirmMemberID: confirmMember, ConfirmDecidedAt: decidedAt,
+		UtilityServiceID: serviceID, UtilityPeriod: period, ID: id, HouseholdID: householdID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Transaction{}, access.ErrNotFound // the row left the caller's reach meanwhile (RLS)
 	}
 	if err != nil {
-		return err
+		return db.Transaction{}, err
 	}
-	if fee.Currency != seen.Currency {
-		return access.Invalid("accountId", ReasonFeeCurrency)
+	if err := deletePostings(ctx, tx, householdID, id); err != nil {
+		return db.Transaction{}, err
 	}
+	if err := writePostings(ctx, tx, householdID, id, ps); err != nil {
+		return db.Transaction{}, err
+	}
+	var was, now *secretDetails // for audit_log.hidden
+	switch {
+	case seal:
+		if err := writeSecret(ctx, tx, row, secret, false); err != nil {
+			return db.Transaction{}, err
+		}
+		was, now = &sec, &secret
+	case sealed: // the author opened it
+		if err := deleteSecret(ctx, tx, row); err != nil {
+			return db.Transaction{}, err
+		}
+		was = &sec
+	}
+	for _, fee := range fees {
+		if err := moveFee(ctx, tx, m, fee, h.AccountID); err != nil {
+			return db.Transaction{}, err
+		}
+	}
+	if err := checkBalances(ctx, tx, householdID, "amountMinor", accounts...); err != nil {
+		return db.Transaction{}, err
+	}
+	if old.DebtID != nil && debts[*old.DebtID].ID == 0 {
+		// An unlinked internal debt: only its bound is checked.
+		d, err := tx.GetDebt(ctx, db.GetDebtParams{ID: *old.DebtID, HouseholdID: householdID})
+		if err != nil {
+			return db.Transaction{}, err
+		}
+		debts[d.ID] = debtFromRow(d)
+	}
+	for _, d := range debts {
+		if err := checkDebt(ctx, tx, d, "amountMinor"); err != nil {
+			return db.Transaction{}, err
+		}
+	}
+	if ask {
+		if err := s.requestConfirmation(ctx, tx, row, "changed"); err != nil {
+			return db.Transaction{}, err
+		}
+	}
+	// The snapshots keep the sealed form while the expense is secret; the
+	// real fields before and after go to audit_log.hidden.
+	if err := auditSecret(ctx, tx, householdID, m.ID, "transaction.update", id, before, snapshot{transactionFrom(row), ps}, was, now); err != nil {
+		return db.Transaction{}, err
+	}
+	return row, nil
+}
+
+// lockRelated row-locks the transactions linked to row (the fee of a
+// transfer), in id order, and returns them as locked. The caller holds row's
+// lock, so no linked row can be added meanwhile (the insert would need a key
+// share lock on row); one deleted meanwhile is skipped.
+func lockRelated(ctx context.Context, tx *store.Tx, row db.Transaction) ([]db.Transaction, error) {
+	listed, err := tx.ListRelatedTransactions(ctx, db.ListRelatedTransactionsParams{ID: &row.ID, HouseholdID: row.HouseholdID})
+	if err != nil {
+		return nil, err
+	}
+	out := listed[:0]
+	for _, r := range listed {
+		locked, err := tx.LockTransaction(ctx, db.LockTransactionParams{ID: r.ID, HouseholdID: r.HouseholdID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, locked)
+	}
+	return out, nil
+}
+
+// moveFee moves a transfer's fee expense (locked by lockRelated) to the
+// transfer's new source account (same currency; the caller holds the account
+// locks): header, postings and an audit row, like any other update.
+func moveFee(ctx context.Context, tx *store.Tx, m access.Membership, fee db.Transaction, accountID int64) error {
 	before, err := loadSnapshot(ctx, tx, fee)
 	if err != nil {
 		return err
@@ -1450,7 +1480,7 @@ func moveFee(ctx context.Context, tx *store.Tx, m access.Membership, seen db.Tra
 	if err != nil {
 		return err
 	}
-	if err := tx.DeletePostings(ctx, db.DeletePostingsParams{TransactionID: fee.ID, HouseholdID: fee.HouseholdID}); err != nil {
+	if err := deletePostings(ctx, tx, fee.HouseholdID, fee.ID); err != nil {
 		return err
 	}
 	if err := writePostings(ctx, tx, fee.HouseholdID, fee.ID, ps); err != nil {
@@ -1474,104 +1504,120 @@ func (s *Service) DeleteTransaction(ctx context.Context, userID, householdID, id
 		if err != nil {
 			return err
 		}
-		w, err := LoadWallet(ctx, tx, m)
-		if err != nil {
-			return err
-		}
-		old, err := lockForChange(ctx, tx, m, w, id)
-		if err != nil {
-			return err
-		}
-		related, err := tx.ListRelatedTransactions(ctx, db.ListRelatedTransactionsParams{ID: &id, HouseholdID: householdID})
-		if err != nil {
-			return err
-		}
-		accounts := rowAccounts(old)
-		var debtIDs []int64
-		for _, r := range append([]db.Transaction{old}, related...) {
-			accounts = append(accounts, rowAccounts(r)...)
-			if r.DebtID != nil {
-				debtIDs = append(debtIDs, *r.DebtID)
-			}
-		}
-		debts, err := lockDebts(ctx, tx, householdID, debtIDs...)
-		if err != nil {
-			return err
-		}
-		for _, id := range debtIDs {
-			if d := debts[id]; d.Kind == DebtExternal && d.ClosedAt != nil {
-				return access.Archived("debtId")
-			}
-		}
-		var rule db.RecurringRule
-		if old.RecurringRuleID != nil {
-			if rule, err = LockRule(ctx, tx, householdID, *old.RecurringRuleID); err != nil {
-				return err
-			}
-		}
-		if err := lockAccounts(ctx, tx, accounts...); err != nil {
-			return err
-		}
-		if rule.ID != 0 && old.RecurringDueOn != nil {
-			before := rule.NextDueOn
-			moved, err := unpayRecurring(ctx, tx, rule, *old.RecurringDueOn)
-			if err != nil {
-				return err
-			}
-			if moved {
-				if err := Audit(ctx, tx, householdID, m.ID, "recurring_rule.unpay", rule.ID,
-					map[string]string{"nextDueOn": before.Format(time.DateOnly)},
-					map[string]string{"nextDueOn": old.RecurringDueOn.Format(time.DateOnly)}); err != nil {
-					return err
-				}
-			}
-		}
-		for _, r := range related {
-			before, err := loadSnapshot(ctx, tx, r)
-			if err != nil {
-				return err
-			}
-			if err := Audit(ctx, tx, householdID, m.ID, "transaction.delete", r.ID, before, nil); err != nil {
-				return err
-			}
-		}
-		snap, err := loadSnapshot(ctx, tx, old)
-		if err != nil {
-			return err
-		}
-		before, err := withReceiptItems(ctx, tx, old, snap)
-		if err != nil {
-			return err
-		}
-		// A sealed expense (only its author deletes it): its real category,
-		// note and date are kept in audit_log.hidden — the full copy.
-		var hidden *secretDetails
-		if d, ok, err := secretOf(ctx, tx, old); err != nil {
-			return err
-		} else if ok {
-			hidden = &d
-		}
-		if err := auditSecret(ctx, tx, householdID, m.ID, "transaction.delete", id, before, nil, hidden, nil); err != nil {
-			return err
-		}
-		if err := tx.DeletePostings(ctx, db.DeletePostingsParams{TransactionID: id, HouseholdID: householdID}); err != nil {
-			return err
-		}
-		n, err := tx.DeleteTransaction(ctx, db.DeleteTransactionParams{ID: id, HouseholdID: householdID})
-		if err == nil && n != 1 {
-			return access.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if err := checkBalances(ctx, tx, householdID, "transactionId", accounts...); err != nil {
-			return err
-		}
-		for _, d := range debts {
-			if err := checkDebt(ctx, tx, d, "transactionId"); err != nil {
-				return err
-			}
-		}
-		return nil
+		return s.remove(ctx, tx, m, id)
 	})
+}
+
+// remove is DeleteTransaction inside an open database transaction, for a
+// caller whose role already passed (WriteWallet or BatchTransactions).
+func (s *Service) remove(ctx context.Context, tx *store.Tx, m access.Membership, id int64) error {
+	householdID := m.HouseholdID
+	w, err := LoadWallet(ctx, tx, m)
+	if err != nil {
+		return err
+	}
+	old, err := lockForChange(ctx, tx, m, w, id)
+	if err != nil {
+		return err
+	}
+	// The linked rows (a transfer's fee) go with it by the foreign key's
+	// cascade. They are locked here, before the debts and accounts, as in
+	// update: the cascade would otherwise lock them only after the accounts.
+	related, err := lockRelated(ctx, tx, old)
+	if err != nil {
+		return err
+	}
+	accounts := rowAccounts(old)
+	var debtIDs []int64
+	for _, r := range append([]db.Transaction{old}, related...) {
+		accounts = append(accounts, rowAccounts(r)...)
+		if r.DebtID != nil {
+			debtIDs = append(debtIDs, *r.DebtID)
+		}
+	}
+	debts, err := lockDebts(ctx, tx, householdID, debtIDs...)
+	if err != nil {
+		return err
+	}
+	for _, id := range debtIDs {
+		if d := debts[id]; d.Kind == DebtExternal && d.ClosedAt != nil {
+			return access.Archived("debtId")
+		}
+	}
+	var rule db.RecurringRule
+	if old.RecurringRuleID != nil {
+		if rule, err = LockRule(ctx, tx, householdID, *old.RecurringRuleID); err != nil {
+			return err
+		}
+	}
+	if err := lockAccounts(ctx, tx, accounts...); err != nil {
+		return err
+	}
+	if rule.ID != 0 && old.RecurringDueOn != nil {
+		before := rule.NextDueOn
+		moved, err := unpayRecurring(ctx, tx, rule, *old.RecurringDueOn)
+		if err != nil {
+			return err
+		}
+		if moved {
+			if err := Audit(ctx, tx, householdID, m.ID, "recurring_rule.unpay", rule.ID,
+				map[string]string{"nextDueOn": before.Format(time.DateOnly)},
+				map[string]string{"nextDueOn": old.RecurringDueOn.Format(time.DateOnly)}); err != nil {
+				return err
+			}
+		}
+	}
+	for _, r := range related {
+		before, err := loadSnapshot(ctx, tx, r)
+		if err != nil {
+			return err
+		}
+		if err := Audit(ctx, tx, householdID, m.ID, "transaction.delete", r.ID, before, nil); err != nil {
+			return err
+		}
+	}
+	snap, err := loadSnapshot(ctx, tx, old)
+	if err != nil {
+		return err
+	}
+	before, err := withReceiptItems(ctx, tx, old, snap)
+	if err != nil {
+		return err
+	}
+	// A sealed expense (only its author deletes it): its real category,
+	// note and date are kept in audit_log.hidden — the full copy.
+	var hidden *secretDetails
+	if d, ok, err := secretOf(ctx, tx, old); err != nil {
+		return err
+	} else if ok {
+		hidden = &d
+	}
+	if err := auditSecret(ctx, tx, householdID, m.ID, "transaction.delete", id, before, nil, hidden, nil); err != nil {
+		return err
+	}
+	// The fees' postings as well (the fee rows go by the cascade): cascaded,
+	// they would leave past deletePostings, which batchBalances relies on.
+	ids := []int64{id}
+	for _, r := range related {
+		ids = append(ids, r.ID)
+	}
+	if err := deletePostings(ctx, tx, householdID, ids...); err != nil {
+		return err
+	}
+	n, err := tx.DeleteTransaction(ctx, db.DeleteTransactionParams{ID: id, HouseholdID: householdID})
+	if err == nil && n != 1 {
+		return access.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if err := checkBalances(ctx, tx, householdID, "transactionId", accounts...); err != nil {
+		return err
+	}
+	for _, d := range debts {
+		if err := checkDebt(ctx, tx, d, "transactionId"); err != nil {
+			return err
+		}
+	}
+	return nil
 }

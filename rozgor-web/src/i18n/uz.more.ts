@@ -428,6 +428,8 @@ export const uzMore = {
   'record.noAccounts': '{currency} valyutasida faol hisob yoʻq.',
   'settings.circles': 'Oila doirasi',
   'settings.gifts': 'Toʻyona daftari',
+  'settings.expert': 'Ekspert rejim',
+  'settings.expertHint': 'Katta ekran uchun: davrdagi hamma amal bitta jadvalda, tez tahrirlash, bir nechtasini birdaniga oʻzgartirish va klaviatura tugmalari.',
   'summary.prevMonth': 'Oldingi oy',
   'summary.nextMonth': 'Keyingi oy',
   'summary.totals': 'Jami',

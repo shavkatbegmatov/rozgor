@@ -172,6 +172,18 @@ export function parseTimeCell(text: string): string | null {
   return m ? timeOf(Number(m[1]), Number(m[2])) : null;
 }
 
+/**
+ * The seconds written in a time cell or at the end of a date-time cell ("14:30:15", "2026-11-12
+ * 14:30:15" → 15). Null when the cell has no seconds; NaN when they are written but out of range.
+ * The readers above keep "HH:MM" only; this is for callers that need the exact second.
+ */
+export function secondsOfCell(text: string): number | null {
+  const m = /(?:^|[ T])\d{1,2}:\d{2}:(\d{2})$/.exec(text.trim().replace(SPACES, ' '));
+  if (!m) return null;
+  const s = Number(m[1]);
+  return s <= 59 ? s : Number.NaN;
+}
+
 // ── Amounts ─────────────────────────────────────────────────────────────────
 
 /** Currency words and signs as people write them next to an amount. */

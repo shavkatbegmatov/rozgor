@@ -1,0 +1,164 @@
+import { describe, expect, it } from 'vitest';
+import { buildAddRows, buildStageDelete } from '../../model/draft';
+import { apply, gridRows, loaded, ME, rulesContext, TZ, tx } from '../../model/testkit';
+import { serverKey } from '../../model/types';
+import { rejectKey } from './match';
+import { review, type ReviewInput } from './review';
+import { parseStatement } from './rows';
+
+// A synthetic card statement (account 2) and the workbench's rows of November.
+const NOW = new Date('2026-11-20T09:00:00Z');
+const table = [
+  ['Sana', 'Vaqt', 'Summa', 'Qoldiq', 'Izoh'],
+  ['15.10.2026', '11:00', '50000', '1000000', 'Qaytim'], // outside the period
+  ['01.11.2026', '10:00', '-45000', '955000', 'Korzinka'], // matches t_a, 2 minutes apart
+  ['02.11.2026', '12:00', '200000', '1155000', 'Maosh'], // matches t_b a day later
+  ['03.11.2026', '09:00', '-15000', '1140000', 'Taksi'], // new (its twin is staged for deletion)
+  ['04.11.2026', '18:00', '-10500', '1129500', 'Non'], // amount differs from t_d
+  ['05.11.2026', '08:00', '5000', '1134500', 'Qaytarildi'], // matches a draft row
+];
+const parsed = parseStatement(
+  table,
+  { headerRow: 0, mapping: ['date', 'time', 'amount', 'balance', 'note'], dayOrder: null, sign: 'negativeExpense', edits: new Map(), excluded: new Set(), flipped: new Set() },
+  { currency: 'UZS', timezone: TZ, now: NOW },
+);
+
+const a = tx({ type: 'expense', accountId: 2, amountMinor: 4_500_000, occurredAt: '2026-11-01T04:58:00Z' });
+const b = tx({ type: 'income', accountId: 2, amountMinor: 20_000_000, categoryId: 20, occurredAt: '2026-11-03T06:00:00Z' });
+const c = tx({ type: 'expense', accountId: 2, amountMinor: 1_500_000, occurredAt: '2026-11-03T04:00:00Z' });
+const d = tx({ type: 'expense', accountId: 2, amountMinor: 1_000_000, occurredAt: '2026-11-04T13:00:00Z' });
+const e = tx({ type: 'expense', accountId: 2, amountMinor: 700_000, occurredAt: '2026-11-05T10:00:00Z' });
+const adj = tx({ type: 'adjustment', accountId: 2, amountMinor: 100, categoryId: null, occurredAt: '2026-11-02T10:00:00Z' });
+const other = tx({ type: 'expense', accountId: 1, amountMinor: 1_500_000, occurredAt: '2026-11-03T04:00:00Z' });
+
+let state = loaded([a, b, c, d, e, adj, other]);
+state = apply(state, buildStageDelete(state, [serverKey(c.id)], rulesContext()));
+state = apply(state, buildAddRows(state, [{ clientId: 'r1', values: { type: 'income', amountMinor: 500_000, accountId: 2, categoryId: 20, occurredAt: '2026-11-05T03:00:00.000Z' } }], 'add'));
+const rows = gridRows(state);
+
+function run(patch: Partial<ReviewInput> = {}) {
+  return review({ parsed, period: { from: '2026-11-01', to: '2026-11-30' }, rows, accountId: 2, window: 3, rejected: new Set(), decisions: new Map(), timezone: TZ, myMemberId: ME, ...patch });
+}
+
+describe('review', () => {
+  it('checks the chain over the whole statement and splits off what is outside the period', () => {
+    const r = run();
+    expect(r.chain).toMatchObject({ usable: true, breaks: [], opening: 95_000_000n, closing: 113_450_000n });
+    expect(r.inPeriod.map((x) => x.source)).toEqual([2, 3, 4, 5, 6]);
+    expect(r.outside).toEqual([{ month: '2026-10', count: 1 }]);
+    expect(r.span).toEqual({ from: '2026-10-15', to: '2026-11-05' });
+  });
+
+  it('matches saved and draft rows, never a row staged for deletion or another account', () => {
+    const r = run();
+    expect(r.matches).toEqual([
+      { source: 2, keys: [serverKey(a.id)], pass: 1, days: 0 },
+      { source: 3, keys: [serverKey(b.id)], pass: 2, days: 1 },
+      { source: 6, keys: ['nr1'], pass: 1, days: 0 },
+    ]);
+    expect(r.fresh.map((x) => x.source)).toEqual([4]);
+    expect(r.onlyApp).toEqual([serverKey(e.id)]);
+    expect(r.adjustments).toEqual([serverKey(adj.id)]);
+    expect(r.ledgerCount).toBe(5);
+  });
+
+  it('holds an undecided amount pair apart, edits an accepted one, splits a rejected one', () => {
+    expect(run().differs).toEqual([{ source: 5, key: serverKey(d.id), decision: null }]);
+    const accepted = run({ decisions: new Map([[rejectKey(5, serverKey(d.id)), 'accept']]) });
+    expect(accepted.amountEdits).toEqual([{ key: serverKey(d.id), amountMinor: 1_050_000 }]);
+    expect(accepted.fresh.map((x) => x.source)).toEqual([4]);
+    const rejected = run({ decisions: new Map([[rejectKey(5, serverKey(d.id)), 'reject']]) });
+    expect(rejected.amountEdits).toEqual([]);
+    expect(rejected.fresh.map((x) => x.source)).toEqual([4, 5]);
+    expect(rejected.onlyApp).toEqual([serverKey(d.id), serverKey(e.id)]);
+  });
+
+  it('proposes the statement moments for matched rows', () => {
+    expect(run().timeEdits).toEqual([
+      { key: serverKey(a.id), occurredAt: '2026-11-01T05:00:00.000Z' },
+      { key: serverKey(b.id), occurredAt: '2026-11-02T07:00:00.000Z' },
+    ]);
+  });
+
+  it('an undone loose match puts both sides back', () => {
+    const r = run({ rejected: new Set([rejectKey(3, serverKey(b.id))]) });
+    expect(r.matches.map((m) => m.source)).toEqual([2, 6]);
+    expect(r.fresh.map((x) => x.source)).toEqual([3, 4]);
+    expect(r.onlyApp).toEqual([serverKey(b.id), serverKey(e.id)]);
+  });
+
+  it('a narrower window leaves the far row unmatched', () => {
+    const r = run({ window: 0 });
+    expect(r.fresh.map((x) => x.source)).toEqual([3, 4]);
+  });
+});
+
+describe('the days the statement covers', () => {
+  // A statement of 3–7 December over the whole month: the app's rows before and after those days
+  // are not "only in the app" (the statement says nothing of them), but may still match across the edge.
+  const december = parseStatement(
+    [
+      ['Sana', 'Vaqt', 'Summa', 'Qoldiq', 'Izoh'],
+      ['03.12.2026', '10:00', '-33000', '967000', 'Bozor'],
+      ['05.12.2026', '12:00', '-20000', '947000', 'Dorixona'],
+      ['07.12.2026', '18:00', '-77000', '870000', 'Kafe'],
+    ],
+    { headerRow: 0, mapping: ['date', 'time', 'amount', 'balance', 'note'], dayOrder: null, sign: 'negativeExpense', edits: new Map(), excluded: new Set(), flipped: new Set() },
+    { currency: 'UZS', timezone: TZ, now: new Date('2026-12-20T09:00:00Z') },
+  );
+  const early = tx({ type: 'expense', accountId: 2, amountMinor: 1_500_000, occurredAt: '2026-12-01T05:00:00Z' }); // before, unmatched
+  const bozor = tx({ type: 'expense', accountId: 2, amountMinor: 3_300_000, occurredAt: '2026-12-02T05:00:00Z' }); // the 3rd's, a day early
+  const dori = tx({ type: 'expense', accountId: 2, amountMinor: 2_000_000, occurredAt: '2026-12-05T07:00:00Z' }); // exact
+  const inside = tx({ type: 'expense', accountId: 2, amountMinor: 900_000, occurredAt: '2026-12-06T06:00:00Z' }); // inside, unmatched
+  const kafe = tx({ type: 'expense', accountId: 2, amountMinor: 7_700_000, occurredAt: '2026-12-09T08:00:00Z' }); // the 7th's, two days late
+  const after = tx({ type: 'expense', accountId: 2, amountMinor: 400_000, occurredAt: '2026-12-08T08:00:00Z' }); // after, unmatched
+  const late = tx({ type: 'expense', accountId: 2, amountMinor: 500_000, occurredAt: '2026-12-12T08:00:00Z' }); // beyond any window
+  const adjIn = tx({ type: 'adjustment', accountId: 2, amountMinor: 100, categoryId: null, occurredAt: '2026-12-04T10:00:00Z' });
+  const adjOut = tx({ type: 'adjustment', accountId: 2, amountMinor: 100, categoryId: null, occurredAt: '2026-12-20T05:00:00Z' });
+  const decRows = gridRows(loaded([early, bozor, dori, inside, kafe, after, late, adjIn, adjOut]));
+  const runDec = (patch: Partial<ReviewInput> = {}) =>
+    review({ parsed: december, period: { from: '2026-12-01', to: '2026-12-31' }, rows: decRows, accountId: 2, window: 3, rejected: new Set(), decisions: new Map(), timezone: TZ, myMemberId: ME, ...patch });
+
+  it('takes "only in the app" and the adjustments from the covered days alone', () => {
+    const r = runDec();
+    expect(r.covered).toEqual({ from: '2026-12-03', to: '2026-12-07' });
+    expect(r.onlyApp).toEqual([serverKey(inside.id)]);
+    expect(r.adjustments).toEqual([serverKey(adjIn.id)]);
+    expect(r.ledgerCount).toBe(2);
+  });
+
+  it('still matches across both edges of the covered days, within the window', () => {
+    const r = runDec();
+    expect(r.matches.map((m) => [m.source, m.keys, m.pass])).toEqual([
+      [1, [serverKey(bozor.id)], 2],
+      [2, [serverKey(dori.id)], 1],
+      [3, [serverKey(kafe.id)], 2],
+    ]);
+    expect(r.fresh).toEqual([]);
+    expect(r.differs).toEqual([]);
+  });
+
+  it('with a narrower window the rows across the edge match nothing and are not "only in the app" either', () => {
+    const r = runDec({ window: 1 });
+    expect(r.matches.map((m) => m.source)).toEqual([1, 2]);
+    expect(r.fresh.map((x) => x.source)).toEqual([3]);
+    expect(r.onlyApp).toEqual([serverKey(inside.id)]);
+    const same = runDec({ window: 0 });
+    expect(same.matches.map((m) => m.source)).toEqual([2]);
+    expect(same.fresh.map((x) => x.source)).toEqual([1, 3]);
+    expect(same.onlyApp).toEqual([serverKey(inside.id)]);
+  });
+
+  it('an undone match across the edge leaves the app row out of "only in the app"', () => {
+    const r = runDec({ rejected: new Set([rejectKey(3, serverKey(kafe.id))]) });
+    expect(r.fresh.map((x) => x.source)).toEqual([3]);
+    expect(r.onlyApp).toEqual([serverKey(inside.id)]);
+  });
+
+  it('covers nothing when no statement row is in the period', () => {
+    const r = runDec({ period: { from: '2026-11-01', to: '2026-11-30' } });
+    expect(r.covered).toBeNull();
+    expect(r.onlyApp).toEqual([]);
+    expect(r.adjustments).toEqual([]);
+  });
+});

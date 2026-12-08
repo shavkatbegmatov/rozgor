@@ -1,0 +1,350 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useMemo, useReducer, useRef, useState } from 'react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ApiError } from '../../../../api/errors';
+import { readStatement, writeStatement } from '../../data/statementMemory';
+import { translateExpert, type ExpertT } from '../../i18n';
+import { draftReducer, topUndoId, type DraftState, type Proposal } from '../../model/draft';
+import type { Period } from '../../model/period';
+import { ME, NOW, TZ, accounts, categories, gridRows, loaded, members, queryContext, rulesContext, tx } from '../../model/testkit';
+import type { RowKey } from '../../model/types';
+import type * as ReadTableModule from '../files/readTable';
+import StatementDialog from './StatementDialog';
+
+/**
+ * The dialog with the file reader and the checkpoint requests stubbed: a synthetic statement of the
+ * card account is read, its columns found, its balance chain checked and compared with the period's
+ * rows; the decisions of the review (a break fixed, a loose match undone, an amount pair decided)
+ * move rows between the lists; the new rows and the amount edits go into the draft as one command
+ * each (and come back out with their undo), and the checkpoints the balances allow are written after
+ * a confirmation — with the server's refusals named per checkpoint.
+ */
+const h = vi.hoisted(() => {
+  const created = (body: { at: string; balanceMinor: number; note?: string }) => Promise.resolve({ id: 1, ...body });
+  return {
+    sheet: { name: 'kochirma', rows: [] as string[][], lines: [] as number[], truncated: false },
+    created,
+    create: vi.fn(created),
+  };
+});
+
+vi.mock('../files/readTable', async (importOriginal) => {
+  const real = await importOriginal<typeof ReadTableModule>();
+  return { ...real, readTableFile: () => Promise.resolve({ ok: true, kind: 'csv', sheets: [h.sheet] }) };
+});
+vi.mock('../../data/useCheckpoints', () => ({
+  useCheckpointList: () => ({ data: [], isPending: false, isError: false }),
+  useCheckpointActions: () => ({ create: h.create }),
+}));
+
+const t: ExpertT = (key, params) => translateExpert('uz', key, params);
+const USER = 7;
+const HID = 3;
+const CARD = 2;
+const HEADER = ['Sana', 'Vaqt', 'Summa', 'Qoldiq', 'Izoh'];
+const NON = ['01.11.2026', '09:00', '-50 000,00', '950 000,00', 'Non'];
+const TAKSI = ['03.11.2026', '14:30', '-120 000,00', '830 000,00', 'Taksi'];
+const MAOSH = ['05.11.2026', '10:00', '2 000 000,00', '2 830 000,00', 'Maosh'];
+const NOVEMBER: Period = { from: '2026-11-01', to: '2026-11-30' };
+
+/** The table the stubbed reader returns (`lines`: each row's number in the file; default 1, 2, 3 …). */
+function statement(rows: string[][], lines?: number[]) {
+  h.sheet = { name: 'kochirma', rows, lines: lines ?? rows.map((_, i) => i + 1), truncated: false };
+}
+
+// The card's rows of the period, and history on another account: the new rows' categories come from it.
+const nonRow = () => tx({ type: 'expense', accountId: CARD, amountMinor: 5_000_000, occurredAt: '2026-11-01T04:00:00Z', note: 'Non', categoryId: 11 });
+const history = () => [
+  tx({ type: 'expense', accountId: 1, amountMinor: 1_000_000, occurredAt: '2026-11-10T10:00:00Z', note: 'Taksi', categoryId: 12 }),
+  tx({ type: 'income', accountId: 1, amountMinor: 1_000_000, occurredAt: '2026-11-10T11:00:00Z', note: 'Maosh', categoryId: 20 }),
+];
+
+function Harness({ server, period = NOVEMBER, onLand = () => undefined }: { server: DraftState; period?: Period; onLand?: (keys: readonly RowKey[]) => void }) {
+  const [draft, dispatch] = useReducer(draftReducer, server);
+  const [open, setOpen] = useState(true);
+  const seq = useRef(0);
+  const rows = useMemo(() => gridRows(draft), [draft]);
+  if (!open) return null;
+  return (
+    <StatementDialog
+      t={t}
+      userId={USER}
+      hid={HID}
+      timezone={TZ}
+      myMemberId={ME}
+      lookups={{ accounts, categories, members, ...queryContext }}
+      accountItems={accounts.filter((a) => !a.archived).map((a) => ({ value: a.id, label: a.name }))}
+      categoryItems={(kind) => categories.filter((c) => c.kind === kind && !c.archived).map((c) => ({ value: c.id, label: c.name }))}
+      accountName={(id) => queryContext.account(id)?.name ?? ''}
+      rows={rows}
+      draft={draft}
+      rulesCtx={rulesContext()}
+      period={period}
+      loading={false}
+      locked={false}
+      draftOps={draft.entries.size}
+      maxOps={500}
+      initialAccount={CARD}
+      onApply={(proposal: Proposal) => {
+        const id = ++seq.current;
+        dispatch({ type: 'apply', proposal: { ...proposal, id } });
+        return id;
+      }}
+      onUndo={(id) => {
+        if (topUndoId(draft) !== id) return false;
+        dispatch({ type: 'undo', id });
+        return true;
+      }}
+      onLand={onLand}
+      onPin={() => undefined}
+      onPeriod={() => undefined}
+      onReconcile={() => undefined}
+      onClose={() => setOpen(false)}
+    />
+  );
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+/** Step 1 → step 2: the stubbed file is read for the preselected card account. */
+async function readFile(user: User) {
+  await user.upload(screen.getByLabelText(t('expert.stmt.file')), new File(['synthetic'], 'kochirma.csv', { type: 'text/csv' }));
+  await screen.findByRole('button', { name: t('expert.stmt.toReview') });
+}
+
+/** Steps 1 and 2 with nothing to fix: straight to the review. */
+async function toReview(user: User) {
+  await readFile(user);
+  await user.click(screen.getByRole('button', { name: t('expert.stmt.toReview') }));
+}
+
+const category = (view: 'matched' | 'fresh' | 'onlyApp' | 'differs', count: number) => screen.queryByRole('radio', { name: t(`expert.stmt.cat.${view}`, { count }) });
+const expectCounts = (counts: Record<'matched' | 'fresh' | 'onlyApp' | 'differs', number>) => {
+  for (const [view, count] of Object.entries(counts) as ['matched' | 'fresh' | 'onlyApp' | 'differs', number][]) expect(category(view, count)).toBeInTheDocument();
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+  writeStatement(USER, HID, null);
+  h.create.mockReset();
+  h.create.mockImplementation(h.created);
+  statement([HEADER, NON, TAKSI, MAOSH]);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('bank statement dialog', () => {
+  it('reads, checks, compares, adds the missing rows (with undo) and writes the checkpoints', async () => {
+    const user = userEvent.setup();
+    const onLand = vi.fn();
+    // Non matches exactly; Kafe is in the app only.
+    const server = loaded([nonRow(), tx({ type: 'expense', accountId: CARD, amountMinor: 3_000_000, occurredAt: '2026-11-04T08:00:00Z', note: 'Kafe', categoryId: 10 }), ...history()]);
+    render(<Harness server={server} onLand={onLand} />);
+
+    // Step 1: the card account is preselected; the file is read. Step 2: the header row named every column.
+    await readFile(user);
+    expect(screen.getByText(t('expert.stmt.counts', { live: 3, failing: 0, excluded: 0, notData: 0 }))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.toReview') }));
+
+    // Step 3: the chain holds; one row matches, two are new, one is in the app only.
+    expect(screen.getByText(t('expert.stmt.chain.ok', { count: 2 }))).toBeInTheDocument();
+    expectCounts({ matched: 1, fresh: 2, onlyApp: 1, differs: 0 });
+    expect(category('fresh', 2)).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText(t('expert.stmt.cmp.covered', { from: '01.11.2026', to: '05.11.2026' }))).toBeInTheDocument();
+    // Both new rows took their category from history.
+    expect(screen.getAllByText(t('expert.stmt.from.history'))).toHaveLength(2);
+
+    // Into the draft: one command, logged with its count; the rows land in the grid, the comparison follows.
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.result.add', { count: 2 }) }));
+    const log = screen.getByRole('list', { name: t('expert.stmt.log.title') });
+    expect(within(log).getByText(t('expert.stmt.log.added', { count: 2 }))).toBeInTheDocument();
+    expect(onLand).toHaveBeenCalledTimes(1);
+    expect(onLand.mock.calls[0]![0]).toHaveLength(2);
+    expectCounts({ matched: 3, fresh: 0, onlyApp: 1, differs: 0 });
+    // Nothing left to add: a sentence where the button was.
+    expect(screen.getByText(t('expert.stmt.result.noneToAdd'))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: t('expert.stmt.result.add', { count: 0 }) })).toBeNull();
+
+    // Undo takes exactly that command back; the log keeps it, crossed out.
+    await user.click(within(log).getByRole('button', { name: t('expert.undo') }));
+    expectCounts({ matched: 1, fresh: 2, onlyApp: 1, differs: 0 });
+    expect(within(log).getByText(t('expert.stmt.log.undone'))).toBeInTheDocument();
+    expect(within(log).queryByRole('button', { name: t('expert.undo') })).toBeNull();
+
+    // Checkpoints: before the first row and after the last, written only after the confirmation.
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.cp.write', { count: 2 }) }));
+    expect(h.create).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.cp.yes') }));
+    await waitFor(() => expect(screen.getByText(t('expert.stmt.cp.summary', { done: 2, failed: 0 }))).toBeInTheDocument());
+    const note = t('expert.stmt.cp.note', { file: 'kochirma.csv' });
+    expect(h.create.mock.calls.map(([body]) => body)).toEqual([
+      { at: '2026-11-01T04:00:00.000Z', balanceMinor: 100_000_000, note },
+      { at: '2026-11-05T05:00:01.000Z', balanceMinor: 283_000_000, note },
+    ]);
+    expect(screen.getByText(t('expert.stmt.cp.allWritten'))).toBeInTheDocument();
+
+    // Closing keeps the statement in memory (the tools list offers to continue).
+    await user.click(screen.getAllByRole('button', { name: t('expert.dismiss') }).at(-1)!);
+    const kept = readStatement(USER, HID);
+    expect(kept?.rows).toBe(3);
+    expect(kept?.doc.name).toBe('kochirma.csv');
+    expect(kept?.doc.step).toBe('review');
+  });
+
+  it('names every row by its number in the file, a blank row above the header counted', async () => {
+    const user = userEvent.setup();
+    // In the file: a title on row 1, row 2 blank, the header on row 3, data on 4–6, row 7 blank, a total on 8.
+    statement(
+      [['Karta koʻchirmasi'], HEADER, NON, ['03.11.2026', '14:30', 'xato', '830 000,00', 'Taksi'], MAOSH, ['Jami', '', '', '', '']],
+      [1, 3, 4, 5, 6, 8],
+    );
+    render(<Harness server={loaded([nonRow(), ...history()])} />);
+    await readFile(user);
+    expect(screen.getByText(t('expert.stmt.counts', { live: 2, failing: 1, excluded: 0, notData: 1 }))).toBeInTheDocument();
+
+    // The header picker.
+    expect(screen.getByRole('option', { name: t('expert.stmt.headerRow', { n: 1, text: 'Karta koʻchirmasi' }) })).toBeInTheDocument();
+    expect(screen.getByRole<HTMLOptionElement>('option', { name: t('expert.stmt.headerRow', { n: 3, text: HEADER.join(' · ') }) }).selected).toBe(true);
+    // Each column's select is named by its header; what it is read as is the select's value.
+    expect(screen.getByRole('combobox', { name: t('expert.stmt.columnNamed', { n: 3, name: 'Summa' }) })).toHaveDisplayValue(t('expert.stmt.field.amount'));
+    // The preview, the row with an error, the rows that are not data.
+    expect(screen.getAllByRole('rowheader').map((c) => c.textContent)).toEqual(['4', '5', '6', '8']);
+    expect(screen.getByText(t('expert.stmt.rowNo', { n: 5 }))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.show') }));
+    expect(screen.getByText(t('expert.stmt.rowNo', { n: 8 }))).toBeInTheDocument();
+
+    // Retyped, the row takes part; the review's lists name the rows the same way.
+    const amount = screen.getByLabelText(`${t('expert.stmt.rowNo', { n: 5 })} · ${t('expert.stmt.field.amount')}`);
+    await user.clear(amount);
+    await user.type(amount, '-120 000,00{Enter}');
+    expect(screen.getByText(t('expert.stmt.counts', { live: 3, failing: 0, excluded: 0, notData: 1 }))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.toReview') }));
+    expectCounts({ matched: 1, fresh: 2, onlyApp: 0, differs: 0 });
+    expect(screen.getByText(t('expert.stmt.rowNo', { n: 5 }))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.rowNo', { n: 6 }))).toBeInTheDocument();
+    await user.click(category('matched', 1)!);
+    expect(screen.getByText(t('expert.stmt.rowNo', { n: 4 }))).toBeInTheDocument();
+  });
+
+  it('leaves a row with no effect on the balance out («Chiqarib tashlash»), and the chain holds', async () => {
+    const user = userEvent.setup();
+    // A declined payment: the bank lists it, the balance does not move. Row 3 of the file is blank.
+    statement([HEADER, NON, ['02.11.2026', '11:00', '-30 000,00', '950 000,00', 'Rad etilgan'], TAKSI, MAOSH], [1, 2, 4, 5, 6]);
+    render(<Harness server={loaded([nonRow(), ...history()])} />);
+    await toReview(user);
+
+    expect(screen.getByText(t('expert.stmt.chain.breaks', { count: 1, held: 2 }))).toBeInTheDocument();
+    // The break names the row as the file numbers it.
+    const brk = screen.getByText(t('expert.stmt.break.no_effect')).closest('li')!;
+    expect(within(brk).getByText(t('expert.stmt.rowNo', { n: 4 }))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.cp.unavailable'))).toBeInTheDocument();
+    expectCounts({ matched: 1, fresh: 3, onlyApp: 0, differs: 0 });
+
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.break.exclude') }));
+    expect(screen.getByText(t('expert.stmt.chain.ok', { count: 2 }))).toBeInTheDocument();
+    expect(screen.queryByText(t('expert.stmt.break.no_effect'))).toBeNull();
+    expectCounts({ matched: 1, fresh: 2, onlyApp: 0, differs: 0 });
+    expect(screen.getByRole('button', { name: t('expert.stmt.cp.write', { count: 2 }) })).toBeInTheDocument();
+  });
+
+  it('turns a row read the wrong way round («Yoʻnalishni almashtirish»), and the chain holds', async () => {
+    const user = userEvent.setup();
+    statement([HEADER, NON, ['03.11.2026', '14:30', '120 000,00', '830 000,00', 'Taksi'], MAOSH]);
+    render(<Harness server={loaded([nonRow(), ...history()])} />);
+    await toReview(user);
+
+    expect(screen.getByText(t('expert.stmt.chain.breaks', { count: 1, held: 1 }))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.break.reversed'))).toBeInTheDocument();
+    // Read as money in, the taxi has no history as income.
+    expect(screen.getAllByText(t('expert.stmt.from.history'))).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.break.flip') }));
+    expect(screen.getByText(t('expert.stmt.chain.ok', { count: 2 }))).toBeInTheDocument();
+    expect(screen.queryByText(t('expert.stmt.break.reversed'))).toBeNull();
+    expect(screen.getAllByText(t('expert.stmt.from.history'))).toHaveLength(2);
+  });
+
+  it('undoes a loose match («Mos emas»): both sides move, and the match comes back', async () => {
+    const user = userEvent.setup();
+    // The taxi was booked a day after the bank's day.
+    const taxi = tx({ type: 'expense', accountId: CARD, amountMinor: 12_000_000, occurredAt: '2026-11-04T09:00:00Z', note: 'Taksi', categoryId: 12 });
+    render(<Harness server={loaded([nonRow(), taxi, ...history()])} />);
+    await toReview(user);
+    expectCounts({ matched: 2, fresh: 1, onlyApp: 0, differs: 0 });
+
+    await user.click(category('matched', 2)!);
+    expect(screen.getByText(t('expert.stmt.match.days', { count: 1 }))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.match.undo') }));
+    expectCounts({ matched: 1, fresh: 2, onlyApp: 1, differs: 0 });
+    expect(screen.getByText(t('expert.stmt.match.rejected', { count: 1 }))).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.match.restore') }));
+    expectCounts({ matched: 2, fresh: 1, onlyApp: 0, differs: 0 });
+  });
+
+  it('decides an amount pair: accepted, applied (the pair becomes a match), undone, then rejected', async () => {
+    const user = userEvent.setup();
+    // Same day and direction, another amount.
+    const taxi = tx({ type: 'expense', accountId: CARD, amountMinor: 12_500_000, occurredAt: '2026-11-03T09:30:00Z', note: 'Taksi', categoryId: 12 });
+    render(<Harness server={loaded([nonRow(), taxi, ...history()])} />);
+    await toReview(user);
+    expectCounts({ matched: 1, fresh: 1, onlyApp: 0, differs: 1 });
+    await user.click(category('differs', 1)!);
+
+    // Accepted: the choice is shown pressed, the other one goes, the way back is there.
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.diff.accept'), pressed: false }));
+    expect(screen.getByRole('button', { name: t('expert.stmt.diff.accept'), pressed: true })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: t('expert.stmt.diff.reject') })).toBeNull();
+    expect(screen.getByText(t('expert.stmt.diff.accepted'))).toBeInTheDocument();
+
+    // Applied: one command; the pair is a match now and its decision is gone with it.
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.result.amounts', { count: 1 }) }));
+    const log = screen.getByRole('list', { name: t('expert.stmt.log.title') });
+    expect(within(log).getByText(t('expert.stmt.log.amounts', { count: 1 }))).toBeInTheDocument();
+    expectCounts({ matched: 2, fresh: 1, onlyApp: 0, differs: 0 });
+    expect(screen.queryByRole('button', { name: t('expert.stmt.result.amounts', { count: 1 }) })).toBeNull();
+
+    // Undone: the amount and the decision come back together.
+    await user.click(within(log).getByRole('button', { name: t('expert.undo') }));
+    expectCounts({ matched: 1, fresh: 1, onlyApp: 0, differs: 1 });
+    await user.click(category('differs', 1)!);
+    expect(screen.getByRole('button', { name: t('expert.stmt.diff.accept'), pressed: true })).toBeInTheDocument();
+
+    // Taken back and rejected: the statement row is new, the app's row is in the app only.
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.diff.undo') }));
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.diff.reject'), pressed: false }));
+    expect(screen.getByRole('button', { name: t('expert.stmt.diff.reject'), pressed: true })).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.diff.rejected'))).toBeInTheDocument();
+    expectCounts({ matched: 1, fresh: 2, onlyApp: 1, differs: 1 });
+    expect(screen.queryByRole('button', { name: t('expert.stmt.result.amounts', { count: 1 }) })).toBeNull();
+  });
+
+  it('names each checkpoint the server refused: one already there, then the account’s limit stops the rest', async () => {
+    const user = userEvent.setup();
+    statement([
+      HEADER,
+      ['30.10.2026', '10:00', '-50 000,00', '950 000,00', 'Non'],
+      ['01.11.2026', '09:00', '-30 000,00', '920 000,00', 'Kafe'],
+      ['03.11.2026', '14:30', '-120 000,00', '800 000,00', 'Taksi'],
+    ]);
+    h.create.mockRejectedValueOnce(new ApiError(409, 'checkpoint_exists', 'x')).mockRejectedValueOnce(new ApiError(409, 'limit_reached', 'x'));
+    render(<Harness server={loaded([])} period={{ from: '2026-10-01', to: '2026-11-30' }} />);
+    await toReview(user);
+
+    // The opening, the 1st of November and the closing.
+    await user.click(screen.getByRole('checkbox', { name: t('expert.stmt.cp.months') }));
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.cp.write', { count: 3 }) }));
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.cp.yes') }));
+    await waitFor(() => expect(screen.getByText(t('expert.stmt.cp.summary', { done: 1, failed: 2 }))).toBeInTheDocument());
+
+    // The limit stops the writing: the closing is not even sent.
+    expect(h.create).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(t('expert.stmt.cp.already'))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.cp.limit', { max: 500 }))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.cp.failed'))).toBeInTheDocument();
+    // The one already there is settled; the two refused may be tried again.
+    expect(screen.getByRole('button', { name: t('expert.stmt.cp.write', { count: 2 }) })).toBeInTheDocument();
+  });
+});

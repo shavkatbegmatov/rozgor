@@ -9,7 +9,11 @@ import { X } from 'lucide-react';
 import { IconButton } from './primitives';
 import { cx } from './cx';
 
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+// What Tab reaches: an element taken out of the Tab order (a radio group's other options, a hidden
+// file input) is neither the first nor the last stop of the trap.
+const FOCUSABLE = ['button:not([disabled])', '[href]', 'input:not([disabled])', 'select:not([disabled])', 'textarea:not([disabled])', '[tabindex]']
+  .map((s) => `${s}:not([tabindex="-1"])`)
+  .join(', ');
 
 export function Dialog({
   open,

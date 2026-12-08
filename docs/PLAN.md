@@ -106,8 +106,9 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
   koʻchirmasi bilan solishtirish; tuzatishlar qoralamada yigʻilib, bittada saqlanadi.
 - Tarixni tartibga keltirish (ekspert rejimda): davrlar (hafta, oy, chorak, yil boshidan va h.k.),
   nazorat nuqtalari — bank koʻchirmasidagi qoldiq bilan oraliq arifmetikasi teng chiqsa qatorlarga
-  «tekshirilgan» belgisi; karta tarixini import qilish (Excel/CSV, PDF matni, bank boti xabarlari,
-  ilova ekranidan olingan matn).
+  «tekshirilgan» belgisi; karta tarixini import qilish — bank koʻchirmasini (Excel/CSV, joylangan
+  jadval) oʻqib, ilova bilan ikki tomonlama solishtirish; keyin PDF matni, bank boti xabarlari va
+  ilova ekranidan olingan matn.
 
 ## 5. Bosqichlar
 
@@ -135,8 +136,10 @@ ekspert rejim yozildi va shu kuni prod'ga chiqdi (PR #44: `/expert`, faqat boshl
 qoidalari — CLAUDE.md, holati — HOLAT.md; real maʼlumotda hali sinalmagan); shu kuni mavzu tanlagich ham
 chiqdi (PR #46: tizimdagidek, yorugʻ yoki qorongʻi — tanlov qurilmada saqlanadi). Shu kuni "tarixni
 tartibga keltirish" boshlandi: davr tanlagich yozildi va 2026-12-09 da prod'ga chiqdi (PR #48); nazorat
-nuqtalari va tekshiruv belgisi (PR #49) ham yozildi — hali `master`da emas; karta tarixini import qilish
-haqiqiy namunalarni kutmoqda.
+nuqtalari va tekshiruv belgisi (PR #49) ham yozildi — hali `master`da emas; karta tarixini import
+qilishning namunalarga bogʻliq boʻlmagan yarmi ham yozildi (PR #50, u ham hali `master`da emas: «Bank
+koʻchirmasi» vositasi — Excel/CSV va joylangan jadvalni oʻqish, ilova bilan ikki tomonlama solishtirish),
+bank ilovalari matni, PDF va Telegram eksporti esa haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
 bor, lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 

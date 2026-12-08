@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { toTsv, text, amount } from '../../model/tsv';
-import { normName, parseAmountText, parseCurrencyCell, parseDateCell, parseTimeCell, parseTsv, parseTypeCell, slashOrder, toMinor } from './cells';
+import { normName, parseAmountText, parseCurrencyCell, parseDateCell, parseTimeCell, parseTsv, parseTypeCell, secondsOfCell, slashOrder, toMinor } from './cells';
 
 const minor = (s: string, exponent = 2) => {
   const a = parseAmountText(s);
@@ -91,6 +91,17 @@ describe('dates', () => {
     expect(parseTimeCell('23:59:59')).toBe('23:59');
     expect(parseTimeCell('24:00')).toBeNull();
     expect(parseTimeCell('9.05')).toBeNull();
+  });
+});
+
+describe('secondsOfCell', () => {
+  it('reads seconds at the end of a time or date-time cell', () => {
+    expect(secondsOfCell('10:15:30')).toBe(30);
+    expect(secondsOfCell('2026-11-01 09:30:05')).toBe(5);
+    expect(secondsOfCell('2026-11-01T09:30:05')).toBe(5);
+    expect(secondsOfCell('10:15')).toBeNull();
+    expect(secondsOfCell('01.11.2026')).toBeNull();
+    expect(secondsOfCell('10:15:75')).toBeNaN();
   });
 });
 

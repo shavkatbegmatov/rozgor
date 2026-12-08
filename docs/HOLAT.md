@@ -63,12 +63,15 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   (pastdagi jadval). Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi, `/expert`
   sahifasi va ekspert rejim chunk'i yuklanadi. Kirgan holatda va real maʼlumotda hali sinalmagan.
   Qoidalar — CLAUDE.md, "Ekspert rejim".
-- **Mavzu tanlagich yozildi, hali `master`da emas** (2026-12-08, PR #46, ochiq): «Tizimdagidek /
+- **Mavzu tanlagich prod'da** (2026-12-08 dan, PR #46, versiya `ace707d`): «Tizimdagidek /
   Yorugʻ / Qorongʻi» — «Sozlamalar» → «Mavzu» va ekspert rejimning «Koʻrinish» menyusida. Shu paytgacha
   ilova faqat tizim mavzusiga ergashardi: qorongʻi Windows'da yorugʻ koʻrinishni tanlab boʻlmasdi.
   Tanlov faqat shu qurilmada (`localStorage`, `rozgor.theme`), serverga yozilmaydi, chiqishda oʻchmaydi;
   Telegram Mini App'da oʻzgarish yoʻq (mavzu Telegram'niki, tanlagich koʻrinmaydi). Faqat web: API,
-  migratsiya va backend oʻzgarishi yoʻq. Qoidalar — CLAUDE.md, "Mavzu".
+  migratsiya va backend oʻzgarishi yoʻq. Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi,
+  `/theme-boot.js` beriladi va service worker roʻyxatida, `index.html` uni chaqiradi, CSP oʻzgarmagan.
+  Kirgan holatda, haqiqiy brauzer va telefonda hali koʻrilmagan (koʻrinmasa — `Ctrl+Shift+R`).
+  Qoidalar — CLAUDE.md, "Mavzu".
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -131,6 +134,9 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
    bitta kartani bank koʻchirmasi bilan solishtirish, bank jadvalidan nusxalangan qatorlarni qoʻyish.
    Birinchi katta saqlashdan oldin oʻsha kungi zaxira fayli kelganiga qarash: toʻplam bitta
    tranzaksiya va har oʻzgarish `audit_log`da turadi, lekin u koʻp amalni birdan oʻzgartiradi.
+   Shu yerning oʻzida mavzu tanlagichni (PR #46) ham bir marta koʻrish: «Sozlamalar» → «Mavzu» va
+   ekspert rejimning «Koʻrinish» menyusi — kompyuterda va telefon brauzerida (sahifa ochilganda
+   miltillamasligi, telefonda brauzer panelining rangi).
 3. **Yangi funksiyalarni koʻrib chiqish va real sinash** (prod'da, PR #19–#26 tavsiflari): har PR'ning
    "Egasi koʻrib chiqadi" qarorlarini tasdiqlash yoki oʻzgartirish; har birini telefonda va haqiqiy
    Telegram'da bir marta oʻtkazish (gap — ikki xonadon bilan, kommunal — doiradagi ikki xonadon bilan,
@@ -166,7 +172,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Chekdan summa va mahsulotlar | faqat ochiq manbalardan tuzilgan oʻylab topilgan namunalar va soxta server bilan; haqiqiy soliq tizimiga birorta soʻrov yuborilmagan | yoqishdan oldin, haqiqiy chek bilan |
 | `.xlsx` eksport, PNG ikonkalar | fayl shu kompyuterdagi Excel'da xatosiz ochildi; ikonkalar SVG bilan solishtirilgan | Google Sheets, telefon, iPhone'da "Uy ekraniga qoʻshish" |
 | Ekspert rejim (`/expert`) | prod'da 2026-12-08 dan (tashqaridan: versiya, sahifa va chunk yuklanishi); qolgani lokalda. Go testlari haqiqiy baza bilan: toʻplam hammasi yoki hech narsa, versiya toʻqnashuvi, rollar va izolyatsiya, bir vaqtdagi toʻplamlar, vaqt va qulf chegarasi, hisob koʻchirmasi. Web testlari soxta server bilan. Haqiqiy backend bilan brauzerda (410 amalli sinov xonadoni): yuklash ~0,7 s, 371 amalli saqlash ~1,9 s, ikkinchi oynadan toʻqnashuv, boʻlish va birlashtirish, dublikatlar, jadvaldan qoʻyish, solishtirish va «Farqni toʻgʻrilash» (balans shu orada oʻzgarganda ham). Joylashuv 1280, 1920, 2560 va 3840 px kenglikda koʻrilgan — brauzer emulyatsiyasida, haqiqiy 2K/4K monitorda emas | prod'da, egasining haqiqiy maʼlumoti va monitorida. Faqat Chromium'da koʻrilgan: Firefox, Safari va ekran oʻquvchi bilan sinalmagan; prod VPS'da katta toʻplam vaqti oʻlchanmagan |
-| Mavzu tanlagich (yorugʻ / qorongʻi) | faqat lokalda: web testlari (tanlov, saqlash, boshqa oynadagi oʻzgarish, Telegram qobigʻi, yuklash skripti, palitra va `index.html` ranglarining mosligi) va soxta server bilan brauzerda, tizim mavzusi emulyatsiya qilinib — qorongʻi tizimda «Yorugʻ», yorugʻ tizimda «Qorongʻi», «Tizimdagidek»ka qaytish, qayta yuklashda kirish ekrani tanlangan mavzuda, ekspert rejim menyusi. Go serverning oʻzi (`internal/webui`) yigʻilgan `dist`dan `/theme-boot.js` ni `text/javascript`, `no-cache` bilan beradi (bir martalik tekshiruv). Sinalmagan: haqiqiy brauzerda birinchi chizishda miltillash yoʻqligi, telefon brauzeri panelining rangi (`theme-color`), oʻrnatilgan PWA, haqiqiy Telegram Mini App (oʻzgarmasligi kerak) | birlashtirilgach prod'da: kompyuter va telefonda |
+| Mavzu tanlagich (yorugʻ / qorongʻi) | prod'da 2026-12-08 dan (tashqaridan: versiya, `/theme-boot.js` va uning service worker roʻyxatida turishi, `index.html`dagi havola, CSP); qolgani lokalda: web testlari (tanlov, saqlash, boshqa oynadagi oʻzgarish, Telegram qobigʻi, yuklash skripti, palitra va `index.html` ranglarining mosligi) va soxta server bilan brauzerda, tizim mavzusi emulyatsiya qilinib — qorongʻi tizimda «Yorugʻ», yorugʻ tizimda «Qorongʻi», «Tizimdagidek»ka qaytish, qayta yuklashda kirish ekrani tanlangan mavzuda, ekspert rejim menyusi. Go serverning oʻzi (`internal/webui`) yigʻilgan `dist`dan `/theme-boot.js` ni `text/javascript`, `no-cache` bilan beradi (bir martalik tekshiruv). Sinalmagan: haqiqiy brauzerda birinchi chizishda miltillash yoʻqligi, telefon brauzeri panelining rangi (`theme-color`), oʻrnatilgan PWA, haqiqiy Telegram Mini App (oʻzgarmasligi kerak) | real ishlatishda: kompyuter va telefonda |
 | Tungi zaxira: serverning oʻzida tiklash, Telegram'ning aniq hajm chegarasi, boʻlaklab yuborish | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham); boʻlaklar ham shunday — kichik chegara bilan koʻp boʻlakka boʻlinib, `cat` tartibida qoʻshiladi, haqiqiy `openssl` bilan ochilib, `psql` bilan tiklanadi; DEPLOY.md'dagi PowerShell qoʻshish buyrugʻi Windows PowerShell 5.1 da sinalgan; nusxa paytidagi xotira lokalda oʻlchangan — baza hajmidan qatʼi nazar +1 MB atrofida (2026-11-23, "Unumdorlik") | kerak boʻlganda (boʻlaklar — nusxa 49 MB dan oshganda) |
 
 ## Unumdorlik
@@ -514,7 +520,8 @@ chegarasiga uriladi:
   tuzatildi, 60 marta ketma-ket oʻtdi. Boshlangʻich JS 140,8 KB gzip (chegara 150), ekspert rejim —
   alohida ~79 KB gzip chunk, faqat ochilganda yuklanadi. Migratsiya yoʻq. Lokal brauzerda haqiqiy
   backend bilan sinalgan ("Haqiqiy muhitda sinalmagan"); real maʼlumotda sinalmagan.
-- #46 (2026-12-08, ochiq, tarmoq `mavzu-tanlash`): mavzu tanlagich. Qorongʻi palitra bir marta
+- #46 (2026-12-08, birlashtirilgan, prod `ace707d`, deploydan keyin tashqaridan tekshirildi): mavzu
+  tanlagich. Qorongʻi palitra bir marta
   yozilgan va ikki holatda qoʻllanadi (tizim qorongʻi va "yorugʻ" tanlanmagan; yoki "qorongʻi"
   tanlangan). Birinchi chizishdan oldin atributni alohida kichik fayl (`public/theme-boot.js`, ~0,9 KB)
   qoʻyadi — CSP inline skriptni taqiqlaydi va oʻzgartirilmadi; service worker uni qobiq bilan birga

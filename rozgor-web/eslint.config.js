@@ -44,6 +44,13 @@ export default tseslint.config(
     },
   },
   {
+    // Classic scripts index.html runs before the app (public/theme-boot.js): no modules, no build
+    // step, so the syntax is kept to what any webview that can run the app parses.
+    files: ['public/**/*.js'],
+    extends: [js.configs.recommended],
+    languageOptions: { ecmaVersion: 2019, sourceType: 'script', globals: globals.browser },
+  },
+  {
     files: ['*.{js,ts}', 'scripts/**/*.mjs'],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     languageOptions: { globals: globals.node },

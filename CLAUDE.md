@@ -474,6 +474,28 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Soxta server (`src/api/mockExpert.ts`) shartnomani aynan takrorlaydi (hammasi yoki hech narsa,
   versiya tekshiruvi, xato shakllari, chegaralar): shartnoma oʻzgarsa, u ham shu PR'da oʻzgaradi.
 
+## Mavzu (yorugʻ va qorongʻi)
+
+- Ikki palitra `rozgor-web/src/index.css`da. Komponentlar faqat semantik utilitalarni ishlatadi
+  (`bg-page`, `bg-surface`, `text-ink` …): Tailwind'ning `dark:` varianti va komponent ichidagi
+  `prefers-color-scheme` ishlatilmaydi — ular qoʻlda tanlangan mavzuni koʻrmaydi.
+- Tanlov qurilmaniki (`src/theme/theme.ts`): `localStorage`dagi `rozgor.theme` (`light` / `dark`;
+  yoʻq boʻlsa — tizimdagidek). Serverga yozilmaydi, chiqishda oʻchmaydi (kirish ekrani ham shu mavzuda).
+  Sahifada — `<html data-theme>`; "tizimdagidek"da atribut yoʻq va `prefers-color-scheme` hal qiladi.
+  Qorongʻi palitra bir marta yozilgan (`@custom-variant dark-palette` uni ikki qoidaga yoyadi);
+  `light-dark()` ishlatilmaydi (eski Telegram va Android webview'lari).
+- Birinchi chizishdan oldin atributni `public/theme-boot.js` qoʻyadi: CSP inline skriptga yoʻl
+  qoʻymaydi va shu uchun oʻzgartirilmaydi. Fayl `index.html`da kritik uslubdan oldin sinxron
+  yuklanadi; `scripts/build-sw.mjs` uni `index.html`dan oʻzi topib (`type="module"`siz `<script src>`)
+  service worker'ning core roʻyxatiga qoʻshadi, fayl yoʻq boʻlsa build yiqiladi. Kalit ikki joyda
+  yozilgan (TS va shu fayl) — test solishtiradi. `index.html`dagi splash foni va `theme-color`
+  ranglari palitraning `--page` rangiga teng boʻlishi ham testda.
+- Telegram Mini App'da mavzu Telegram'niki: palitra qoidalari `data-shell='telegram'`ni chetlab oʻtadi,
+  tanlagich koʻrsatilmaydi, qurilmada saqlangan tanlov sahifaga tushmaydi.
+- Tanlagich ikki joyda, sozlama bitta: «Sozlamalar» → «Mavzu» va ekspert rejimning «Koʻrinish»
+  menyusi. Mavzu almashganda rang animatsiyalari bir lahzaga oʻchiriladi (`data-theme-switching`),
+  aks holda tugmalar sahifaning qolgan qismidan kechikib boʻyaladi.
+
 ## Tillar
 
 - Uch til: `uz` (lotin) — manba, `ru` — qoʻlda tarjima, `uz-Cyrl` — **hech qayerda yozilmaydi**:

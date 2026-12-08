@@ -14,6 +14,7 @@ import { browserShell, ShellContext, type Shell } from './shell/ShellContext';
 import { createHaptics, initTelegramShell } from './shell/telegram';
 import { loadTelegramSdk } from './shell/telegram-sdk';
 import { stripSensitiveQuery } from './offline/strip';
+import { startTheme } from './theme/theme';
 
 async function boot() {
   // Shared text never stays in the address bar (it arrives by POST to the service worker now).
@@ -21,6 +22,8 @@ async function boot() {
   // The service worker is registered after the first paint, from its own small chunk.
   if (import.meta.env.PROD) void import('./offline/swRegister').then((m) => m.registerServiceWorker()).catch(() => undefined);
   const launch = detectLaunch(window.location, safeSessionStorage());
+  // The colour theme: this device's choice in the browser shell; the Mini App follows Telegram's.
+  startTheme(launch.shell);
   let shell: Shell = browserShell;
 
   if (launch.shell === 'telegram') {

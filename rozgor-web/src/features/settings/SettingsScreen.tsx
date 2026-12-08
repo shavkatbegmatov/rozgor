@@ -21,6 +21,7 @@ import { useCurrentHousehold, useMembers } from '../households/current';
 import { ExpertSettingsSection } from '../expert/entry';
 import { ROLE_KEY } from '../households/roles';
 import { setSelectedHouseholdId } from '../households/selection';
+import { ThemeSection } from './ThemeSection';
 
 const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
 
@@ -132,6 +133,8 @@ export function SettingsScreen({ user }: { user: User }) {
           })}
         </div>
       </Section>
+
+      <ThemeSection />
 
       <Section
         title={t('settings.timezone')}

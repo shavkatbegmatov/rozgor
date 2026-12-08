@@ -1,7 +1,8 @@
 @import 'tailwindcss';
 
 /*
- * Semantic colour tokens. The browser shell uses the palettes below; the Telegram shell
+ * Semantic colour tokens. The browser shell uses the palettes below (light or dark: the system's,
+ * or the one chosen on this device — src/theme/theme.ts); the Telegram shell
  * overrides the same variables from Telegram.WebApp.themeParams (src/shell/telegram.ts).
  * Components only ever use the semantic utilities (bg-page, bg-surface, text-ink, ...).
  */
@@ -42,8 +43,27 @@
   --inset-right: max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px));
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-shell='telegram']) {
+/*
+ * When the dark palette applies: the device is dark and this device has no explicit "light" choice,
+ * or the explicit choice is "dark" (src/theme/theme.ts puts it on <html> as data-theme; "system"
+ * leaves the attribute off). One palette, two conditions: the variant writes the block below into
+ * both rules, so the colours are never kept twice. (`light-dark()` would say it shorter, but older
+ * Telegram and Android webviews lack it.)
+ */
+@custom-variant dark-palette {
+  @media (prefers-color-scheme: dark) {
+    &:not([data-theme='light']) {
+      @slot;
+    }
+  }
+  &[data-theme='dark'] {
+    @slot;
+  }
+}
+
+/* Not in the Telegram shell: there Telegram supplies the palette, whatever this device chose. */
+:root:not([data-shell='telegram']) {
+  @variant dark-palette {
     color-scheme: dark;
     --page: #151816;
     --surface: #1e2220;
@@ -163,6 +183,14 @@
   width: 64px;
   height: 64px;
   display: block;
+}
+
+/* A change of theme (src/theme/theme.ts): every colour lands at once, none animates behind the rest. */
+:root[data-theme-switching],
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

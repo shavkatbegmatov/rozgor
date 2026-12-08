@@ -43,4 +43,10 @@ export const STORAGE_KEYS = {
   lastAccountPrefix: 'rozgor.lastAccount.',
   /** Expert mode's view preferences on this device (density, scale, columns, panels) — never data. */
   expertView: 'rozgor.expert.view.v1',
+  /**
+   * The colour theme chosen on this device (src/theme): `light` or `dark`; absent — the system's.
+   * public/theme-boot.js reads the same key before the first paint (theme-boot.test.ts checks it).
+   * A device preference: logout leaves it.
+   */
+  theme: 'rozgor.theme',
 } as const;

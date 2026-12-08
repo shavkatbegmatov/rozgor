@@ -128,7 +128,8 @@ kirill va rus tillari, `.xlsx` eksport, PNG ikonkalar (PR #19–#26, `master`ga 
 2026-11-17 dan prod'da, real ishlatishda hali sinalmagan); shaxsiy inflyatsiya
 chek maʼlumoti yigʻilgach quriladi. 2026-12-08 da egasining topshirigʻi bilan bosqichlardan tashqari
 ekspert rejim yozildi va shu kuni prod'ga chiqdi (PR #44: `/expert`, faqat boshliq va kattalar uchun;
-qoidalari — CLAUDE.md, holati — HOLAT.md; real maʼlumotda hali sinalmagan). Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
+qoidalari — CLAUDE.md, holati — HOLAT.md; real maʼlumotda hali sinalmagan); shu kuni mavzu tanlagich ham
+chiqdi (PR #46: tizimdagidek, yorugʻ yoki qorongʻi — tanlov qurilmada saqlanadi). Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
 bor, lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 
 ## 6. Ish tartibi

@@ -135,11 +135,11 @@ chek maʼlumoti yigʻilgach quriladi. 2026-12-08 da egasining topshirigʻi bilan
 ekspert rejim yozildi va shu kuni prod'ga chiqdi (PR #44: `/expert`, faqat boshliq va kattalar uchun;
 qoidalari — CLAUDE.md, holati — HOLAT.md; real maʼlumotda hali sinalmagan); shu kuni mavzu tanlagich ham
 chiqdi (PR #46: tizimdagidek, yorugʻ yoki qorongʻi — tanlov qurilmada saqlanadi). Shu kuni "tarixni
-tartibga keltirish" boshlandi: davr tanlagich yozildi va 2026-12-09 da prod'ga chiqdi (PR #48); nazorat
-nuqtalari va tekshiruv belgisi (PR #49) ham yozildi — hali `master`da emas; karta tarixini import
-qilishning namunalarga bogʻliq boʻlmagan yarmi ham yozildi (PR #50, u ham hali `master`da emas: «Bank
-koʻchirmasi» vositasi — Excel/CSV va joylangan jadvalni oʻqish, ilova bilan ikki tomonlama solishtirish),
-bank ilovalari matni, PDF va Telegram eksporti esa haqiqiy namunalarni kutmoqda.
+tartibga keltirish" boshlandi va 2026-12-09 da uch PR prod'ga chiqdi: davr tanlagich (PR #48), nazorat
+nuqtalari va tekshiruv belgisi (PR #49), karta tarixini import qilishning namunalarga bogʻliq boʻlmagan
+yarmi (PR #50: «Bank koʻchirmasi» vositasi — Excel/CSV va joylangan jadvalni oʻqish, ilova bilan ikki
+tomonlama solishtirish). Uchalasi ham real maʼlumotda hali sinalmagan; bank ilovalari matni, PDF va
+Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada
 bor, lekin yozilmagan funksiyalar va navbatdagi ish: [HOLAT.md](HOLAT.md).
 

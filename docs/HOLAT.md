@@ -110,8 +110,8 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   hisobning amallari ilovada yoʻq). Qoralamaga qoʻshilmadi: kamida 116 qator — kartadan kartaga P2P
   (qaysilari oʻz hisoblari orasida ekanini egasi biladi), vosita esa har qatorni xarajat yoki daromad
   qilardi (keyingi band).
-- **Koʻchirma qatorini oʻtkazma qilib yozish — lokalda, prod'da emas** (2026-12-09, tarmoq
-  `kochirma-otkazma`; commit qilingan, push va PR hali yoʻq). «Yangi» roʻyxatidagi tanlagichda toifalardan
+- **Koʻchirma qatorini oʻtkazma qilib yozish — PR'da, prod'da emas** (2026-12-09, PR #54, tarmoq
+  `kochirma-otkazma`; `master`ga birlashtirilmagan). «Yangi» roʻyxatidagi tanlagichda toifalardan
   oldin «Hisoblar orasida» guruhi: «Oʻtkazma → hisob» (chiqim) yoki «Oʻtkazma ← hisob» (kirim) — faol,
   koʻchirma hisobi bilan bir valyutadagi boshqa hisoblar. Faqat foydalanuvchi tanlaganda (qatorga yoki
   «Shu izohli hammasiga»), tarix va standart toifa oʻtkazma taklif qilmaydi. Qabul qiluvchi hisob
@@ -648,7 +648,7 @@ chegarasiga uriladi:
   `build`; boshlangʻich JS 142,0 KB gzip (oʻzgarmadi), dialog boʻlagi 25,9 KB (24,5 edi), ekspert rejim
   boʻlagi 97,1 KB (96,9 edi). Soxta server bilan brauzerda: shu shakldagi joylangan jadval — ustunlar
   oʻzi tanildi, notanish soʻz («Перевод») bitta tanlov bilan hal boʻldi, tekshiruv bosqichi ochildi.
-- Tarmoq `kochirma-otkazma` (2026-12-09, `master`dan; **commit qilingan, push va PR hali yoʻq**): koʻchirmaning
+- Tarmoq `kochirma-otkazma` (2026-12-09, `master`dan; **PR #54 ochiq, birlashtirilmagan**): koʻchirmaning
   yangi qatorini oʻtkazma qilib yozish. Faqat `rozgor-web/src/features/expert/`: `tools/statement/targets.ts`
   (yangi: maqsad turi, `isTransferPartner`, tanlagich roʻyxati), `plan.ts` (qator va izoh tanlovlari —
   maqsad; oʻtkazma qiymatlari), `ReviewStep.tsx`, `ResultPanel.tsx` (tasdiq soʻrovlari ogohlantirishi),

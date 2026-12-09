@@ -5,6 +5,7 @@
  */
 import { useMemo, useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
+import type { Account } from '../../../../api/types';
 import { parseDayKey } from '../../../../lib/dates';
 import { categoryLabel } from '../../model/arrange';
 import { MAX_DAYS, checkPeriod, unitAt } from '../../model/period';
@@ -22,7 +23,8 @@ import { notePickKey, planNewRow, type NewRowPlan } from './plan';
 import { ResultPanel } from './ResultPanel';
 import { review, type Review } from './review';
 import type { LiveRow, ParsedStatement } from './rows';
-import { buildCategoryIndex } from './suggest';
+import { buildCategoryIndex, type Kind } from './suggest';
+import { choiceOf, targetChoices, transferPartners, type Target } from './targets';
 import { dayText, momentText, money, PAGE, signedMoney, type LogEntry, type StatementHost } from './view';
 
 type View = 'matched' | 'fresh' | 'onlyApp' | 'differs';
@@ -74,6 +76,7 @@ export function ReviewStep({
           isMember: (id) => lookups.member(id) !== undefined,
           index,
           category: lookups.category,
+          accountOf: lookups.account,
           rowPicks: doc.rowPicks,
           notePicks: doc.notePicks,
           defaults: doc.defaults,
@@ -126,7 +129,7 @@ export function ReviewStep({
                   onChange={setPicked}
                 />
                 {view === 'matched' ? <MatchedList host={host} doc={doc} rv={rv} currency={currency} onTouch={onTouch} /> : null}
-                {view === 'fresh' ? <FreshList host={host} doc={doc} rows={rv.fresh} plans={plans} currency={currency} onTouch={onTouch} /> : null}
+                {view === 'fresh' ? <FreshList host={host} doc={doc} rows={rv.fresh} plans={plans} currency={currency} statement={account} onTouch={onTouch} /> : null}
                 {view === 'onlyApp' ? <OnlyAppList host={host} doc={doc} rv={rv} currency={currency} /> : null}
                 {view === 'differs' ? <DiffersList host={host} doc={doc} rv={rv} currency={currency} onTouch={onTouch} /> : null}
               </>
@@ -364,6 +367,7 @@ function FreshList({
   rows,
   plans,
   currency,
+  statement,
   onTouch,
 }: {
   host: StatementHost;
@@ -371,12 +375,14 @@ function FreshList({
   rows: readonly LiveRow[];
   plans: readonly NewRowPlan[];
   currency: string;
+  /** The statement's account. */
+  statement: Account;
   onTouch: (p: Partial<StatementDoc>) => void;
 }) {
-  const { t } = host;
+  const { t, lookups, accountItems, categoryItems } = host;
   const { limit, more } = useLimit();
   const kinds = new Set(plans.map((p) => p.kind));
-  // Rows sharing a kind and a note: a category picked for one may go to all of them.
+  // Rows sharing a direction and a note: a target picked for one may go to all of them.
   const groups = useMemo(() => {
     const map = new Map<string, number[]>();
     for (const p of plans) {
@@ -386,15 +392,28 @@ function FreshList({
     }
     return map;
   }, [plans]);
+  const partners = useMemo(() => transferPartners(lookups.accounts, statement), [lookups.accounts, statement]);
+  // One list per direction, shared by all its rows: transfers (named as the workbench names accounts)
+  // and the direction's categories.
+  const choices = useMemo(() => {
+    const names = new Map(accountItems.map((i) => [i.value, i.label] as const));
+    const build = (kind: Kind) =>
+      targetChoices(
+        partners.map((a) => ({ accountId: a.id, label: t(kind === 'expense' ? 'expert.stmt.fresh.transferOut' : 'expert.stmt.fresh.transferIn', { account: names.get(a.id) ?? a.name }) })),
+        categoryItems(kind),
+        { transfer: t('expert.stmt.fresh.groupTransfer'), category: t(kind === 'expense' ? 'expert.import.def.expenseCategory' : 'expert.import.def.incomeCategory') },
+      );
+    return { expense: build('expense'), income: build('income') };
+  }, [partners, accountItems, categoryItems, t]);
   if (rows.length === 0) return <Note>{t('expert.stmt.empty.fresh')}</Note>;
   const included = plans.filter((p) => !doc.skipped.has(p.source)).length;
-  const setDefault = (kind: 'expense' | 'income', id: number) => onTouch({ defaults: { ...doc.defaults, [kind]: id } });
-  const pickRow = (source: number, id: number) => onTouch({ rowPicks: new Map(doc.rowPicks).set(source, id) });
-  const pickNote = (plan: NewRowPlan, id: number) => {
+  const setDefault = (kind: Kind, id: number) => onTouch({ defaults: { ...doc.defaults, [kind]: id } });
+  const pickRow = (source: number, target: Target) => onTouch({ rowPicks: new Map(doc.rowPicks).set(source, target) });
+  const pickNote = (plan: NewRowPlan, target: Target) => {
     const key = notePickKey(plan.kind, plan.values.note ?? '');
     const rowPicks = new Map(doc.rowPicks);
     for (const source of groups.get(key) ?? []) rowPicks.delete(source);
-    onTouch({ notePicks: new Map(doc.notePicks).set(key, id), rowPicks });
+    onTouch({ notePicks: new Map(doc.notePicks).set(key, target), rowPicks });
   };
 
   return (
@@ -409,7 +428,7 @@ function FreshList({
                 key={kind}
                 label={t(kind === 'expense' ? 'expert.import.def.expenseCategory' : 'expert.import.def.incomeCategory')}
                 placeholder={t(kind === 'expense' ? 'expert.import.def.expenseCategory' : 'expert.import.def.incomeCategory')}
-                items={host.categoryItems(kind)}
+                items={categoryItems(kind)}
                 value={doc.defaults[kind]}
                 onPick={(id) => setDefault(kind, id)}
                 noMatches={t('expert.grid.noMatches')}
@@ -419,6 +438,7 @@ function FreshList({
             ))}
         </div>
       </fieldset>
+      {partners.length > 0 ? <Note>{t('expert.stmt.fresh.transferHint')}</Note> : null}
 
       <div className="flex flex-wrap items-center gap-2">
         <Btn size="sm" variant="ghost" disabled={included === plans.length} onClick={() => onTouch({ skipped: new Set() })}>
@@ -435,20 +455,23 @@ function FreshList({
           const on = !doc.skipped.has(plan.source);
           const group = plan.values.note ? (groups.get(notePickKey(plan.kind, plan.values.note)) ?? []) : [];
           const label = `${t('expert.stmt.rowNo', { n: lineOf(doc, row.source) })}, ${momentText(row.at, host.timezone, row.time !== null)} ${signedMoney(row.delta, currency)}`;
+          const list = choices[plan.kind];
+          const { target } = plan;
+          const type = plan.values.type;
           return (
             <li key={plan.source} className={cx('grid grid-cols-[auto_minmax(0,1fr)_16rem] items-center gap-3 px-3 py-1.5', !on && 'opacity-60')}>
               <Checkbox checked={on} aria-label={`${t('expert.stmt.fresh.include')}: ${label}`} onChange={(e) => onTouch({ skipped: toggled(doc.skipped, plan.source, !e.target.checked) })} />
               <span className="flex min-w-0 items-center gap-2">
-                <TypeMark type={plan.kind} label={t(`expert.typeShort.${plan.kind}`)} full={t(`tx.type.${plan.kind}`)} />
+                <TypeMark type={type} label={t(`expert.typeShort.${type}`)} full={t(`tx.type.${type}`)} />
                 <StmtCell host={host} doc={doc} row={row} currency={currency} />
               </span>
               <span className="min-w-0 space-y-0.5">
                 <Combobox
-                  label={`${t('expert.col.category')}: ${label}`}
-                  items={host.categoryItems(plan.kind)}
-                  value={plan.values.categoryId ?? null}
-                  onPick={(id) => pickRow(plan.source, id)}
-                  placeholder={t('expert.stmt.fresh.noCategory')}
+                  label={`${t('expert.stmt.fresh.target')}: ${label}`}
+                  items={list.items}
+                  value={choiceOf(list, target)}
+                  onPick={(at) => pickRow(plan.source, list.targets[at]!)}
+                  placeholder={t('expert.stmt.fresh.target')}
                   noMatches={t('expert.grid.noMatches')}
                   pickOne={t('expert.combo.pickOne')}
                   disabled={!on}
@@ -456,8 +479,8 @@ function FreshList({
                 />
                 <span className="flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
                   {plan.from ? <span>{t(`expert.stmt.from.${plan.from}`)}</span> : null}
-                  {plan.from === 'row' && group.length > 1 ? (
-                    <button type="button" className="font-medium text-link hover:underline" onClick={() => pickNote(plan, plan.values.categoryId!)}>
+                  {plan.from === 'row' && target && group.length > 1 ? (
+                    <button type="button" className="font-medium text-link hover:underline" onClick={() => pickNote(plan, target)}>
                       {t('expert.stmt.fresh.sameNote', { count: group.length })}
                     </button>
                   ) : null}

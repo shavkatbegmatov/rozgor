@@ -4,9 +4,11 @@
  * once, through the same create the reconciliation panel uses; never over an existing one).
  */
 import { useMemo, useState } from 'react';
+import { Send } from 'lucide-react';
 import { ApiError } from '../../../../api/errors';
 import { uuid } from '../../../../lib/uuid';
 import { useCheckpointActions, useCheckpointList } from '../../data/useCheckpoints';
+import { confirmNoticeText, newRowRequests } from '../../model/confirmations';
 import { buildAddRows, topUndoId, type Proposal } from '../../model/draft';
 import { newKey } from '../../model/types';
 import { Btn, Checkbox } from '../../ui/primitives';
@@ -78,13 +80,16 @@ function DraftActions({
   onLog: (update: (log: readonly LogEntry[]) => LogEntry[]) => void;
   onPatch: (p: Partial<StatementDoc>) => void;
 }) {
-  const { t } = host;
+  const { t, lookups } = host;
   // While the period's rows load, the comparison is not ready: nothing may be added or changed by it.
   const busy = host.locked || host.loading;
   const ready = host.loading ? [] : plans.filter((p) => !doc.skipped.has(p.source));
   const missing = ready.filter((p) => p.from === null).length;
   const after = host.draftOps + ready.length;
   const top = topUndoId(host.draft);
+  // Each transfer into another member's account asks them on Telegram once saved: a hundred card
+  // moves would be a hundred requests, so that is said before the rows go into the draft.
+  const asks = confirmNoticeText(t, newRowRequests(ready.map((p) => p.values), { myMemberId: host.myMemberId, account: lookups.account, member: lookups.member }));
 
   const record = (entry: Omit<LogEntry, 'seq' | 'undone'>) =>
     onLog((list) => [{ ...entry, seq: (list[0]?.seq ?? 0) + 1, undone: false }, ...list].slice(0, LOG_MAX));
@@ -149,6 +154,15 @@ function DraftActions({
           </Btn>
         )}
         {missing > 0 ? <Note tone="warning">{t('expert.stmt.result.missingCategory', { count: missing })}</Note> : null}
+        {asks ? (
+          <p className="flex gap-2 rounded-lg border border-accent/30 bg-accent-soft px-2.5 py-2 text-[0.8125rem]">
+            <Send className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden="true" />
+            <span>
+              {asks}
+              <span className="mt-0.5 block text-ink-muted">{t('expert.confirm.hint')}</span>
+            </span>
+          </p>
+        ) : null}
         {ready.length > 0 ? (
           <Note tone={after > host.maxOps ? 'warning' : 'muted'}>
             {t('expert.stmt.result.ops', { now: host.draftOps, after, max: host.maxOps })}

@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { buildAddRows, buildStageDelete } from '../../model/draft';
-import { apply, gridRows, loaded, ME, rulesContext, TZ, tx } from '../../model/testkit';
-import { serverKey } from '../../model/types';
+import { accounts, apply, categories, gridRows, loaded, ME, rulesContext, TZ, tx } from '../../model/testkit';
+import { newKey, serverKey } from '../../model/types';
 import { rejectKey } from './match';
+import { planNewRow } from './plan';
 import { review, type ReviewInput } from './review';
 import { parseStatement } from './rows';
+import { buildCategoryIndex } from './suggest';
+import { transferTarget } from './targets';
 
 // A synthetic card statement (account 2) and the workbench's rows of November.
 const NOW = new Date('2026-11-20T09:00:00Z');
@@ -160,5 +163,53 @@ describe('the days the statement covers', () => {
     expect(r.covered).toBeNull();
     expect(r.onlyApp).toEqual([]);
     expect(r.adjustments).toEqual([]);
+  });
+});
+
+describe('a transfer added from a statement, still in the draft', () => {
+  // The card's statement (account 2) sends 150 000 to the cash account (1) on 3 November; the cash
+  // account's own statement shows it arriving the next morning.
+  const read = (row: string[]) =>
+    parseStatement(
+      [['Sana', 'Vaqt', 'Summa', 'Izoh'], row],
+      { headerRow: 0, mapping: ['date', 'time', 'amount', 'note'], dayOrder: null, sign: 'negativeExpense', edits: new Map(), excluded: new Set(), flipped: new Set(), typeWords: new Map() },
+      { currency: 'UZS', timezone: TZ, now: NOW },
+    );
+  const cardStatement = read(['03.11.2026', '21:40', '-150000', 'P2P Naqd']);
+  const cashStatement = read(['04.11.2026', '08:15', '150000', 'Karta']);
+  const november = { from: '2026-11-01', to: '2026-11-30' };
+  const reviewOf = (parsed: typeof cardStatement, accountId: number, rows: ReturnType<typeof gridRows>) =>
+    review({ parsed, period: november, rows, accountId, window: 3, rejected: new Set(), decisions: new Map(), timezone: TZ, myMemberId: ME });
+
+  // The row as the dialog adds it: planned as a transfer to the cash account and put into the draft.
+  const before = reviewOf(cardStatement, 2, gridRows(loaded([])));
+  const plan = planNewRow(before.fresh[0]!, {
+    account: accounts.find((a) => a.id === 2)!,
+    myMemberId: ME,
+    isMember: () => true,
+    index: buildCategoryIndex([], (id) => categories.find((c) => c.id === id)),
+    category: (id) => categories.find((c) => c.id === id),
+    accountOf: (id) => accounts.find((a) => a.id === id),
+    rowPicks: new Map([[before.fresh[0]!.source, transferTarget(1)]]),
+    notePicks: new Map(),
+    defaults: { expense: null, income: null },
+  });
+  const state = apply(loaded([]), buildAddRows(loaded([]), [{ values: plan.values, clientId: 't1' }], 'paste'));
+  const rows = gridRows(state);
+
+  it('counts as present on the same statement: running the tool again adds nothing twice', () => {
+    expect(before.fresh).toHaveLength(1);
+    expect(plan.values).toMatchObject({ type: 'transfer', accountId: 2, toAccountId: 1 });
+    const again = reviewOf(cardStatement, 2, rows);
+    expect(again.matches).toEqual([{ source: 1, keys: [newKey('t1')], pass: 1, days: 0 }]);
+    expect(again.fresh).toEqual([]);
+    expect(again.onlyApp).toEqual([]);
+  });
+
+  it('is matched on the other account’s statement too (money in there, within the window)', () => {
+    const other = reviewOf(cashStatement, 1, rows);
+    expect(other.matches).toEqual([{ source: 1, keys: [newKey('t1')], pass: 2, days: -1 }]);
+    expect(other.fresh).toEqual([]);
+    expect(other.onlyApp).toEqual([]);
   });
 });

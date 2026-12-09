@@ -2,11 +2,16 @@
  * "Bank koʻchirmasi", what the review turns into: draft rows and draft edits. Pure; nothing here
  * writes — the screen applies each result as one command (one undo), and «Saqlash» sends it.
  *
- *   new rows   one expense (money out) or income (money in) per statement row still checked: the
- *              account, the statement's amount, moment and note; the member who owns the account
- *              (when still a member), else me. The category: one picked for the row, else one picked
- *              for every row with this note, else history (suggest.ts), else the default for the
- *              type; a row with none is not ready.
+ *   new rows   one row per statement row still checked: the statement's amount, moment and note; the
+ *              member who owns the account (when still a member), else me. What it becomes (a target,
+ *              targets.ts): one picked for the row, else one picked for every row of its direction and
+ *              note, else a category from history (suggest.ts), else the default category of the
+ *              direction — the first one still usable; a row with none is not ready.
+ *              A category makes an expense (money out) or income (money in) on the account. A transfer
+ *              moves the money between the account and the one picked, in the statement's direction:
+ *              out — from the account to it, in — from it to the account. One currency on both sides,
+ *              so no received amount: as for a new transfer row in the workbench, it is the amount.
+ *              History and the defaults never name a transfer (see `planNewRow`).
  *   edits      a matched row's moment or a decided amount, through the same rules as a cell edit
  *              (`checkValue`). Left out, counted by reason: a secret sealed for me, a row of a split or
  *              merge (it changes whole or not at all), a conflict (the row changed elsewhere and waits
@@ -20,28 +25,35 @@ import type { NewValues, Patch, RowKey } from '../../model/types';
 import type { TimeEdit } from './review';
 import type { LiveRow } from './rows';
 import { noteKey, suggestable, suggestCategory, type CategoryIndex, type Kind } from './suggest';
+import { categoryTarget, isTransferPartner, type Target } from './targets';
 
-export type CategoryFrom = 'row' | 'note' | 'history' | 'default';
+export type TargetFrom = 'row' | 'note' | 'history' | 'default';
 
 export interface NewRowPlan {
   source: number;
+  /** The direction of the money on the statement's account: 'expense' out, 'income' in. */
   kind: Kind;
   values: NewValues;
-  /** Where the category came from (null: none — the row is not ready). */
-  from: CategoryFrom | null;
+  /** What the row becomes (null: nothing usable — the row is not ready). */
+  target: Target | null;
+  /** Where the target came from (null with it). */
+  from: TargetFrom | null;
 }
 
-/** The key of a category picked for every row of one kind and note. */
+/** The key of a target picked for every row of one direction and note. */
 export const notePickKey = (kind: Kind, note: string) => `${kind}|${noteKey(note)}`;
 
 export interface NewRowOptions {
-  account: Pick<Account, 'id' | 'ownerMemberId'>;
+  /** The statement's account. */
+  account: Pick<Account, 'id' | 'ownerMemberId' | 'currency'>;
   myMemberId: number;
   isMember: (id: number) => boolean;
   index: CategoryIndex;
   category: (id: number | null | undefined) => Category | undefined;
-  rowPicks: ReadonlyMap<number, number>;
-  notePicks: ReadonlyMap<string, number>;
+  /** Any account by id (the other side of a transfer). */
+  accountOf: (id: number | null | undefined) => Account | undefined;
+  rowPicks: ReadonlyMap<number, Target>;
+  notePicks: ReadonlyMap<string, Target>;
   defaults: { expense: number | null; income: number | null };
 }
 
@@ -52,28 +64,40 @@ export function memberFor(account: Pick<Account, 'ownerMemberId'>, myMemberId: n
 
 export function planNewRow(row: LiveRow, o: NewRowOptions): NewRowPlan {
   const kind: Kind = row.delta < 0n ? 'expense' : 'income';
-  const usable = (id: number | null | undefined): id is number => id !== null && id !== undefined && suggestable(o.category(id), kind);
-  let categoryId: number | null = null;
-  let from: CategoryFrom | null = null;
-  const picked = o.rowPicks.get(row.source);
-  const forNote = row.note ? o.notePicks.get(notePickKey(kind, row.note)) : undefined;
+  // A pick made earlier may have gone stale (a category or an account archived since): it is passed
+  // over like a target never given, and the next source speaks.
+  const usable = (t: Target | null | undefined): t is Target =>
+    !!t && (t.kind === 'category' ? suggestable(o.category(t.id), kind) : isTransferPartner(o.accountOf(t.accountId), o.account));
+  // Only the user's own pick makes a transfer; history and the defaults name categories. A bank's note
+  // for a card move is the name of a payment service, not of the account the money went to, so any
+  // guess would move money between the household's accounts without anyone having said so.
   const history = suggestCategory(o.index, kind, row.note);
   const fallback = o.defaults[kind];
-  if (usable(picked)) [categoryId, from] = [picked, 'row'];
-  else if (usable(forNote)) [categoryId, from] = [forNote, 'note'];
-  else if (usable(history)) [categoryId, from] = [history, 'history'];
-  else if (usable(fallback)) [categoryId, from] = [fallback, 'default'];
+  const sources: [TargetFrom, Target | null | undefined][] = [
+    ['row', o.rowPicks.get(row.source)],
+    ['note', row.note ? o.notePicks.get(notePickKey(kind, row.note)) : undefined],
+    ['history', history !== null ? categoryTarget(history) : null],
+    ['default', fallback !== null ? categoryTarget(fallback) : null],
+  ];
+  const found = sources.find(([, t]) => usable(t));
+  const target = found?.[1] ?? null;
+  const from = found?.[0] ?? null;
+
   const amount = row.delta < 0n ? -row.delta : row.delta;
-  const values: NewValues = {
-    type: kind,
+  const common = {
     amountMinor: Number(amount),
-    accountId: o.account.id,
     occurredAt: new Date(row.at).toISOString(),
     memberId: memberFor(o.account, o.myMemberId, o.isMember),
     note: row.note,
-    ...(categoryId !== null ? { categoryId } : {}),
   };
-  return { source: row.source, kind, values, from };
+  let values: NewValues;
+  if (target?.kind === 'transfer') {
+    const out = kind === 'expense';
+    values = { type: 'transfer', ...common, accountId: out ? o.account.id : target.accountId, toAccountId: out ? target.accountId : o.account.id };
+  } else {
+    values = { type: kind, ...common, accountId: o.account.id, ...(target ? { categoryId: target.id } : {}) };
+  }
+  return { source: row.source, kind, values, target, from };
 }
 
 export type EditSkip = 'sealed' | 'bundled' | 'conflict' | 'deleted' | 'refused';

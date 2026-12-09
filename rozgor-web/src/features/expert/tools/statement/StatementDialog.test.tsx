@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../../../../api/errors';
+import type { Account } from '../../../../api/types';
+import { makeAccount } from '../../../../test/fixtures';
 import { readStatement, writeStatement } from '../../data/statementMemory';
 import { translateExpert, type ExpertT } from '../../i18n';
-import { draftReducer, topUndoId, type DraftState, type Proposal } from '../../model/draft';
+import { deriveRows, draftReducer, topUndoId, type DraftState, type Proposal } from '../../model/draft';
 import type { Period } from '../../model/period';
-import { ME, NOW, TZ, accounts, categories, gridRows, loaded, members, queryContext, rulesContext, tx } from '../../model/testkit';
+import { ME, NOW, TZ, accounts, categories, loaded, members, queryContext, rulesContext, tx } from '../../model/testkit';
 import type { RowKey } from '../../model/types';
 import type * as ReadTableModule from '../files/readTable';
 import StatementDialog from './StatementDialog';
@@ -60,11 +62,26 @@ const history = () => [
   tx({ type: 'income', accountId: 1, amountMinor: 1_000_000, occurredAt: '2026-11-10T11:00:00Z', note: 'Maosh', categoryId: 20 }),
 ];
 
-function Harness({ server, period = NOVEMBER, onLand = () => undefined }: { server: DraftState; period?: Period; onLand?: (keys: readonly RowKey[]) => void }) {
+function Harness({
+  server,
+  period = NOVEMBER,
+  onLand = () => undefined,
+  accountList = accounts,
+  onDraft,
+}: {
+  server: DraftState;
+  period?: Period;
+  onLand?: (keys: readonly RowKey[]) => void;
+  /** The household's accounts (default: the testkit's). */
+  accountList?: readonly Account[];
+  onDraft?: (draft: DraftState) => void;
+}) {
   const [draft, dispatch] = useReducer(draftReducer, server);
   const [open, setOpen] = useState(true);
   const seq = useRef(0);
-  const rows = useMemo(() => gridRows(draft), [draft]);
+  const account = useMemo(() => (id: number | null | undefined) => accountList.find((a) => a.id === id), [accountList]);
+  const rows = useMemo(() => deriveRows(draft, new Map(), { myMemberId: ME, now: () => NOW, account }), [draft, account]);
+  useEffect(() => onDraft?.(draft), [draft, onDraft]);
   if (!open) return null;
   return (
     <StatementDialog
@@ -73,13 +90,13 @@ function Harness({ server, period = NOVEMBER, onLand = () => undefined }: { serv
       hid={HID}
       timezone={TZ}
       myMemberId={ME}
-      lookups={{ accounts, categories, members, ...queryContext }}
-      accountItems={accounts.filter((a) => !a.archived).map((a) => ({ value: a.id, label: a.name }))}
+      lookups={{ ...queryContext, accounts: accountList, categories, members, account }}
+      accountItems={accountList.filter((a) => !a.archived).map((a) => ({ value: a.id, label: a.name }))}
       categoryItems={(kind) => categories.filter((c) => c.kind === kind && !c.archived).map((c) => ({ value: c.id, label: c.name }))}
-      accountName={(id) => queryContext.account(id)?.name ?? ''}
+      accountName={(id) => account(id)?.name ?? ''}
       rows={rows}
       draft={draft}
-      rulesCtx={rulesContext()}
+      rulesCtx={{ ...rulesContext(), account }}
       period={period}
       loading={false}
       locked={false}
@@ -405,5 +422,73 @@ describe('bank statement dialog', () => {
     expect(screen.getByText(t('expert.stmt.cp.failed'))).toBeInTheDocument();
     // The one already there is settled; the two refused may be tried again.
     expect(screen.getByRole('button', { name: t('expert.stmt.cp.write', { count: 2 }) })).toBeInTheDocument();
+  });
+
+  it('makes card moves transfers: picked for one row, then for its note; the receiving member is told before', async () => {
+    const user = userEvent.setup();
+    // Jasur's card: a transfer into it asks him to confirm.
+    const humo = makeAccount({ id: 6, name: 'Humo', type: 'card', ownerMemberId: 2, sortOrder: 6 });
+    const P2P = 'P2P Humo';
+    statement([
+      HEADER,
+      NON,
+      ['02.11.2026', '10:00', '-100 000,00', '850 000,00', P2P],
+      ['03.11.2026', '14:30', '-120 000,00', '730 000,00', 'Taksi'],
+      ['04.11.2026', '11:00', '-200 000,00', '530 000,00', P2P],
+      ['05.11.2026', '12:00', '-30 000,00', '500 000,00', P2P],
+    ]);
+    const probe: { draft?: DraftState } = {};
+    const keep = (d: DraftState) => {
+      probe.draft = d;
+    };
+    render(<Harness server={loaded([nonRow(), ...history()])} accountList={[...accounts, humo]} onDraft={keep} />);
+    await toReview(user);
+    expectCounts({ matched: 1, fresh: 4, onlyApp: 0, differs: 0 });
+
+    // The card moves have no history: three rows wait, and the choice is explained.
+    expect(screen.getByText(t('expert.stmt.fresh.transferHint'))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.result.missingCategory', { count: 3 }))).toBeInTheDocument();
+    const add = () => screen.getByRole('button', { name: t('expert.stmt.result.add', { count: 4 }) });
+    expect(add()).toBeDisabled();
+
+    // Row 3, the first card move: the accounts come first, under their heading, in the workbench's order.
+    const picker = (n: number) => screen.getByRole('combobox', { name: (name) => name.startsWith(`${t('expert.stmt.fresh.target')}: ${t('expert.stmt.rowNo', { n })},`) });
+    const rowOf = (n: number) => picker(n).closest('li')!;
+    const toHumo = t('expert.stmt.fresh.transferOut', { account: 'Humo' });
+    await user.click(picker(3));
+    const accountsGroup = screen.getByRole('group', { name: t('expert.stmt.fresh.groupTransfer') });
+    expect(within(accountsGroup).getAllByRole('option').map((o) => o.textContent)).toEqual([t('expert.stmt.fresh.transferOut', { account: 'Naqd' }), toHumo]);
+    expect(screen.getByRole('group', { name: t('expert.import.def.expenseCategory') })).toBeInTheDocument();
+    await user.click(within(accountsGroup).getByRole('option', { name: toHumo }));
+    expect(picker(3)).toHaveValue(toHumo);
+    expect(within(rowOf(3)).getByTitle(t('tx.type.transfer'))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.result.missingCategory', { count: 2 }))).toBeInTheDocument();
+
+    // Every row of the note; one of them back to a category (a row's own pick wins).
+    await user.click(within(rowOf(3)).getByRole('button', { name: t('expert.stmt.fresh.sameNote', { count: 3 }) }));
+    expect(screen.getAllByText(t('expert.stmt.from.note'))).toHaveLength(3);
+    expect(picker(6)).toHaveValue(toHumo);
+    const asks = (count: number) => t('expert.confirm.notice', { count, names: t('expert.confirm.member', { name: 'Jasur', count }) });
+    expect(screen.getByText(asks(3))).toBeInTheDocument();
+    await user.click(picker(6));
+    await user.click(screen.getByRole('option', { name: 'Transport' }));
+    expect(within(rowOf(6)).getByTitle(t('tx.type.expense'))).toBeInTheDocument();
+    expect(within(rowOf(6)).getByText(t('expert.stmt.from.row'))).toBeInTheDocument();
+    expect(screen.getByText(asks(2))).toBeInTheDocument();
+    expect(screen.queryByText(asks(3))).toBeNull();
+
+    // Into the draft: transfers from the card to Humo — no category, no received amount — and the rest as expenses.
+    expect(add()).toBeEnabled();
+    await user.click(add());
+    const added = [...probe.draft!.entries.values()].flatMap((e) => (e.kind === 'new' ? [e.values] : []));
+    expect(added).toEqual([
+      { type: 'transfer', amountMinor: 10_000_000, accountId: CARD, toAccountId: 6, occurredAt: '2026-11-02T05:00:00.000Z', memberId: ME, note: P2P },
+      { type: 'expense', amountMinor: 12_000_000, accountId: CARD, categoryId: 12, occurredAt: '2026-11-03T09:30:00.000Z', memberId: ME, note: 'Taksi' },
+      { type: 'transfer', amountMinor: 20_000_000, accountId: CARD, toAccountId: 6, occurredAt: '2026-11-04T06:00:00.000Z', memberId: ME, note: P2P },
+      { type: 'expense', amountMinor: 3_000_000, accountId: CARD, categoryId: 12, occurredAt: '2026-11-05T07:00:00.000Z', memberId: ME, note: P2P },
+    ]);
+    // In the draft they count as there: nothing is new any more, nobody is asked again from here.
+    expectCounts({ matched: 5, fresh: 0, onlyApp: 0, differs: 0 });
+    expect(screen.queryByText(asks(2))).toBeNull();
   });
 });

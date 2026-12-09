@@ -14,6 +14,7 @@ import { initialLayout, type Mapping } from './layout';
 import { DEFAULT_WINDOW, type Window } from './match';
 import type { Decision } from './review';
 import type { RowEdits, WordDirection } from './rows';
+import type { Target } from './targets';
 
 export type Step = 'source' | 'columns' | 'review';
 
@@ -39,10 +40,11 @@ export interface StatementDoc {
   decisions: ReadonlyMap<string, Decision>;
   /** New rows unchecked (not to be added). */
   skipped: ReadonlySet<number>;
-  /** A category picked for one row. */
-  rowPicks: ReadonlyMap<number, number>;
-  /** A category picked for every row of a kind and note (`notePickKey`). */
-  notePicks: ReadonlyMap<string, number>;
+  /** What one row becomes: a category or a transfer (targets.ts). */
+  rowPicks: ReadonlyMap<number, Target>;
+  /** What every row of a direction and note becomes (`notePickKey`). */
+  notePicks: ReadonlyMap<string, Target>;
+  /** Default categories by direction (never a transfer: plan.ts). */
   defaults: { expense: number | null; income: number | null };
   /** Month-start checkpoints (null: the default for the span). */
   monthStarts: boolean | null;

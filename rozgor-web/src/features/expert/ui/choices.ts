@@ -8,6 +8,27 @@ export interface ChoiceItem {
   hint?: string;
   /** 1: a child category, indented. */
   depth?: number;
+  /** A heading the item is listed under (consecutive items of one group form one run). */
+  group?: string;
+}
+
+/** A run of consecutive items under one heading (`group` undefined: items without one). */
+export interface ChoiceRun {
+  group: string | undefined;
+  /** Position of the run's first item in the list. */
+  start: number;
+  items: ChoiceItem[];
+}
+
+/** The list cut into runs of one group, in order: a group that comes back later is a new run. */
+export function choiceRuns(items: readonly ChoiceItem[]): ChoiceRun[] {
+  const runs: ChoiceRun[] = [];
+  items.forEach((item, i) => {
+    const last = runs[runs.length - 1];
+    if (last && last.group === item.group) last.items.push(item);
+    else runs.push({ group: item.group, start: i, items: [item] });
+  });
+  return runs;
 }
 
 export function filterChoices(items: readonly ChoiceItem[], query: string): ChoiceItem[] {

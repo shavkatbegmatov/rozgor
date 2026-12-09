@@ -604,6 +604,21 @@ npm run typecheck && npm run lint && npm test && npm run build
   ustidan yozilmaydi (qoldigʻi boshqa boʻlsa — ziddiyat deb koʻrsatiladi).
 - Toifa taklifi tarixdan (`suggest.ts`): shu turdagi, izohi bir xil amallarning eng koʻp ishlatilgan
   toifasi. Arxivlangan toifa, «Sirli xarajat» va sirli amal hech qachon manba boʻlmaydi.
+- Yangi qatorning maqsadi (`targets.ts`, `plan.ts`) — toifa (chiqim — `expense`, kirim — `income`) yoki
+  xonadonning boshqa hisobi bilan **oʻtkazma**, yoʻnalishi koʻchirmadagidek: chiqim — shu hisobdan
+  unga, kirim — undan shu hisobga. Oʻtkazma faqat faol, koʻchirma hisobi bilan bir valyutadagi boshqa
+  hisob bilan (`isTransferPartner` — rejalovchi ham, tanlagich ham shu bitta qoidadan; valyutalararo
+  oʻtkazma qoʻlda qoladi: koʻchirmada bitta summa bor). Oʻtkazma **faqat foydalanuvchi tanlaganda**
+  qoʻyiladi — qatorga yoki «Shu izohli hammasiga» bilan; tarix va standart toifa hech qachon oʻtkazma
+  taklif qilmaydi (bank izohi — xizmat nomi, qabul qiluvchi emas: xato taxmin pulni hisoblar orasida
+  jim koʻchirardi). Tartib: qator tanlovi → izoh tanlovi → tarix → standart; yaroqsiz boʻlib qolgani
+  (arxivlangan hisob yoki toifa) oʻtkazib yuboriladi. Qabul qiluvchi hisob boshqa haqiqiy aʼzoniki
+  boʻlsa, har oʻtkazma unga tasdiq soʻrovi yuboradi (mavjud qoida) — dialog buni qatorlar qoralamaga
+  tushishidan **oldin**, nechta va kimga ekanini aytadi (kimdan soʻralishi bitta joyda:
+  `model/confirmations.ts`, `confirmTarget`). Qoralamadagi oʻtkazma ikkala hisobning koʻchirmasida ham
+  "bor" hisoblanadi: ikkinchi hisobning koʻchirmasida shu qator «Mos» boʻladi, ikki marta yozilmaydi.
+  Tanlagich roʻyxatida qiymat — roʻyxatdagi oʻrin (`targetChoices`): toifa va hisob identifikatorlari
+  toʻqnashishi mumkin, shuning uchun identifikator siljitib yoki manfiy qilib kodlanmaydi.
 - Hali yoʻq (haqiqiy namunalar kelgach, alohida PR): bank ilovalari ekranidan tanilgan matnni va
   PDF'ni oʻqish, bank boti chatining Telegram eksporti, HTML koʻrinishidagi `.xls`. Qaysi haqiqiy bank
   fayllari bilan sinalgani — `docs/HOLAT.md`.

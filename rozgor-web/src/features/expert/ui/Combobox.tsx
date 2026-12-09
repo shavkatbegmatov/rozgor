@@ -15,10 +15,14 @@
  *                 closes without a change);
  *   Escape        the same as leaving.
  * So a field never shows one thing while holding another (a stale pick behind unmatched text).
+ *
+ * Items with a `group` are listed under its heading (a labelled `group` of the listbox) while the list
+ * is untyped; typed text filters across groups and the headings go, as the indentation of child
+ * categories does. A heading is never an option: the arrows, the highlight and Enter see items only.
  */
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
-import { filterChoices, resolveTyped, type ChoiceItem } from './choices';
+import { choiceRuns, filterChoices, resolveTyped, type ChoiceItem } from './choices';
 import { Floating } from './Floating';
 import { inputClass } from './primitives';
 import { cx } from './cx';
@@ -74,6 +78,7 @@ export function Combobox({
   const [ambiguous, setAmbiguous] = useState(false);
   const current = items.find((i) => i.value === value) ?? null;
   const shown = useMemo(() => (typed ? filterChoices(items, query) : [...items]), [items, query, typed]);
+  const runs = useMemo(() => (typed ? [{ group: undefined, start: 0, items: shown }] : choiceRuns(shown)), [shown, typed]);
   const initialActive = Math.max(0, typed ? 0 : shown.findIndex((i) => i.value === value));
   const [active, setActive] = useState(initialActive);
   const activeIndex = Math.min(active, shown.length - 1);
@@ -212,7 +217,8 @@ export function Combobox({
           }
         }}
         className={cx(
-          variant === 'cell' ? 'h-full w-full bg-transparent px-2 text-[length:inherit] outline-none' : cx(inputClass, 'pr-8'),
+          // A label longer than the field ends in "…" (the list shows it whole).
+          variant === 'cell' ? 'h-full w-full bg-transparent px-2 text-[length:inherit] outline-none' : cx(inputClass, 'pr-8 text-ellipsis'),
           invalid && 'border-danger',
         )}
       />
@@ -229,31 +235,52 @@ export function Combobox({
               {noMatches}
             </li>
           ) : (
-            shown.map((item, i) => (
-              <li
-                key={item.value}
-                id={`${listId}-${item.value}`}
-                role="option"
-                aria-selected={item.value === value}
-                onPointerDown={(e) => e.preventDefault()}
-                onClick={() => pick(item)}
-                onPointerMove={() => i !== activeIndex && setActive(i)}
-                ref={(el) => {
-                  if (el && i === activeIndex) el.scrollIntoView?.({ block: 'nearest' });
-                }}
-                className={cx(
-                  'flex cursor-pointer items-center gap-2 py-1.5 pr-3 text-sm',
-                  !typed && item.depth ? 'pl-7' : 'pl-3',
-                  i === activeIndex ? 'bg-selected' : '',
-                )}
-              >
-                <span className="min-w-0 flex-1 truncate">
-                  {item.label}
-                  {item.hint && (typed || !item.depth) ? <span className="ml-1.5 text-ink-muted">{item.hint}</span> : null}
-                </span>
-                {item.value === value ? <Check className="size-4 shrink-0 text-accent" aria-hidden="true" /> : null}
-              </li>
-            ))
+            runs.map((run) => {
+              // `i` stays the position in `shown`: the keys and the highlight never count a heading.
+              const options = run.items.map((item, k) => {
+                const i = run.start + k;
+                return (
+                  <li
+                    key={item.value}
+                    id={`${listId}-${item.value}`}
+                    role="option"
+                    aria-selected={item.value === value}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => pick(item)}
+                    onPointerMove={() => i !== activeIndex && setActive(i)}
+                    ref={(el) => {
+                      if (el && i === activeIndex) el.scrollIntoView?.({ block: 'nearest' });
+                    }}
+                    className={cx(
+                      'flex cursor-pointer items-center gap-2 py-1.5 pr-3 text-sm',
+                      !typed && item.depth ? 'pl-7' : 'pl-3',
+                      i === activeIndex ? 'bg-selected' : '',
+                    )}
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      {item.label}
+                      {item.hint && (typed || !item.depth) ? <span className="ml-1.5 text-ink-muted">{item.hint}</span> : null}
+                    </span>
+                    {item.value === value ? <Check className="size-4 shrink-0 text-accent" aria-hidden="true" /> : null}
+                  </li>
+                );
+              });
+              if (run.group === undefined) return <Fragment key={`r${run.start}`}>{options}</Fragment>;
+              const headingId = `${listId}-g${run.start}`;
+              return (
+                <li key={`g${run.start}`} role="group" aria-labelledby={headingId}>
+                  <div
+                    id={headingId}
+                    role="presentation"
+                    onPointerDown={(e) => e.preventDefault()}
+                    className={cx('px-3 pb-1 text-xs font-medium text-ink-muted select-none', run.start > 0 ? 'mt-1 border-t border-line pt-2' : 'pt-1.5')}
+                  >
+                    {run.group}
+                  </div>
+                  <ul role="presentation">{options}</ul>
+                </li>
+              );
+            })
           )}
         </ul>
       </Floating>

@@ -89,7 +89,7 @@ import { MAX_NOTE, accountChoices, canEdit, categoryChoices, categoryTree, readO
 import { classifySaveError, refersToGone, type RowError } from './model/saveErrors';
 import { toTsv, text as tsvText } from './model/tsv';
 import { NEW_TYPES, newKey, serverKey, type EditField, type FieldValue, type NewType, type NewValues, type RowKey } from './model/types';
-import { confirmRequests, type ConfirmNotice } from './model/confirmations';
+import { confirmNoticeText, confirmRequests } from './model/confirmations';
 import { newRowValues, type NewRowPrefillContext } from './tools/newRow';
 import { parseTsv } from './tools/paste/cells';
 import { createNameIndex } from './tools/paste/names';
@@ -486,11 +486,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
     [recChecks],
   );
   const confirmNotice = useMemo(() => confirmRequests(draft, { myMemberId, account: lookups.account, member: lookups.member }), [draft, myMemberId, lookups.account, lookups.member]);
-  const noticeText = (notice: ConfirmNotice): string | null =>
-    notice.total > 0
-      ? t('expert.confirm.notice', { count: notice.total, names: notice.byMember.map((m) => t('expert.confirm.member', { name: m.name, count: m.count })).join(', ') })
-      : null;
-  const confirmText = noticeText(confirmNotice);
+  const confirmText = confirmNoticeText(t, confirmNotice);
   const names = useMemo(() => createNameIndex(lookups.accounts, lookups.categories, lookups.members), [lookups.accounts, lookups.categories, lookups.members]);
   const prefillCtx = useMemo<NewRowPrefillContext>(() => ({ timezone, now: () => new Date(), myMemberId, accounts: lookups.accounts, member: lookups.member }), [timezone, myMemberId, lookups.accounts, lookups.member]);
   const words = useMemo<LocaleWords>(
@@ -809,7 +805,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
       if (needsConfirm(counts) || impact.losing + impact.entering > 0) {
         const notice = confirmRequests(state, { myMemberId, account: lookups.account, member: lookups.member }, only ? new Set(compiled.sent) : undefined);
         setEditing(null);
-        setDialog({ kind: 'save', only, counts, notice: noticeText(notice), impact, then });
+        setDialog({ kind: 'save', only, counts, notice: confirmNoticeText(t, notice), impact, then });
         return 'asked';
       }
     }

@@ -2,10 +2,15 @@
 import type { ReactNode } from 'react';
 import { cx } from '../../ui/cx';
 
-/** The step's actions, kept in view at the bottom of the dialog's scrolling body. */
+/**
+ * The step's actions, kept in view at the bottom of the dialog's scrolling body. The body has a 1rem
+ * bottom padding (Dialog: `py-4`), and a sticky box sticks to the padding's inner edge: at `bottom-0`
+ * the rows scrolled under the bar would show through that strip below it. `-bottom-4` sticks it to
+ * the body's very edge, and `-mb-4` lets it cover the same strip when the body is scrolled to the end.
+ */
 export function ActionBar({ status, children }: { status?: ReactNode; children: ReactNode }) {
   return (
-    <div className="sticky bottom-0 z-10 -mx-5 -mb-4 mt-auto flex flex-wrap items-center gap-3 border-t border-line bg-surface px-5 py-3">
+    <div className="sticky -bottom-4 z-10 -mx-5 -mb-4 mt-auto flex flex-wrap items-center gap-3 border-t border-line bg-surface px-5 py-3">
       <div className="min-w-0 flex-1 text-[0.8125rem] text-ink-muted tabular" role="status" aria-live="polite">
         {status}
       </div>

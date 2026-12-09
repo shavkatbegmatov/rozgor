@@ -2,8 +2,8 @@
 
 Yangilangan: 2026-12-09.
 
-Bu fayl ishni boshqa kompyuterda yoki yangi Claude Code sessiyasida davom ettirish uchun: nima
-tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
+Bu fayl ishni boshqa kompyuterda yoki yangi sessiyada (Claude Code, Gemini) davom ettirish uchun: nima
+tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" boshidagi «Hozirgi nuqta». Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
 [PLAN.md](PLAN.md), deploy — [DEPLOY.md](../DEPLOY.md). Holat oʻzgarganda shu fayl yangilanadi.
 
 ## Qisqacha
@@ -110,8 +110,11 @@ tayyor, nima sinalmagan, navbatda nima turibdi. Qoidalar — [CLAUDE.md](../CLAU
   hisobning amallari ilovada yoʻq). Qoralamaga qoʻshilmadi: kamida 116 qator — kartadan kartaga P2P
   (qaysilari oʻz hisoblari orasida ekanini egasi biladi), vosita esa har qatorni xarajat yoki daromad
   qilardi (keyingi band).
-- **Koʻchirma qatorini oʻtkazma qilib yozish — PR'da, prod'da emas** (2026-12-09, PR #54, tarmoq
-  `kochirma-otkazma`; `master`ga birlashtirilmagan). «Yangi» roʻyxatidagi tanlagichda toifalardan
+- **Koʻchirma qatorini oʻtkazma qilib yozish — prod'da** (2026-12-09, PR #54, versiya `705740c`).
+  Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi, `/` va `/expert` ochiladi, koʻchirma
+  dialogi va ekspert rejimning yangi boʻlaklari beriladi, service worker roʻyxatida turibdi va yangi
+  matnlarni («Hisoblar orasida») oʻz ichiga oladi. Egasi hali prod'da sinamagan (ilovada eski koʻrinish
+  chiqsa — `Ctrl+Shift+R`). «Yangi» roʻyxatidagi tanlagichda toifalardan
   oldin «Hisoblar orasida» guruhi: «Oʻtkazma → hisob» (chiqim) yoki «Oʻtkazma ← hisob» (kirim) — faol,
   koʻchirma hisobi bilan bir valyutadagi boshqa hisoblar. Faqat foydalanuvchi tanlaganda (qatorga yoki
   «Shu izohli hammasiga»), tarix va standart toifa oʻtkazma taklif qilmaydi. Qabul qiluvchi hisob
@@ -172,6 +175,22 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
+**Hozirgi nuqta** (2026-12-09: uydagi sessiya tugadi, ish ishxonada davom etadi). Ochiq kod ishi yoʻq:
+`master` = prod `705740c` (PR #54), yagona ochiq PR — #43 (qoralama, `bank-namunalar`: boshqa banklar
+xabarlari, namuna kutadi). Navbat egasida — 3-banddagi real sinov: karta koʻchirmasini prod'da ochib,
+oʻz hisoblari orasidagi qatorlarni «Oʻtkazma → hisob» qilib belgilash, qoralamaga qoʻshish va saqlash.
+Yordamchining keyingi ishi egasi nima olib kelishiga bogʻliq:
+
+- real sinovda xato yoki noqulaylik chiqsa — avval shu holat oʻylab topilgan maʼlumot bilan testga
+  aylantiriladi, keyin tuzatiladi (alohida tarmoq, PR);
+- yangi bank fayli yoki matni kelsa — 3-bandning "namunalarga bogʻliq yarmi";
+- PR #54 tavsifidagi "Egasi koʻrib chiqadi" qarorlari (N ta oʻtkazma — N ta tasdiq soʻrovi; gap hisobi
+  ham sherik hisob boʻla olishi; valyutalararo oʻtkazma va qarz amallari koʻchirmadan yozilmasligi;
+  izoh boʻyicha tanlovlar varaq almashganda qolishi) — egasi eʼtiroz bildirsagina oʻzgartiriladi.
+
+Egasining haqiqiy koʻchirma fayli faqat uydagi kompyuterda (repozitoriyda yoʻq va boʻlmaydi): ishxonada
+kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan namunalar bilan sinaladi.
+
 1. **Zaxira parolini almashtirish:** 2026-11-17 da u ekran rasmida koʻrinib qolgan (DEPLOY.md, "Zaxira
    nusxa" → "Parolni almashtirish"). Yangi parol faqat egasining parol menejerida turadi — usiz nusxalar
    ochilmaydi. Har ertalab botdan yangi fayl kelayotganiga qarab turish.
@@ -212,9 +231,12 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
        xotirada qoladi). Birinchi haqiqiy fayl 2026-12-09 da sinaldi va oʻqilmadi (yuqorida): tuzatish
        shu kuni prod'ga chiqdi (PR #52), faylning shakli (oʻylab topilgan maʼlumot bilan) testlarga
        qoʻshildi. Egasi shu faylni prod'da qayta ochdi: 235 qator oʻqildi, hammasi «Yangi». Kartadan
-       kartaga oʻtkazmalarni xarajat qilmaslik uchun «Oʻtkazma → hisob» tanlovi yozildi (lokalda,
-       tarmoq `kochirma-otkazma`; prod'ga chiqqach egasi qatorlarni qoralamaga qoʻshib saqlaydi, keyin
-       ikkinchi kartaning koʻchirmasida shu oʻtkazmalar «Mos» chiqishini koʻradi). Bu faylda qoldiq ustuni
+       kartaga oʻtkazmalarni xarajat qilmaslik uchun «Oʻtkazma → hisob» tanlovi yozildi va shu kuni
+       prod'ga chiqdi (PR #54). **Navbat egasida:** oʻz hisoblari orasidagi qatorlarni oʻtkazma qilib
+       belgilaydi («Shu izohli hammasiga» bilan), qolganiga toifa tanlaydi, qoralamaga qoʻshib saqlaydi,
+       keyin ikkinchi kartaning koʻchirmasida shu oʻtkazmalar «Mos» chiqishini koʻradi. Qabul qiluvchi
+       hisob boshqa aʼzoniki boʻlsa, har oʻtkazma unga Telegram'da tasdiq soʻrovi yuboradi — dialog
+       nechtaligini oldindan aytadi. Bu faylda qoldiq ustuni
        yoʻq — qoldiq zanjiri va nazorat nuqtasi takliflari qoldiqli koʻchirma (bank ilovasidagi toʻliq
        koʻchirma) kelganda sinaladi. Keyingi bank fayli kutilgandek oʻqilmasa — u ham namuna boʻladi.
      - *Namunalarga bogʻliq yarmi — boshlanmagan*, haqiqiy namunalarni kutadi (egasi
@@ -262,7 +284,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 | Ekspert rejim (`/expert`) | prod'da 2026-12-08 dan (tashqaridan: versiya, sahifa va chunk yuklanishi); qolgani lokalda. Go testlari haqiqiy baza bilan: toʻplam hammasi yoki hech narsa, versiya toʻqnashuvi, rollar va izolyatsiya, bir vaqtdagi toʻplamlar, vaqt va qulf chegarasi, hisob koʻchirmasi. Web testlari soxta server bilan. Haqiqiy backend bilan brauzerda (410 amalli sinov xonadoni): yuklash ~0,7 s, 371 amalli saqlash ~1,9 s, ikkinchi oynadan toʻqnashuv, boʻlish va birlashtirish, dublikatlar, jadvaldan qoʻyish, solishtirish va «Farqni toʻgʻrilash» (balans shu orada oʻzgarganda ham). Joylashuv 1280, 1920, 2560 va 3840 px kenglikda koʻrilgan — brauzer emulyatsiyasida, haqiqiy 2K/4K monitorda emas | prod'da, egasining haqiqiy maʼlumoti va monitorida. Faqat Chromium'da koʻrilgan: Firefox, Safari va ekran oʻquvchi bilan sinalmagan; prod VPS'da katta toʻplam vaqti oʻlchanmagan |
 | Ekspert rejim: davr tanlagich | prod'da 2026-12-09 dan (tashqaridan: versiya, `/` va `/expert` ochilishi); qolgani lokalda: web testlari (birlik chegaralari, hafta dushanbadan, kabisa yili, UTC'dan farq qiladigan mintaqa, ‹ › va masshtab, eslab qolingan davr, yorliqlar uch tilda) va soxta server bilan brauzerda — tanlagich, kalendardan oʻtgan yil oyi, klaviatura, yorugʻ va qorongʻi mavzu. Ruscha va kirillcha yorliqlar brauzerda koʻrilmagan | real ishlatishda: egasining haqiqiy maʼlumoti bilan |
 | Nazorat nuqtalari va tekshiruv belgisi | prod'da 2026-12-09 dan (tashqaridan: versiya, ilova migratsiya 0018 bilan ishga tushgani, yangi endpoint kirmasdan `401`); qolgani lokalda. Go testlari haqiqiy baza bilan: oraliq arifmetikasi, belgi holatlari (oʻzgargan, boshqa oraliqqa oʻtgan, oʻchirilgan, belgisiz; qaytarilganda tiklanishi), oraliqni yangi nuqta bilan boʻlish, rollar va izolyatsiya (bola hech narsa koʻrmaydi), qulf tartibi va bir vaqtdagi yozuvchilar, 20 000 amal chegarasi, boshlangʻich qoldiqni toʻplam bilan yaratish; mustaqil review'dan oʻtgan. Web testlari va soxta server bilan brauzerda: nuqta qoʻyish, «Teng», belgilash, tahrirdan keyin ogohlantirish, «Buzilgan» va sababchi qator, qaytarilganda tiklanish, oraliqni boʻlish, boshlangʻich qoldiq oynasi; yorugʻ va qorongʻi. Haqiqiy backend bilan brauzerda (yangi baza, 11 amalli sinov hisobi): migratsiya 0018 boʻsh bazaga qoʻllandi, nuqta qoʻyish, «Teng», belgilash, `Transaction.reconciled` va `Account.reconciledUntil`, boshlangʻich qoldiqni toʻplam bilan yaratish va shundan keyin «Buzilgan»; soʻrovlar 2–17 ms. Haqiqiy backendda koʻrilmagan: tahrirdan keyingi sababchi qator roʻyxati, oraliqni boʻlish, 20 000 chegarasi va `retry` (faqat testlarda va soxta serverda). Ruscha va kirillcha matnlar brauzerda koʻrilmagan; katta hisobda (oʻn minglab amal) oʻqish vaqti oʻlchanmagan — har oʻqishda hisobning butun tarixi SQL'da qayta yigʻiladi | prod'da, egasining haqiqiy koʻchirmasi bilan |
-| Bank koʻchirmasi vositasi | prod'da 2026-12-09 dan (tashqaridan: versiya, `/` va `/expert` ochilishi, dialog boʻlagining berilishi); qolgani lokalda. **Haqiqiy bank fayli bilan — bitta** (2026-12-09, egasining karta tarixi `.xlsx`: toʻrt ustun, 235 qator, qoldiq ustunisiz): #50 versiyasi uni oʻqiy olmadi; tuzatilgan kod (PR #52, prod'da 2026-12-09 dan — tashqaridan: versiya, yangi dialog boʻlagining berilishi) uni lokalda toʻliq oʻqidi — 235 qator xatosiz, ustunlar oʻzi tanildi, tartib sanalardan aniqlandi, soniyalar saqlandi, olti xil operatsiya turining yoʻnalishi toʻgʻri (222 chiqim, 13 kirim); egasi uni prod'da ham ochdi (235 qator, hammasi «Yangi»); qoralamaga qoʻshish va saqlash haqiqiy maʼlumotda hali koʻrilmagan. Oʻtkazma tanlovi (tarmoq `kochirma-otkazma`, prod'da emas) — faqat lokalda: testlar va soxta server bilan brauzerda. Testlardagi hamma namuna oʻylab topilgan. Web testlari: oʻquvchilar (kodirovka, ajratgich, qoʻshtirnoq, `.xlsx` ichki tuzilishi, sana va son formatlari, chegaralar, buzilgan va rad etiladigan fayllar), sarlavha va ustunlarni tanish, qatorlarni oʻqish, qoldiq zanjiri, solishtirishning uch bosqichi, toifa taklifi, nazorat nuqtasi takliflari, dialog. Soxta server bilan brauzerda (Chromium): joylangan ruscha sarlavhali jadval — sarlavha qatori, zanjirdagi taʼsirsiz qator, «Mos» (oʻtkazma va komissiyasi guruhi bilan), «Yangi» va qoralamaga qoʻshish, vaqt va summa tuzatishi (jurnaldan ortga qaytarish bilan), ikki nazorat nuqtasi, saqlashdan keyin oraliq «Teng», fayldagi qator raqamlari (boʻsh qator bilan), «qamragan kunlar»; yorugʻ va qorongʻi mavzu; shu kompyuterdagi Excel (ruscha) yasagan haqiqiy `.xlsx` (ikki varaq, sana-vaqt katakchalari, formula qatori, ikkilik qoldiqli son) va windows-1251 kodirovkali `;` ajratgichli CSV fayl tanlash orqali oʻqildi. Koʻrilmagan: haqiqiy backend (oʻzgarish faqat web'da, yangi soʻrov yoʻq), Firefox va Safari (`DecompressionStream` yangi brauzerlarni talab qiladi), 20 000 qatorli fayl tezligi, davr almashganda dialogning qayta ochilishi (faqat testda), LibreOffice va Google Sheets saqlagan `.xlsx` | egasining birinchi haqiqiy koʻchirmasi bilan; bank fayli kutilgandek oʻqilmasa — namunasi `namunalar` papkasiga |
+| Bank koʻchirmasi vositasi | prod'da 2026-12-09 dan (tashqaridan: versiya, `/` va `/expert` ochilishi, dialog boʻlagining berilishi); qolgani lokalda. **Haqiqiy bank fayli bilan — bitta** (2026-12-09, egasining karta tarixi `.xlsx`: toʻrt ustun, 235 qator, qoldiq ustunisiz): #50 versiyasi uni oʻqiy olmadi; tuzatilgan kod (PR #52, prod'da 2026-12-09 dan — tashqaridan: versiya, yangi dialog boʻlagining berilishi) uni lokalda toʻliq oʻqidi — 235 qator xatosiz, ustunlar oʻzi tanildi, tartib sanalardan aniqlandi, soniyalar saqlandi, olti xil operatsiya turining yoʻnalishi toʻgʻri (222 chiqim, 13 kirim); egasi uni prod'da ham ochdi (235 qator, hammasi «Yangi»); qoralamaga qoʻshish va saqlash haqiqiy maʼlumotda hali koʻrilmagan. Oʻtkazma tanlovi (PR #54, prod'da 2026-12-09 dan — tashqaridan: versiya, yangi boʻlaklar va matnlarning berilishi) — haqiqiy maʼlumotda sinalmagan: faqat lokalda, testlar va soxta server bilan brauzerda; haqiqiy serverda toʻplam bilan saqlash va tasdiq soʻrovlarining Telegram'ga yetishi koʻrilmagan. Testlardagi hamma namuna oʻylab topilgan. Web testlari: oʻquvchilar (kodirovka, ajratgich, qoʻshtirnoq, `.xlsx` ichki tuzilishi, sana va son formatlari, chegaralar, buzilgan va rad etiladigan fayllar), sarlavha va ustunlarni tanish, qatorlarni oʻqish, qoldiq zanjiri, solishtirishning uch bosqichi, toifa taklifi, nazorat nuqtasi takliflari, dialog. Soxta server bilan brauzerda (Chromium): joylangan ruscha sarlavhali jadval — sarlavha qatori, zanjirdagi taʼsirsiz qator, «Mos» (oʻtkazma va komissiyasi guruhi bilan), «Yangi» va qoralamaga qoʻshish, vaqt va summa tuzatishi (jurnaldan ortga qaytarish bilan), ikki nazorat nuqtasi, saqlashdan keyin oraliq «Teng», fayldagi qator raqamlari (boʻsh qator bilan), «qamragan kunlar»; yorugʻ va qorongʻi mavzu; shu kompyuterdagi Excel (ruscha) yasagan haqiqiy `.xlsx` (ikki varaq, sana-vaqt katakchalari, formula qatori, ikkilik qoldiqli son) va windows-1251 kodirovkali `;` ajratgichli CSV fayl tanlash orqali oʻqildi. Koʻrilmagan: haqiqiy backend (oʻzgarish faqat web'da, yangi soʻrov yoʻq), Firefox va Safari (`DecompressionStream` yangi brauzerlarni talab qiladi), 20 000 qatorli fayl tezligi, davr almashganda dialogning qayta ochilishi (faqat testda), LibreOffice va Google Sheets saqlagan `.xlsx` | egasining birinchi haqiqiy koʻchirmasi bilan; bank fayli kutilgandek oʻqilmasa — namunasi `namunalar` papkasiga |
 | Mavzu tanlagich (yorugʻ / qorongʻi) | prod'da 2026-12-08 dan (tashqaridan: versiya, `/theme-boot.js` va uning service worker roʻyxatida turishi, `index.html`dagi havola, CSP); qolgani lokalda: web testlari (tanlov, saqlash, boshqa oynadagi oʻzgarish, Telegram qobigʻi, yuklash skripti, palitra va `index.html` ranglarining mosligi) va soxta server bilan brauzerda, tizim mavzusi emulyatsiya qilinib — qorongʻi tizimda «Yorugʻ», yorugʻ tizimda «Qorongʻi», «Tizimdagidek»ka qaytish, qayta yuklashda kirish ekrani tanlangan mavzuda, ekspert rejim menyusi. Go serverning oʻzi (`internal/webui`) yigʻilgan `dist`dan `/theme-boot.js` ni `text/javascript`, `no-cache` bilan beradi (bir martalik tekshiruv). Sinalmagan: haqiqiy brauzerda birinchi chizishda miltillash yoʻqligi, telefon brauzeri panelining rangi (`theme-color`), oʻrnatilgan PWA, haqiqiy Telegram Mini App (oʻzgarmasligi kerak) | real ishlatishda: kompyuter va telefonda |
 | Tungi zaxira: serverning oʻzida tiklash, Telegram'ning aniq hajm chegarasi, boʻlaklab yuborish | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham); boʻlaklar ham shunday — kichik chegara bilan koʻp boʻlakka boʻlinib, `cat` tartibida qoʻshiladi, haqiqiy `openssl` bilan ochilib, `psql` bilan tiklanadi; DEPLOY.md'dagi PowerShell qoʻshish buyrugʻi Windows PowerShell 5.1 da sinalgan; nusxa paytidagi xotira lokalda oʻlchangan — baza hajmidan qatʼi nazar +1 MB atrofida (2026-11-23, "Unumdorlik") | kerak boʻlganda (boʻlaklar — nusxa 49 MB dan oshganda) |
 
@@ -526,10 +548,14 @@ chegarasiga uriladi:
 - Kutishni "qandaydir soʻrov keldi" bilan emas, natija bilan qiling (masalan, roʻyxatda qator
   paydo boʻldi yoki yoʻqoldi): bir ekran bir xil yoʻlga bir nechta soʻrov yuborishi mumkin.
 
-## Claude Code bilan davom ettirish
+## Claude Code yoki Gemini bilan davom ettirish
 
-- `CLAUDE.md` avtomatik oʻqiladi. "Ish tartibi" amalda: har ish alohida tarmoqda va PR orqali;
-  `master`ga birlashtirish va deploy — faqat egasi aytganda (`master` = prod).
+- Claude Code `CLAUDE.md` ni avtomatik oʻqiydi. "Ish tartibi" amalda: har ish alohida tarmoqda va PR
+  orqali; `master`ga birlashtirish va deploy — faqat egasi aytganda (`master` = prod).
+- Gemini CLI `CLAUDE.md` ni oʻzi oʻqimaydi: repozitoriy ildizidagi `GEMINI.md` uni import qiladi va shu
+  faylni koʻrsatadi. Qoidalar manbai bitta — `CLAUDE.md`; `GEMINI.md` da faqat koʻrsatkich va xatosi
+  qimmat uch qoidaning eslatmasi bor (ikki nusxa bir-biridan uzoqlashmasin). Gemini bilan hali bironta
+  ish qilinmagan: birinchi sessiyada u `CLAUDE.md` ni haqiqatan oʻqiganini soʻrab koʻrish kerak.
 - Claude Code xotirasi va sessiya tarixi kompyuterdan kompyuterga oʻtmaydi. Kerakli hamma narsa
   shu faylda va repozitoriyda; yangi sessiyani "docs/HOLAT.md ni oʻqi" deb boshlash yetarli.
 - `.claude/launch.json` — preview serverlari: `rozgor-api` (:8080, dev-kirish yoqilgan),
@@ -648,7 +674,7 @@ chegarasiga uriladi:
   `build`; boshlangʻich JS 142,0 KB gzip (oʻzgarmadi), dialog boʻlagi 25,9 KB (24,5 edi), ekspert rejim
   boʻlagi 97,1 KB (96,9 edi). Soxta server bilan brauzerda: shu shakldagi joylangan jadval — ustunlar
   oʻzi tanildi, notanish soʻz («Перевод») bitta tanlov bilan hal boʻldi, tekshiruv bosqichi ochildi.
-- Tarmoq `kochirma-otkazma` (2026-12-09, `master`dan; **PR #54 ochiq, birlashtirilmagan**): koʻchirmaning
+- #54 (2026-12-09, birlashtirilgan, prod `705740c`, deploydan keyin tashqaridan tekshirildi): koʻchirmaning
   yangi qatorini oʻtkazma qilib yozish. Faqat `rozgor-web/src/features/expert/`: `tools/statement/targets.ts`
   (yangi: maqsad turi, `isTransferPartner`, tanlagich roʻyxati), `plan.ts` (qator va izoh tanlovlari —
   maqsad; oʻtkazma qiymatlari), `ReviewStep.tsx`, `ResultPanel.tsx` (tasdiq soʻrovlari ogohlantirishi),

@@ -141,7 +141,8 @@ yarmi (PR #50: «Bank koʻchirmasi» vositasi — Excel/CSV va joylangan jadvaln
 tomonlama solishtirish). Birinchi haqiqiy bank fayli (2026-12-09) vositada oʻqilmadi — tuzatish shu
 kuni prod'ga chiqdi (PR #52: sana-vaqt ustuni, yoʻnalish soʻzlari; HOLAT.md), egasi faylni prod'da
 qayta ochdi (235 qator oʻqildi, hammasi «Yangi»); kartadan kartaga oʻtkazmalarni xarajat qilmaslik
-uchun «Oʻtkazma → hisob» tanlovi yozildi (PR #54, tarmoq `kochirma-otkazma` — prod'da emas);
+uchun «Oʻtkazma → hisob» tanlovi yozildi va shu kuni prod'ga chiqdi (PR #54) — qatorlarni
+qoralamaga qoʻshish va saqlash haqiqiy maʼlumotda hali koʻrilmagan;
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

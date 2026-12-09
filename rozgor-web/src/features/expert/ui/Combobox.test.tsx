@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Combobox, type ChoiceItem } from './Combobox';
-import { resolveTyped } from './choices';
+import { choiceRuns, resolveTyped } from './choices';
 
 /**
  * Typed text never turns into a guessed value: it commits only when it names exactly one option
@@ -142,5 +142,63 @@ describe('Combobox: cell editor', () => {
     await user.click(screen.getByRole('button', { name: 'keyingi' }));
     expect(onPick).not.toHaveBeenCalled();
     expect(onCancel).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Combobox: groups', () => {
+  const GROUPED: ChoiceItem[] = [
+    { value: 0, label: 'Oʻtkazma → Naqd', group: 'Hisoblar orasida' },
+    { value: 1, label: 'Oʻtkazma → Uzcard', group: 'Hisoblar orasida' },
+    { value: 2, label: 'Oziq-ovqat', group: 'Xarajat toifasi' },
+    { value: 3, label: 'Non', depth: 1, hint: 'Oziq-ovqat', group: 'Xarajat toifasi' },
+  ];
+
+  function grouped() {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(<Combobox label="Nima" items={GROUPED} value={null} onPick={onPick} noMatches="Mos keladigani yoʻq" pickOne="Bittasini tanlang" />);
+    return { user, onPick, input: screen.getByRole<HTMLInputElement>('combobox', { name: 'Nima' }) };
+  }
+
+  it('cuts the list into runs of one group; a group met again is a new run', () => {
+    const runs = choiceRuns([...GROUPED, { value: 4, label: 'Oʻtkazma → Humo', group: 'Hisoblar orasida' }, { value: 5, label: 'Boshqa' }]);
+    expect(runs.map((r) => [r.group, r.start, r.items.map((i) => i.value)])).toEqual([
+      ['Hisoblar orasida', 0, [0, 1]],
+      ['Xarajat toifasi', 2, [2, 3]],
+      ['Hisoblar orasida', 4, [4]],
+      [undefined, 5, [5]],
+    ]);
+  });
+
+  it('lists the items under their headings; the keys move over items only', async () => {
+    const { user, onPick, input } = grouped();
+    await user.click(input);
+    const transfers = screen.getByRole('group', { name: 'Hisoblar orasida' });
+    expect(within(transfers).getAllByRole('option').map((o) => o.textContent)).toEqual(['Oʻtkazma → Naqd', 'Oʻtkazma → Uzcard']);
+    expect(within(screen.getByRole('group', { name: 'Xarajat toifasi' })).getAllByRole('option')).toHaveLength(2);
+    // A heading is not an option.
+    expect(screen.getAllByRole('option')).toHaveLength(4);
+
+    // From the first item, two steps down: past the heading, onto the first category.
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(input).toHaveAttribute('aria-activedescendant', screen.getByRole('option', { name: 'Oziq-ovqat' }).id);
+    await user.keyboard('{Enter}');
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(2, undefined);
+  });
+
+  it('typed text filters across the groups and the headings go; the rules for typed text hold', async () => {
+    const { user, onPick, input } = grouped();
+    await user.click(input);
+    await user.type(input, 'tkazma');
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Oʻtkazma → Naqd', 'Oʻtkazma → Uzcard']);
+    // Two match: nothing is guessed.
+    await user.keyboard('{Enter}');
+    expect(onPick).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Bittasini tanlang');
+
+    await user.clear(input);
+    await user.type(input, 'naq{Enter}');
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(0, undefined);
   });
 });

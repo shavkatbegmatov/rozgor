@@ -1,25 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { draftReducer, type DraftState, type ServerEntry } from '../../model/draft';
-import { categories, ME, rulesContext, loaded, tx } from '../../model/testkit';
+import { buildAddRows, draftReducer, type DraftState, type ServerEntry } from '../../model/draft';
+import { compileOps } from '../../model/ops';
+import { newRowIssue } from '../../model/rules';
+import { accounts, categories, ME, rulesContext, loaded, apply, tx } from '../../model/testkit';
 import { serverKey } from '../../model/types';
 import { buildStatementEdits, memberFor, notePickKey, planNewRow, type NewRowOptions } from './plan';
 import type { LiveRow } from './rows';
 import { buildCategoryIndex } from './suggest';
+import { categoryTarget as cat, transferTarget as move } from './targets';
 
 const category = (id: number | null | undefined) => categories.find((c) => c.id === id);
+const accountOf = (id: number | null | undefined) => accounts.find((a) => a.id === id);
 const index = buildCategoryIndex([tx({ type: 'expense', note: 'Korzinka 5', categoryId: 11 })], category);
 
 function live(source: number, delta: bigint, note: string): LiveRow {
   return { source, text: {}, day: '2026-11-03', time: '09:00', at: Date.parse('2026-11-03T04:00:00Z'), delta, balance: null, note, errors: {}, excluded: false, flipped: false };
 }
 
+// The statement is of the card (account 2, UZS): Naqd (1) is the one account a row may be a transfer
+// with — Dollar (3) is in another currency, Eski karta (4) is archived.
 function options(patch: Partial<NewRowOptions> = {}): NewRowOptions {
   return {
-    account: { id: 2, ownerMemberId: null },
+    account: { id: 2, ownerMemberId: null, currency: 'UZS' },
     myMemberId: ME,
     isMember: (id) => id === 1 || id === 2,
     index,
     category,
+    accountOf,
     rowPicks: new Map(),
     notePicks: new Map(),
     defaults: { expense: 12, income: 20 },
@@ -33,22 +40,27 @@ describe('planNewRow', () => {
       source: 4,
       kind: 'expense',
       from: 'history',
+      target: cat(11),
       values: { type: 'expense', amountMinor: 1_500_000, accountId: 2, occurredAt: '2026-11-03T04:00:00.000Z', memberId: ME, note: 'Korzinka 9', categoryId: 11 },
     });
   });
 
   it('an income from money in, the default category', () => {
-    expect(planNewRow(live(5, 700n, 'Qaytim'), options())).toMatchObject({ kind: 'income', from: 'default', values: { type: 'income', amountMinor: 700, categoryId: 20 } });
+    expect(planNewRow(live(5, 700n, 'Qaytim'), options())).toMatchObject({ kind: 'income', from: 'default', target: cat(20), values: { type: 'income', amountMinor: 700, categoryId: 20 } });
   });
 
   it('a row pick beats a note pick, which beats history', () => {
-    expect(planNewRow(live(4, -1n, 'Korzinka'), options({ notePicks: new Map([[notePickKey('expense', 'korzinka'), 12]]) }))).toMatchObject({ from: 'note', values: { categoryId: 12 } });
-    expect(planNewRow(live(4, -1n, 'Korzinka'), options({ rowPicks: new Map([[4, 10]]), notePicks: new Map([[notePickKey('expense', 'korzinka'), 12]]) }))).toMatchObject({ from: 'row', values: { categoryId: 10 } });
+    expect(planNewRow(live(4, -1n, 'Korzinka'), options({ notePicks: new Map([[notePickKey('expense', 'korzinka'), cat(12)]]) }))).toMatchObject({ from: 'note', values: { categoryId: 12 } });
+    expect(planNewRow(live(4, -1n, 'Korzinka'), options({ rowPicks: new Map([[4, cat(10)]]), notePicks: new Map([[notePickKey('expense', 'korzinka'), cat(12)]]) }))).toMatchObject({
+      from: 'row',
+      values: { categoryId: 10 },
+    });
   });
 
   it('never a category that cannot be chosen; none at all leaves the row not ready', () => {
-    const plan = planNewRow(live(4, -1n, 'Boshqa'), options({ rowPicks: new Map([[4, 13]]), defaults: { expense: null, income: null } }));
+    const plan = planNewRow(live(4, -1n, 'Boshqa'), options({ rowPicks: new Map([[4, cat(13)]]), defaults: { expense: null, income: null } }));
     expect(plan.from).toBeNull();
+    expect(plan.target).toBeNull();
     expect(plan.values.categoryId).toBeUndefined();
   });
 
@@ -56,6 +68,70 @@ describe('planNewRow', () => {
     expect(memberFor({ ownerMemberId: 2 }, ME, () => true)).toBe(2);
     expect(memberFor({ ownerMemberId: 9 }, ME, () => false)).toBe(ME);
     expect(memberFor({ ownerMemberId: null }, ME, () => true)).toBe(ME);
+  });
+});
+
+describe('planNewRow: a transfer', () => {
+  it('money out goes from the account to the one picked; money in comes from it — no category, no received amount', () => {
+    const out = planNewRow(live(4, -1_500_000n, 'P2P Naqd'), options({ rowPicks: new Map([[4, move(1)]]) }));
+    expect(out).toEqual({
+      source: 4,
+      kind: 'expense',
+      from: 'row',
+      target: move(1),
+      values: { type: 'transfer', amountMinor: 1_500_000, accountId: 2, toAccountId: 1, occurredAt: '2026-11-03T04:00:00.000Z', memberId: ME, note: 'P2P Naqd' },
+    });
+    const into = planNewRow(live(5, 700n, 'P2P Naqd'), options({ notePicks: new Map([[notePickKey('income', 'P2P Naqd'), move(1)]]) }));
+    expect(into).toEqual({
+      source: 5,
+      kind: 'income',
+      from: 'note',
+      target: move(1),
+      values: { type: 'transfer', amountMinor: 700, accountId: 1, toAccountId: 2, occurredAt: '2026-11-03T04:00:00.000Z', memberId: ME, note: 'P2P Naqd' },
+    });
+    // Complete as the workbench judges a new row: a same-currency transfer needs no received amount.
+    for (const plan of [out, into]) expect(newRowIssue(plan.values, rulesContext())).toBeNull();
+  });
+
+  it('a row pick overrides a note pick both ways: an exception goes back to a category', () => {
+    const notes = new Map([[notePickKey('expense', 'Click'), move(1)]]);
+    expect(planNewRow(live(4, -1n, 'Click'), options({ notePicks: notes }))).toMatchObject({ from: 'note', target: move(1), values: { type: 'transfer' } });
+    const back = planNewRow(live(4, -1n, 'Click'), options({ notePicks: notes, rowPicks: new Map([[4, cat(12)]]) }));
+    expect(back).toMatchObject({ from: 'row', target: cat(12), values: { type: 'expense', accountId: 2, categoryId: 12 } });
+    expect(back.values).not.toHaveProperty('toAccountId');
+  });
+
+  it('a transfer pick gone stale falls through like a category that cannot be chosen', () => {
+    // Archived, another currency, the statement's own account, unknown.
+    for (const id of [4, 3, 2, 99]) {
+      expect(planNewRow(live(4, -1n, 'Korzinka'), options({ rowPicks: new Map([[4, move(id)]]) }))).toMatchObject({ from: 'history', target: cat(11), values: { type: 'expense' } });
+      expect(planNewRow(live(4, -1n, 'Boshqa'), options({ notePicks: new Map([[notePickKey('expense', 'Boshqa'), move(id)]]) }))).toMatchObject({ from: 'default', target: cat(12) });
+    }
+  });
+
+  it('history and the defaults never make a transfer', () => {
+    // Card moves with this very note are in the history: still nothing is guessed.
+    const moves = buildCategoryIndex([tx({ type: 'transfer', accountId: 2, toAccountId: 1, note: 'Click P2P', categoryId: null })], category);
+    const plan = planNewRow(live(4, -1n, 'Click P2P'), options({ index: moves, defaults: { expense: null, income: null } }));
+    expect(plan).toMatchObject({ target: null, from: null, values: { type: 'expense', accountId: 2 } });
+    expect(planNewRow(live(4, -1n, 'Click P2P'), options({ index: moves }))).toMatchObject({ from: 'default', target: cat(12), values: { type: 'expense' } });
+  });
+
+  it('goes into the draft and into the batch as it is: creates with both accounts and nothing else', () => {
+    const rows = [
+      planNewRow(live(4, -1_500_000n, 'P2P Naqd'), options({ rowPicks: new Map([[4, move(1)]]) })),
+      planNewRow(live(5, 700n, 'P2P Naqd'), options({ rowPicks: new Map([[5, move(1)]]) })),
+      planNewRow(live(6, -2_000n, 'Korzinka'), options()),
+    ].map((p, i) => ({ values: p.values, clientId: `c${i}` }));
+    const state = apply(loaded([]), buildAddRows(loaded([]), rows, 'paste'));
+    const compiled = compileOps(state, rulesContext());
+    const common = { occurredAt: '2026-11-03T04:00:00.000Z', memberId: ME };
+    expect(compiled).toMatchObject({ ok: true });
+    expect(compiled.ok && compiled.operations).toEqual([
+      { op: 'create', transaction: { type: 'transfer', amountMinor: 1_500_000, accountId: 2, toAccountId: 1, note: 'P2P Naqd', clientId: 'c0', ...common } },
+      { op: 'create', transaction: { type: 'transfer', amountMinor: 700, accountId: 1, toAccountId: 2, note: 'P2P Naqd', clientId: 'c1', ...common } },
+      { op: 'create', transaction: { type: 'expense', amountMinor: 2_000, accountId: 2, categoryId: 11, note: 'Korzinka', clientId: 'c2', ...common } },
+    ]);
   });
 });
 

@@ -144,8 +144,8 @@ kuni prod'ga chiqdi (PR #52: sana-vaqt ustuni, yoʻnalish soʻzlari; HOLAT.md), 
 qayta ochdi (235 qator oʻqildi, hammasi «Yangi»); kartadan kartaga oʻtkazmalarni xarajat qilmaslik
 uchun «Oʻtkazma → hisob» tanlovi yozildi va shu kuni prod'ga chiqdi (PR #54) — qatorlarni
 qoralamaga qoʻshish va saqlash haqiqiy maʼlumotda hali koʻrilmagan; tanlovni keyingi koʻchirmalar
-uchun eslab qoladigan izoh qoidalari yozildi (2026-12-10, `kochirma-qoidalari` tarmogʻi, hali
-`master`da emas);
+uchun eslab qoladigan izoh qoidalari yozildi va 2026-12-11 da prod'ga chiqdi (PR #56) — egasi hali
+sinamagan;
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

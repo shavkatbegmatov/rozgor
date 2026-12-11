@@ -1,5 +1,5 @@
-import type { BreakdownRow, Category, MonthlyAnalyticsRow } from '../../api/types';
-import { compareMonth, monthKey, parseDayKey, shiftDay, shiftMonth, weekday, type YearMonth } from '../../lib/dates';
+import type { BreakdownRow, Category, MonthlyAnalyticsRow, UnusualCategory, UnusualSpending } from '../../api/types';
+import { compareMonth, monthKey, parseDayKey, parseMonthKey, shiftDay, shiftMonth, weekday, type YearMonth } from '../../lib/dates';
 import { toMinor } from '../../lib/money';
 
 /**
@@ -179,6 +179,53 @@ export function categoryShares(rows: readonly BreakdownRow[], categories: readon
 /** By member or by account type: the server's keys as they are. */
 export function plainShares(rows: readonly BreakdownRow[]): ShareBlock[] {
   return blocksOf(toCells(rows));
+}
+
+// ── Odatdagidan koʻp ───────────────────────────────────────────────────────
+
+export interface UnusualRow {
+  categoryId: number;
+  amount: bigint;
+  usual: bigint;
+  /** The server's floored percentage above usual (at least 30). */
+  percent: number;
+}
+
+export interface UnusualBlock {
+  currency: string;
+  rows: UnusualRow[];
+}
+
+/**
+ * The server's items as one block per currency, currencies in order of first appearance like the other
+ * blocks (the server sends them A–Z); rows by the largest excess over usual first, as the contract orders
+ * them (then the smaller category id, so equal rows keep a fixed place).
+ */
+export function unusualBlocks(items: readonly UnusualCategory[]): UnusualBlock[] {
+  const byCurrency = new Map<string, UnusualRow[]>();
+  for (const item of items) {
+    const rows = byCurrency.get(item.currency) ?? [];
+    byCurrency.set(item.currency, rows);
+    rows.push({ categoryId: item.categoryId, amount: minor(item.amountMinor), usual: minor(item.usualMinor), percent: item.percent });
+  }
+  return [...byCurrency].map(([currency, rows]) => ({
+    currency,
+    rows: rows.sort((a, b) => desc(a.amount - a.usual, b.amount - b.usual) || a.categoryId - b.categoryId),
+  }));
+}
+
+/**
+ * What the month was compared with, for the note under the section: the current month's days 1–N, or
+ * the three whole months before a past month (the server's list, oldest first). Null when the list is
+ * unreadable: no note rather than a wrong one.
+ */
+export type UnusualBasis = { kind: 'days'; throughDay: number } | { kind: 'months'; from: YearMonth; to: YearMonth };
+
+export function unusualBasis(spending: Pick<UnusualSpending, 'baselineMonths' | 'throughDay'>): UnusualBasis | null {
+  if (spending.throughDay !== null) return { kind: 'days', throughDay: spending.throughDay };
+  const from = parseMonthKey(spending.baselineMonths[0]);
+  const to = parseMonthKey(spending.baselineMonths[spending.baselineMonths.length - 1]);
+  return from && to ? { kind: 'months', from, to } : null;
 }
 
 // ── Calendar ───────────────────────────────────────────────────────────────

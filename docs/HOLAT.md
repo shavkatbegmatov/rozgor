@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-12-11.
+Yangilangan: 2026-12-12.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi sessiyada (Claude Code, Gemini) davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" boshidagi «Hozirgi nuqta». Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -136,14 +136,24 @@ tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" 
   hisobning koʻchirmasiga bogʻlanadi, saqlashdan oldin ogohlantiradi va u bilan oʻtkazma boʻlgan qatorlar
   roʻyxat tepasida sanaladi. Birinchi marta server ham oʻzgardi: migratsiya 0019, toʻrtta endpoint
   (`…/statement-rules`, faqat boshliq va kattalar). Qoidalar — CLAUDE.md, "Bank koʻchirmasi".
-- **Muntazam toʻlovlarni tarixdan topish — PR #58** (2026-12-11, `takroriy-tolovlar`; hali `master`da
-  va prod'da emas). Ekspert rejimda yangi vosita «Muntazam toʻlovlar»: yuklangan davrdan har oy yoki
+- **Muntazam toʻlovlarni tarixdan topish — prod'da** (2026-12-12, PR #58, versiya `bbddb3c`). Deploydan
+  keyin tashqaridan tekshirildi: `/healthz` versiyasi, `/expert` ochiladi, vositaning boʻlagi
+  (`RecurringView`) service worker roʻyxatida va yangi matnlar ekspert rejim boʻlagida. Egasi hali
+  prod'da sinamagan (ilovada eski koʻrinish chiqsa — `Ctrl+Shift+R`). Ekspert rejimda yangi vosita
+  «Muntazam toʻlovlar»: yuklangan davrdan har oy yoki
   har hafta bir kunda qaytariladigan xarajat va daromadni (ijara, internet, obuna, maosh) topadi va
   bir bosishda takrorlanuvchi qoida («Muntazam toʻlovlar» sahifasidagi eslatma) yaratishni taklif
   qiladi: nom, summa (belgilangan yoki «har safar har xil»), kun, hisob, aʼzo, birinchi muddat —
   tarixdan, foydalanuvchi oʻzgartirib saqlaydi. Qoida pul yozmaydi, faqat eslatadi. Faqat web — server
   va shartnoma oʻzgarmagan. Sirli amal, kommunalga, qoidaga yoki qarzga bogʻlangan amal manba
   boʻlmaydi; yillik toʻlovlar topilmaydi. Qoidalar — CLAUDE.md, "Muntazam toʻlovlarni tarixdan topish".
+- **Odatdagidan koʻp — PR #59** (2026-12-12, `odatdagidan-kop`; hali `master`da va prod'da emas). Oyning
+  har xarajat toifasidagi sarfi oldingi uch oyning odatiy sarfi bilan solishtiriladi: «Tahlil» ekranida
+  tanlangan oy uchun «Odatdagidan koʻp» boʻlimi (summa, «odatda …», «+44%», bosilsa — shu toifa va oy
+  tarixi) va oylik hisobotda (bot, guruh ham) shu nomli boʻlim. Joriy oy kunma-kun (1–N kunlar)
+  solishtiriladi; tarixi chala valyuta, bir martalik xarid va kichik summalar chiqmaydi, «Sirli xarajat»
+  hech qachon. Shartnoma: yangi `GET …/analytics/unusual` (oʻqish — tahlil kabi, bola — `403`); hech
+  narsa yozmaydi. Qoidalar — CLAUDE.md, "Odatdagidan koʻp".
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -197,11 +207,13 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
-**Hozirgi nuqta** (2026-12-11, uyda). `master` kodi = prod `bc6a166` (PR #56, izoh qoidalari; keyin
-faqat hujjat — #57). Ochiq kod ishi — PR #58, `takroriy-tolovlar` («Muntazam toʻlovlar» vositasi,
-yuqorida): lokal tekshiruvlar va haqiqiy backend bilan brauzer sinovi oʻtgan, birlashtirish egasi
-aytganda. Boshqa ochiq PR — #43 (qoralama, `bank-namunalar`: boshqa banklar xabarlari, namuna
-kutadi). Navbat egasida — 3-banddagi real sinov: karta koʻchirmasini prod'da ochib, oʻz hisoblari
+**Hozirgi nuqta** (2026-12-12, uyda). `master` kodi = prod `bbddb3c` (PR #58, «Muntazam toʻlovlar»
+vositasi). Ochiq kod ishi — PR #59, `odatdagidan-kop` («Odatdagidan koʻp», yuqorida): lokal
+tekshiruvlar va haqiqiy backend bilan brauzer sinovi oʻtgan, birlashtirish egasi aytganda. Shu tarmoqda
+#58 ning prod holati ham yozilgan (alohida hujjat PR'i ochilmagan). Boshqa ochiq PR — #43 (qoralama,
+`bank-namunalar`: boshqa banklar xabarlari, namuna kutadi). Ilgari taklif qilingan beshta qulaylikdan
+qolgani: 4 — tez yozish tugmalari (telefonda), 5 — byudjetni tarixdan taklif qilish. Navbat egasida —
+3-banddagi real sinov: karta koʻchirmasini prod'da ochib, oʻz hisoblari
 orasidagi qatorlarni «Oʻtkazma → hisob» qilib belgilash, takrorlanadigan izohlarni «Qoida qilib
 saqlash» bilan eslab qoldirish, qoralamaga qoʻshish va saqlash; keyingi oy yoki boshqa kartaning
 koʻchirmasida qoidalar oʻzi qoʻllanganini koʻrish.
@@ -311,7 +323,8 @@ kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan
 | Ekspert rejim: davr tanlagich | prod'da 2026-12-09 dan (tashqaridan: versiya, `/` va `/expert` ochilishi); qolgani lokalda: web testlari (birlik chegaralari, hafta dushanbadan, kabisa yili, UTC'dan farq qiladigan mintaqa, ‹ › va masshtab, eslab qolingan davr, yorliqlar uch tilda) va soxta server bilan brauzerda — tanlagich, kalendardan oʻtgan yil oyi, klaviatura, yorugʻ va qorongʻi mavzu. Ruscha va kirillcha yorliqlar brauzerda koʻrilmagan | real ishlatishda: egasining haqiqiy maʼlumoti bilan |
 | Nazorat nuqtalari va tekshiruv belgisi | prod'da 2026-12-09 dan (tashqaridan: versiya, ilova migratsiya 0018 bilan ishga tushgani, yangi endpoint kirmasdan `401`); qolgani lokalda. Go testlari haqiqiy baza bilan: oraliq arifmetikasi, belgi holatlari (oʻzgargan, boshqa oraliqqa oʻtgan, oʻchirilgan, belgisiz; qaytarilganda tiklanishi), oraliqni yangi nuqta bilan boʻlish, rollar va izolyatsiya (bola hech narsa koʻrmaydi), qulf tartibi va bir vaqtdagi yozuvchilar, 20 000 amal chegarasi, boshlangʻich qoldiqni toʻplam bilan yaratish; mustaqil review'dan oʻtgan. Web testlari va soxta server bilan brauzerda: nuqta qoʻyish, «Teng», belgilash, tahrirdan keyin ogohlantirish, «Buzilgan» va sababchi qator, qaytarilganda tiklanish, oraliqni boʻlish, boshlangʻich qoldiq oynasi; yorugʻ va qorongʻi. Haqiqiy backend bilan brauzerda (yangi baza, 11 amalli sinov hisobi): migratsiya 0018 boʻsh bazaga qoʻllandi, nuqta qoʻyish, «Teng», belgilash, `Transaction.reconciled` va `Account.reconciledUntil`, boshlangʻich qoldiqni toʻplam bilan yaratish va shundan keyin «Buzilgan»; soʻrovlar 2–17 ms. Haqiqiy backendda koʻrilmagan: tahrirdan keyingi sababchi qator roʻyxati, oraliqni boʻlish, 20 000 chegarasi va `retry` (faqat testlarda va soxta serverda). Ruscha va kirillcha matnlar brauzerda koʻrilmagan; katta hisobda (oʻn minglab amal) oʻqish vaqti oʻlchanmagan — har oʻqishda hisobning butun tarixi SQL'da qayta yigʻiladi | prod'da, egasining haqiqiy koʻchirmasi bilan |
 | Bank koʻchirmasi vositasi | prod'da 2026-12-09 dan (tashqaridan: versiya, `/` va `/expert` ochilishi, dialog boʻlagining berilishi); qolgani lokalda. **Haqiqiy bank fayli bilan — bitta** (2026-12-09, egasining karta tarixi `.xlsx`: toʻrt ustun, 235 qator, qoldiq ustunisiz): #50 versiyasi uni oʻqiy olmadi; tuzatilgan kod (PR #52, prod'da 2026-12-09 dan — tashqaridan: versiya, yangi dialog boʻlagining berilishi) uni lokalda toʻliq oʻqidi — 235 qator xatosiz, ustunlar oʻzi tanildi, tartib sanalardan aniqlandi, soniyalar saqlandi, olti xil operatsiya turining yoʻnalishi toʻgʻri (222 chiqim, 13 kirim); egasi uni prod'da ham ochdi (235 qator, hammasi «Yangi»); qoralamaga qoʻshish va saqlash haqiqiy maʼlumotda hali koʻrilmagan. Oʻtkazma tanlovi (PR #54, prod'da 2026-12-09 dan — tashqaridan: versiya, yangi boʻlaklar va matnlarning berilishi) — haqiqiy maʼlumotda sinalmagan: faqat lokalda, testlar va soxta server bilan brauzerda; haqiqiy serverda toʻplam bilan saqlash va tasdiq soʻrovlarining Telegram'ga yetishi koʻrilmagan. Izoh qoidalari — prod'da 2026-12-11 dan (PR #56; tashqaridan: versiya, marshrut borligi, boʻlaklar), egasi hali sinamagan; lokalda: Go testlari haqiqiy baza bilan (saqlash va qayta saqlash, bir vaqtdagi bir xil soʻrovlar, tekshiruvlar jadvali, rollar, izolyatsiya, RLS toʻgʻridan-toʻgʻri SQL bilan, chegara, zaxira nusxasi), web testlari soxta server bilan va haqiqiy backend bilan brauzerda (Chromium, yorugʻ va qorongʻi): toifa qoidasini qatordan saqlash, oʻtkazma qoidasi ogohlantirishi bilan, «izohda bor»ga tahrir va jonli koʻrik, oʻchirish, sahifa qayta yuklangach boshqa koʻchirmada qoidalarning oʻzi qoʻllanishi. PostgreSQL 16 da migratsiya 0019 va Go testlari CI'da oʻtdi (lokal — 17). Koʻrilmagan: prod'da kirgan holda qoida saqlash va qoʻllash, ruscha va kirillcha matnlar brauzerda, yuzlab qoidali xonadon, egasining haqiqiy izohlarida `noteKey` qanchalik toʻgʻri guruhlashi. Testlardagi hamma namuna oʻylab topilgan. Web testlari: oʻquvchilar (kodirovka, ajratgich, qoʻshtirnoq, `.xlsx` ichki tuzilishi, sana va son formatlari, chegaralar, buzilgan va rad etiladigan fayllar), sarlavha va ustunlarni tanish, qatorlarni oʻqish, qoldiq zanjiri, solishtirishning uch bosqichi, toifa taklifi, nazorat nuqtasi takliflari, dialog. Soxta server bilan brauzerda (Chromium): joylangan ruscha sarlavhali jadval — sarlavha qatori, zanjirdagi taʼsirsiz qator, «Mos» (oʻtkazma va komissiyasi guruhi bilan), «Yangi» va qoralamaga qoʻshish, vaqt va summa tuzatishi (jurnaldan ortga qaytarish bilan), ikki nazorat nuqtasi, saqlashdan keyin oraliq «Teng», fayldagi qator raqamlari (boʻsh qator bilan), «qamragan kunlar»; yorugʻ va qorongʻi mavzu; shu kompyuterdagi Excel (ruscha) yasagan haqiqiy `.xlsx` (ikki varaq, sana-vaqt katakchalari, formula qatori, ikkilik qoldiqli son) va windows-1251 kodirovkali `;` ajratgichli CSV fayl tanlash orqali oʻqildi. Koʻrilmagan: haqiqiy backend (oʻzgarish faqat web'da, yangi soʻrov yoʻq), Firefox va Safari (`DecompressionStream` yangi brauzerlarni talab qiladi), 20 000 qatorli fayl tezligi, davr almashganda dialogning qayta ochilishi (faqat testda), LibreOffice va Google Sheets saqlagan `.xlsx` | egasining birinchi haqiqiy koʻchirmasi bilan; bank fayli kutilgandek oʻqilmasa — namunasi `namunalar` papkasiga |
-| Ekspert rejim: «Muntazam toʻlovlar» (tarixdan topish) | faqat lokalda (PR #58, `takroriy-tolovlar`, 2026-12-11). Web testlari: aniqlash qoidalari jadval testlarida (oylik va haftalik seriya, oy oxiri va boshi, kech yoki oldin toʻlangan oy, doʻkon odati seriya emasligi, toʻxtagan obuna, sirli va bogʻlangan amallar chetda qolishi, mavjud qoida — kun boʻyicha ham, 20 000 qator), ilovaning oʻzida ikki test (forma → aniq soʻrov tanasi, mavjud qoida, «Bu emas», qisqa davr, qoidalar yuklanmasa). Haqiqiy backend bilan brauzerda (lokal baza, sinov xonadoni): oʻylab topilgan 45 qatorli koʻchirma koʻchirma vositasi orqali yozildi, vosita beshta seriya topdi — oylik ijara (1-kun), internet (5-kun, belgilangan summa), elektr (15-kun, «har safar har xil»), obuna (30/31-kunlar → «~1-kuni»), haftalik sport zal (dushanba); 2–3 martadan toʻlangan doʻkon xaridlari chiqmadi. Internet uchun qoida yaratildi (`POST …/recurring` → `201`, birinchi muddat 2027-01-05 — dekabr allaqachon toʻlangan), karta «Bunday muntazam toʻlov bor»ga oʻtdi; shu sinovda mavjud qoida kunsiz solishtirilgani uchun elektr kartasi ham «bor» deb koʻringan edi — tuzatildi va test qoʻshildi. «Qatorlarni koʻrsatish», «Bu emas», qisqa davr → «Oxirgi 12 oy», qorongʻi mavzu. Sinalmagan: haqiqiy oilaning tarixi (chegaralar — 3 oy, 75 %, ±7 kun, ×1,5 — faqat oʻylab topilgan maʼlumotda tanlangan), prod | real ishlatishda: egasining bir necha oylik tarixida — notoʻgʻri topilgan yoki topilmagan seriyalar chegaralarni tuzatish uchun |
+| Ekspert rejim: «Muntazam toʻlovlar» (tarixdan topish) | prod'da (PR #58, `bbddb3c`, 2026-12-12; tashqaridan: `/healthz` versiyasi, `/expert`, `RecurringView` boʻlagi service worker roʻyxatida), egasi hali sinamagan. Web testlari: aniqlash qoidalari jadval testlarida (oylik va haftalik seriya, oy oxiri va boshi, kech yoki oldin toʻlangan oy, doʻkon odati seriya emasligi, toʻxtagan obuna, sirli va bogʻlangan amallar chetda qolishi, mavjud qoida — kun boʻyicha ham, 20 000 qator), ilovaning oʻzida ikki test (forma → aniq soʻrov tanasi, mavjud qoida, «Bu emas», qisqa davr, qoidalar yuklanmasa). Haqiqiy backend bilan brauzerda (lokal baza, sinov xonadoni): oʻylab topilgan 45 qatorli koʻchirma koʻchirma vositasi orqali yozildi, vosita beshta seriya topdi — oylik ijara (1-kun), internet (5-kun, belgilangan summa), elektr (15-kun, «har safar har xil»), obuna (30/31-kunlar → «~1-kuni»), haftalik sport zal (dushanba); 2–3 martadan toʻlangan doʻkon xaridlari chiqmadi. Internet uchun qoida yaratildi (`POST …/recurring` → `201`, birinchi muddat 2027-01-05 — dekabr allaqachon toʻlangan), karta «Bunday muntazam toʻlov bor»ga oʻtdi; shu sinovda mavjud qoida kunsiz solishtirilgani uchun elektr kartasi ham «bor» deb koʻringan edi — tuzatildi va test qoʻshildi. «Qatorlarni koʻrsatish», «Bu emas», qisqa davr → «Oxirgi 12 oy», qorongʻi mavzu. Sinalmagan: haqiqiy oilaning tarixi (chegaralar — 3 oy, 75 %, ±7 kun, ×1,5 — faqat oʻylab topilgan maʼlumotda tanlangan) | real ishlatishda: egasining bir necha oylik tarixida — notoʻgʻri topilgan yoki topilmagan seriyalar chegaralarni tuzatish uchun |
+| «Odatdagidan koʻp» (tahlil ekrani va oylik hisobot) | faqat lokalda (PR #59, `odatdagidan-kop`, 2026-12-12). Go: qoida jadval testlarida (30 % va 5 % chegarasi, uch oydan ikkitasi, qamrov, yaxlitlash, valyutada 5 tadan ortigʻi, toʻlib ketish), bazali testlar (oʻtgan va joriy oy, kelajakdagi oy, bola toifa, arxivlangan toifa, ikki valyuta, sirli toifa), API (ruxsatlar, bola — `403`, notoʻgʻri va kelajakdagi oy — `422`, sirli toifa hech kimga chiqmasligi), bot (uz va ru, boʻsh boʻlim, xabar sigʻmaganda qisqarish, haftalik xulosa oʻzgarmagani). Web: model, soxta server, ekran (oʻtgan va joriy oy, boʻsh roʻyxat, xato). Haqiqiy backend bilan brauzerda (lokal baza, sinov xonadoni): bir tekis sintetik tarixda dekabr va noyabr — roʻyxat boʻsh (toʻgʻri); dekabrga 1 200 000 soʻmlik sintetik «Uy-roʻzgʻor» xarajati qoʻshilgach — «Uy-roʻzgʻor −3 961 000 soʻm, odatda 2 745 333 soʻm · +44%», «1–12-kunlar» izohi, qator bosilsa shu toifa va oy tarixi; telefon oʻlchami va qorongʻi mavzu. Shu sinovda oʻrtacha summa tiyinlari bilan chiqqani («2 745 333,33») koʻrindi — koʻrsatish butun birlikka yaxlitlandi (web va bot). Sinalmagan: haqiqiy oila tarixi (chegaralar — 3 oy, 2 oy, 30 %, 5 % — faqat oʻylab topilgan maʼlumotda tanlangan), Telegram'dagi oylik hisobot, prod | real ishlatishda: bir necha oylik haqiqiy tarix bilan «Tahlil» ekranida va 1-yanvardagi oylik hisobotda — keraksiz yoki yetishmagan qatorlar chegaralarni tuzatish uchun |
 | Mavzu tanlagich (yorugʻ / qorongʻi) | prod'da 2026-12-08 dan (tashqaridan: versiya, `/theme-boot.js` va uning service worker roʻyxatida turishi, `index.html`dagi havola, CSP); qolgani lokalda: web testlari (tanlov, saqlash, boshqa oynadagi oʻzgarish, Telegram qobigʻi, yuklash skripti, palitra va `index.html` ranglarining mosligi) va soxta server bilan brauzerda, tizim mavzusi emulyatsiya qilinib — qorongʻi tizimda «Yorugʻ», yorugʻ tizimda «Qorongʻi», «Tizimdagidek»ka qaytish, qayta yuklashda kirish ekrani tanlangan mavzuda, ekspert rejim menyusi. Go serverning oʻzi (`internal/webui`) yigʻilgan `dist`dan `/theme-boot.js` ni `text/javascript`, `no-cache` bilan beradi (bir martalik tekshiruv). Sinalmagan: haqiqiy brauzerda birinchi chizishda miltillash yoʻqligi, telefon brauzeri panelining rangi (`theme-color`), oʻrnatilgan PWA, haqiqiy Telegram Mini App (oʻzgarmasligi kerak) | real ishlatishda: kompyuter va telefonda |
 | Tungi zaxira: serverning oʻzida tiklash, Telegram'ning aniq hajm chegarasi, boʻlaklab yuborish | prod'da yoqilgan, birinchi fayl keldi, parol bilan ochildi va lokal PostgreSQL 17 ga toʻliq tiklandi (2026-11-17, yuqorida); testlarda: nusxa → `psql` bilan boʻsh bazaga tiklash → hamma jadvalni solishtirish, `openssl` bilan ochish (CI'da PostgreSQL 16 da ham); boʻlaklar ham shunday — kichik chegara bilan koʻp boʻlakka boʻlinib, `cat` tartibida qoʻshiladi, haqiqiy `openssl` bilan ochilib, `psql` bilan tiklanadi; DEPLOY.md'dagi PowerShell qoʻshish buyrugʻi Windows PowerShell 5.1 da sinalgan; nusxa paytidagi xotira lokalda oʻlchangan — baza hajmidan qatʼi nazar +1 MB atrofida (2026-11-23, "Unumdorlik") | kerak boʻlganda (boʻlaklar — nusxa 49 MB dan oshganda) |
 
@@ -733,7 +746,8 @@ chegarasiga uriladi:
   bogʻlangan, ogohlantirish bilan); toifa qoidasi standart holda hamma hisobga; qoidalarni faqat boshliq
   va kattalar koʻradi; tanlov oʻzi qoidaga aylanmaydi — faqat «Qoida qilib saqlash» bosilganda; bot
   qoidalarni ishlatmaydi.
-- `takroriy-tolovlar` (2026-12-11, PR #58, hali birlashtirilmagan): «Muntazam toʻlovlar» vositasi. Faqat
+- #58 (2026-12-12, birlashtirilgan, prod `bbddb3c`, deploydan keyin tashqaridan tekshirildi; CI — Web
+  yashil, Go oʻzgarmagani uchun oldingi natija bilan): «Muntazam toʻlovlar» vositasi. Faqat
   `rozgor-web/src/features/expert/`: `tools/recurringFind.ts` (yangi, sof: qator tanlash, ikki bosqichli
   guruhlash, oylik va haftalik ritm, qoida shakli, mavjud qoida), `tools/RecurringView.tsx` (yangi, lazy
   chunk: kartalar, ichki forma, `useCreateRule`), `ExpertScreen.tsx` (vosita koʻrinishi, qatorlarni
@@ -748,6 +762,24 @@ chegarasiga uriladi:
   ham) manba boʻlmaydi; kommunal, qoida yoki qarzga bogʻlangan amal manba boʻlmaydi; yillik toʻlovlar
   topilmaydi; mavjud qoida boʻlsa ham yaratish ikkinchi darajali tugma boʻlib qoladi; «Toʻlovda
   tanlanadi» (hisobsiz qoida) faqat xonadonning asosiy valyutasida.
+- `odatdagidan-kop` (2026-12-12, PR #59, hali birlashtirilmagan): «Odatdagidan koʻp». Shartnoma:
+  `getUnusualSpending` (`GET …/analytics/unusual?month=`), `UnusualSpending`, `UnusualCategory`. Server
+  (`rozgor-api`): `internal/planning/unusual.go` (yangi: qoida va chegaralar, bitta SQL soʻrov,
+  `pickUnusual` — sof, 128 bitli butun arifmetika), `handlers.go` (marshrut), bot (`planning.go` —
+  `unusualLines`, `roundWhole`; `planning_notices.go` — oylik hisobotda boʻlim, `fitLines` bilan
+  qisqarish; matnlar uz va ru), testlar (`unusual_internal_test.go`, `unusual_test.go`, app — ruxsatlar,
+  bola, validatsiya, sirli toifa; bot). Web (`rozgor-web`): `schema.d.ts` (`gen:api`), `api/planning.ts`
+  (kalit `plan` ostida — amal oʻzgarsa yangilanadi), `features/planning/api.ts`, `analyticsModel.ts`
+  (`unusualBlocks`, `unusualBasis`), `AnalyticsScreen.tsx` (boʻlim; kategoriya belgisi umumiy
+  `CategoryChip`ga chiqarildi), `lib/money.ts` (`roundToWhole`), soxta server `mockPlanning.ts` (qoida
+  takrori, `mockPlanning.test.ts`), matnlar (uz, ru — 8 tadan kalit). Yangi bogʻliqlik yoʻq. Lokal:
+  `gofmt`, `go vet`, `go test ./...` (24 paket; `planning`, `bot`, `app` keshsiz ham); `typecheck`,
+  `lint`, 122 fayl / 1759 test, `build`; boshlangʻich JS 142,3 KB gzip (oʻzgarmadi), «Tahlil» boʻlagi
+  5,1 KB. Haqiqiy backend bilan brauzerda — "Haqiqiy muhitda sinalmagan" jadvalida. Egasi koʻrib
+  chiqadigan qarorlar: chegaralar (3 oy, kamida 2 oyda sarf, ≥ 30 %, ortiqchasi umumiyning ≥ 5 %,
+  valyutada 5 ta, hisobotda 3 ta); joriy oy kunma-kun solishtiriladi; boʻlim faqat roʻyxat boʻsh
+  boʻlmaganda chiqadi; foiz `+44%` (boʻshliqsiz, ekrandagi boshqa foizlar kabi); haftalik xulosada yoʻq;
+  «Odatdagidan kam» koʻrsatilmaydi.
 - #48–#50 bir-birining ustiga qurilgan tarmoqlar edi (har biri `master`ga qaratilgan). Squash commit
   boshqa xeshga ega boʻlgani uchun har birlashtirishdan keyin keyingi tarmoq `master` bilan ziddiyat
   berdi. Yechim: squash commit'ning daraxti birlashtirilgan tarmoq uchi bilan aynan bir xil ekani

@@ -1,20 +1,21 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ChevronRight, Download } from 'lucide-react';
+import { ChevronRight, Download, RotateCw } from 'lucide-react';
 import type { AccountType, BreakdownBy } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
-import { formatDay, formatMonth } from '../../lib/dateLabels';
+import { formatDay, formatMonth, monthName } from '../../lib/dateLabels';
 import { dayKey, monthBounds, monthKey, monthOf, parseMonthKey, type YearMonth } from '../../lib/dates';
-import { formatDirected, formatMoney } from '../../lib/money';
+import { formatDirected, formatMoney, roundToWhole } from '../../lib/money';
+import { Button } from '../../ui/Button';
 import { CategoryIcon } from '../../ui/CategoryIcon';
 import { Segmented } from '../../ui/controls';
 import { ErrorState, LoadingState } from '../../ui/ErrorState';
-import { Section } from '../../ui/Section';
+import { Row, Section } from '../../ui/Section';
 import { ACCOUNT_TYPE_LABEL } from '../accounts/grouping';
 import { ApproxLine } from '../home/ApproxLine';
 import { useCurrentHousehold } from '../households/current';
 import { useLookups, type Lookups } from '../transactions/lookups';
-import { useBreakdown, useMonthlyAnalytics } from './api';
+import { useBreakdown, useMonthlyAnalytics, useUnusualSpending } from './api';
 import {
   analyticsView,
   WINDOWS,
@@ -25,9 +26,13 @@ import {
   monthTotals,
   monthlySeries,
   plainShares,
+  unusualBasis,
+  unusualBlocks,
   type CalendarMonth,
   type MonthSeries,
   type ShareBlock,
+  type UnusualBasis,
+  type UnusualBlock,
 } from './analyticsModel';
 import { usePt, type PT } from './i18n';
 import { ProgressBar } from './parts';
@@ -39,8 +44,9 @@ const CUT_KEY = { category: 'an.cut.category', member: 'an.cut.member', accountT
 
 /**
  * Analytics: expense and income per month (6 or 12 months, CSS bars), then one month in detail —
- * by category, member, account type or day. Everything per currency; numbers open the matching
- * History where such a filter exists (category, member, day). URL: ?range=6|12|24&month=YYYY-MM&by=… (24 only when a requested month needs it)
+ * totals, the categories spent more than usual, and a cut by category, member, account type or day.
+ * Everything per currency; numbers open the matching History where such a filter exists (category,
+ * member, day). URL: ?range=6|12|24&month=YYYY-MM&by=… (24 only when a requested month needs it)
  */
 export function AnalyticsScreen() {
   const { t } = usePt();
@@ -118,6 +124,8 @@ export function AnalyticsScreen() {
           <ApproxLine amounts={new Map(totals.map((x) => [x.currency, x.expense]))} prefix={t('an.expense')} className="border-t border-line px-4 py-2" />
         </Section>
       ) : null}
+
+      <Unusual month={month} />
 
       <div className="mb-4">
         <Segmented label={t('an.cut')} value={by} onChange={(v) => update({ by: v })} options={CUTS.map((c) => ({ value: c, label: t(CUT_KEY[c]) }))} />
@@ -206,6 +214,92 @@ function Empty({ t }: { t: PT }) {
   );
 }
 
+/** A category's icon in a round chip, as in every category list of this screen. */
+function CategoryChip({ icon }: { icon: string | null | undefined }) {
+  return (
+    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-muted text-ink-muted">
+      <CategoryIcon icon={icon} size={18} />
+    </span>
+  );
+}
+
+/**
+ * "Odatdagidan koʻp": categories of the month spent clearly more than in the three months before (the
+ * server decides which). Shown only when there are some — no section is the "nothing unusual" state —
+ * and not while it loads; a failure is one quiet line with a retry, not the screen's big error block.
+ * Independent of the cut below, so it stays when the cut changes.
+ */
+function Unusual({ month }: { month: YearMonth }) {
+  const { t } = usePt();
+  const { household } = useCurrentHousehold();
+  const key = monthKey(month);
+  const query = useUnusualSpending(household.id, key);
+  const lookups = useLookups();
+  const blocks = useMemo(() => unusualBlocks(query.data?.items ?? []), [query.data]);
+  if (query.isError) {
+    return (
+      <Section title={t('an.unusual.title')}>
+        <Row>
+          <span className="flex-1 text-[14px] text-ink-muted">{t('an.unusual.error')}</span>
+          <Button variant="ghost" icon={<RotateCw size={16} aria-hidden="true" />} onClick={() => void query.refetch()}>
+            {t('common.retry')}
+          </Button>
+        </Row>
+      </Section>
+    );
+  }
+  if (query.isPending || lookups.isPending || blocks.length === 0) return null;
+  const basis = unusualBasis(query.data);
+  return blocks.map((block, i) => (
+    <UnusualList key={block.currency} block={block} month={key} lookups={lookups} footer={i === blocks.length - 1 && basis ? basisText(t, basis) : undefined} />
+  ));
+}
+
+function basisText(t: PT, basis: UnusualBasis): string {
+  if (basis.kind === 'months') return t('an.unusual.months', { from: monthName(t, basis.from.month), to: monthName(t, basis.to.month) });
+  return basis.throughDay <= 1 ? t('an.unusual.firstDay') : t('an.unusual.days', { day: basis.throughDay });
+}
+
+function UnusualList({ block, month, lookups, footer }: { block: UnusualBlock; month: string; lookups: Lookups; footer?: string }) {
+  const { t } = usePt();
+  const money = (v: bigint) => formatMoney(v, block.currency);
+  // The usual amount is a three-month average: shown in whole units (its tiyin are noise).
+  const usual = (v: bigint) => money(roundToWhole(v, block.currency));
+  return (
+    <Section title={`${t('an.unusual.title')} · ${block.currency}`} footer={footer}>
+      <ol>
+        {block.rows.map((row) => {
+          const category = lookups.category(row.categoryId);
+          const name = category?.name ?? '…';
+          return (
+            <li key={row.categoryId} className="border-line [&+&]:border-t">
+              <Link
+                to={`/history?category=${row.categoryId}&month=${month}`}
+                aria-label={t('an.unusual.label', { name, amount: money(row.amount), usual: usual(row.usual), percent: row.percent })}
+                className="flex min-h-14 items-center gap-3 px-4 py-2.5 hover:bg-surface-muted"
+              >
+                <CategoryChip icon={category?.icon} />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="flex items-baseline gap-2">
+                    <span className="min-w-0 flex-1 truncate">{name}</span>
+                    <span className="font-medium tabular whitespace-nowrap">{formatDirected(row.amount, block.currency, 'out')}</span>
+                  </span>
+                  <span className="text-[13px] text-ink-muted tabular">
+                    {t('an.unusual.usual', { amount: usual(row.usual) })}
+                    <span aria-hidden="true"> · </span>
+                    <span className="font-medium whitespace-nowrap text-warning">{t('an.unusual.more', { percent: row.percent })}</span>
+                  </span>
+                </span>
+                <ChevronRight size={18} className="shrink-0 text-ink-muted" aria-hidden="true" />
+              </Link>
+            </li>
+          );
+        })}
+      </ol>
+    </Section>
+  );
+}
+
 function shareLabel(t: PT, by: BreakdownBy, key: string, lookups: Lookups): string {
   if (by === 'category') return lookups.category(Number(key))?.name ?? '…';
   if (by === 'member') return lookups.member(Number(key))?.displayName ?? '…';
@@ -231,11 +325,7 @@ function ShareList({ block, by, month, lookups }: { block: ShareBlock; by: Break
           const to = shareLink(by, row.key, month);
           const content = (
             <>
-              {by === 'category' ? (
-                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-muted text-ink-muted">
-                  <CategoryIcon icon={lookups.category(Number(row.key))?.icon} size={18} />
-                </span>
-              ) : null}
+              {by === 'category' ? <CategoryChip icon={lookups.category(Number(row.key))?.icon} /> : null}
               <span className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <span className="flex items-baseline gap-2">
                   <span className="min-w-0 flex-1 truncate">{label}</span>

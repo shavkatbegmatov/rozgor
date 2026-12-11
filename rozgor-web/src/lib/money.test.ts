@@ -1,10 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { formatDirected, formatMoney, sumByCurrency } from './money';
+import { formatDirected, formatMoney, roundToWhole, sumByCurrency } from './money';
 
 // Output uses U+00A0 (no-break space) between groups and before the symbol; normalised for readability.
 const NBSP = String.fromCharCode(0x00a0);
 const MINUS = String.fromCharCode(0x2212);
 const plain = (s: string) => s.split(NBSP).join(' ');
+
+describe('roundToWhole', () => {
+  it('rounds half up to whole units of the currency, away from zero', () => {
+    expect(roundToWhole(274_533_333n, 'UZS')).toBe(274_533_300n);
+    expect(roundToWhole(274_533_350n, 'UZS')).toBe(274_533_400n);
+    expect(roundToWhole(274_533_349n, 'UZS')).toBe(274_533_300n);
+    expect(roundToWhole(1_950n, 'USD')).toBe(2_000n);
+    expect(roundToWhole(-1_950n, 'USD')).toBe(-2_000n);
+    expect(roundToWhole(0n, 'UZS')).toBe(0n);
+  });
+
+  it('leaves currencies without a fraction as they are', () => {
+    expect(roundToWhole(12_345n, 'JPY')).toBe(12_345n);
+  });
+});
 
 describe('formatMoney', () => {
   it('formats UZS tiyin as soʻm with grouped thousands', () => {

@@ -102,6 +102,8 @@ export type HouseholdChatPatch = NonNullable<operations['updateHouseholdChat']['
 export type MonthlyAnalyticsRow = operations['getMonthlyAnalytics']['responses'][200]['content']['application/json']['items'][number];
 export type BreakdownRow = operations['getBreakdown']['responses'][200]['content']['application/json']['items'][number];
 export type BreakdownBy = operations['getBreakdown']['parameters']['query']['by'];
+export type UnusualSpending = Schemas['UnusualSpending'];
+export type UnusualCategory = Schemas['UnusualCategory'];
 
 export type TransactionListQuery = NonNullable<operations['listTransactions']['parameters']['query']>;
 export type CreateInviteBody = NonNullable<operations['createInvite']['requestBody']>['content']['application/json'];

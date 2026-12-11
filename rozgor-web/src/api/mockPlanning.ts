@@ -1,7 +1,8 @@
 /**
  * Phase 4 part of the in-memory API fake (see mock.ts): Central Bank rates, budgets with their
- * spending, savings goals, analytics (monthly and breakdowns), exports and the household's Telegram
- * group. Loaded only with mock.ts, so it never reaches a production bundle.
+ * spending, savings goals, analytics (monthly, breakdowns and "odatdagidan koʻp" — `unusualSpending`),
+ * exports and the household's Telegram group. Loaded only with mock.ts, so it never reaches a
+ * production bundle.
  *
  * Rules followed: role table (budgets and goals managed by owner / adult, exports and analytics read
  * by every reader, the full copy and the group by the owner), limits (100 active budgets, 50 goals →
@@ -14,7 +15,9 @@
  * rates yet); an overall UZS limit with room left, a category over its limit, one past its alert level
  * and one well under; goals "Mashina" (USD, dated) and an achieved one on Sardor's pocket money;
  * a linked group; and eleven months of older history (before the main seed's opening balances, net
- * zero per account so every balance stays as it was) for the charts.
+ * zero per account so every balance stays as it was) for the charts. That history and the main seed
+ * spend differently enough that most months have a category or two "odatdagidan koʻp" (with the
+ * tests' clock, 15 Nov 2026: Uy-roʻzgʻor in November, Taksi and Yoqilgʻi in September, nothing in October).
  */
 import { can, type Capability } from '../features/households/permissions';
 import { dayKey, parseDayKey, shiftDay, shiftMonth, zonedToUtc } from '../lib/dates';
@@ -67,6 +70,99 @@ const ICON = /^[a-z0-9-]{1,40}$/;
 const ACCOUNT_TYPES = ['cash', 'card', 'deposit', 'ewallet', 'other'];
 
 const monthIndex = (key: string) => Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7)) - 1;
+
+/**
+ * One expense-category amount as `getUnusualSpending` sees it: local month and day (household zone),
+ * currency and category; negative for a refund. Rows without a category are not expense legs: ignored.
+ */
+export interface UnusualExpense {
+  month: string;
+  day: number;
+  currency: string;
+  categoryId: number | null;
+  amountMinor: number;
+  /** In the "Sirli xarajat" system category: part of the totals and the coverage, never an item. */
+  secret: boolean;
+}
+
+/** Contract (`getUnusualSpending`): at most this many items per currency. */
+export const UNUSUAL_MAX_PER_CURRENCY = 5;
+
+/** The three months before `month` (YYYY-MM), oldest first. */
+export function baselineMonthsOf(month: string): string[] {
+  const ym = { year: Number(month.slice(0, 4)), month: Number(month.slice(5, 7)) };
+  return [-3, -2, -1].map((d) => {
+    const m = shiftMonth(ym, d);
+    return `${m.year}-${String(m.month).padStart(2, '0')}`;
+  });
+}
+
+/**
+ * The contract's rule for "odatdagidan koʻp", over plain expense rows (exact integer arithmetic):
+ * - compared days: the whole month (`throughDay` null) or days 1–N of every month involved;
+ * - a currency is compared only if each of the three previous months (whole months) has an expense in it;
+ * - a category is returned when it had spending in at least two of the three months (compared days),
+ *   `usual` = their sum ÷ 3 rounded half up is > 0, `amount` ≥ `usual` × 1.3, and the excess is at least
+ *   5 % of the currency's usual total (the three months' sum ÷ 3, compared days, secret category included);
+ * - the secret category is never returned; at most five per currency; currency A–Z, then largest excess
+ *   (then the smaller category id, so the order is stable).
+ * Like the server, a category's month is summed first and a net refund counts as no spending (0).
+ */
+export function unusualSpending(rows: readonly UnusualExpense[], month: string, throughDay: number | null): S['UnusualCategory'][] {
+  // Slot 0 — the month itself, 1–3 — the baseline months, oldest first.
+  const slots = [month, ...baselineMonthsOf(month)];
+  // Per slot, currency and category: the compared days and the whole month.
+  const sums = new Map<string, { slot: number; currency: string; categoryId: number; secret: boolean; compared: bigint; whole: bigint }>();
+  for (const r of rows) {
+    const slot = slots.indexOf(r.month);
+    if (slot < 0 || r.categoryId === null) continue;
+    const key = `${slot}:${r.currency}:${r.categoryId}`;
+    const sum = sums.get(key) ?? { slot, currency: r.currency, categoryId: r.categoryId, secret: r.secret, compared: 0n, whole: 0n };
+    sums.set(key, sum);
+    sum.whole += BigInt(r.amountMinor);
+    if (throughDay === null || r.day <= throughDay) sum.compared += BigInt(r.amountMinor);
+  }
+  const covered = new Map<string, Set<number>>();
+  const total = new Map<string, bigint>();
+  const spent = new Map<string, { currency: string; categoryId: number; bySlot: bigint[] }>();
+  for (const s of sums.values()) {
+    const v = s.compared > 0n ? s.compared : 0n;
+    if (s.slot > 0) {
+      if (s.whole > 0n) covered.set(s.currency, (covered.get(s.currency) ?? new Set<number>()).add(s.slot));
+      total.set(s.currency, (total.get(s.currency) ?? 0n) + v);
+    }
+    if (s.secret) continue;
+    const key = `${s.currency}:${s.categoryId}`;
+    const cell = spent.get(key) ?? { currency: s.currency, categoryId: s.categoryId, bySlot: [0n, 0n, 0n, 0n] };
+    spent.set(key, cell);
+    cell.bySlot[s.slot] = v;
+  }
+  const found: { item: S['UnusualCategory']; excess: bigint }[] = [];
+  for (const c of spent.values()) {
+    if ((covered.get(c.currency)?.size ?? 0) < 3) continue;
+    const [amount, ...baseline] = c.bySlot as [bigint, bigint, bigint, bigint];
+    if (baseline.filter((v) => v > 0n).length < 2) continue;
+    const usual = (baseline.reduce((s, v) => s + v, 0n) + 1n) / 3n; // ÷ 3, half up: a remainder of 2 rounds up, 1 down
+    if (usual <= 0n || amount * 10n < usual * 13n) continue;
+    const excess = amount - usual;
+    // excess ≥ 5 % × (total ÷ 3)  ⇔  excess × 60 ≥ total
+    if (excess * 60n < (total.get(c.currency) ?? 0n)) continue;
+    found.push({
+      item: { categoryId: c.categoryId, currency: c.currency, amountMinor: Number(amount), usualMinor: Number(usual), percent: Number((excess * 100n) / usual) },
+      excess,
+    });
+  }
+  const order = <T extends string | bigint>(a: T, b: T) => (a < b ? -1 : a > b ? 1 : 0);
+  found.sort((a, b) => order(a.item.currency, b.item.currency) || order(b.excess, a.excess) || a.item.categoryId - b.item.categoryId);
+  const perCurrency = new Map<string, number>();
+  return found
+    .filter(({ item }) => {
+      const n = (perCurrency.get(item.currency) ?? 0) + 1;
+      perCurrency.set(item.currency, n);
+      return n <= UNUSUAL_MAX_PER_CURRENCY;
+    })
+    .map(({ item }) => item);
+}
 
 /** Contract: `qolgan summa ÷ qolgan toʻliq oylar, kamida 1 oy; yuqoriga yaxlitlangan`. */
 export function fullMonthsBetween(today: string, target: string): number {
@@ -359,6 +455,22 @@ export function createPlanningMock(deps: PlanningMockDeps) {
         cells.set(k, cell);
       }
       return json(200, { items: [...cells.values()] });
+    }
+    if (rest === '/analytics/unusual' && method === 'GET') {
+      const month = url.searchParams.get('month');
+      if (!isMonth(month)) return invalid('month');
+      const todayKey = today(h.timezone);
+      const current = todayKey.slice(0, 7);
+      if (month > current) return invalid('month', 'out_of_range');
+      const throughDay = month === current ? Number(todayKey.slice(8, 10)) : null;
+      const secret = new Set(deps.categories(hid).filter((c) => c.systemKey === 'secret').map((c) => c.id));
+      const rows: UnusualExpense[] = [];
+      for (const tx of deps.txs(hid)) {
+        if (kindOf(hid, tx) !== 'expense') continue;
+        const local = dayKey(tx.occurredAt, h.timezone);
+        rows.push({ month: local.slice(0, 7), day: Number(local.slice(8, 10)), currency: tx.currency, categoryId: tx.categoryId, amountMinor: tx.amountMinor, secret: tx.categoryId !== null && secret.has(tx.categoryId) });
+      }
+      return json(200, { month, baselineMonths: baselineMonthsOf(month), throughDay, items: unusualSpending(rows, month, throughDay) });
     }
 
     // Exports

@@ -4,7 +4,7 @@ import { monthKey, monthOf } from '../../lib/dates';
 import { saveMethod } from '../../lib/download';
 import type { TelegramWebApp } from '../../shell/telegram-types';
 import { makeAccount, makeCategory } from '../../test/fixtures';
-import { analyticsView, calendarMonths, categoryShares, floorPercent, monthRange, monthTotals, monthlySeries, plainShares } from './analyticsModel';
+import { analyticsView, calendarMonths, categoryShares, floorPercent, monthRange, monthTotals, monthlySeries, plainShares, unusualBasis, unusualBlocks } from './analyticsModel';
 import { barWidth, budgetState, clampBudgetMonth, safeToSpendBudgets } from './budgetModel';
 import { exportRange, presetDays } from './exportModel';
 import { buildGoalCreate, buildGoalPatch, goalStatus, sortGoals, type GoalFormState } from './goalModel';
@@ -235,6 +235,43 @@ describe('analytics: breakdowns', () => {
       ['cash', 29, 42],
       ['none', 0, 1],
     ]);
+  });
+});
+
+describe('analytics: odatdagidan koʻp', () => {
+  const item = (categoryId: number, amountMinor: number, usualMinor: number, currency = 'UZS') => ({
+    categoryId,
+    currency,
+    amountMinor,
+    usualMinor,
+    percent: Math.floor(((amountMinor - usualMinor) * 100) / usualMinor),
+  });
+
+  it('one block per currency in the order they come, rows by the largest excess, amounts as BigInt', () => {
+    const blocks = unusualBlocks([item(7, 130_000, 100_000, 'UZS'), item(3, 900_000, 300_000, 'UZS'), item(5, 2_000, 1_000, 'USD'), item(4, 130_000, 100_000, 'UZS')]);
+    expect(blocks.map((b) => b.currency)).toEqual(['UZS', 'USD']);
+    // Excess 600 000, then two of 30 000 — the smaller category id first.
+    expect(blocks[0]!.rows).toEqual([
+      { categoryId: 3, amount: 900_000n, usual: 300_000n, percent: 200 },
+      { categoryId: 4, amount: 130_000n, usual: 100_000n, percent: 30 },
+      { categoryId: 7, amount: 130_000n, usual: 100_000n, percent: 30 },
+    ]);
+    expect(blocks[1]!.rows).toEqual([{ categoryId: 5, amount: 2_000n, usual: 1_000n, percent: 100 }]);
+  });
+
+  it('nothing unusual: no blocks', () => {
+    expect(unusualBlocks([])).toEqual([]);
+  });
+
+  it('the note: days 1–N in the current month, the three whole months before a past one', () => {
+    expect(unusualBasis({ baselineMonths: ['2026-08', '2026-09', '2026-10'], throughDay: 15 })).toEqual({ kind: 'days', throughDay: 15 });
+    expect(unusualBasis({ baselineMonths: ['2025-11', '2025-12', '2026-01'], throughDay: null })).toEqual({
+      kind: 'months',
+      from: { year: 2025, month: 11 },
+      to: { year: 2026, month: 1 },
+    });
+    // An unreadable list gives no note rather than a wrong one.
+    expect(unusualBasis({ baselineMonths: [], throughDay: null })).toBeNull();
   });
 });
 

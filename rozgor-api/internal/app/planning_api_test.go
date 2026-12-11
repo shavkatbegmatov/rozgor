@@ -76,6 +76,7 @@ func TestPlanningRolesAndIsolation(t *testing.T) {
 		{"breakdown", permRead, 200, func() request {
 			return request{"GET", w.pa + "/analytics/breakdown?by=accountType&from=" + febFrom + "&to=" + febTo, nil}
 		}},
+		{"unusual spending", permRead, 200, func() request { return request{"GET", w.pa + "/analytics/unusual?month=2026-02", nil} }},
 		{"csv export", permRead, 200, func() request {
 			return request{"GET", w.pa + "/export/transactions.csv?from=" + febFrom + "&to=" + febTo, nil}
 		}},
@@ -228,6 +229,30 @@ func TestPlanningAPIContract(t *testing.T) {
 	r = o.do("GET", w.pa+"/analytics/monthly?from=2020-01&to=2021-12", nil, nil)
 	if r.status != 200 || !strings.Contains(r.raw, `"items":[]`) {
 		t.Fatalf("empty monthly: %s", r.raw)
+	}
+
+	// Odatdagidan koʻp: a well-formed month, not in the future.
+	for _, q := range []string{"", "?month=", "?month=2026-13", "?month=2026-1", "?month=2026-02-01"} {
+		expect(t, "unusual "+q, o.do("GET", w.pa+"/analytics/unusual"+q, nil, nil), 422, httpx.CodeValidationFailed)
+	}
+	r = o.do("GET", w.pa+"/analytics/unusual?month=2199-12", nil, nil)
+	expect(t, "unusual future month", r, 422, httpx.CodeValidationFailed)
+	if !strings.Contains(r.raw, `"fields":{"month":"out_of_range"}`) {
+		t.Fatalf("future month details: %s", r.raw)
+	}
+	r = o.do("GET", w.pa+"/analytics/unusual?month=2020-03", nil, nil)
+	if r.status != 200 || r.raw != `{"month":"2020-03","baselineMonths":["2019-12","2020-01","2020-02"],"throughDay":null,"items":[]}`+"\n" {
+		t.Fatalf("past month: %d %s", r.status, r.raw)
+	}
+	// The current month is compared through today (Asia/Tashkent); skipped
+	// when the request straddles midnight at a month's end.
+	before := time.Now().In(tashkentZone)
+	r = o.do("GET", w.pa+"/analytics/unusual?month="+before.Format("2006-01"), nil, nil)
+	if after := time.Now().In(tashkentZone); after.Format("2006-01") == before.Format("2006-01") {
+		day, ok := r.body["throughDay"].(float64)
+		if r.status != 200 || !ok || (int(day) != before.Day() && int(day) != after.Day()) {
+			t.Fatalf("current month: %d %s", r.status, r.raw)
+		}
 	}
 
 	// Exports.

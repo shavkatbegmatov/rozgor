@@ -48,6 +48,7 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	route("PATCH "+base+"/goals/{goalId}", h.updateGoal)
 	route("GET "+base+"/analytics/monthly", h.monthly)
 	route("GET "+base+"/analytics/breakdown", h.breakdown)
+	route("GET "+base+"/analytics/unusual", h.unusual)
 	route("GET "+base+"/export/transactions.csv", h.exportCSV)
 	route("GET "+base+"/export/transactions.xlsx", h.exportXLSX)
 	route("POST "+base+"/export/transactions/send", h.sendCSV)
@@ -314,6 +315,26 @@ func (h *Handlers) breakdown(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, items[BreakdownItem]{out})
+}
+
+func (h *Handlers) unusual(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	f := access.Fields{}
+	month := queryPeriod(r.URL.Query(), "month", true, f)
+	if err := f.Err(); err != nil {
+		fail(w, r, err)
+		return
+	}
+	out, err := h.Service.Unusual(r.Context(), uid, hid, *month)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 // ── Exports ─────────────────────────────────────────────────────────────────

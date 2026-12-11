@@ -393,6 +393,7 @@ func TestChildEveryOperation(t *testing.T) {
 		"getBreakdown": {want: 403, prep: func() request {
 			return request{"GET", pa + "/analytics/breakdown?by=accountType&from=" + febFrom + "&to=" + febTo, nil}
 		}},
+		"getUnusualSpending": {want: 403, prep: func() request { return request{"GET", pa + "/analytics/unusual?month=2026-02", nil} }},
 		"exportTransactionsCsv": {want: 403, prep: func() request {
 			return request{"GET", pa + "/export/transactions.csv?from=" + febFrom + "&to=" + febTo, nil}
 		}},

@@ -524,7 +524,27 @@ func reportFixture(e *env) {
 	e.w.debt(e.hh, ledger.Debt{Kind: ledger.DebtExternal, Direction: &borrowed, CounterpartyID: &cp, Currency: "USD", BalanceMinor: 300_00})
 	e.w.debt(e.hh, ledger.Debt{Kind: ledger.DebtInternal, Currency: "UZS", BalanceMinor: 50_000_00})
 	pw.rates = &rates.Snapshot{Date: time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC), Rates: map[string]rates.Decimal{"USD": 12_734_5600}}
+	// Above usual, in the service's order (currency, then excess): four in
+	// soʻm (the report shows three), a child category, one the bot cannot name.
+	// Two usual amounts carry an average's cents: shown rounded to whole units.
+	bread := e.w.id()
+	e.w.cats[e.hh] = append(e.w.cats[e.hh], ledger.Category{ID: bread, Kind: "expense", Name: "Non & <qora>", ParentID: &food})
+	pw.unusual[e.hh] = []planning.UnusualCategory{
+		{CategoryID: food, Currency: "USD", AmountMinor: 50_00, UsualMinor: 19_50, Percent: 156},
+		{CategoryID: food, Currency: "UZS", AmountMinor: 1_300_000_00, UsualMinor: 1_000_000_00, Percent: 30},
+		{CategoryID: bread, Currency: "UZS", AmountMinor: 450_000_00, UsualMinor: 299_999_67, Percent: 50},
+		{CategoryID: 999_999, Currency: "UZS", AmountMinor: 260_000_00, UsualMinor: 200_000_00, Percent: 30},
+		{CategoryID: transport, Currency: "UZS", AmountMinor: 240_000_00, UsualMinor: 180_000_00, Percent: 33},
+	}
 }
+
+// unusualSection is reportFixture's «Odatdagidan koʻp», between the top
+// categories and the members: soʻm first, three of the four.
+const unusualSection = "1. Oziq-ovqat — 200 USD (100%)\n\n<b>Odatdagidan koʻp</b>\n" +
+	"1. Oziq-ovqat — 1 300 000 soʻm, odatda 1 000 000 soʻm (+30%)\n" +
+	"2. Oziq-ovqat / Non &amp; &lt;qora&gt; — 450 000 soʻm, odatda 300 000 soʻm (+50%)\n" +
+	"3. Toifa — 260 000 soʻm, odatda 200 000 soʻm (+30%)\n" +
+	"4. Oziq-ovqat — 50 USD, odatda 20 USD (+156%)\n\n<b>Kim qancha sarfladi</b>"
 
 func TestMonthlyReportNotice(t *testing.T) {
 	e := planEnv(t)
@@ -549,9 +569,13 @@ func TestMonthlyReportNotice(t *testing.T) {
 			"🛑 Transport: 900 000 / 600 000 soʻm — 300 000 soʻm oshdi",
 			"🎯 Mashina: 12 000 000 / 80 000 000 soʻm (15%) · oyiga 5 700 000 soʻm kerak (muddat 1-dekabr 2027)",
 			"🎯 Taʼtil: 1 000 / 1 000 USD (100%) · ✅ yetildi",
-			"🤝 <b>Ochiq qarzlar:</b> bizga qarzdor 1 500 000 soʻm · biz qarzdormiz 300 USD")
+			"🤝 <b>Ochiq qarzlar:</b> bizga qarzdor 1 500 000 soʻm · biz qarzdormiz 300 USD",
+			unusualSection)
 		if strings.Contains(r.Text, "Maxfiy") || strings.Contains(r.Text, "Bola") {
 			t.Fatalf("counterparty or a member without spending shown:\n%s", r.Text)
+		}
+		if strings.Contains(r.Text, "240 000") {
+			t.Fatalf("a fourth category in soʻm above usual:\n%s", r.Text)
 		}
 		if group != (r.Markup == nil) {
 			t.Fatalf("group %v markup", group)
@@ -559,6 +583,22 @@ func TestMonthlyReportNotice(t *testing.T) {
 		if !group {
 			showText(t, "monthly_report", r.Text)
 		}
+	}
+	// The report's own month (as the household's first day), whole: it is over.
+	if months := e.w.plan().unusualMonths; months[len(months)-1] != time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC) {
+		t.Fatalf("unusual asked for %v", months[len(months)-1])
+	}
+	// In Russian.
+	b, _ := json.Marshal(p)
+	ru, err := e.m.GroupNotice(context.Background(), notify.Notification{ID: 1, HouseholdID: e.hh, Kind: notify.KindMonthlyReport, Payload: b, ChatID: testGroup}, e.user, "ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, ru.Text, "<b>Больше обычного</b>\n1. Oziq-ovqat — 1 300 000 сум, обычно 1 000 000 сум (+30%)")
+	// Nothing above usual: no section.
+	e.w.plan().unusual[e.hh] = nil
+	if r, _ := e.notice(notify.KindMonthlyReport, p, true); strings.Contains(r.Text, "Odatdagidan") {
+		t.Fatalf("an empty section:\n%s", r.Text)
 	}
 	// Without a rate for a currency there is no partial ≈ line.
 	e.w.plan().rates.Rates = map[string]rates.Decimal{}
@@ -604,6 +644,30 @@ func TestMonthlyReportFitsOneMessage(t *testing.T) {
 	if err != nil || utf16Len(r.Text) > maxMessageUnits || !strings.Contains(r.Text, "… va yana") || !strings.Contains(r.Text, "Ochiq qarzlar") {
 		t.Fatalf("%v: %d units", err, utf16Len(r.Text))
 	}
+	// The long lists give way first: «Odatdagidan koʻp» is whole.
+	mustContain(t, r.Text, unusualSection[:strings.Index(unusualSection, "\n\n<b>Kim")], " kishi\n\n<b>Byudjetlar</b>")
+	if strings.Contains(r.Text, "ta toifa") {
+		t.Fatalf("the short section was cut:\n%s", r.Text)
+	}
+
+	// Above usual in sixty currencies: that section is cut too, never the
+	// head, and the report still ends with the debts.
+	var many []planning.UnusualCategory
+	for i := range 60 {
+		cur := string(rune('A'+i/26)) + string(rune('A'+i%26)) + "X"
+		for j := range 3 {
+			id := int64(20000 + j)
+			many = append(many, planning.UnusualCategory{CategoryID: id, Currency: cur, AmountMinor: 1_300_000_00, UsualMinor: 1_000_000_00, Percent: 30})
+		}
+	}
+	e.w.plan().unusual[e.hh] = many
+	r, err = e.notice(notify.KindMonthlyReport, p, true)
+	if err != nil || utf16Len(r.Text) > maxMessageUnits {
+		t.Fatalf("%v: %d units", err, utf16Len(r.Text))
+	}
+	mustContain(t, r.Text, "<b>Eng koʻp xarajat (soʻm)</b>\n1. Oziq-ovqat — 3 000 000 soʻm (42%)", "<b>Odatdagidan koʻp</b>\n1. ", " ta toifa\n\n<b>Kim qancha sarfladi</b>",
+		"Ochiq qarzlar")
+	showText(t, "monthly_report (cut)", r.Text)
 }
 
 func TestWeeklyDigestNotice(t *testing.T) {
@@ -629,6 +693,9 @@ func TestWeeklyDigestNotice(t *testing.T) {
 		"🛑 Transport: 900 000 / 600 000 soʻm (150%)")
 	if r.Markup != nil || strings.Contains(r.Text, "Ota") || strings.Contains(r.Text, "Maxfiy") {
 		t.Fatalf("digest shows more than the household level:\n%s", r.Text)
+	}
+	if strings.Contains(r.Text, "Odatdagidan") || len(e.w.plan().unusualMonths) != 0 {
+		t.Fatalf("the weekly digest compares with usual:\n%s", r.Text)
 	}
 	showText(t, "weekly_digest", r.Text)
 	// Fewer than the previous week, and the same.

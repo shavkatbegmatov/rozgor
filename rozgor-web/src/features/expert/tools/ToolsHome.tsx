@@ -1,10 +1,12 @@
 /**
  * "Vositalar": the tools of the workbench, each with a sentence on what it does. Every tool stages
- * its result in the draft as one command (one undo); nothing reaches the server before "Saqlash" —
- * except "Farqni toʻgʻrilash" in the reconciliation, which says so before it writes.
+ * its result in the draft as one command (one undo); no transaction reaches the server before
+ * "Saqlash". Three things are written at once, each after its own explicit action that says so:
+ * "Farqni toʻgʻrilash" in the reconciliation (a correction), a statement's checkpoints, and a rule
+ * made in "Muntazam toʻlovlar" (a reminder — it never writes money).
  */
 import { useState, type ReactNode } from 'react';
-import { ClipboardPaste, Copy, FileSpreadsheet, Merge, Plus, Scale, Split } from 'lucide-react';
+import { ClipboardPaste, Copy, FileSpreadsheet, Merge, Plus, Repeat, Scale, Split } from 'lucide-react';
 import type { ExpertT } from '../i18n';
 import { Combobox, type ChoiceItem } from '../ui/Combobox';
 import { Btn, Kbd } from '../ui/primitives';
@@ -30,6 +32,7 @@ export function ToolsHome({
   onNewRow,
   onPaste,
   onDuplicates,
+  onRecurring,
   split,
   onSplit,
   merge,
@@ -45,6 +48,7 @@ export function ToolsHome({
   onNewRow: () => void;
   onPaste: () => void;
   onDuplicates: () => void;
+  onRecurring: () => void;
   split: ToolAvailability;
   onSplit: () => void;
   merge: ToolAvailability;
@@ -84,6 +88,11 @@ export function ToolsHome({
       <Tool icon={<Copy />} title={t('expert.tools.dup.title')} body={t('expert.tools.dup.body')}>
         <Btn size="sm" onClick={onDuplicates}>
           {t('expert.tools.dup.open')}
+        </Btn>
+      </Tool>
+      <Tool icon={<Repeat />} title={t('expert.tools.recur.title')} body={t('expert.tools.recur.body')}>
+        <Btn size="sm" onClick={onRecurring} aria-label={`${t('expert.tools.recur.open')}: ${t('expert.tools.recur.title')}`}>
+          {t('expert.tools.recur.open')}
         </Btn>
       </Tool>
       <Tool icon={<Split />} title={t('expert.tools.split.title')} body={t('expert.tools.split.body')}>

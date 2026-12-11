@@ -78,15 +78,16 @@ export function saveInFlight(userId: number, hid: number): Promise<unknown> | nu
 
 /**
  * What the tools remember while the app is open, per user and household (memory only, like the
- * draft): duplicate groups called "dublikat emas", and reconciliation checkpoints — the bank's balance
- * after a row, per account.
+ * draft): duplicate groups called "dublikat emas", recurring series called "bu emas", and
+ * reconciliation checkpoints — the bank's balance after a row, per account.
  */
 export interface ToolMemory {
   dismissed: ReadonlySet<string>;
+  recurDismissed: ReadonlySet<string>;
   checkpoints: ReadonlyMap<number, ReadonlyMap<RowKey, bigint>>;
 }
 
-const EMPTY_TOOLS: ToolMemory = { dismissed: new Set(), checkpoints: new Map() };
+const EMPTY_TOOLS: ToolMemory = { dismissed: new Set(), recurDismissed: new Set(), checkpoints: new Map() };
 const tools = new Map<string, ToolMemory>();
 
 export function readTools(userId: number, hid: number): ToolMemory {

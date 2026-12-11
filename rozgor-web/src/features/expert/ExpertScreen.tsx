@@ -105,6 +105,7 @@ import { ImportDialog, type ImportChoices } from './tools/ImportDialog';
 import { SplitDialog } from './tools/SplitDialog';
 import { MergeDialog } from './tools/MergeDialog';
 import type { StatementHost } from './tools/statement/view';
+import type { RecurringShow } from './tools/RecurringView';
 import { TopBar } from './chrome/TopBar';
 import { PeriodControl } from './chrome/PeriodControl';
 import { ColumnsMenu, ViewMenu } from './chrome/ViewMenu';
@@ -150,12 +151,14 @@ type Dialog =
   | null;
 /** A save sent and written (true), refused or failed (false), or waiting for the confirmation dialog. */
 type SaveOutcome = boolean | 'asked';
-/** What the "Vositalar" tab shows: the list, the duplicates, or a reconciliation (which also drives the grid). */
-type ToolView = { kind: 'home' } | { kind: 'dup' } | { kind: 'rec'; accountId: number };
+/** What the "Vositalar" tab shows: the list, the duplicates, the recurring series, or a reconciliation (which also drives the grid). */
+type ToolView = { kind: 'home' } | { kind: 'dup' } | { kind: 'recur' } | { kind: 'rec'; accountId: number };
 type ToolDialog = { kind: 'import'; text: string | null } | { kind: 'split'; key: RowKey } | { kind: 'merge'; keys: RowKey[] } | { kind: 'statement' } | null;
 const NO_CHECKPOINTS: ReadonlyMap<RowKey, bigint> = new Map();
 // "Bank koʻchirmasi": the dialog, the file readers and the statement model are their own chunk.
 const StatementDialog = lazy(() => import('./tools/statement/StatementDialog'));
+// "Muntazam toʻlovlar": the view, its model and the rule form are their own chunk too.
+const RecurringView = lazy(() => import('./tools/RecurringView'));
 
 export function ExpertScreen({ viewport }: { viewport: number }) {
   const { t, locale } = useExpertT();
@@ -1261,6 +1264,21 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
     show(t('expert.dup.dismissed'));
   };
 
+  // Recurring series: the one whose rows are pinned — while the pin is still its own (another tool or
+  // "Hammasini koʻrsatish" replacing the pin ends it).
+  const [recurShown, setRecurShown] = useState<RecurringShow | null>(null);
+  const recurShownId = recurShown && filters.pinned?.keys === recurShown.keys ? recurShown.id : null;
+  const showRecurring = (series: RecurringShow | null) => {
+    setRecurShown(series);
+    if (series) pinRows(t('expert.recur.pinned', { title: series.title }), series.keys);
+    else setFilters((f) => (f.pinned ? { ...f, pinned: null } : f));
+  };
+  const dismissRecurring = (id: string) => {
+    rememberTools({ ...toolMemory, recurDismissed: new Set([...toolMemory.recurDismissed, id]) });
+    if (recurShownId === id) showRecurring(null);
+    show(t('expert.recur.dismissed'));
+  };
+
   // Split and merge
   const splitAvailability = (() => {
     if (!subject) return { reason: t('expert.tools.split.pick') };
@@ -1542,6 +1560,39 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         />
       );
     }
+    if (toolView.kind === 'recur') {
+      return (
+        <Suspense
+          fallback={
+            <p className="p-4 text-[0.8125rem] text-ink-muted" role="status">
+              {t('common.loading')}
+            </p>
+          }
+        >
+          <RecurringView
+            t={t}
+            hid={hid}
+            timezone={timezone}
+            today={today}
+            period={period}
+            myMemberId={myMemberId}
+            baseCurrency={household.baseCurrency}
+            accounts={lookups.accounts}
+            categories={lookups.categories}
+            members={lookups.members}
+            rows={rows}
+            loading={lookups.isPending || (!data.isError && (!data.data || data.isPlaceholderData || data.data !== fed))}
+            canCreate={current.can('utilities.manage')}
+            dismissed={toolMemory.recurDismissed}
+            shown={recurShownId}
+            onShow={showRecurring}
+            onDismiss={dismissRecurring}
+            onWiden={() => changePeriod(presetPeriod('last12', today), 'last12')}
+            onBack={() => setToolView({ kind: 'home' })}
+          />
+        </Suspense>
+      );
+    }
     if (toolView.kind === 'rec' && recAccount) {
       return (
         <ReconcileView
@@ -1592,6 +1643,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         onNewRow={addRow}
         onPaste={() => setToolDialog({ kind: 'import', text: null })}
         onDuplicates={() => setToolView({ kind: 'dup' })}
+        onRecurring={() => setToolView({ kind: 'recur' })}
         split={splitAvailability}
         onSplit={openSplit}
         merge={{ reason: mergeReason, onShow: mergeBlockedRow ? () => landOn(mergeBlockedRow, 'date') : undefined }}

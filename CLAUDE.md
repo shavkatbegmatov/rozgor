@@ -656,6 +656,40 @@ npm run typecheck && npm run lint && npm test && npm run build
   PDF'ni oʻqish, bank boti chatining Telegram eksporti, HTML koʻrinishidagi `.xls`. Qaysi haqiqiy bank
   fayllari bilan sinalgani — `docs/HOLAT.md`.
 
+## Muntazam toʻlovlarni tarixdan topish (ekspert rejimda)
+
+- «Vositalar» → «Muntazam toʻlovlar»: yuklangan davrdagi amallardan har oy yoki har hafta taxminan
+  bir kunda qaytariladigan xarajat va daromadni (ijara, internet, obuna, maosh) topadi va mavjud
+  takrorlanuvchi qoidani (`createRecurringRule`, "Kommunal va takrorlanuvchi toʻlovlar") yaratishni
+  taklif qiladi. **Faqat web**: server va shartnoma oʻzgarmaydi. Kod —
+  `rozgor-web/src/features/expert/tools/recurringFind.ts` (sof, qoidalari fayl boshida) va
+  `RecurringView.tsx` (alohida lazy chunk).
+- Manba — jadvalning hozirgi qatorlari (qoralama ham; oʻchirishga belgilangani — yoʻq): faqat oddiy
+  xarajat va daromad, summasi musbat, komissiya emas, toifasi hozir tanlab boʻladigan. **Sirli amal
+  hech qachon** — muallifniki ham: qoida butun xonadonga koʻrinadi, nomi va toifasi sirni ochardi.
+  Kommunal xizmatga, takrorlanuvchi qoidaga yoki qarzga bogʻlangan amal ham emas (birinchisi oʻzi
+  eslatadi, ikkinchisi allaqachon qoida, qarz bogʻlanishi qoidaning toʻlovida yoʻqoladi).
+- Seriya: avval izoh boʻyicha (tur, valyuta, toifa, `noteKey` — kamida 3 harf; summa har xil boʻlishi
+  mumkin), qolgan qatorlardan summa boʻyicha (yaqin summalar, eng kattasi eng kichigidan ≤ 1,5 marta).
+  Oylik: tayanch kun 30 kunlik aylanada; kamida 3 oy, birinchi va oxirgi oy orasidagi oylarning ≥ 75 %
+  ida; ikki marta toʻlangan oylar ≤ max(1, ⌊M/4⌋) — doʻkon odati seriya emas; har oydagi eng yaqini
+  tayanchdan ≤ 7 kun; oxirgisi ≤ 45 kun oldin (toʻxtagan obuna taklif qilinmaydi). Haftalik: kamida 4,
+  oraliqlarning ≥ 75 % i 6–8 kun, oxirgisi ≤ 10 kun oldin. Yillik topilmaydi (≤ 400 kunlik oraliq
+  hech narsani isbotlamaydi). Davr 89 kundan qisqa boʻlsa qidirilmaydi — «Oxirgi 12 oy» taklif qilinadi.
+- Taklif qilingan qoida: summa — oxirgi ikki toʻlov teng boʻlsa belgilangan, aks holda «har safar har
+  xil»; kun — tayanch kun (qoida kuni 1–28, shuning uchun 29–31 → 28); hisob, aʼzo, nom — tarixdan;
+  birinchi muddat — bugundan va oxirgi toʻlovdan keyin (oylik +15, haftalik +4 kun) keladigan jadval
+  sanasi: oldinroq toʻlangan davr qayta eslatilmaydi. Forma tekshiruvi va soʻrov tanasi «Muntazam
+  toʻlovlar» sahifasining oʻz funksiyalari (`features/utilities/recurring.ts`) — ikkinchi yoʻl yoʻq.
+- Mavjud qoida bilan solishtirish: arxivlanmagan, turi, toifasi, valyutasi va davriyligi bir xil,
+  **kuni seriya kunida** (oylik — 30 kunlik aylanada ≤ 7 kun, haftalik — oʻsha hafta kuni) va summasi
+  ochiq yoki ×1,5 ichida boʻlsa — karta «Bunday muntazam toʻlov bor» deydi va qoidaga havola beradi.
+  Kunsiz bir toifadagi ikki xizmat (5-kuni internet, 15-kuni elektr) bitta deb koʻrinardi.
+- Qoida faqat foydalanuvchining ochiq harakati bilan yoziladi (karta → forma → «Saqlash») va darhol —
+  qoralama va umumiy «Saqlash» orqali emas; u pul yozmaydi, faqat eslatadi. Yaratish — owner va adult
+  (`utilities.manage`); qoidalar roʻyxati yuklanmaguncha yoki yuklanmasa yaratish tugmalari koʻrinmaydi
+  (aks holda mavjud qoida takrorlanardi). «Bu emas» faqat xotirada (`ToolMemory`, chiqishda tozalanadi).
+
 ## Mavzu (yorugʻ va qorongʻi)
 
 - Ikki palitra `rozgor-web/src/index.css`da. Komponentlar faqat semantik utilitalarni ishlatadi

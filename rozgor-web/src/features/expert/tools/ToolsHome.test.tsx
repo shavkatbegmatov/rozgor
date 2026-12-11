@@ -18,6 +18,7 @@ function renderTools(kept: StatementTool['kept']) {
       onNewRow={() => undefined}
       onPaste={() => undefined}
       onDuplicates={() => undefined}
+      onRecurring={() => undefined}
       split={ready}
       onSplit={() => undefined}
       merge={ready}

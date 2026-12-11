@@ -148,8 +148,8 @@ uchun eslab qoladigan izoh qoidalari yozildi va 2026-12-11 da prod'ga chiqdi (PR
 sinamagan; ekspert rejimdagi «Muntazam toʻlovlar» vositasi (tarixdan har oy yoki har hafta
 qaytariladigan toʻlovlarni topib, takrorlanuvchi qoida qilishni taklif qiladi; faqat web) 2026-12-12 da
 prod'ga chiqdi (PR #58) — egasi hali sinamagan; shu kuni «Odatdagidan koʻp» yozildi (toifaning oylik
-sarfi oldingi uch oyning odatiy sarfi bilan solishtiriladi — «Tahlil» ekranida va oylik hisobotda; tarmoq
-`odatdagidan-kop` — hali `master`da emas);
+sarfi oldingi uch oyning odatiy sarfi bilan solishtiriladi — «Tahlil» ekranida va oylik hisobotda;
+PR #59, `odatdagidan-kop` — hali `master`da emas);
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

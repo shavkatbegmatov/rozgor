@@ -268,6 +268,41 @@ func TestSecretExpenseReadPathsAPI(t *testing.T) {
 	}
 }
 
+// Odatdagidan koʻp (analytics/unusual) never names the "Sirli xarajat"
+// category, for its author neither: sealed gifts far above their usual are
+// no item, while open transport with the very same history is one.
+func TestSecretExpenseUnusualAPI(t *testing.T) {
+	w := newSecretWorld(t)
+	transport := sqlID(t, w.st, "SELECT id FROM categories WHERE household_id = $1 AND system_key = 'transport'", w.a)
+	// 100 000 on the 1st of each of the three previous months (compared
+	// whatever today's day is); 2 500 000 this month, like the secret gift.
+	now := time.Now().In(tashkentZone)
+	for i := 1; i <= 3; i++ {
+		on := time.Date(now.Year(), now.Month()-time.Month(i), 1, 12, 0, 0, 0, tashkentZone).Format(time.RFC3339)
+		expect(t, "secret history", w.author.do("POST", w.pa+"/transactions", map[string]any{
+			"type": "expense", "amountMinor": 100_000, "accountId": w.cashA, "categoryId": w.gifts,
+			"secretUntil": w.until.Format(time.DateOnly), "occurredAt": on,
+		}, nil), 201, "")
+		expect(t, "transport history", w.owner.do("POST", w.pa+"/transactions", map[string]any{
+			"type": "expense", "amountMinor": 100_000, "accountId": w.cashA, "categoryId": transport, "occurredAt": on,
+		}, nil), 201, "")
+	}
+	expect(t, "transport now", w.owner.do("POST", w.pa+"/transactions", map[string]any{
+		"type": "expense", "amountMinor": 2_500_000, "accountId": w.cashA, "categoryId": transport,
+	}, nil), 201, "")
+
+	for name, a := range map[string]actor{"author": w.author, "owner": w.owner, "proxy": w.roles["proxy"], "viewer": w.roles["viewer"]} {
+		r := a.do("GET", w.pa+"/analytics/unusual?month="+w.month, nil, nil)
+		expect(t, name+" unusual", r, 200, "")
+		w.noLeakOf(name+" unusual", r)
+		items := itemsOf(r)
+		if len(items) != 1 || numOf(items[0], "categoryId") != transport || numOf(items[0], "amountMinor") != 2_500_000 ||
+			numOf(items[0], "usualMinor") != 100_000 {
+			t.Fatalf("%s: only transport, never the secret category %d: %s", name, w.secretCat, r.raw)
+		}
+	}
+}
+
 // Changes before the reveal: only the author; another household and the
 // child (whose wallet it does not touch) do not see it at all.
 func TestSecretExpenseChangesAndIsolationAPI(t *testing.T) {

@@ -6,6 +6,7 @@ import type { FetchLike } from '../../api/client';
 import { ApiError } from '../../api/errors';
 import type { MockOptions } from '../../api/mock';
 import { uz } from '../../i18n/uz';
+import { formatMoney } from '../../lib/money';
 import type { Shell } from '../../shell/ShellContext';
 import type { TelegramWebApp } from '../../shell/telegram-types';
 import { jsonResponse, recordingMock, renderWithApp } from '../../test/render';
@@ -457,6 +458,61 @@ describe('analytics', () => {
     await screen.findByRole('heading', { name: fill('an.period', { month: fill('date.monthYear', { month: 'Fevral', year: 2025 }) }) });
     expect(wide.mock.find('GET', /\/analytics\/monthly$/)[0]!.query.toString()).toBe('from=2024-12&to=2026-11');
     expect(screen.getByRole('radio', { name: U['an.range.24'] })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  describe('odatdagidan koʻp', () => {
+    const title = `${U['an.unusual.title']} · UZS`;
+    const money = (minor: number) => formatMoney(minor, 'UZS');
+
+    it('the current month: a row per category that opens its history, the days compared, between the totals and the cut', async () => {
+      const { mock } = await open('/analytics');
+      const section = (await screen.findByRole('heading', { name: title })).closest('section')!;
+      expect(mock.find('GET', /\/analytics\/unusual$/).map((r) => r.query.toString())).toEqual(['month=2026-11']);
+      const rows = within(section).getAllByRole('link');
+      expect(rows).toHaveLength(1);
+      const row = within(section).getByRole('link', { name: fill('an.unusual.label', { name: 'Uy-roʻzgʻor', amount: money(75_300_000), usual: money(9_900_000), percent: 660 }) });
+      expect(row).toHaveAttribute('href', expect.stringMatching(/^\/history\?category=\d+&month=2026-11$/));
+      expect(row).toHaveTextContent('Uy-roʻzgʻor');
+      expect(row).toHaveTextContent('−753 000 soʻm');
+      expect(row).toHaveTextContent(`${fill('an.unusual.usual', { amount: '99 000 soʻm' })} · ${fill('an.unusual.more', { percent: 660 })}`);
+      expect(section).toHaveTextContent(fill('an.unusual.days', { day: 15 }));
+      // After the month's totals, before the cut selector — whichever cut is chosen.
+      const totals = screen.getByRole('heading', { name: U['an.totals'] });
+      const cut = screen.getByRole('radiogroup', { name: U['an.cut'] });
+      expect(totals.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(section.compareDocumentPosition(cut) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('a past month: compared with the three months before it, largest excess first; stays with another cut', async () => {
+      const { user } = await open('/analytics?month=2026-09');
+      const section = (await screen.findByRole('heading', { name: title })).closest('section')!;
+      expect(within(section).getAllByRole('link').map((l) => l.getAttribute('aria-label')!.split(':')[0])).toEqual(['Taksi', 'Yoqilgʻi']);
+      expect(within(section).getAllByRole('link')[0]).toHaveAttribute('href', expect.stringMatching(/^\/history\?category=\d+&month=2026-09$/));
+      expect(section).toHaveTextContent(fill('an.unusual.months', { from: 'iyun', to: 'avgust' }));
+      await user.click(screen.getByRole('radio', { name: U['an.cut.member'] }));
+      await screen.findAllByRole('link', { name: /^Jasur/ });
+      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+    });
+
+    it('nothing unusual: no section at all', async () => {
+      const { mock } = await open('/analytics?month=2026-10');
+      await screen.findByRole('heading', { name: fill('an.period', { month: 'Oktabr' }) });
+      await waitFor(() => expect(mock.find('GET', /\/analytics\/unusual$/).map((r) => r.status)).toEqual([200]));
+      await screen.findByRole('heading', { name: `${U['an.expense']} · UZS` });
+      expect(screen.queryByRole('heading', { name: new RegExp(`^${U['an.unusual.title']}`) })).toBeNull();
+    });
+
+    it('a failure is one line with a retry inside the section', async () => {
+      let failures = 1;
+      const flaky = (inner: FetchLike): FetchLike => async (request) =>
+        /\/analytics\/unusual$/.test(new URL(request.url).pathname) && failures-- > 0 ? jsonResponse(500, { error: { code: 'internal', message: 'x' } }) : inner(request);
+      const { user } = await open('/analytics', {}, flaky);
+      const section = (await screen.findByRole('heading', { name: U['an.unusual.title'] })).closest('section')!;
+      expect(section).toHaveTextContent(U['an.unusual.error']);
+      await user.click(within(section).getByRole('button', { name: uz['common.retry'] }));
+      expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
+      expect(screen.queryByText(U['an.unusual.error'])).toBeNull();
+    });
   });
 
   it('a month older than 24 months: says so and opens the current month', async () => {

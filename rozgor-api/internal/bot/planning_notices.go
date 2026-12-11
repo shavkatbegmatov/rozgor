@@ -245,8 +245,16 @@ func (c *Money) digestBudgets(ctx context.Context, userID int64, m Membership, d
 }
 
 // monthlyReport: the month that ended — totals per currency (and ≈ in soʻm
-// when rates are known), top categories with shares, who spent how much,
-// the budgets kept or exceeded, goals and open debts in one line.
+// when rates are known), top categories with shares, the categories spent
+// more than usual, who spent how much, the budgets kept or exceeded, goals
+// and open debts in one line.
+//
+// Fitting one message: the head (title, totals, top categories) is never
+// cut; every list section after it shows at most k lines and a "… va yana"
+// line, k shrinking until the text fits (fitLines). The longest lists
+// (members, budgets, goals) give way first; the «Odatdagidan koʻp» section
+// (at most unusualPerCurrency lines per currency) only once k is below its
+// length. capText drops whole lines from the end if even k = 0 is too long.
 func (c *Money) monthlyReport(ctx context.Context, userID int64, m Membership, p notify.MonthlyReportPayload, locale string) (reply, error) {
 	d, err := c.Planning.Digest(ctx, userID, m.HouseholdID, p.From, p.To)
 	if err != nil {
@@ -307,6 +315,10 @@ func (c *Money) monthlyReport(ctx context.Context, userID int64, m Membership, p
 	if err != nil {
 		return reply{}, err
 	}
+	unusual, err := c.reportUnusual(ctx, userID, m, month, names, locale)
+	if err != nil {
+		return reply{}, err
+	}
 	kept := 0
 	budgetLines := make([]string, 0, len(budgets))
 	for _, b := range budgets {
@@ -337,8 +349,12 @@ func (c *Money) monthlyReport(ctx context.Context, userID int64, m Membership, p
 	if err != nil {
 		return reply{}, err
 	}
-	text := fitLines(max(len(memberLines), len(budgetLines), len(goalLines), 1), func(k int) []string {
+	text := fitLines(max(len(unusual), len(memberLines), len(budgetLines), len(goalLines), 1), func(k int) []string {
 		lines := slices.Clone(head)
+		if len(unusual) > 0 {
+			lines = append(lines, "", T(locale, msgUnusualTitle))
+			lines = cappedLines(lines, unusual, k, func(n int) string { return T(locale, msgMoreUnusual, n) })
+		}
 		if len(memberLines) > 0 {
 			lines = append(lines, "", T(locale, msgMembersTitle))
 			lines = cappedLines(lines, memberLines, min(k, membersMaxLines), func(n int) string { return T(locale, msgMoreMembers, n) })
@@ -357,6 +373,23 @@ func (c *Money) monthlyReport(ctx context.Context, userID int64, m Membership, p
 		return lines
 	})
 	return reply{Text: text, HTML: true}, nil
+}
+
+// reportUnusual returns the «Odatdagidan koʻp» lines of the report's month
+// (month: its first instant, household time); none when nothing is above
+// usual. names are the category names when the caller has them already
+// (nil: read here, only if needed).
+func (c *Money) reportUnusual(ctx context.Context, userID int64, m Membership, month time.Time, names map[int64]string, locale string) ([]string, error) {
+	u, err := c.Planning.Unusual(ctx, userID, m.HouseholdID, time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(u.Items) == 0 {
+		return nil, err
+	}
+	if names == nil {
+		if names, _, err = c.categoryNames(ctx, userID, m.HouseholdID); err != nil {
+			return nil, err
+		}
+	}
+	return unusualLines(locale, u.Items, names, m.BaseCurrency), nil
 }
 
 // approxLines are the "≈ soʻmda" totals at the latest rates on or before

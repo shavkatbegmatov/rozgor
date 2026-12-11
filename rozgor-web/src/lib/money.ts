@@ -105,6 +105,19 @@ export function formatMoney(
 }
 
 /**
+ * Minor units rounded half up (away from zero) to whole units of the currency — for an average shown
+ * next to exact amounts (e.g. "usual" spending), whose fraction would only be noise. Display only.
+ */
+export function roundToWhole(minorUnits: bigint, currency: string): bigint {
+  const divisor = 10n ** BigInt(currencyInfo(currency).exponent);
+  if (divisor === 1n) return minorUnits;
+  const negative = minorUnits < 0n;
+  const abs = negative ? -minorUnits : minorUnits;
+  const rounded = ((abs + divisor / 2n) / divisor) * divisor;
+  return negative ? -rounded : rounded;
+}
+
+/**
  * An amount with an explicit direction mark, so income and expense differ without colour:
  * `out` → "−150 000 soʻm", `in` → "+150 000 soʻm", `none` → as formatMoney (keeps its own sign).
  */

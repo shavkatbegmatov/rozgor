@@ -84,6 +84,9 @@ var ruPlanningMessages = map[string]string{
 	msgReportDebts:      "🤝 <b>Открытые долги:</b> %s",                      // HTML
 	msgDebtsOwedPart:    "нам должны %s",                                    // HTML
 	msgDebtsOwePart:     "мы должны %s",                                     // HTML
+	msgUnusualTitle:     "<b>Больше обычного</b>",                           // HTML
+	msgUnusualLine:      "%d. %s — %s, обычно %s (+%d%%)",                   // HTML
+	msgMoreUnusual:      "… и ещё %d {{1:категория|категории|категорий}}",
 
 	msgGroupWelcome: "Здравствуйте! Я бот Roʻzgʻor.\n\n" + // HTML
 		"Чтобы подключить эту группу к вашей семье, пусть глава семьи напишет здесь команду /ulash. " +

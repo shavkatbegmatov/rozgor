@@ -2897,6 +2897,43 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
 
+  /api/v1/households/{householdId}/analytics/unusual:
+    get:
+      tags: [planning]
+      operationId: getUnusualSpending
+      summary: Odatdagidan koʻp sarflangan toifalar
+      description: |
+        Oyning (`month`, xonadon vaqt mintaqasida) har bir xarajat toifasidagi sarfi shu toifaning
+        oldingi uch oydagi odatiy sarfi bilan solishtiriladi va odatdagidan sezilarli koʻp boʻlganlari
+        qaytadi. Hammasi yozuvlardan (`postings`) hisoblanadi, valyutalar alohida (hech qachon
+        qoʻshilmaydi); hech narsa yozilmaydi.
+        - Solishtiriladigan kunlar: oʻtgan oy — butun oylar (`throughDay: null`). Joriy (tugamagan) oy
+          — bugun N-kun boʻlsa, joriy oyning ham, oldingi uch oyning ham faqat 1–N kunlari
+          (`throughDay: N`; N kundan qisqa oy — butun oy). Kelajakdagi oy — `422`, `month: out_of_range`.
+        - Valyuta faqat oldingi uch oyning (butun oyning) har birida shu valyutada xarajat boʻlsa
+          solishtiriladi: tarixi toʻliq kiritilmagan davr "odatdagidan koʻp" boʻlib koʻrinmaydi.
+        - Toifa qaytadi, agar: oldingi uch oyning kamida ikkitasida (solishtiriladigan kunlarda) shu
+          toifada sarf boʻlgan; `usualMinor` > 0 va `amountMinor` undan kamida 30 % koʻp; ortiqchasi
+          (`amountMinor − usualMinor`) shu valyutadagi odatiy umumiy xarajatning (oldingi uch oy
+          yigʻindisining uchdan biri, solishtiriladigan kunlarda) kamida 5 % i.
+        - Toifa — yozuvdagi toifa (bola toifa alohida, breakdown kabi). "Sirli xarajat" tizim toifasi
+          hech qachon qaytmaydi (umumiy xarajatga kiradi). Arxivlangan toifa qaytishi mumkin.
+        - Har valyutada koʻpi bilan 5 ta. Tartib: valyuta (alifbo), keyin ortiqchasi kattasidan.
+        Ruxsat — tahlil kabi: owner, adult, proxy, viewer; bola — `403`.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - {name: month, in: query, required: true, schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$'}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UnusualSpending'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
   /api/v1/households/{householdId}/export/transactions.csv:
     get:
       tags: [planning]
@@ -5817,6 +5854,35 @@ components:
         amountMinor: {type: integer, format: int64, minimum: 1}
         alertPercent: {type: integer, minimum: 50, maximum: 99, default: 80}
 
+    UnusualSpending:
+      type: object
+      required: [month, baselineMonths, throughDay, items]
+      properties:
+        month: {type: string, description: 'Soʻralgan oy (YYYY-MM)'}
+        baselineMonths:
+          type: array
+          items: {type: string}
+          description: 'Solishtirilgan uch oy (YYYY-MM), eskisidan boshlab'
+        throughDay:
+          type: [integer, 'null']
+          description: 'Joriy oyda — solishtirilgan kunlar 1–N; oʻtgan oyda `null` (butun oylar)'
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/UnusualCategory'}
+    UnusualCategory:
+      type: object
+      required: [categoryId, currency, amountMinor, usualMinor, percent]
+      properties:
+        categoryId: {type: integer, format: int64}
+        currency: {type: string}
+        amountMinor: {type: integer, format: int64, description: Soʻralgan oydagi sarf (solishtiriladigan kunlarda)}
+        usualMinor:
+          type: integer
+          format: int64
+          description: Odatiy sarf — oldingi uch oydagi yigʻindining uchdan biri (yarmidan yuqoriga yaxlitlangan)
+        percent:
+          type: integer
+          description: '(amountMinor − usualMinor) × 100 / usualMinor, pastga yaxlitlangan (kamida 30)'
     Goal:
       type: object
       required:

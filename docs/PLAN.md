@@ -145,9 +145,11 @@ qayta ochdi (235 qator oʻqildi, hammasi «Yangi»); kartadan kartaga oʻtkazmal
 uchun «Oʻtkazma → hisob» tanlovi yozildi va shu kuni prod'ga chiqdi (PR #54) — qatorlarni
 qoralamaga qoʻshish va saqlash haqiqiy maʼlumotda hali koʻrilmagan; tanlovni keyingi koʻchirmalar
 uchun eslab qoladigan izoh qoidalari yozildi va 2026-12-11 da prod'ga chiqdi (PR #56) — egasi hali
-sinamagan; shu kuni ekspert rejimga «Muntazam toʻlovlar» vositasi yozildi (tarixdan har oy yoki har
-hafta qaytariladigan toʻlovlarni topib, takrorlanuvchi qoida qilishni taklif qiladi; faqat web,
-PR #58, `takroriy-tolovlar` — hali `master`da emas);
+sinamagan; ekspert rejimdagi «Muntazam toʻlovlar» vositasi (tarixdan har oy yoki har hafta
+qaytariladigan toʻlovlarni topib, takrorlanuvchi qoida qilishni taklif qiladi; faqat web) 2026-12-12 da
+prod'ga chiqdi (PR #58) — egasi hali sinamagan; shu kuni «Odatdagidan koʻp» yozildi (toifaning oylik
+sarfi oldingi uch oyning odatiy sarfi bilan solishtiriladi — «Tahlil» ekranida va oylik hisobotda; tarmoq
+`odatdagidan-kop` — hali `master`da emas);
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

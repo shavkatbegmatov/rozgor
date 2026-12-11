@@ -234,6 +234,25 @@ func TestDBReportWithoutGroupGoesToOwners(t *testing.T) {
 	mustContain(t, msgs[0].fields["text"], "Xarajat: <b>50 000 soʻm</b>")
 }
 
+// The October report, sent on 1 November, compares October with July to
+// September (whole months) through the real planning service.
+func TestDBMonthlyReportUnusual(t *testing.T) {
+	pf := newPlanDBFx(t, "2026-10-20T07:00:00Z")
+	for _, on := range []string{"2026-07-05T07:00:00Z", "2026-08-05T07:00:00Z", "2026-09-30T18:30:00Z"} { // the last: 23:30 in Tashkent
+		pf.expense("food", 100_000_00, pf.cash, on)
+	}
+	pf.expense("food", 300_000_00, pf.cash, "2026-10-05T07:00:00Z")
+	pf.expense("transport", 50_000_00, pf.cash, "2026-10-06T07:00:00Z") // no history: not "more than usual"
+	pf.now = time.Date(2026, 11, 1, 4, 30, 0, 0, time.UTC)
+	msgs := pf.run("sendMessage", pf.tg)
+	if len(msgs) != 1 {
+		t.Fatalf("report: %+v", msgs)
+	}
+	text := msgs[0].fields["text"]
+	mustContain(t, text, "2. Transport — 50 000 soʻm (14%)\n\n<b>Odatdagidan koʻp</b>\n1. Oziq-ovqat — 300 000 soʻm, odatda 100 000 soʻm (+200%)\n\n<b>Kim qancha sarfladi</b>")
+	showText(t, "DB monthly_report (odatdagidan koʻp)", text)
+}
+
 func TestDBRemovedBotUnlinksAndStops(t *testing.T) {
 	ctx := context.Background()
 	pf := newPlanDBFx(t, "2026-10-20T07:00:00Z")

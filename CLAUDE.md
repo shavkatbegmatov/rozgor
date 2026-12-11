@@ -690,6 +690,27 @@ npm run typecheck && npm run lint && npm test && npm run build
   (`utilities.manage`); qoidalar roʻyxati yuklanmaguncha yoki yuklanmasa yaratish tugmalari koʻrinmaydi
   (aks holda mavjud qoida takrorlanardi). «Bu emas» faqat xotirada (`ToolMemory`, chiqishda tozalanadi).
 
+## Odatdagidan koʻp (tahlil va oylik hisobot)
+
+- Oyning har xarajat toifasidagi sarfi shu toifaning oldingi uch oydagi odatiy sarfi bilan solishtiriladi
+  (`getUnusualSpending`). Qoida va chegaralar bitta joyda — `rozgor-api/internal/planning/unusual.go`
+  boshida: hammasi yozuvlardan (`postings`), bitta SQL soʻrov, qoidaning oʻzi — sof funksiya
+  (`pickUnusual`). Hech narsa yozmaydi; valyutalar alohida.
+- Joriy oy kunma-kun solishtiriladi: bugun N-kun boʻlsa, joriy oyning ham, oldingi uch oyning ham faqat
+  1–N kunlari (`throughDay`); oʻtgan oy — butun oylar. Valyuta faqat oldingi uch oyning (butun oyning)
+  har birida shu valyutada xarajat boʻlsa solishtiriladi — tarixi chala kiritilgan davr hammasini
+  "odatdagidan koʻp" qilib koʻrsatmasin. Toifa: oldingi oylarning kamida ikkitasida sarf boʻlgan,
+  odatdagidan ≥ 30 % koʻp, ortiqchasi odatiy umumiy xarajatning ≥ 5 % i; valyutada koʻpi bilan 5 ta.
+- «Sirli xarajat» tizim toifasi hech qachon roʻyxatga chiqmaydi (umumiy xarajatga va qamrovga kiradi).
+- Hisob butun sonlarda (oraliq yigʻindi va koʻpaytmalar — 128 bitli, `float` yoʻq). `usualMinor` —
+  aniq (minor birlikkacha yaxlitlangan uchdan bir); mijozlar uni faqat koʻrsatishda butun birlikka
+  yaxlitlaydi (web `roundToWhole`, bot `roundWhole`), foiz — serverniki.
+- Koʻrinadigan joylar: «Tahlil» ekrani (tanlangan oy; jami va kesim orasida; roʻyxat boʻsh boʻlsa
+  boʻlim umuman yoʻq) va oylik hisobot (bot, guruh ham): har valyutada koʻpi bilan 3 qator; xabar
+  sigʻmasa avval aʼzolar, byudjetlar va maqsadlar qisqaradi. Haftalik xulosada yoʻq.
+- Ruxsat — tahlil kabi (bola — `403`). Soxta server (`rozgor-web/src/api/mockPlanning.ts`) qoidani
+  takrorlaydi: chegara oʻzgarsa, u ham shu PR'da oʻzgaradi.
+
 ## Mavzu (yorugʻ va qorongʻi)
 
 - Ikki palitra `rozgor-web/src/index.css`da. Komponentlar faqat semantik utilitalarni ishlatadi

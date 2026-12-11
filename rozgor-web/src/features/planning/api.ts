@@ -51,6 +51,21 @@ export function useBreakdown(hid: number, by: BreakdownBy, from: string, to: str
   });
 }
 
+/**
+ * Categories spent clearly more than usual in `month` (YYYY-MM, household zone), compared with the three
+ * months before (only days 1–N of each in the current month). Under planKeys, so any ledger write
+ * refreshes it like the other analytics.
+ */
+export function useUnusualSpending(hid: number, month: string) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: planKeys.unusual(hid, month),
+    queryFn: async () =>
+      unwrap(await client.GET('/api/v1/households/{householdId}/analytics/unusual', { params: { ...hidPath(hid), query: { month } } })),
+    staleTime: 30_000,
+  });
+}
+
 export function useHouseholdChat(hid: number, enabled: boolean) {
   const { client } = useApi();
   return useQuery({

@@ -20,7 +20,8 @@ type planWorld struct {
 	budgets map[int64][]planning.Budget // household → budgets of the current month (archived included)
 	goals   map[int64][]planning.Goal
 	digests map[int64]planning.Digest
-	json    map[int64]string // household → its JSON copy
+	unusual map[int64][]planning.UnusualCategory // household → the items of any month
+	json    map[int64]string                     // household → its JSON copy
 	csv     map[int64]string
 	chatOf  map[int64]int64 // chat → household
 	hhChat  map[int64]int64 // household → chat
@@ -32,7 +33,8 @@ type planWorld struct {
 		user, hh int64
 		from, to time.Time
 	}
-	exportUsers    []int64 // who each export ran as
+	unusualMonths  []time.Time // the month of each Unusual call
+	exportUsers    []int64     // who each export ran as
 	pendingBackups map[[2]int64]bool
 	links          int
 	forgotten      []int64
@@ -43,7 +45,8 @@ func (w *world) plan() *planWorld {
 	if w.pw == nil {
 		w.pw = &planWorld{
 			budgets: map[int64][]planning.Budget{}, goals: map[int64][]planning.Goal{}, digests: map[int64]planning.Digest{},
-			json: map[int64]string{}, csv: map[int64]string{}, chatOf: map[int64]int64{}, hhChat: map[int64]int64{},
+			unusual: map[int64][]planning.UnusualCategory{},
+			json:    map[int64]string{}, csv: map[int64]string{}, chatOf: map[int64]int64{}, hhChat: map[int64]int64{},
 			titles: map[int64]string{}, owners: map[int64]int64{},
 		}
 	}
@@ -100,6 +103,16 @@ func (p fakePlanning) Digest(_ context.Context, userID, hh int64, from, to time.
 		d.Month = to.Add(-time.Nanosecond).In(location("Asia/Tashkent")).Format("2006-01")
 	}
 	return d, nil
+}
+
+// Unusual returns the household's items for any month (past: whole months).
+func (p fakePlanning) Unusual(_ context.Context, userID, hh int64, month time.Time) (planning.UnusualSpending, error) {
+	if _, err := p.w.load(userID, hh, access.ReadLedger); err != nil {
+		return planning.UnusualSpending{}, err
+	}
+	pw := p.w.plan()
+	pw.unusualMonths = append(pw.unusualMonths, month)
+	return planning.UnusualSpending{Month: month.Format("2006-01"), Items: slices.Clone(pw.unusual[hh])}, nil
 }
 
 func (p fakePlanning) ExportHouseholdJSON(_ context.Context, userID, hh int64, w io.Writer) error {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"math/big"
 	"slices"
 	"strconv"
@@ -29,6 +30,9 @@ type Planning interface {
 	BudgetStatus(ctx context.Context, userID, householdID, budgetID int64) (planning.Budget, error)
 	ListGoals(ctx context.Context, userID, householdID int64, includeArchived bool) ([]planning.Goal, error)
 	Digest(ctx context.Context, userID, householdID int64, from, to time.Time) (planning.Digest, error)
+	// Unusual is analytics/unusual: the month's categories spent clearly
+	// more than usual (the monthly report's «Odatdagidan koʻp»).
+	Unusual(ctx context.Context, userID, householdID int64, month time.Time) (planning.UnusualSpending, error)
 	ExportHouseholdJSON(ctx context.Context, userID, householdID int64, w io.Writer) error
 	ExportTransactionsCSV(ctx context.Context, userID, householdID int64, from, to time.Time, w io.Writer) error
 	ExportTransactionsXLSX(ctx context.Context, userID, householdID int64, from, to time.Time, w io.Writer) error
@@ -117,6 +121,9 @@ const (
 	budgetsMaxLines = 40
 	goalsMaxLines   = 30
 	membersMaxLines = 20
+	// unusualPerCurrency: the monthly report's «Odatdagidan koʻp» lines per
+	// currency (the app lists all of them).
+	unusualPerCurrency = 3
 )
 
 // categoryNames maps category ids (archived included) to "Parent / Child" names.
@@ -321,6 +328,41 @@ func topLines(locale string, d planning.Digest, exp map[string]int64, base strin
 		}
 	}
 	return out
+}
+
+// unusualLines are the report's «Odatdagidan koʻp» entries: per currency
+// (the base one first; within one, the service's order — the biggest excess
+// first), at most unusualPerCurrency each, numbered through. names maps
+// category ids to "Parent / Child" names (categoryNames).
+func unusualLines(locale string, items []planning.UnusualCategory, names map[int64]string, base string) []string {
+	list := slices.Clone(items)
+	order := currencyOrder(base)
+	slices.SortStableFunc(list, func(a, b planning.UnusualCategory) int { return order(a.Currency, b.Currency) })
+	out := make([]string, 0, len(list))
+	shown := map[string]int{}
+	for _, it := range list {
+		if shown[it.Currency] >= unusualPerCurrency {
+			continue
+		}
+		shown[it.Currency]++
+		name := names[it.CategoryID]
+		if name == "" {
+			name = T(locale, msgBudgetUnknownCat)
+		}
+		out = append(out, T(locale, msgUnusualLine, len(out)+1, esc(name),
+			esc(money(locale, it.AmountMinor, it.Currency)), esc(money(locale, roundWhole(it.UsualMinor), it.Currency)), it.Percent))
+	}
+	return out
+}
+
+// roundWhole rounds non-negative minor units half up to whole units. The
+// usual amount is a three-month average: its tiyin ("2 745 333,33") are noise
+// next to an exact amount, and the percentage is the service's exact one.
+func roundWhole(minor int64) int64 {
+	if minor > math.MaxInt64-50 {
+		return minor
+	}
+	return (minor + 50) / 100 * 100
 }
 
 // budgetProgressLines: one line per budget with its icon, spent / amount and

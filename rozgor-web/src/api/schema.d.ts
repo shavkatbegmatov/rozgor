@@ -1679,6 +1679,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/analytics/unusual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Odatdagidan koʻp sarflangan toifalar
+         * @description Oyning (`month`, xonadon vaqt mintaqasida) har bir xarajat toifasidagi sarfi shu toifaning
+         *     oldingi uch oydagi odatiy sarfi bilan solishtiriladi va odatdagidan sezilarli koʻp boʻlganlari
+         *     qaytadi. Hammasi yozuvlardan (`postings`) hisoblanadi, valyutalar alohida (hech qachon
+         *     qoʻshilmaydi); hech narsa yozilmaydi.
+         *     - Solishtiriladigan kunlar: oʻtgan oy — butun oylar (`throughDay: null`). Joriy (tugamagan) oy
+         *       — bugun N-kun boʻlsa, joriy oyning ham, oldingi uch oyning ham faqat 1–N kunlari
+         *       (`throughDay: N`; N kundan qisqa oy — butun oy). Kelajakdagi oy — `422`, `month: out_of_range`.
+         *     - Valyuta faqat oldingi uch oyning (butun oyning) har birida shu valyutada xarajat boʻlsa
+         *       solishtiriladi: tarixi toʻliq kiritilmagan davr "odatdagidan koʻp" boʻlib koʻrinmaydi.
+         *     - Toifa qaytadi, agar: oldingi uch oyning kamida ikkitasida (solishtiriladigan kunlarda) shu
+         *       toifada sarf boʻlgan; `usualMinor` > 0 va `amountMinor` undan kamida 30 % koʻp; ortiqchasi
+         *       (`amountMinor − usualMinor`) shu valyutadagi odatiy umumiy xarajatning (oldingi uch oy
+         *       yigʻindisining uchdan biri, solishtiriladigan kunlarda) kamida 5 % i.
+         *     - Toifa — yozuvdagi toifa (bola toifa alohida, breakdown kabi). "Sirli xarajat" tizim toifasi
+         *       hech qachon qaytmaydi (umumiy xarajatga kiradi). Arxivlangan toifa qaytishi mumkin.
+         *     - Har valyutada koʻpi bilan 5 ta. Tartib: valyuta (alifbo), keyin ortiqchasi kattasidan.
+         *     Ruxsat — tahlil kabi: owner, adult, proxy, viewer; bola — `403`.
+         */
+        get: operations["getUnusualSpending"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/export/transactions.csv": {
         parameters: {
             query?: never;
@@ -3920,6 +3956,32 @@ export interface components {
             amountMinor: number;
             /** @default 80 */
             alertPercent: number;
+        };
+        UnusualSpending: {
+            /** @description Soʻralgan oy (YYYY-MM) */
+            month: string;
+            /** @description Solishtirilgan uch oy (YYYY-MM), eskisidan boshlab */
+            baselineMonths: string[];
+            /** @description Joriy oyda — solishtirilgan kunlar 1–N; oʻtgan oyda `null` (butun oylar) */
+            throughDay: number | null;
+            items: components["schemas"]["UnusualCategory"][];
+        };
+        UnusualCategory: {
+            /** Format: int64 */
+            categoryId: number;
+            currency: string;
+            /**
+             * Format: int64
+             * @description Soʻralgan oydagi sarf (solishtiriladigan kunlarda)
+             */
+            amountMinor: number;
+            /**
+             * Format: int64
+             * @description Odatiy sarf — oldingi uch oydagi yigʻindining uchdan biri (yarmidan yuqoriga yaxlitlangan)
+             */
+            usualMinor: number;
+            /** @description (amountMinor − usualMinor) × 100 / usualMinor, pastga yaxlitlangan (kamida 30) */
+            percent: number;
         };
         Goal: {
             /** Format: int64 */
@@ -7434,6 +7496,34 @@ export interface operations {
                             count: number;
                         }[];
                     };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getUnusualSpending: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnusualSpending"];
                 };
             };
             401: components["responses"]["Error"];

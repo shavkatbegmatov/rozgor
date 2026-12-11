@@ -711,6 +711,26 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Ruxsat — tahlil kabi (bola — `403`). Soxta server (`rozgor-web/src/api/mockPlanning.ts`) qoidani
   takrorlaydi: chegara oʻzgarsa, u ham shu PR'da oʻzgaradi.
 
+## Tez yozish (yangi xarajat formasida)
+
+- Summa ostidagi «Tez yozish» qatori: aʼzoning **oʻzi yozgan** (`created_by`) oxirgi 90 kundagi
+  xarajatlaridagi eng koʻp «toifa + hisob» juftlari (kamida 2 marta, koʻpi bilan 6 ta; tartib — soni,
+  oxirgi ishlatilgani, id'lar). Bosish toifa va hisobni qoʻlda tanlashdagi setterlar orqali qoʻyadi
+  (`pickCategory`, `pickAccount` — ularning yon taʼsirlari saqlanadi) va summa boʻsh boʻlsa kursorni
+  unga oʻtkazadi. Summa va izoh taklif qilinmaydi va saqlanmaydi; hech narsa oʻzi yozilmaydi.
+- Qoida bitta joyda — `rozgor-api/internal/ledger/frequent.go` boshida (`listFrequentExpenses`, bitta
+  SQL soʻrov). Tugma boʻlmaydi: sirli xarajat (muallifniki ham, toifa kaliti boʻyicha), komissiya,
+  kommunal xizmatga, takrorlanuvchi qoidaga yoki qarzga bogʻlangan xarajat, doira kommunal toʻlovi
+  (`app_is_circle_payment_tx` — doiradan chiqqan xonadonda ham), `system` manbali amal, arxivlangan
+  toifa yoki hisob. Har biri oʻz yoʻli bilan yoziladi; oddiy xarajat uni chetlab oʻtardi.
+- Web (`features/transactions/quickEntry.ts` — sof, `QuickEntryStrip.tsx` — faqat chizadi) har juftni
+  formaning oʻz roʻyxatlari bilan qayta tekshiradi: ishlatib boʻlmaydigan narsani toʻldiradigan tugma
+  hech qachon chiqmaydi. Qator faqat yangi oddiy xarajatda: tahrirda, bank xabari va chek qoralamasida,
+  kommunal xizmatdan ochilgan toʻlovda yoʻq; yuklanayotganda yoki xatoda ham yoʻq (u faqat tezlatadi).
+  Maʼlumot faqat react-query xotirasida, kaliti ledger prefiksi ostida (amal yozilsa yangilanadi).
+- Ruxsat: owner, adult, proxy va bola (faqat oʻz hamyoni); viewer — `403`. Soxta server
+  (`src/api/mockFrequent.ts`) qoidani takrorlaydi: qoida oʻzgarsa, u ham shu PR'da oʻzgaradi.
+
 ## Mavzu (yorugʻ va qorongʻi)
 
 - Ikki palitra `rozgor-web/src/index.css`da. Komponentlar faqat semantik utilitalarni ishlatadi

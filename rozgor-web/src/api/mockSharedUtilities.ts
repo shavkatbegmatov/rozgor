@@ -397,5 +397,8 @@ export function createSharedUtilitiesMock(deps: SharedUtilitiesMockDeps) {
     }
   }
 
-  return { householdRoutes, circleRoutes, sharedPaid, seed };
+  /** The payer's expenses written by paySharedUtility (the server's app_is_circle_payment_tx). */
+  const paymentTxIds = (): Set<number> => new Set(payments.flatMap((p) => (p.txId === null ? [] : [p.txId])));
+
+  return { householdRoutes, circleRoutes, sharedPaid, seed, paymentTxIds };
 }

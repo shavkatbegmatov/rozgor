@@ -251,6 +251,8 @@ func TestRolesAndIsolationEveryEndpoint(t *testing.T) {
 			return request{"PATCH", w.pa + "/transactions/" + id(w.freshTx()), map[string]any{"amountMinor": 300, "note": "tuzatildi"}}
 		}},
 		{"delete transaction", permWrite, 204, func() request { return request{"DELETE", w.pa + "/transactions/" + id(w.freshTx()), nil} }},
+		// Tez yozish: for those who record expenses (a viewer has nothing to tap).
+		{"frequent expenses", permWrite, 200, func() request { return request{"GET", w.pa + "/frequent-expenses", nil} }},
 
 		{"create account", permManage, 201, func() request {
 			return request{"POST", w.pa + "/accounts", map[string]any{"name": "Omonat", "type": "deposit", "openingBalanceMinor": 1000}}

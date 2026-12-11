@@ -753,6 +753,36 @@ export interface paths {
         patch: operations["updateTransaction"];
         trace?: never;
     };
+    "/api/v1/households/{householdId}/frequent-expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tez yozish uchun eng koʻp yoziladigan xarajatlar (toifa va hisob)
+         * @description Xarajat formasidagi tez yozish tugmalari uchun: soʻrovchi aʼzo **oʻzi yozgan** (`createdBy`)
+         *     oxirgi 90 kundagi (`occurredAt`) xarajatlarda eng koʻp takrorlangan "toifa + hisob" juftlari.
+         *     Summa va izoh qaytmaydi — foydalanuvchi summani har safar oʻzi kiritadi. Hech narsa yozilmaydi.
+         *     - Juft kamida 2 marta uchragan boʻlishi kerak; koʻpi bilan 6 ta. Tartib: soni (koʻpi oldin),
+         *       keyin oxirgi ishlatilgan vaqt (yangisi oldin), keyin `categoryId`, `accountId`.
+         *     - Chetda qoladi: sirli xarajat (muallifniki ham — yozuvdagi toifa "Sirli xarajat"),
+         *       komissiya (`relatedId` bor xarajat), kommunal xizmatga, takrorlanuvchi qoidaga yoki qarzga
+         *       bogʻlangan xarajat, doiradagi kommunal toʻlovi (`paySharedUtility` yozgan xarajat — tugma uni
+         *       doiraga bogʻlamay yozardi), `system` manbali amal, arxivlangan toifa yoki hisob.
+         *     - Faqat soʻrovchi koʻra oladigan amal va hisoblar (RLS): bolaga — faqat oʻz hamyoni.
+         *     Ruxsat: amal yozuvchilar (owner, adult, proxy) va bola; viewer — `403`.
+         */
+        get: operations["listFrequentExpenses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/transactions/batch": {
         parameters: {
             query?: never;
@@ -3957,6 +3987,14 @@ export interface components {
             /** @default 80 */
             alertPercent: number;
         };
+        FrequentExpense: {
+            /** Format: int64 */
+            categoryId: number;
+            /** Format: int64 */
+            accountId: number;
+            /** @description Oxirgi 90 kunda shu juft bilan yozilgan xarajatlar soni (≥ 2) */
+            count: number;
+        };
         UnusualSpending: {
             /** @description Soʻralgan oy (YYYY-MM) */
             month: string;
@@ -5997,6 +6035,33 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    listFrequentExpenses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["FrequentExpense"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     applyTransactionBatch: {

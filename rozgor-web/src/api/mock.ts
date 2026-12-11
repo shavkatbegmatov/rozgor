@@ -52,11 +52,14 @@
  *    `409 transaction_changed`, `details.index`), `getAccountStatement` and the statement's note
  *    rules (`…/statement-rules`: upsert, `409 rule_exists`, `409 limit_reached` at 500). No rule is
  *    seeded.
+ *  - quick entry (mockFrequent.ts): `listFrequentExpenses` over the ledger as stored (viewer 403, a
+ *    child only their own wallet).
  */
 import { can, type Capability } from '../features/households/permissions';
 import { createCheckpointMock, type CheckpointRow, type MarkRow } from './mockCheckpoints';
 import { createCirclesMock } from './mockCircles';
 import { createExpertMock } from './mockExpert';
+import { frequentExpenses } from './mockFrequent';
 import { createPlanningMock } from './mockPlanning';
 import { createPocketMock } from './mockPocket';
 import { createUtilitiesMock, periodOf } from './mockUtilities';
@@ -1320,7 +1323,7 @@ export function createMockFetch(options: MockOptions = {}) {
     const visible = (tx: S['Transaction']) => !child || (tx.accountId !== null && own.has(tx.accountId)) || (tx.toAccountId !== null && own.has(tx.toAccountId));
     if (child) {
       const open =
-        ((rest === '/accounts' || rest === '/categories' || rest === '/summary') && method === 'GET') ||
+        ((rest === '/accounts' || rest === '/categories' || rest === '/summary' || rest === '/frequent-expenses') && method === 'GET') ||
         rest === '/transactions' ||
         /^\/transactions\/\d+(\/confirm|\/receipt-items)?$/.test(rest) ||
         /^\/goals(\/\d+)?$/.test(rest) ||
@@ -1516,6 +1519,23 @@ export function createMockFetch(options: MockOptions = {}) {
         if (body.archived) for (const c of l.categories) if (c.parentId === category.id) c.archived = true;
       }
       return json(200, category);
+    }
+
+    // Quick entry (mockFrequent.ts): whoever records transactions, and a child for their own wallet.
+    if (rest === '/frequent-expenses' && method === 'GET') {
+      const denied = child ? null : need('tx.write');
+      if (denied) return denied;
+      return json(200, {
+        items: frequentExpenses({
+          txs: l.txs,
+          accounts: l.accounts,
+          categories: l.categories,
+          memberId: h.myMemberId,
+          now: clock(),
+          visibleAccounts: child ? own : undefined,
+          circlePayments: sharedUtil.paymentTxIds(),
+        }),
+      });
     }
 
     // Transactions

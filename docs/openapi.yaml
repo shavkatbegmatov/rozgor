@@ -54,8 +54,8 @@ info:
     shu hisoblarga tegadigan amallar va shu hisoblarga bogʻlangan maqsadlar.
     - Bolaga ochiq: `getMe`, xonadon va aʼzolar roʻyxati; `listAccounts` (faqat oʻz hisoblari);
       `listCategories`; `listTransactions`, `getTransaction`, `createTransaction`,
-      `updateTransaction`, `deleteTransaction`, `confirmTransaction`; `getSummary` (faqat oʻz
-      hamyoni boʻyicha); `listGoals`, `createGoal`, `updateGoal` (faqat oʻz hisobiga bogʻlangan
+      `updateTransaction`, `deleteTransaction`, `confirmTransaction`; `listFrequentExpenses` (oʻzi
+      yozgan, oʻz hamyonidagi); `getSummary` (faqat oʻz hamyoni boʻyicha); `listGoals`, `createGoal`, `updateGoal` (faqat oʻz hisobiga bogʻlangan
       maqsad); `parseReceipt`, `parseBankMessage`; `fetchReceipt`, `listReceiptItems` (faqat oʻz
       hamyonidagi amal). Qolgan hammasi — `403 forbidden` (doiralar — avvalgidek `404`).
     - Bolaning yozish qoidalari: faqat `expense`, `income` va oʻz hisoblari orasidagi `transfer`;
@@ -1446,6 +1446,41 @@ paths:
         ochilgunga qadar faqat muallif oʻchiradi (boshqalar — `403`).
       responses:
         '204': {description: Oʻchirildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/frequent-expenses:
+    get:
+      tags: [transactions]
+      operationId: listFrequentExpenses
+      summary: Tez yozish uchun eng koʻp yoziladigan xarajatlar (toifa va hisob)
+      description: |
+        Xarajat formasidagi tez yozish tugmalari uchun: soʻrovchi aʼzo **oʻzi yozgan** (`createdBy`)
+        oxirgi 90 kundagi (`occurredAt`) xarajatlarda eng koʻp takrorlangan "toifa + hisob" juftlari.
+        Summa va izoh qaytmaydi — foydalanuvchi summani har safar oʻzi kiritadi. Hech narsa yozilmaydi.
+        - Juft kamida 2 marta uchragan boʻlishi kerak; koʻpi bilan 6 ta. Tartib: soni (koʻpi oldin),
+          keyin oxirgi ishlatilgan vaqt (yangisi oldin), keyin `categoryId`, `accountId`.
+        - Chetda qoladi: sirli xarajat (muallifniki ham — yozuvdagi toifa "Sirli xarajat"),
+          komissiya (`relatedId` bor xarajat), kommunal xizmatga, takrorlanuvchi qoidaga yoki qarzga
+          bogʻlangan xarajat, doiradagi kommunal toʻlovi (`paySharedUtility` yozgan xarajat — tugma uni
+          doiraga bogʻlamay yozardi), `system` manbali amal, arxivlangan toifa yoki hisob.
+        - Faqat soʻrovchi koʻra oladigan amal va hisoblar (RLS): bolaga — faqat oʻz hamyoni.
+        Ruxsat: amal yozuvchilar (owner, adult, proxy) va bola; viewer — `403`.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/FrequentExpense'}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
@@ -5854,6 +5889,13 @@ components:
         amountMinor: {type: integer, format: int64, minimum: 1}
         alertPercent: {type: integer, minimum: 50, maximum: 99, default: 80}
 
+    FrequentExpense:
+      type: object
+      required: [categoryId, accountId, count]
+      properties:
+        categoryId: {type: integer, format: int64}
+        accountId: {type: integer, format: int64}
+        count: {type: integer, description: 'Oxirgi 90 kunda shu juft bilan yozilgan xarajatlar soni (≥ 2)'}
     UnusualSpending:
       type: object
       required: [month, baselineMonths, throughDay, items]

@@ -147,9 +147,10 @@ qoralamaga qoʻshish va saqlash haqiqiy maʼlumotda hali koʻrilmagan; tanlovni 
 uchun eslab qoladigan izoh qoidalari yozildi va 2026-12-11 da prod'ga chiqdi (PR #56) — egasi hali
 sinamagan; ekspert rejimdagi «Muntazam toʻlovlar» vositasi (tarixdan har oy yoki har hafta
 qaytariladigan toʻlovlarni topib, takrorlanuvchi qoida qilishni taklif qiladi; faqat web) 2026-12-12 da
-prod'ga chiqdi (PR #58) — egasi hali sinamagan; shu kuni «Odatdagidan koʻp» yozildi (toifaning oylik
-sarfi oldingi uch oyning odatiy sarfi bilan solishtiriladi — «Tahlil» ekranida va oylik hisobotda;
-PR #59, `odatdagidan-kop` — hali `master`da emas);
+prod'ga chiqdi (PR #58) — egasi hali sinamagan; shu kuni «Odatdagidan koʻp» ham prod'ga chiqdi (toifaning
+oylik sarfi oldingi uch oyning odatiy sarfi bilan solishtiriladi — «Tahlil» ekranida va oylik hisobotda;
+PR #59) — egasi hali sinamagan; yangi xarajat formasiga «Tez yozish» tugmalari yozildi (aʼzoning eng
+koʻp «toifa + hisob» juftlari; tarmoq `tez-yozish` — hali `master`da emas);
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

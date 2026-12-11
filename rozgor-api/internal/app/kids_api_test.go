@@ -474,6 +474,19 @@ func TestChildEveryOperation(t *testing.T) {
 		"updateGift": {want: 403, prep: func() request { return request{"PATCH", pa + "/gifts/" + id(w.giftA), map[string]any{"note": "x"}} }},
 		"deleteGift": {want: 403, prep: func() request { return request{"DELETE", pa + "/gifts/" + id(w.giftA), nil} }},
 
+		// Statement note rules: owner and adult only, whatever the accounts.
+		"listStatementRules": {want: 403, prep: func() request { return request{"GET", pa + "/statement-rules", nil} }},
+		"saveStatementRule": {want: 403, prep: func() request {
+			return request{"POST", pa + "/statement-rules", map[string]any{"kind": "expense", "match": "exact", "text": "Bola",
+				"accountId": w.kidCash, "categoryId": w.foodA}}
+		}},
+		"updateStatementRule": {want: 403, prep: func() request {
+			return request{"PATCH", pa + "/statement-rules/" + id(w.freshStatementRule()), map[string]any{"accountId": w.kidCash}}
+		}},
+		"deleteStatementRule": {want: 403, prep: func() request {
+			return request{"DELETE", pa + "/statement-rules/" + id(w.freshStatementRule()), nil}
+		}},
+
 		"parseBankMessage": {want: 200, prep: func() request {
 			return request{"POST", pa + "/bank-messages/parse", map[string]any{"text": "Oplata ➖ 7 000.00 UZS\n💳 HUMOCARD *5678\n💰 1 000.00 UZS"}}
 		}},

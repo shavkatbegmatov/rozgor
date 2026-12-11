@@ -107,8 +107,9 @@ Bank xabarlari va soliq QR sahifasi rasmiy API emas: avval haqiqiy namunalarda t
 - Tarixni tartibga keltirish (ekspert rejimda): davrlar (hafta, oy, chorak, yil boshidan va h.k.),
   nazorat nuqtalari — bank koʻchirmasidagi qoldiq bilan oraliq arifmetikasi teng chiqsa qatorlarga
   «tekshirilgan» belgisi; karta tarixini import qilish — bank koʻchirmasini (Excel/CSV, joylangan
-  jadval) oʻqib, ilova bilan ikki tomonlama solishtirish; keyin PDF matni, bank boti xabarlari va
-  ilova ekranidan olingan matn.
+  jadval) oʻqib, ilova bilan ikki tomonlama solishtirish, bir marta qilingan tanlovni izoh qoidasi
+  qilib saqlash (keyingi koʻchirmalarda toifa yoki oʻtkazma oʻzi toʻladi); keyin PDF matni, bank
+  boti xabarlari va ilova ekranidan olingan matn.
 
 ## 5. Bosqichlar
 
@@ -142,7 +143,9 @@ tomonlama solishtirish). Birinchi haqiqiy bank fayli (2026-12-09) vositada oʻqi
 kuni prod'ga chiqdi (PR #52: sana-vaqt ustuni, yoʻnalish soʻzlari; HOLAT.md), egasi faylni prod'da
 qayta ochdi (235 qator oʻqildi, hammasi «Yangi»); kartadan kartaga oʻtkazmalarni xarajat qilmaslik
 uchun «Oʻtkazma → hisob» tanlovi yozildi va shu kuni prod'ga chiqdi (PR #54) — qatorlarni
-qoralamaga qoʻshish va saqlash haqiqiy maʼlumotda hali koʻrilmagan;
+qoralamaga qoʻshish va saqlash haqiqiy maʼlumotda hali koʻrilmagan; tanlovni keyingi koʻchirmalar
+uchun eslab qoladigan izoh qoidalari yozildi (2026-12-10, `kochirma-qoidalari` tarmogʻi, hali
+`master`da emas);
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

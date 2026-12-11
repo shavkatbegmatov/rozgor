@@ -21,9 +21,9 @@ import type { Role, TransactionType } from '../../api/types';
  *   smart.entry      — phase 6: drafts from a bank message or a receipt QR (parseBankMessage,
  *                      parseReceipt) and offline entry — whoever records transactions, and a child
  *                      for their own wallet.
- *   expert           — expert mode: the desktop workbench over many transactions and its batch save
- *                      (applyTransactionBatch: owner, adult). The account statement it also reads is
- *                      ledger.read.
+ *   expert           — expert mode: the desktop workbench over many transactions, its batch save
+ *                      and the bank statement's note rules (applyTransactionBatch, …/statement-rules:
+ *                      owner, adult). The account statement it also reads is ledger.read.
  */
 export type Capability =
   | 'ledger.read'

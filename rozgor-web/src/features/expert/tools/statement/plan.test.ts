@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { StatementRule } from '../../../../api/types';
 import { buildAddRows, draftReducer, type DraftState, type ServerEntry } from '../../model/draft';
 import { compileOps } from '../../model/ops';
 import { newRowIssue } from '../../model/rules';
@@ -6,6 +7,7 @@ import { accounts, categories, ME, rulesContext, loaded, apply, tx } from '../..
 import { serverKey } from '../../model/types';
 import { buildStatementEdits, memberFor, notePickKey, planNewRow, type NewRowOptions } from './plan';
 import type { LiveRow } from './rows';
+import { buildRuleIndex } from './rules';
 import { buildCategoryIndex } from './suggest';
 import { categoryTarget as cat, transferTarget as move } from './targets';
 
@@ -132,6 +134,53 @@ describe('planNewRow: a transfer', () => {
       { op: 'create', transaction: { type: 'transfer', amountMinor: 700, accountId: 1, toAccountId: 2, note: 'P2P Naqd', clientId: 'c1', ...common } },
       { op: 'create', transaction: { type: 'expense', amountMinor: 2_000, accountId: 2, categoryId: 11, note: 'Korzinka', clientId: 'c2', ...common } },
     ]);
+  });
+});
+
+describe('planNewRow: a saved rule', () => {
+  const lookups = { category, account: accountOf };
+  const rule = (patch: Partial<StatementRule>): StatementRule => ({
+    id: 1,
+    kind: 'expense',
+    match: 'exact',
+    text: 'Click',
+    accountId: null,
+    categoryId: 10,
+    transferAccountId: null,
+    createdAt: '2026-11-01T00:00:00Z',
+    updatedAt: '2026-11-01T00:00:00Z',
+    ...patch,
+  });
+  const withRules = (rules: StatementRule[], patch: Partial<NewRowOptions> = {}) => options({ rules: buildRuleIndex(rules, { id: 2, currency: 'UZS' }, lookups), ...patch });
+
+  it('comes after the picks and before history; carries its id', () => {
+    const rules = [rule({ id: 7, text: 'Korzinka', categoryId: 10 })];
+    expect(planNewRow(live(4, -1n, 'Korzinka 5'), withRules(rules))).toMatchObject({ from: 'rule', ruleId: 7, target: cat(10), values: { categoryId: 10 } });
+    const note = planNewRow(live(4, -1n, 'Korzinka'), withRules(rules, { notePicks: new Map([[notePickKey('expense', 'Korzinka'), cat(12)]]) }));
+    expect(note).toMatchObject({ from: 'note', target: cat(12) });
+    expect(note).not.toHaveProperty('ruleId');
+    expect(planNewRow(live(4, -1n, 'Korzinka'), withRules(rules, { rowPicks: new Map([[4, cat(12)]]) }))).toMatchObject({ from: 'row', target: cat(12) });
+    // No rule of this direction: history as before, and no `ruleId`.
+    const income = planNewRow(live(4, 1n, 'Korzinka'), withRules(rules));
+    expect(income.from).toBe('default');
+    expect(income).not.toHaveProperty('ruleId');
+  });
+
+  it('an unusable rule falls through to history', () => {
+    // Archived category, a category of the other direction, a transfer rule of another account.
+    for (const r of [rule({ text: 'Korzinka', categoryId: 13 }), rule({ text: 'Korzinka', categoryId: 20 }), rule({ text: 'Korzinka', categoryId: null, transferAccountId: 1, accountId: 5 })]) {
+      expect(planNewRow(live(4, -1n, 'Korzinka'), withRules([r]))).toMatchObject({ from: 'history', target: cat(11) });
+    }
+  });
+
+  it('a transfer rule makes a transfer in the statement’s direction', () => {
+    const rules = [rule({ id: 3, text: 'P2P', accountId: 2, categoryId: null, transferAccountId: 1 }), rule({ id: 4, kind: 'income', text: 'P2P', accountId: 2, categoryId: null, transferAccountId: 1 })];
+    expect(planNewRow(live(4, -500n, 'P2P'), withRules(rules))).toMatchObject({ from: 'rule', ruleId: 3, target: move(1), values: { type: 'transfer', accountId: 2, toAccountId: 1, amountMinor: 500 } });
+    expect(planNewRow(live(5, 500n, 'P2P'), withRules(rules))).toMatchObject({ from: 'rule', ruleId: 4, target: move(1), values: { type: 'transfer', accountId: 1, toAccountId: 2, amountMinor: 500 } });
+  });
+
+  it('no rules (still loading or failed) plans as before', () => {
+    expect(planNewRow(live(4, -1n, 'Korzinka 9'), options({ rules: null }))).toMatchObject({ from: 'history' });
   });
 });
 

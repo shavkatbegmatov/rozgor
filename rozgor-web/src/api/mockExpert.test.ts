@@ -199,3 +199,124 @@ describe('household limits (mock)', () => {
     });
   });
 });
+
+describe('statement rules (mock)', () => {
+  async function rulesSetup(options: MockOptions = {}) {
+    const m = await setup(options);
+    const path = `${m.base}/statement-rules`;
+    const post = (body: unknown) => call(m.fetch, 'POST', path, body);
+    const patch = (id: number, body: unknown) => call(m.fetch, 'PATCH', `${path}/${id}`, body);
+    const list = async () => (await call(m.fetch, 'GET', path)).body!.items as Row[];
+    const account = async (name: string, currency = 'UZS') => (await call(m.fetch, 'POST', `${m.base}/accounts`, { name, type: 'card', currency })).body!.id as number;
+    const category = async (kind: 'expense' | 'income', name: string) => (await call(m.fetch, 'POST', `${m.base}/categories`, { kind, name })).body!.id as number;
+    return { ...m, path, post, patch, list, account, category };
+  }
+  const error = (status: number, code: string, details?: unknown) => ({ status, body: { error: { code, ...(details === undefined ? {} : { details }) } } });
+  const field = (name: string, reason: string) => error(422, 'validation_failed', { fields: { [name]: reason } });
+
+  it('creates (201), then replaces the same rule’s target (200): case and spaces aside', async () => {
+    const m = await rulesSetup();
+    const food = await m.category('expense', 'Ovqat');
+    const taxi = await m.category('expense', 'Taksi');
+    expect(await m.list()).toEqual([]);
+    const created = await m.post({ kind: 'expense', match: 'exact', text: '  Click   Uz ', categoryId: food });
+    expect(created).toMatchObject({ status: 201, body: { kind: 'expense', match: 'exact', text: 'Click Uz', accountId: null, categoryId: food, transferAccountId: null } });
+    const again = await m.post({ kind: 'expense', match: 'exact', text: 'CLICK uz', categoryId: taxi });
+    expect(again).toMatchObject({ status: 200, body: { id: created.body!.id, text: 'Click Uz', categoryId: taxi } });
+    // Another match, direction or scope is another rule.
+    expect((await m.post({ kind: 'expense', match: 'contains', text: 'click uz', categoryId: taxi })).status).toBe(201);
+    const card = await m.account('Karta R');
+    expect((await m.post({ kind: 'expense', match: 'exact', text: 'click uz', accountId: card, categoryId: taxi })).status).toBe(201);
+    const items = await m.list();
+    expect(items).toHaveLength(3);
+    expect(items.map((r) => r.id)).toEqual([...items.map((r) => r.id)].sort((a, b) => a - b));
+    // A transfer rule replaced by a category: the other side is cleared.
+    const other = await m.account('Naqd R');
+    const transfer = await m.post({ kind: 'income', match: 'exact', text: 'P2P', accountId: card, transferAccountId: other });
+    expect(transfer).toMatchObject({ status: 201, body: { categoryId: null, transferAccountId: other } });
+    const salary = await m.category('income', 'Maosh R');
+    expect(await m.post({ kind: 'income', match: 'exact', text: 'p2p', accountId: card, categoryId: salary })).toMatchObject({ status: 200, body: { categoryId: salary, transferAccountId: null } });
+  });
+
+  it('checks every field as the contract says', async () => {
+    const m = await rulesSetup();
+    const food = await m.category('expense', 'Ovqat');
+    const salary = await m.category('income', 'Maosh R');
+    const card = await m.account('Karta R');
+    const dollar = await m.account('Dollar R', 'USD');
+    const ok = { kind: 'expense', match: 'exact', text: 'Korzinka', categoryId: food };
+    expect(await m.post({ ...ok, kind: undefined })).toMatchObject(field('kind', 'required'));
+    expect(await m.post({ ...ok, kind: 'transfer' })).toMatchObject(field('kind', 'invalid'));
+    expect(await m.post({ ...ok, match: undefined })).toMatchObject(field('match', 'required'));
+    expect(await m.post({ ...ok, match: 'regex' })).toMatchObject(field('match', 'invalid'));
+    expect(await m.post({ ...ok, text: '   ' })).toMatchObject(field('text', 'required'));
+    expect(await m.post({ ...ok, text: 'x'.repeat(201) })).toMatchObject(field('text', 'too_long'));
+    expect((await m.post({ ...ok, text: 'x'.repeat(200) })).status).toBe(201);
+    expect(await m.post({ ...ok, text: 'a\u0007b' })).toMatchObject(field('text', 'invalid'));
+    expect(await m.post({ ...ok, match: 'contains', text: ' ab ' })).toMatchObject(field('text', 'too_short'));
+    expect(await m.post({ ...ok, categoryId: undefined })).toMatchObject(field('categoryId', 'required'));
+    expect(await m.post({ ...ok, accountId: card, transferAccountId: dollar })).toMatchObject(field('transferAccountId', 'not_allowed'));
+    expect(await m.post({ ...ok, categoryId: 999_999 })).toMatchObject(field('categoryId', 'not_found'));
+    expect(await m.post({ ...ok, categoryId: salary })).toMatchObject(field('categoryId', 'invalid'));
+    expect(await m.post({ ...ok, accountId: 999_999 })).toMatchObject(field('accountId', 'not_found'));
+    const move = { kind: 'expense', match: 'exact', text: 'P2P', categoryId: null };
+    expect(await m.post({ ...move, transferAccountId: card })).toMatchObject(field('accountId', 'required'));
+    expect(await m.post({ ...move, accountId: card, transferAccountId: 999_999 })).toMatchObject(field('transferAccountId', 'not_found'));
+    expect(await m.post({ ...move, accountId: card, transferAccountId: card })).toMatchObject(field('transferAccountId', 'invalid'));
+    expect(await m.post({ ...move, accountId: card, transferAccountId: dollar })).toMatchObject(error(422, 'currency_mismatch'));
+    // Archived: after the shape is checked.
+    const old = await m.account('Eski R');
+    expect((await call(m.fetch, 'PATCH', `${m.base}/accounts/${old}`, { archived: true })).status).toBe(200);
+    expect(await m.post({ ...move, accountId: card, transferAccountId: old })).toMatchObject(error(422, 'archived', { fields: { transferAccountId: 'archived' } }));
+    expect(await m.post({ ...ok, accountId: old })).toMatchObject(error(422, 'archived', { fields: { accountId: 'archived' } }));
+    expect((await call(m.fetch, 'PATCH', `${m.base}/categories/${food}`, { archived: true })).status).toBe(200);
+    expect(await m.post(ok)).toMatchObject(error(422, 'archived', { fields: { categoryId: 'archived' } }));
+  });
+
+  it('updates the whole rule again, switches the target and refuses a clash', async () => {
+    const m = await rulesSetup();
+    const food = await m.category('expense', 'Ovqat');
+    const card = await m.account('Karta R');
+    const cash = await m.account('Naqd R');
+    const a = (await m.post({ kind: 'expense', match: 'exact', text: 'Korzinka', categoryId: food })).body!;
+    const b = (await m.post({ kind: 'expense', match: 'exact', text: 'Makro', categoryId: food })).body!;
+    expect(await m.patch(a.id as number, {})).toMatchObject(field('body', 'required'));
+    expect(await m.patch(a.id as number, { match: 'contains', text: ' korz ' })).toMatchObject({ status: 200, body: { match: 'contains', text: 'korz', categoryId: food } });
+    // A transfer number clears the category; without the account it is refused (nothing changes).
+    expect(await m.patch(a.id as number, { transferAccountId: cash })).toMatchObject(field('accountId', 'required'));
+    expect(await m.patch(a.id as number, { accountId: card, transferAccountId: cash })).toMatchObject({ status: 200, body: { accountId: card, categoryId: null, transferAccountId: cash } });
+    // Widening a transfer rule to any account: refused.
+    expect(await m.patch(a.id as number, { accountId: null })).toMatchObject(field('accountId', 'required'));
+    expect(await m.patch(a.id as number, { categoryId: food, transferAccountId: cash })).toMatchObject(field('transferAccountId', 'not_allowed'));
+    expect(await m.patch(a.id as number, { categoryId: food, accountId: null })).toMatchObject({ status: 200, body: { accountId: null, categoryId: food, transferAccountId: null } });
+    // The direction never changes (another direction is another rule).
+    expect(await m.patch(a.id as number, { kind: 'income', text: 'korzinka' })).toMatchObject({ status: 200, body: { kind: 'expense' } });
+    // Becoming another existing rule: 409 with its id, nothing changes.
+    expect(await m.patch(a.id as number, { match: 'exact', text: 'MAKRO' })).toMatchObject(error(409, 'rule_exists', { ruleId: b.id }));
+    expect((await m.list()).find((r) => r.id === a.id)).toMatchObject({ match: 'contains', text: 'korzinka' });
+    expect(await m.patch(999_999, { text: 'x' })).toMatchObject({ status: 404 });
+    // Delete: only the rule.
+    expect((await call(m.fetch, 'DELETE', `${m.path}/${b.id as number}`)).status).toBe(204);
+    expect((await call(m.fetch, 'DELETE', `${m.path}/${b.id as number}`)).status).toBe(404);
+    expect((await m.list()).map((r) => r.id)).toEqual([a.id]);
+  });
+
+  it('holds 500 rules; replacing a target does not count', async () => {
+    const m = await rulesSetup();
+    const food = await m.category('expense', 'Ovqat');
+    for (let i = 0; i < 500; i++) expect((await m.post({ kind: 'expense', match: 'exact', text: `Doʻkon ${i}`, categoryId: food })).status).toBe(201);
+    expect(await m.post({ kind: 'expense', match: 'exact', text: 'Yana', categoryId: food })).toMatchObject(error(409, 'limit_reached', { limit: 'statement_rules' }));
+    expect((await m.post({ kind: 'expense', match: 'exact', text: 'doʻkon 7', categoryId: food })).status).toBe(200);
+  });
+
+  it('is for owners and adults only; another household is 404', async () => {
+    for (const role of ['proxy', 'viewer', 'child'] as const) {
+      const m = await rulesSetup({ role });
+      expect((await call(m.fetch, 'GET', m.path)).status).toBe(403);
+      expect((await m.post({ kind: 'expense', match: 'exact', text: 'x', categoryId: 1 })).status).toBe(403);
+    }
+    const adult = await rulesSetup({ role: 'adult' });
+    expect((await call(adult.fetch, 'GET', adult.path)).status).toBe(200);
+    expect((await call(adult.fetch, 'GET', '/api/v1/households/999999/statement-rules')).status).toBe(404);
+  });
+});

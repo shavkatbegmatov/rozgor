@@ -39,6 +39,11 @@ vi.mock('../../data/useCheckpoints', () => ({
   useCheckpointList: () => ({ data: [], isPending: false, isError: false }),
   useCheckpointActions: () => ({ create: h.create }),
 }));
+// No saved note rules here (they have their own tests, against the mock server: StatementRules.test.tsx).
+vi.mock('../../data/useStatementRules', () => ({
+  useStatementRules: () => ({ data: [], isPending: false, isError: false, refetch: () => Promise.resolve() }),
+  useStatementRuleActions: () => ({ save: vi.fn(), update: vi.fn(), remove: vi.fn() }),
+}));
 
 const t: ExpertT = (key, params) => translateExpert('uz', key, params);
 const USER = 7;

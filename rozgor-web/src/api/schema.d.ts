@@ -846,6 +846,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/statement-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Bank koʻchirmasining izoh qoidalari (owner, adult)
+         * @description Xonadonning hamma qoidasi, `id` oʻsish tartibida (koʻpi bilan 500 ta — sahifalanmaydi).
+         *     Qoida koʻrsatgan toifa yoki hisob keyin arxivlangan boʻlishi mumkin: bunday qoida roʻyxatda
+         *     qoladi, mijoz uni qoʻllamaydi va yaroqsiz deb koʻrsatadi. Proxy, viewer va child — `403`.
+         */
+        get: operations["listStatementRules"];
+        put?: never;
+        /**
+         * Izoh qoidasini saqlash — yangisini qoʻshadi yoki shundayining maqsadini almashtiradi (owner, adult)
+         * @description Qoida: `kind` yoʻnalishidagi koʻchirma qatorining izohi `text`ga mos kelsa (`match`), qator
+         *     `categoryId` toifasidagi xarajat yoki daromad boʻladi, yoki `transferAccountId` hisobi bilan
+         *     oʻtkazma (`expense` — `accountId`dan unga, `income` — undan `accountId`ga). `accountId`
+         *     berilsa, qoida faqat shu hisobning koʻchirmasida ishlaydi; `null` — har qanday hisobda.
+         *
+         *     Bir xil `accountId`, `kind`, `match` va `text`li (harflar registri va ortiqcha boʻshliqlar
+         *     farqsiz) qoida bitta boʻladi: shundayi bor boʻlsa, yangi qator ochilmaydi — mavjud qoidaning
+         *     maqsadi (`categoryId` / `transferAccountId`) almashtiriladi va u `200` bilan qaytadi; yoʻq
+         *     boʻlsa — `201`. Shu tufayli takror yuborilgan soʻrov ikkinchi qoida yaratmaydi.
+         *
+         *     `text` chetlaridagi boʻshliqlar olib tashlanadi, ichidagi ketma-ket boʻshliqlar bittaga
+         *     keltiriladi va shu holda saqlanadi. Qolgan solishtirish qoidalari (raqamlar va belgilarni
+         *     hisobga olmaslik) mijozniki: server matnni oʻzgartirmaydi va talqin qilmaydi.
+         *
+         *     Tekshiruvlar (`422 validation_failed`, `details.fields`):
+         *     - `kind`, `match` — `required`; roʻyxatda yoʻq qiymat — `invalid`.
+         *     - `text` — `required` (boʻsh); 200 belgidan uzun — `too_long`; boshqaruv belgisi bor —
+         *       `invalid`; `match: contains` da 3 belgidan qisqa — `too_short` (juda qisqa matn deyarli
+         *       har izohga mos keladi).
+         *     - Maqsad — `categoryId` va `transferAccountId`dan aynan bittasi: ikkalasi ham yoʻq —
+         *       `categoryId: required`; ikkalasi ham bor — `transferAccountId: not_allowed`.
+         *     - `categoryId` — xonadonda yoʻq: `not_found`; turi `kind`ga mos emas yoki "Sirli xarajat"
+         *       tizim toifasi: `invalid`.
+         *     - `accountId` — xonadonda yoʻq: `not_found`; oʻtkazma qoidasida berilmagan: `required`
+         *       (oʻtkazmaning ikkinchi tomoni qaysi hisobning koʻchirmasi ekaniga bogʻliq).
+         *     - `transferAccountId` — xonadonda yoʻq: `not_found`; `accountId` bilan bir xil: `invalid`.
+         *
+         *     Keyin: arxivlangan toifa yoki hisob — `422 archived` (`categoryId`, `accountId` yoki
+         *     `transferAccountId`); oʻtkazmaning ikki hisobi turli valyutada — `422 currency_mismatch`
+         *     (koʻchirmada bitta summa bor, valyutalararo oʻtkazma qoʻlda yoziladi). Xonadonda koʻpi bilan
+         *     500 qoida (`409 limit_reached`, `details.limit: statement_rules`) — mavjud qoidaning maqsadini
+         *     almashtirish chegaraga taʼsir qilmaydi.
+         */
+        post: operations["saveStatementRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/statement-rules/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Izoh qoidasini oʻchirish (owner, adult)
+         * @description Faqat qoida oʻchadi: u bilan avval qoralamaga tushgan yoki yozilgan amallarga tegilmaydi.
+         */
+        delete: operations["deleteStatementRule"];
+        options?: never;
+        head?: never;
+        /**
+         * Izoh qoidasini tahrirlash (owner, adult)
+         * @description Berilgan maydonlar almashtiriladi (boʻsh tana — `body: required`), natija
+         *     `saveStatementRule`dagidek toʻliq qayta tekshiriladi — oʻzgarmagan maydonlari bilan birga:
+         *     maqsadi keyin arxivlangan qoidaning faqat matnini oʻzgartirib boʻlmaydi (`422 archived`),
+         *     avval yangi maqsad tanlanadi. `kind` oʻzgarmaydi (boshqa yoʻnalish — boshqa qoida).
+         *
+         *     Maqsad: `categoryId` berilsa (son) — qoida toifa qoidasi boʻladi va `transferAccountId`
+         *     tozalanadi; `transferAccountId` berilsa (son) — aksincha. Ikkalasi ham son boʻlsa —
+         *     `transferAccountId: not_allowed`; natijada maqsad qolmasa — `categoryId: required`.
+         *     `accountId: null` — qoidani har qanday hisobga yoyadi (oʻtkazma qoidasida — `accountId:
+         *     required`).
+         *
+         *     Tahrir natijasi boshqa mavjud qoida bilan bir xil boʻlib qolsa (`accountId`, `kind`, `match`,
+         *     `text`) — `409 rule_exists`, `details.ruleId` — oʻsha qoida; hech narsa oʻzgarmaydi.
+         */
+        patch: operations["updateStatementRule"];
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/transactions/{transactionId}/receipt-items": {
         parameters: {
             query?: never;
@@ -2431,7 +2529,8 @@ export interface components {
                  *     `details.reason`: `unavailable`, `unreadable`, `refund`, `not_sale`);
                  *     ekspert rejim: `transaction_changed` (409, `applyTransactionBatch`),
                  *     `balance_changed` (409, `adjustAccountBalance`); nazorat nuqtalari:
-                 *     `checkpoint_exists` (409), `balance_mismatch` (409, `reconcileAccountCheckpoint`).
+                 *     `checkpoint_exists` (409), `balance_mismatch` (409, `reconcileAccountCheckpoint`);
+                 *     izoh qoidalari: `rule_exists` (409, `updateStatementRule`).
                  */
                 code: string;
                 /** @description Odam oʻqiydigan qisqa izoh (oʻzbekcha) */
@@ -3248,6 +3347,68 @@ export interface components {
             /** Format: int64 */
             balanceMinor?: number;
             note?: string;
+        };
+        /**
+         * @description Koʻchirma qatorining yoʻnalishi: `expense` — chiqim (pul hisobdan ketgan), `income` — kirim.
+         *     Toifa qoidasida toifaning turi ham shu.
+         * @enum {string}
+         */
+        StatementRuleKind: "expense" | "income";
+        /**
+         * @description `exact` — qator izohi qoida matniga teng; `contains` — qator izohida qoida matni bor.
+         *     Ikkalasida ham mijoz izohni solishtirish uchun soddalashtiradi (registr, raqamlar, belgilar).
+         * @enum {string}
+         */
+        StatementRuleMatch: "exact" | "contains";
+        StatementRule: {
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["StatementRuleKind"];
+            match: components["schemas"]["StatementRuleMatch"];
+            /** @description Bank izohi yoki uning boʻlagi — saqlangan holida (chetlari va ortiqcha boʻshliqlarsiz) */
+            text: string;
+            /**
+             * Format: int64
+             * @description Qoida faqat shu hisobning koʻchirmasida ishlaydi; `null` — har qanday hisobda. Oʻtkazma qoidasida doim bor
+             */
+            accountId: number | null;
+            /**
+             * Format: int64
+             * @description Toifa qoidasi — qator shu toifadagi xarajat (`expense`) yoki daromad (`income`) boʻladi
+             */
+            categoryId: number | null;
+            /**
+             * Format: int64
+             * @description Oʻtkazma qoidasi — qator `accountId` va shu hisob orasidagi oʻtkazma boʻladi: `expense` —
+             *     `accountId`dan shu hisobga, `income` — shu hisobdan `accountId`ga. `categoryId` bilan
+             *     birga boʻlmaydi: ikkalasidan aynan bittasi `null` emas
+             */
+            transferAccountId: number | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        StatementRuleInput: {
+            kind: components["schemas"]["StatementRuleKind"];
+            match: components["schemas"]["StatementRuleMatch"];
+            text: string;
+            /** Format: int64 */
+            accountId?: number | null;
+            /** Format: int64 */
+            categoryId?: number | null;
+            /** Format: int64 */
+            transferAccountId?: number | null;
+        };
+        StatementRuleUpdate: {
+            match?: components["schemas"]["StatementRuleMatch"];
+            text?: string;
+            /** Format: int64 */
+            accountId?: number | null;
+            /** Format: int64 */
+            categoryId?: number | null;
+            /** Format: int64 */
+            transferAccountId?: number | null;
         };
         Summary: {
             totals: {
@@ -5798,6 +5959,129 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TransactionBatchResult"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listStatementRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK (`id` oʻsish tartibida) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["StatementRule"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    saveStatementRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatementRuleInput"];
+            };
+        };
+        responses: {
+            /** @description Shunday qoida bor edi — maqsadi almashtirildi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementRule"];
+                };
+            };
+            /** @description Yangi qoida qoʻshildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementRule"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    deleteStatementRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Oʻchirildi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateStatementRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                ruleId: components["parameters"]["RuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatementRuleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Yangilangan qoida */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementRule"];
                 };
             };
             401: components["responses"]["Error"];

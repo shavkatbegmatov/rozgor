@@ -150,7 +150,7 @@ qaytariladigan toʻlovlarni topib, takrorlanuvchi qoida qilishni taklif qiladi; 
 prod'ga chiqdi (PR #58) — egasi hali sinamagan; shu kuni «Odatdagidan koʻp» ham prod'ga chiqdi (toifaning
 oylik sarfi oldingi uch oyning odatiy sarfi bilan solishtiriladi — «Tahlil» ekranida va oylik hisobotda;
 PR #59) — egasi hali sinamagan; yangi xarajat formasiga «Tez yozish» tugmalari yozildi (aʼzoning eng
-koʻp «toifa + hisob» juftlari; tarmoq `tez-yozish` — hali `master`da emas);
+koʻp «toifa + hisob» juftlari; PR #60, `tez-yozish` — hali `master`da emas);
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

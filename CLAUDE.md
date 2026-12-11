@@ -542,9 +542,10 @@ npm run typecheck && npm run lint && npm test && npm run build
 - «Vositalar» → «Bank koʻchirmasi»: bitta hisobning koʻchirmasi (fayl yoki joylangan jadval) oʻqiladi, oʻz
   arifmetikasi tekshiriladi va yuklangan davrdagi amallar bilan **ikki tomonlama** solishtiriladi. Kod:
   `rozgor-web/src/features/expert/tools/statement/` (sof modullar: `layout`, `rows`, `chain`, `match`,
-  `suggest`, `review`, `plan`, `checkpoints`; komponentlar faqat chizadi) va `tools/files/` (oʻquvchilar).
-  Faqat web: server, shartnoma va bogʻliqliklar oʻzgarmagan. Dialog, oʻquvchilar va model — alohida lazy
-  chunk, vosita ochilganda yuklanadi.
+  `suggest`, `review`, `plan`, `rules`, `checkpoints`; komponentlar faqat chizadi) va `tools/files/`
+  (oʻquvchilar). Koʻchirmaning oʻzi faqat web'da ishlanadi — serverga yuborilmaydi; serverda faqat izoh
+  qoidalari saqlanadi (pastda). Dialog, oʻquvchilar va model — alohida lazy chunk, vosita ochilganda
+  yuklanadi.
 - Oʻquvchilar kutubxonasiz: `.csv`/`.tsv`/`.txt` (kodirovka — BOM, UTF-8, boʻlmasa windows-1251;
   ajratgich oʻzi aniqlanadi) va `.xlsx` (zip va XML qoʻlda: `DecompressionStream`, `DOMParser`).
   Chegaralar: fayl ≤ 10 MB, varaqda ≤ 20 000 qator va 64 ustun (ortigʻi kesiladi va aytiladi), ochilgan
@@ -609,9 +610,10 @@ npm run typecheck && npm run lint && npm test && npm run build
   unga, kirim — undan shu hisobga. Oʻtkazma faqat faol, koʻchirma hisobi bilan bir valyutadagi boshqa
   hisob bilan (`isTransferPartner` — rejalovchi ham, tanlagich ham shu bitta qoidadan; valyutalararo
   oʻtkazma qoʻlda qoladi: koʻchirmada bitta summa bor). Oʻtkazma **faqat foydalanuvchi tanlaganda**
-  qoʻyiladi — qatorga yoki «Shu izohli hammasiga» bilan; tarix va standart toifa hech qachon oʻtkazma
-  taklif qilmaydi (bank izohi — xizmat nomi, qabul qiluvchi emas: xato taxmin pulni hisoblar orasida
-  jim koʻchirardi). Tartib: qator tanlovi → izoh tanlovi → tarix → standart; yaroqsiz boʻlib qolgani
+  qoʻyiladi — qatorga, «Shu izohli hammasiga» bilan yoki oʻzi saqlagan izoh qoidasi bilan; tarix va
+  standart toifa hech qachon oʻtkazma taklif qilmaydi (bank izohi — xizmat nomi, qabul qiluvchi emas:
+  xato taxmin pulni hisoblar orasida jim koʻchirardi). Tartib: qator tanlovi → izoh tanlovi → saqlangan
+  qoida → tarix → standart; yaroqsiz boʻlib qolgani
   (arxivlangan hisob yoki toifa) oʻtkazib yuboriladi. Qabul qiluvchi hisob boshqa haqiqiy aʼzoniki
   boʻlsa, har oʻtkazma unga tasdiq soʻrovi yuboradi (mavjud qoida) — dialog buni qatorlar qoralamaga
   tushishidan **oldin**, nechta va kimga ekanini aytadi (kimdan soʻralishi bitta joyda:
@@ -619,6 +621,37 @@ npm run typecheck && npm run lint && npm test && npm run build
   "bor" hisoblanadi: ikkinchi hisobning koʻchirmasida shu qator «Mos» boʻladi, ikki marta yozilmaydi.
   Tanlagich roʻyxatida qiymat — roʻyxatdagi oʻrin (`targetChoices`): toifa va hisob identifikatorlari
   toʻqnashishi mumkin, shuning uchun identifikator siljitib yoki manfiy qilib kodlanmaydi.
+- **Izoh qoidalari** — bir marta qilingan tanlovni keyingi davr, karta va koʻchirmalar uchun eslab
+  qolish: «shu yoʻnalishdagi qatorning izohi shunday boʻlsa — shu toifa» yoki «shu hisob bilan oʻtkazma».
+  Model `rozgor-api/migrations/0019_statement_rules.sql` boshida; server — `internal/statementrule`
+  (`ledger`da emas: bu pul emas, sozlama), web — `tools/statement/rules.ts` (sof), `RuleManager.tsx`,
+  `data/useStatementRules.ts`.
+  - Server qoidani faqat saqlaydi va tekshiradi (`…/statement-rules`, faqat owner va adult; proxy,
+    viewer va child — `403`, RLS'da ham ularga siyosat yoʻq). Solishtirish — mijozda: koʻchirma serverga
+    bormaydi. Qoida hech narsa yozmaydi — u qoralama qatoriga maqsad beradi, xolos. Qoida matni — bank
+    izohining boʻlagi: logga, xato matniga va `audit_log`ga tushmaydi.
+  - Moslik ikki tomonda ham `noteKey` orqali (registr, raqamlar va belgilar hisobga olinmaydi): `exact` —
+    kalitlar teng; `contains` — qator kalitida qoida kaliti bor (kamida 3 belgi). Server faqat boʻshliqlarni
+    tozalaydi va noyoblikni registrsiz tekshiradi; mijozning kaliti undan qoʻpolroq, shuning uchun
+    takrorni mijoz oʻzi oldini oladi (`sameRule`: bor qoidaning maqsadi almashtiriladi, ikkinchisi ochilmaydi).
+  - Qamrov: `accountId` — faqat shu hisobning koʻchirmasida, `null` — har qanday hisobda. Oʻtkazma
+    qoidasi **doim bitta hisobga bogʻlangan** (ikkinchi tomon qaysi hisobning koʻchirmasi ekaniga bogʻliq)
+    va faqat oʻsha hisobning koʻchirmasida qoʻllanadi; toifa qoidasi standart holda hamma hisobga.
+  - Qoʻllash (`usableFor`): maqsad **hozir** tanlab boʻladigan boʻlsa — rejalovchining oʻz predikatlari
+    bilan (`suggestable`, `isTransferPartner`); yaroqsiz qoida yoʻqdek oʻtkazib yuboriladi va boshqaruv
+    oynasida sababi bilan koʻrsatiladi. Bir qatorga bir nechtasi mos kelsa bittasi yutadi: `exact` →
+    shu hisobniki → uzunroq kalit → kichikroq `id`. Indeks qoidalar roʻyxatiga bir marta quriladi,
+    qator esa har xil `yoʻnalish|kalit` uchun bir marta yechiladi (20 000 qator × 500 qoida).
+  - Saqlash — foydalanuvchining ochiq harakati: «Qoida qilib saqlash» (qoʻlda tanlangan qator ostida)
+    yoki boshqaruv oynasi («Izoh qoidalari»: roʻyxat, tahrir, oʻchirish, `contains` uchun jonli
+    koʻrik — shu koʻchirmaning nechta yangi qatoriga mos). Tanlovlar oʻzi qoidaga aylanmaydi: bir
+    martalik tanlov keyingi koʻchirmalarni ifloslamasin. Oʻtkazma qoidasi saqlashdan oldin ogohlantiradi;
+    qoida bilan oʻtkazma boʻlgan qatorlar roʻyxat tepasida sanaladi va belgilanadi — qoida pulni hisoblar
+    orasida hech qachon jim koʻchirmaydi.
+  - Qoidalar faqat react-query xotirasida (brauzer xotirasiga yozilmaydi, chiqishda tozalanadi);
+    birinchi yuklanish tugamaguncha qatorlar rejalanmaydi, yuklanmasa — ogohlantirish va qoidalarsiz davom.
+  - Xonadonda koʻpi bilan 500 qoida. Bot va boshqa kiritish yoʻllari qoidalarni ishlatmaydi (faqat
+    koʻchirma vositasi).
 - Hali yoʻq (haqiqiy namunalar kelgach, alohida PR): bank ilovalari ekranidan tanilgan matnni va
   PDF'ni oʻqish, bank boti chatining Telegram eksporti, HTML koʻrinishidagi `.xls`. Qaysi haqiqiy bank
   fayllari bilan sinalgani — `docs/HOLAT.md`.

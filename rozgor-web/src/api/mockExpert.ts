@@ -1,5 +1,7 @@
 /**
- * Expert mode's endpoints for the mock server (contract: applyTransactionBatch, getAccountStatement).
+ * Expert mode's endpoints for the mock server (contract: applyTransactionBatch, getAccountStatement,
+ * and the statement's note rules — listStatementRules, saveStatementRule, updateStatementRule,
+ * deleteStatementRule).
  *
  * The batch runs its operations one by one through the mock's own create/update/delete routes, so
  * every rule of those routes applies, each against the state the previous operations left. It is
@@ -27,6 +29,11 @@ export interface ExpertMockDeps {
   snapshot: (hid: number) => () => void;
   /** What a transaction does to account balances: [accountId, signed amount]. */
   effects: (tx: S['Transaction']) => [number, number][];
+  categories: (hid: number) => S['Category'][];
+  /** The household's note rules, as stored (kept in id order). */
+  rules: (hid: number) => S['StatementRule'][];
+  id: () => number;
+  clock: () => Date;
 }
 
 /** The contract's limits. */
@@ -34,6 +41,9 @@ const MAX_OPERATIONS = 500;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_STATEMENT_DAYS = 400;
 const MAX_STATEMENT_LINES = 10_000;
+const MAX_RULES = 500;
+const MAX_RULE_TEXT = 200;
+const MIN_CONTAINS_TEXT = 3;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -45,6 +55,26 @@ const invalid = (field: string, reason = 'invalid', extra: Record<string, unknow
   error(422, 'validation_failed', 'Maʼlumot notoʻgʻri', { fields: { [field]: reason }, ...extra });
 const isObject = (v: unknown): v is Body => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+const forbidden = () => error(403, 'forbidden', 'Ruxsat yoʻq');
+const notFound = () => error(404, 'not_found', 'Topilmadi');
+
+/** A note rule's text as stored: no spaces at the edges, one space inside. */
+const storedText = (text: string) => text.trim().replace(/\s+/g, ' ');
+/** The rule's identity: scope, direction, match and text (case and spaces aside). */
+const sameIdentity = (a: Pick<S['StatementRule'], 'accountId' | 'kind' | 'match' | 'text'>, b: typeof a) =>
+  a.accountId === b.accountId && a.kind === b.kind && a.match === b.match && a.text.toLowerCase() === b.text.toLowerCase();
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** The rule a request would leave: the fields to check and store (ids may still be unchecked). */
+interface RuleShape {
+  kind: unknown;
+  match: unknown;
+  text: unknown;
+  accountId: unknown;
+  categoryId: unknown;
+  transferAccountId: unknown;
+}
 
 /** An error answer of one operation, re-issued with its place in the batch. */
 async function withIndex(res: Response, index: number, transactionId: number | null): Promise<Response> {
@@ -176,5 +206,101 @@ export function createExpertMock(deps: ExpertMockDeps) {
     });
   }
 
-  return { batch, statement };
+  /** The fields of a rule as the contract checks them (saveStatementRule; an update checks the rule it would leave). */
+  function checkRule(hid: number, r: RuleShape): Response | Omit<S['StatementRule'], 'id' | 'createdAt' | 'updatedAt'> {
+    if (r.kind === undefined || r.kind === null) return invalid('kind', 'required');
+    if (r.kind !== 'expense' && r.kind !== 'income') return invalid('kind');
+    if (r.match === undefined || r.match === null) return invalid('match', 'required');
+    if (r.match !== 'exact' && r.match !== 'contains') return invalid('match');
+    if (r.text !== undefined && r.text !== null && typeof r.text !== 'string') return invalid('text');
+    const text = typeof r.text === 'string' ? storedText(r.text) : '';
+    if (!text) return invalid('text', 'required');
+    if ([...text].length > MAX_RULE_TEXT) return invalid('text', 'too_long');
+    if (CONTROL.test(text)) return invalid('text');
+    if (r.match === 'contains' && [...text].length < MIN_CONTAINS_TEXT) return invalid('text', 'too_short');
+    for (const field of ['accountId', 'categoryId', 'transferAccountId'] as const) {
+      const v = r[field];
+      if (v !== undefined && v !== null && !isId(v)) return invalid(field);
+    }
+    const accountId = (r.accountId as number | null | undefined) ?? null;
+    const categoryId = (r.categoryId as number | null | undefined) ?? null;
+    const transferAccountId = (r.transferAccountId as number | null | undefined) ?? null;
+    // The target: exactly one of the two.
+    if (categoryId === null && transferAccountId === null) return invalid('categoryId', 'required');
+    if (categoryId !== null && transferAccountId !== null) return invalid('transferAccountId', 'not_allowed');
+    const category = categoryId === null ? undefined : deps.categories(hid).find((c) => c.id === categoryId);
+    if (categoryId !== null) {
+      if (!category) return invalid('categoryId', 'not_found');
+      if (category.kind !== r.kind || category.systemKey === 'secret') return invalid('categoryId');
+    }
+    const accounts = deps.accounts(hid);
+    const account = accountId === null ? undefined : accounts.find((a) => a.id === accountId);
+    if (accountId !== null && !account) return invalid('accountId', 'not_found');
+    // The other side of a transfer depends on whose statement it is.
+    if (transferAccountId !== null && accountId === null) return invalid('accountId', 'required');
+    const partner = transferAccountId === null ? undefined : accounts.find((a) => a.id === transferAccountId);
+    if (transferAccountId !== null) {
+      if (!partner) return invalid('transferAccountId', 'not_found');
+      if (transferAccountId === accountId) return invalid('transferAccountId');
+    }
+    if (category?.archived) return error(422, 'archived', 'Toifa arxivlangan', { fields: { categoryId: 'archived' } });
+    if (account?.archived) return error(422, 'archived', 'Hisob arxivlangan', { fields: { accountId: 'archived' } });
+    if (partner?.archived) return error(422, 'archived', 'Hisob arxivlangan', { fields: { transferAccountId: 'archived' } });
+    if (partner && account && partner.currency !== account.currency) return error(422, 'currency_mismatch', 'Hisoblar valyutasi har xil');
+    return { kind: r.kind, match: r.match, text, accountId, categoryId, transferAccountId };
+  }
+
+  /** `…/statement-rules` (owner, adult; the caller has turned a child and a foreign household away). */
+  function rules(h: S['HouseholdDetail'], rest: string, method: string, body: Body): Response | null {
+    const m = /^\/statement-rules(?:\/(\d+))?$/.exec(rest);
+    if (!m) return null;
+    if (!can(h.myRole, 'expert')) return forbidden();
+    const list = deps.rules(h.id);
+    const now = deps.clock().toISOString();
+    if (m[1] === undefined) {
+      if (method === 'GET') return json(200, { items: [...list].sort((a, b) => a.id - b.id) });
+      if (method !== 'POST') return null;
+      const checked = checkRule(h.id, { kind: body.kind, match: body.match, text: body.text, accountId: body.accountId, categoryId: body.categoryId, transferAccountId: body.transferAccountId });
+      if (checked instanceof Response) return checked;
+      // The same rule (case and spaces aside): its target is replaced, no second one is made.
+      const existing = list.find((r) => sameIdentity(r, checked));
+      if (existing) {
+        Object.assign(existing, { categoryId: checked.categoryId, transferAccountId: checked.transferAccountId, updatedAt: now });
+        return json(200, existing);
+      }
+      if (list.length >= MAX_RULES) return error(409, 'limit_reached', 'Chegara', { limit: 'statement_rules', max: MAX_RULES });
+      const created: S['StatementRule'] = { id: deps.id(), ...checked, createdAt: now, updatedAt: now };
+      list.push(created);
+      return json(201, created);
+    }
+
+    const rule = list.find((r) => r.id === Number(m[1]));
+    if (method === 'DELETE') {
+      if (!rule) return notFound();
+      list.splice(list.indexOf(rule), 1);
+      return new Response(null, { status: 204 });
+    }
+    if (method !== 'PATCH') return null;
+    if (!rule) return notFound();
+    if (!(['match', 'text', 'accountId', 'categoryId', 'transferAccountId'] as const).some((f) => body[f] !== undefined)) return invalid('body', 'required');
+    // A number for one side of the target clears the other; numbers for both are refused by the check.
+    const toCategory = typeof body.categoryId === 'number';
+    const toTransfer = typeof body.transferAccountId === 'number';
+    const given = (field: keyof RuleShape, stored: unknown) => (body[field] !== undefined ? body[field] : stored);
+    const checked = checkRule(h.id, {
+      kind: rule.kind,
+      match: given('match', rule.match),
+      text: given('text', rule.text),
+      accountId: given('accountId', rule.accountId),
+      categoryId: toTransfer && !toCategory ? null : given('categoryId', rule.categoryId),
+      transferAccountId: toCategory && !toTransfer ? null : given('transferAccountId', rule.transferAccountId),
+    });
+    if (checked instanceof Response) return checked;
+    const clash = list.find((r) => r.id !== rule.id && sameIdentity(r, checked));
+    if (clash) return error(409, 'rule_exists', 'Bunday qoida bor', { ruleId: clash.id });
+    Object.assign(rule, checked, { updatedAt: now });
+    return json(200, rule);
+  }
+
+  return { batch, statement, rules };
 }

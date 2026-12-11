@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import { readStatement, writeStatement } from '../../data/statementMemory';
+import { useStatementRules } from '../../data/useStatementRules';
 import { Dialog } from '../../ui/Dialog';
 import { cx } from '../../ui/cx';
 import type { TableSheet } from '../files/readTable';
@@ -29,6 +30,8 @@ export default function StatementDialog(host: StatementHost) {
   const [now] = useState(() => new Date());
   // What this dialog session did to the draft (its own undo per command); gone when it closes.
   const [log, setLog] = useState<readonly LogEntry[]>([]);
+  // The saved note rules start loading while the file is chosen: the review plans its rows with them.
+  useStatementRules(hid);
 
   // Only an active account takes a statement; one archived meanwhile sends the user back to step 1.
   const found = doc ? lookups.account(doc.accountId) : undefined;

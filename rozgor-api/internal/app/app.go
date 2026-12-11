@@ -22,6 +22,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/planning"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/pocket"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/rates"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/statementrule"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
 )
@@ -138,6 +139,7 @@ func New(d Deps) *App {
 	(&circle.Handlers{Service: &circle.Service{Store: d.Store}, Bot: botInfo}).Register(api, require)
 	(&gift.Handlers{Service: &gift.Service{Store: d.Store}}).Register(api, require)
 	(&pocket.Handlers{Service: &pocket.Service{Store: d.Store, Ledger: &ledger.Service{Store: d.Store}}}).Register(api, require)
+	(&statementrule.Handlers{Service: &statementrule.Service{Store: d.Store}}).Register(api, require)
 
 	cop := http.NewCrossOriginProtection()
 	if origin := cfg.PublicOrigin(); origin != "" {

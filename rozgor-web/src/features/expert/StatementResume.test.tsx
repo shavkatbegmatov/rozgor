@@ -67,5 +67,6 @@ describe('bank statement in the workbench', () => {
     await user.click(screen.getByRole('button', { name: t('expert.tools.stmt.forget') }));
     expect(screen.getByRole('button', { name: t('expert.tools.stmt.open') })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: t('expert.tools.stmt.continue') })).toBeNull();
-  });
+    // The whole workbench and the dialog: about 3 s alone, past the default 5 s when the suite runs in parallel.
+  }, 30_000);
 });

@@ -188,6 +188,10 @@ func fill(t *testing.T, st *store.Store, name string) {
 		hh, acc, kidWallet, awkward[4], member)
 	ex(`INSERT INTO pocket_money_payments (household_id, rule_id, due_on, transaction_id, created_by) VALUES ($1, $2, '2026-11-13', $3, $4),
 		($1, $2, '2026-11-06', NULL, $4)`, hh, pocketRule, txid, member)
+	// 0019: a statement note rule for any account and a transfer rule of the card.
+	ex(`INSERT INTO statement_rules (household_id, account_id, kind, match, text, text_key, category_id, transfer_account_id, created_by)
+		VALUES ($1, NULL, 'expense', 'contains', $2, $3, $4, NULL, $5), ($1, $6, 'income', 'exact', 'Perevod «P2P»', 'perevod «p2p»', NULL, $7, $5)`,
+		hh, awkward[7], strings.ToLower(awkward[7]), cat, member, acc, kidWallet)
 	// 0009: a gap of two households; the daughter's household receives round 1.
 	hh2 := ex(`INSERT INTO households (name, created_by) VALUES ('Qiz uyi', $1) RETURNING id`, users[1])
 	ex(`INSERT INTO circle_households (circle_id, household_id, label, is_admin) VALUES ($1, $2, 'Qizlar', false)`, circle, hh2)

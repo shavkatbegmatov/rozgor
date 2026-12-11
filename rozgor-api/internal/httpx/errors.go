@@ -40,6 +40,9 @@ const (
 	// details.ledgerDeltaMinor, statedDeltaMinor and diffMinor.
 	CodeCheckpointExists = "checkpoint_exists"
 	CodeBalanceMismatch  = "balance_mismatch"
+	// Statement note rules: an edit would make a rule equal to another one of
+	// the household, 409 with details.ruleId.
+	CodeRuleExists = "rule_exists"
 )
 
 // Error is an API error that maps directly onto the contract's error body.

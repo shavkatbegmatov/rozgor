@@ -49,7 +49,9 @@
  *    drafts, `rememberPhrase`, `receiptRef` with `409 duplicate_receipt`; the seed has a taught
  *    merchant, a bank message already recorded and a receipt already recorded.
  *  - expert mode (mockExpert.ts): `applyTransactionBatch` (atomic, `expectedUpdatedAt` →
- *    `409 transaction_changed`, `details.index`) and `getAccountStatement`.
+ *    `409 transaction_changed`, `details.index`), `getAccountStatement` and the statement's note
+ *    rules (`…/statement-rules`: upsert, `409 rule_exists`, `409 limit_reached` at 500). No rule is
+ *    seeded.
  */
 import { can, type Capability } from '../features/households/permissions';
 import { createCheckpointMock, type CheckpointRow, type MarkRow } from './mockCheckpoints';
@@ -131,6 +133,8 @@ interface Ledger {
   /** Account checkpoints and the reconciliation marks they placed (mockCheckpoints.ts). */
   checkpoints: CheckpointRow[];
   marks: MarkRow[];
+  /** The bank statement's note rules (mockExpert.ts), in id order. */
+  statementRules: S['StatementRule'][];
 }
 
 type InternalMode = 'lend' | 'repay';
@@ -300,7 +304,7 @@ export function createMockFetch(options: MockOptions = {}) {
   function ledgerOf(hid: number): Ledger {
     let l = state.ledgers.get(hid);
     if (!l) {
-      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map(), secrets: new Map(), receiptItems: new Map(), checkpoints: [], marks: [] };
+      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map(), secrets: new Map(), receiptItems: new Map(), checkpoints: [], marks: [], statementRules: [] };
       state.ledgers.set(hid, l);
     }
     return l;
@@ -385,6 +389,10 @@ export function createMockFetch(options: MockOptions = {}) {
       };
     },
     effects: accountEffects,
+    categories: (hid) => ledgerOf(hid).categories,
+    rules: (hid) => ledgerOf(hid).statementRules,
+    id,
+    clock,
   });
 
   const ratesParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mock-rates') : null;
@@ -1372,6 +1380,8 @@ export function createMockFetch(options: MockOptions = {}) {
 
     const statement = expert.statement(h, rest, method, url);
     if (statement) return statement;
+    const statementRules = expert.rules(h, rest, method, body);
+    if (statementRules) return statementRules;
     const checkpointRoutes = checkpoints.routes(h, rest, method, body);
     if (checkpointRoutes) return checkpointRoutes;
     const sharedRoutes = sharedUtil.householdRoutes(h, rest, method, body);

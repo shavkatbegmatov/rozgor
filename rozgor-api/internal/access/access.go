@@ -52,6 +52,10 @@ const (
 	// (owner and adult only; a batch may also edit opening and adjustment
 	// transactions).
 	BatchTransactions
+	// StatementRules: the note rules of the bank statement tool
+	// (…/statement-rules), its own row of the role table — reading and
+	// writing, owner and adult only.
+	StatementRules
 )
 
 var allowed = map[Permission]map[string]bool{
@@ -63,6 +67,7 @@ var allowed = map[Permission]map[string]bool{
 	WriteWallet:       {RoleOwner: true, RoleAdult: true, RoleProxy: true, RoleChild: true},
 	ManageGoals:       {RoleOwner: true, RoleAdult: true, RoleChild: true},
 	BatchTransactions: {RoleOwner: true, RoleAdult: true},
+	StatementRules:    {RoleOwner: true, RoleAdult: true},
 }
 
 // IsChild reports whether the membership is a child's (bolalar rejimi): it
@@ -158,6 +163,15 @@ type BalanceMismatchError struct {
 }
 
 func (e *BalanceMismatchError) Error() string { return "balance mismatch" }
+
+// RuleExistsError: an edit would make a statement rule equal to another rule
+// of the household (the same account scope, kind, match and text); nothing was
+// written. It maps to 409 rule_exists with details.ruleId, the other rule.
+type RuleExistsError struct {
+	RuleID int64
+}
+
+func (e *RuleExistsError) Error() string { return "rule exists" }
 
 // DuplicateReceiptError is ErrDuplicateReceipt; TransactionID is the
 // transaction that recorded the receipt when the caller can see it (nil
@@ -324,6 +338,7 @@ func HTTP(err error) error {
 		ve *ValidationError
 		bc *BalanceChangedError
 		bm *BalanceMismatchError
+		re *RuleExistsError
 	)
 	switch {
 	case err == nil:
@@ -357,6 +372,10 @@ func HTTP(err error) error {
 		return e
 	case errors.Is(err, ErrCheckpointExists):
 		return httpx.E(http.StatusConflict, httpx.CodeCheckpointExists)
+	case errors.As(err, &re):
+		e := httpx.E(http.StatusConflict, httpx.CodeRuleExists)
+		e.Details = map[string]any{"ruleId": re.RuleID}
+		return e
 	case errors.Is(err, ErrConflict):
 		e := httpx.E(http.StatusConflict, httpx.CodeConflict)
 		var ce *ConflictError

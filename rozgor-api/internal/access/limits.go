@@ -55,6 +55,10 @@ var (
 	// Checkpoints of one account: $1 is the account id.
 	LimitAccountCheckpoints = Limit{"account_checkpoints", 500, lockClassAccountCheckpoints,
 		`SELECT count(*) FROM account_checkpoints WHERE account_id = $1`}
+	// Note rules of the bank statement tool per household. Its lock also
+	// serialises every write of the household's rules (the upsert key).
+	LimitStatementRules = Limit{"statement_rules", 500, lockClassStatementRules,
+		`SELECT count(*) FROM statement_rules WHERE household_id = $1`}
 )
 
 // Advisory lock classes (the first key of pg_advisory_xact_lock(int, int)).
@@ -79,6 +83,7 @@ const (
 	lockClassGifts              int32 = 0x525a0014
 	lockClassPocketRules        int32 = 0x525a0b01
 	lockClassAccountCheckpoints int32 = 0x525a0b02
+	lockClassStatementRules     int32 = 0x525a0b03
 	// LockClassPot serialises the writes of one circle pot (entries, members)
 	// and the checks that depend on its positions (leaving the circle, the
 	// bounds of its sums).

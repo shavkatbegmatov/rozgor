@@ -5,13 +5,15 @@
  *   new rows   one row per statement row still checked: the statement's amount, moment and note; the
  *              member who owns the account (when still a member), else me. What it becomes (a target,
  *              targets.ts): one picked for the row, else one picked for every row of its direction and
- *              note, else a category from history (suggest.ts), else the default category of the
- *              direction — the first one still usable; a row with none is not ready.
+ *              note, else a rule the user saved for such notes (rules.ts: «Izoh qoidalari»), else a
+ *              category from history (suggest.ts), else the default category of the direction — the
+ *              first one still usable; a row with none is not ready.
  *              A category makes an expense (money out) or income (money in) on the account. A transfer
  *              moves the money between the account and the one picked, in the statement's direction:
  *              out — from the account to it, in — from it to the account. One currency on both sides,
  *              so no received amount: as for a new transfer row in the workbench, it is the amount.
- *              History and the defaults never name a transfer (see `planNewRow`).
+ *              A transfer comes only from the user's own decision — a pick, or a rule they saved;
+ *              history and the defaults never name one (see `planNewRow`).
  *   edits      a matched row's moment or a decided amount, through the same rules as a cell edit
  *              (`checkValue`). Left out, counted by reason: a secret sealed for me, a row of a split or
  *              merge (it changes whole or not at all), a conflict (the row changed elsewhere and waits
@@ -24,10 +26,11 @@ import { checkValue, type RulesContext } from '../../model/rules';
 import type { NewValues, Patch, RowKey } from '../../model/types';
 import type { TimeEdit } from './review';
 import type { LiveRow } from './rows';
+import { ruleTarget, type RuleIndex } from './rules';
 import { noteKey, suggestable, suggestCategory, type CategoryIndex, type Kind } from './suggest';
 import { categoryTarget, isTransferPartner, type Target } from './targets';
 
-export type TargetFrom = 'row' | 'note' | 'history' | 'default';
+export type TargetFrom = 'row' | 'note' | 'rule' | 'history' | 'default';
 
 export interface NewRowPlan {
   source: number;
@@ -38,6 +41,8 @@ export interface NewRowPlan {
   target: Target | null;
   /** Where the target came from (null with it). */
   from: TargetFrom | null;
+  /** The saved rule that gave the target (only with `from: 'rule'`). */
+  ruleId?: number;
 }
 
 /** The key of a target picked for every row of one direction and note. */
@@ -54,6 +59,8 @@ export interface NewRowOptions {
   accountOf: (id: number | null | undefined) => Account | undefined;
   rowPicks: ReadonlyMap<number, Target>;
   notePicks: ReadonlyMap<string, Target>;
+  /** The household's saved rules, indexed for this statement (rules.ts); none when absent. */
+  rules?: Pick<RuleIndex, 'resolve'> | null;
   defaults: { expense: number | null; income: number | null };
 }
 
@@ -68,14 +75,18 @@ export function planNewRow(row: LiveRow, o: NewRowOptions): NewRowPlan {
   // over like a target never given, and the next source speaks.
   const usable = (t: Target | null | undefined): t is Target =>
     !!t && (t.kind === 'category' ? suggestable(o.category(t.id), kind) : isTransferPartner(o.accountOf(t.accountId), o.account));
-  // Only the user's own pick makes a transfer; history and the defaults name categories. A bank's note
-  // for a card move is the name of a payment service, not of the account the money went to, so any
-  // guess would move money between the household's accounts without anyone having said so.
+  // Only the user's own decision makes a transfer — a pick, or a rule they saved (the index gives only
+  // rules usable on this statement, a transfer rule only on its own account's); history and the
+  // defaults name categories. A bank's note for a card move is the name of a payment service, not of
+  // the account the money went to, so any guess would move money between the household's accounts
+  // without anyone having said so.
+  const rule = row.note && o.rules ? o.rules.resolve(kind, row.note) : null;
   const history = suggestCategory(o.index, kind, row.note);
   const fallback = o.defaults[kind];
   const sources: [TargetFrom, Target | null | undefined][] = [
     ['row', o.rowPicks.get(row.source)],
     ['note', row.note ? o.notePicks.get(notePickKey(kind, row.note)) : undefined],
+    ['rule', rule ? ruleTarget(rule) : null],
     ['history', history !== null ? categoryTarget(history) : null],
     ['default', fallback !== null ? categoryTarget(fallback) : null],
   ];
@@ -97,7 +108,7 @@ export function planNewRow(row: LiveRow, o: NewRowOptions): NewRowPlan {
   } else {
     values = { type: kind, ...common, accountId: o.account.id, ...(target ? { categoryId: target.id } : {}) };
   }
-  return { source: row.source, kind, values, target, from };
+  return { source: row.source, kind, values, target, from, ...(from === 'rule' && rule ? { ruleId: rule.id } : {}) };
 }
 
 export type EditSkip = 'sealed' | 'bundled' | 'conflict' | 'deleted' | 'refused';

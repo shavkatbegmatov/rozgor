@@ -77,5 +77,6 @@ describe('bank statement rows as transfers', () => {
         { op: 'create', transaction: { ...sent, amountMinor: 6_543_200, occurredAt: '2026-11-03T13:00:00.000Z' } },
       ],
     });
-  });
+    // The whole workbench and the dialog: about 3 s alone, past the default 5 s when the suite runs in parallel.
+  }, 30_000);
 });

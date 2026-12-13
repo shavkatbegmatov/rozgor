@@ -424,6 +424,16 @@ func truncate(s string, n int) string {
 	return s
 }
 
+// childTransferSQL: transaction $1 of household $2 is a transfer into an
+// account owned by user $3's active membership (a child's wallet).
+const childTransferSQL = `
+SELECT EXISTS (
+  SELECT 1 FROM transactions t
+  JOIN accounts a ON a.id = t.to_account_id AND a.household_id = t.household_id
+  JOIN memberships m ON m.id = a.owner_member_id AND m.left_at IS NULL
+  WHERE t.id = $1 AND t.household_id = $2 AND t.type = 'transfer' AND m.user_id = $3
+)`
+
 // stillCurrent re-checks a row before sending. Every kind needs a recipient
 // who is still an active member of the household (not archived) with a role
 // that can read the ledger; a child (6-bosqich) receives confirmation
@@ -438,16 +448,14 @@ func truncate(s string, n int) string {
 //
 // 4-bosqich rows (budget alerts, digests, reports, backups; a group chat or
 // an owner) are re-checked by planningCurrent.
-// childTransferSQL: transaction $1 of household $2 is a transfer into an
-// account owned by user $3's active membership (a child's wallet).
-const childTransferSQL = `
-SELECT EXISTS (
-  SELECT 1 FROM transactions t
-  JOIN accounts a ON a.id = t.to_account_id AND a.household_id = t.household_id
-  JOIN memberships m ON m.id = a.owner_member_id AND m.left_at IS NULL
-  WHERE t.id = $1 AND t.household_id = $2 AND t.type = 'transfer' AND m.user_id = $3
-)`
-
+//
+// The evening reminder (0020) is re-checked by eveningCurrent, before the
+// role gate (a child gets it too): the user still has the reminder at the
+// payload's hour and is not blocked; the row's membership is still active
+// with a role that records (access.WriteWallet) in a household that is not
+// archived; it is still the payload's day in the user's time zone and within
+// EveningWindow of its hour; and the user has created no transaction since
+// that local midnight in any household.
 func stillCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsRow, now time.Time, retention time.Duration) (bool, error) {
 	if current, handled, err := planningCurrent(ctx, tx, r, now, retention); handled || err != nil {
 		return current, err
@@ -456,6 +464,9 @@ func stillCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsR
 		return false, nil // a chat row of a kind no group receives
 	}
 	uid := *r.UserID
+	if current, handled, err := eveningCurrent(ctx, tx, r, uid, now); handled || err != nil {
+		return current, err
+	}
 	role, err := tx.RecipientRole(ctx, db.RecipientRoleParams{HouseholdID: r.HouseholdID, UserID: &uid})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
@@ -601,10 +612,10 @@ func location(tz string) *time.Location {
 }
 
 // EnqueueReminders enqueues the reminders due now for every open external
-// debt with a due date or a payment plan and a non-zero balance, and (from
-// 3-bosqich) for utility services and recurring rules. Repeated
-// runs are no-ops thanks to the dedupe keys. It returns how many rows were
-// inserted.
+// debt with a due date or a payment plan and a non-zero balance, (from
+// 3-bosqich) for utility services and recurring rules, circles, gaps and
+// pocket money rules, and the evening reminders (0020). Repeated runs are
+// no-ops thanks to the dedupe keys. It returns how many rows were inserted.
 func (s *Scheduler) EnqueueReminders(ctx context.Context) (int, error) {
 	now := s.now()
 	lookback := orDefault(s.Lookback, DefaultLookback)
@@ -646,6 +657,11 @@ func (s *Scheduler) EnqueueReminders(ctx context.Context) (int, error) {
 			return err
 		}
 		n, err = enqueuePocketReminders(ctx, tx, now, lookback)
+		inserted += n
+		if err != nil {
+			return err
+		}
+		n, err = enqueueEveningReminders(ctx, tx, now)
 		inserted += n
 		return err
 	})

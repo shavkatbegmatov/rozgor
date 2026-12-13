@@ -31,7 +31,13 @@ const (
 
 // childCommands are the hints of a child's private chat (setMyCommands with
 // a chat scope); the help text lists the same.
-var childCommands = []string{"hamyon", "bugun", "oy", "til", "yordam"}
+var childCommands = []string{"hamyon", "bugun", "oy", "eslatma", "til", "yordam"}
+
+// childCommandText is the description key of each of childCommands.
+var childCommandText = map[string]string{
+	"hamyon": msgCommandWallet, "bugun": msgCommandToday, "oy": msgCommandMonth, "eslatma": msgCommandEvening,
+	"til": msgCommandLanguage, "yordam": msgCommandHelp,
+}
 
 // childRefused: the commands a child is answered with childRefusal before
 // their own handler runs (the reports refuse a child in reportAs).

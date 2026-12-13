@@ -486,7 +486,7 @@ paths:
     patch:
       tags: [me]
       operationId: updateMe
-      summary: Til va vaqt mintaqasini oʻzgartirish
+      summary: Til, vaqt mintaqasi va shaxsiy sozlamalarni oʻzgartirish
       requestBody:
         required: true
         content:
@@ -506,6 +506,15 @@ paths:
                   description: |
                     Bot yozuvlari shu xonadonga tushadi. Foydalanuvchi aʼzo boʻlmagan
                     xonadon berilsa `422`. `null` — tanlov bekor qilinadi.
+                eveningReminderHour:
+                  type: [integer, 'null']
+                  minimum: 0
+                  maximum: 23
+                  description: |
+                    Kechki eslatma soati (foydalanuvchi vaqt mintaqasida, `timezone`):
+                    shu kuni foydalanuvchi hech qanday amal yozmagan boʻlsa, bot shu
+                    soatda shaxsiy chatga eslatma yuboradi. `null` — oʻchiq (standart).
+                    Oraliqdan tashqari qiymat — `422`.
       responses:
         '200':
           description: Yangilangan foydalanuvchi
@@ -4415,7 +4424,7 @@ components:
 
     User:
       type: object
-      required: [id, firstName, lastName, username, photoUrl, locale, timezone, defaultHouseholdId]
+      required: [id, firstName, lastName, username, photoUrl, locale, timezone, defaultHouseholdId, eveningReminderHour]
       properties:
         id:
           type: integer
@@ -4424,6 +4433,11 @@ components:
           type: [integer, 'null']
           format: int64
           description: Bot yozuvlari tushadigan xonadon; `null` boʻlsa bot yagona xonadonni oladi yoki soʻraydi
+        eveningReminderHour:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 23
+          description: Kechki eslatma soati (`timezone` boʻyicha); `null` — oʻchiq
         firstName:
           type: string
         lastName:

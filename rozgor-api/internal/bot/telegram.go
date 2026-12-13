@@ -259,7 +259,8 @@ func (b *Bot) commandList(locale string) []models.BotCommand {
 	if b.money.Pocket != nil {
 		commands = append(commands, cmd("chontak", msgCommandPocket))
 	}
-	return append(commands, cmd("xonadon", msgCommandHousehold), cmd("til", msgCommandLanguage), cmd("yordam", msgCommandHelp))
+	return append(commands, cmd("eslatma", msgCommandEvening), cmd("xonadon", msgCommandHousehold),
+		cmd("til", msgCommandLanguage), cmd("yordam", msgCommandHelp))
 }
 
 // WebhookHandler serves POST /tg/webhook. The secret header is compared in
@@ -484,10 +485,7 @@ func (b *Bot) applyScope(ctx context.Context, chatID int64, s cmdScope, always b
 	if s == scopeChild {
 		var cmds []models.BotCommand
 		for _, name := range childCommands {
-			key := map[string]string{
-				"hamyon": msgCommandWallet, "bugun": msgCommandToday, "oy": msgCommandMonth, "til": msgCommandLanguage, "yordam": msgCommandHelp,
-			}[name]
-			cmds = append(cmds, models.BotCommand{Command: name, Description: T(locale, key)})
+			cmds = append(cmds, models.BotCommand{Command: name, Description: T(locale, childCommandText[name])})
 		}
 		if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{Commands: cmds, Scope: scope}); err != nil {
 			b.log.Warn("telegram setMyCommands (child) failed", "error", err)

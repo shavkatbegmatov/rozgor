@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/household"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
@@ -24,17 +25,33 @@ var _ Data = (*DBData)(nil)
 func (d *DBData) User(ctx context.Context, telegramID int64) (BotUser, error) {
 	var u BotUser
 	err := d.Store.WithSystem(ctx, func(tx *store.Tx) error {
-		// GetBotUser with the language (no generated query has both).
-		var blockedAt *time.Time
-		err := tx.Raw.QueryRow(ctx, `SELECT id, default_household_id, blocked_at, locale FROM users WHERE telegram_id = $1`,
-			telegramID).Scan(&u.ID, &u.DefaultHouseholdID, &blockedAt, &u.Locale)
+		// GetBotUser with the language and the evening reminder (no
+		// generated query has them all).
+		var (
+			blockedAt *time.Time
+			hour      *int16
+		)
+		err := tx.Raw.QueryRow(ctx, `SELECT id, default_household_id, blocked_at, locale, evening_reminder_hour FROM users WHERE telegram_id = $1`,
+			telegramID).Scan(&u.ID, &u.DefaultHouseholdID, &blockedAt, &u.Locale, &hour)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnknownUser
 		}
 		u.Blocked = blockedAt != nil
+		if hour != nil {
+			h := int(*hour)
+			u.EveningReminderHour = &h
+		}
 		return err
 	})
 	return u, err
+}
+
+// SetEveningReminder writes through household.Service.SetPreferences, the
+// app's settings' own path (as the user: users_update_self).
+func (d *DBData) SetEveningReminder(ctx context.Context, userID int64, hour *int) error {
+	_, err := (&household.Service{Store: d.Store}).SetPreferences(ctx, userID,
+		household.Preferences{SetEveningReminder: true, EveningReminderHour: hour})
+	return err
 }
 
 // SetLocale saves the user's language as the user (the column the app's

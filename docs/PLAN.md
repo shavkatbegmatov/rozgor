@@ -153,7 +153,9 @@ PR #59) — egasi hali sinamagan; yangi xarajat formasidagi «Tez yozish» tugma
 «toifa + hisob» juftlari) 2026-12-13 da prod'ga chiqdi (PR #60) — egasi hali sinamagan; «Byudjet va
 limitlar» ekranidagi oldingi uch oy sarfidan limit taklifi («Tarixdan taklif») shu kuni prod'ga chiqdi
 (PR #61) — egasi hali sinamagan; botga bir xabarda bir nechta yozuv (har biri yangi qatorda, bitta
-roʻyxat va «Hammasini yozish») yozildi (`bot-kop-xarajat` — hali `master`da emas);
+roʻyxat va «Hammasini yozish») 2026-12-14 da prod'ga chiqdi (PR #63) — egasi hali sinamagan; kechki
+eslatma (shu kuni hech narsa yozmagan aʼzoga tanlagan soatida bot xabari, standart holda oʻchiq)
+yozildi (`kechki-eslatma` — hali `master`da emas);
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

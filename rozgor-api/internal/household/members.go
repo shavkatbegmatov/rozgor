@@ -428,15 +428,44 @@ func (s *Service) RevokeInvite(ctx context.Context, userID, householdID, inviteI
 	})
 }
 
-// SetPreferences updates locale and time zone and, when setDefault is true,
-// sets (or, with nil, clears) the household the bot writes to. The user must
-// be an active member of that household (422 otherwise).
-func (s *Service) SetPreferences(ctx context.Context, userID int64, locale, timezone *string, setDefault bool, defaultHousehold *int64) (db.User, error) {
+// Preferences is a change of the user's own settings (updateMe). A nil
+// Locale or Timezone keeps the stored value; the default household and the
+// evening reminder change only when their Set flag is true (nil then clears
+// them).
+type Preferences struct {
+	Locale   *string
+	Timezone *string
+	// SetDefaultHousehold sets the household the bot writes to
+	// (DefaultHouseholdID; the user must be an active member of it).
+	SetDefaultHousehold bool
+	DefaultHouseholdID  *int64
+	// SetEveningReminder sets the hour of the evening reminder
+	// (EveningReminderHour, 0–23 in the user's time zone; nil: off).
+	SetEveningReminder  bool
+	EveningReminderHour *int
+}
+
+// ValidReminderHour reports whether h is an hour of the day (0–23).
+func ValidReminderHour(h int) bool { return h >= 0 && h <= 23 }
+
+// SetPreferences applies p to the user's own row; an invalid field is a
+// validation error (422). The app's settings (PATCH /me) and the bot's
+// evening reminder (/eslatma and the reminder's own button) both write
+// through it.
+func (s *Service) SetPreferences(ctx context.Context, userID int64, p Preferences) (db.User, error) {
+	var hour *int16
+	if p.SetEveningReminder && p.EveningReminderHour != nil {
+		if !ValidReminderHour(*p.EveningReminderHour) {
+			return db.User{}, access.Invalid("eveningReminderHour", access.ReasonOutOfRange)
+		}
+		h := int16(*p.EveningReminderHour)
+		hour = &h
+	}
 	var user db.User
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
-		if timezone != nil {
+		if p.Timezone != nil {
 			// The user's zone becomes the default of their next household.
-			ok, err := timezoneOK(ctx, tx, *timezone)
+			ok, err := timezoneOK(ctx, tx, *p.Timezone)
 			if err != nil {
 				return err
 			}
@@ -444,9 +473,9 @@ func (s *Service) SetPreferences(ctx context.Context, userID int64, locale, time
 				return access.Invalid("timezone", httpx.ReasonInvalid)
 			}
 		}
-		if setDefault && defaultHousehold != nil {
+		if p.SetDefaultHousehold && p.DefaultHouseholdID != nil {
 			uid := userID
-			ok, err := tx.IsActiveMember(ctx, db.IsActiveMemberParams{HouseholdID: *defaultHousehold, UserID: &uid})
+			ok, err := tx.IsActiveMember(ctx, db.IsActiveMemberParams{HouseholdID: *p.DefaultHouseholdID, UserID: &uid})
 			if err != nil {
 				return err
 			}
@@ -456,8 +485,10 @@ func (s *Service) SetPreferences(ctx context.Context, userID int64, locale, time
 		}
 		var err error
 		user, err = tx.UpdateMyPreferences(ctx, db.UpdateMyPreferencesParams{
-			Locale: locale, Timezone: timezone, SetDefaultHousehold: setDefault,
-			DefaultHouseholdID: defaultHousehold, ID: userID,
+			Locale: p.Locale, Timezone: p.Timezone,
+			SetDefaultHousehold: p.SetDefaultHousehold, DefaultHouseholdID: p.DefaultHouseholdID,
+			SetEveningReminder: p.SetEveningReminder, EveningReminderHour: hour,
+			ID: userID,
 		})
 		return err
 	})

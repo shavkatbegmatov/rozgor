@@ -15,6 +15,7 @@ const user: User = {
   locale: 'uz',
   timezone: 'Asia/Tashkent',
   defaultHouseholdId: null,
+  eveningReminderHour: null,
 };
 
 const created: HouseholdDetail = {

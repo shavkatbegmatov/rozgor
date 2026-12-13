@@ -49,6 +49,14 @@ export function can(role: Role, capability: Capability): boolean {
 }
 
 /**
+ * Records transactions in the household: `tx.write`, or a child into their own wallet (the server's
+ * access.WriteWallet). The evening reminder goes only to someone who records somewhere.
+ */
+export function recordsTransactions(role: Role): boolean {
+  return can(role, 'tx.write') || can(role, 'wallet.own');
+}
+
+/**
  * Editing or deleting one transaction: `tx.write`, and for the system rows `opening` / `adjustment`
  * also `ledger.manage` (contract: a proxy records transactions but does not touch balance entries).
  */

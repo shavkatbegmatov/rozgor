@@ -198,6 +198,25 @@ func (d fakeData) SetLocale(_ context.Context, userID int64, locale string) erro
 	return ErrUnknownUser
 }
 
+func (d fakeData) SetEveningReminder(_ context.Context, userID int64, hour *int) error {
+	d.w.dataCalls++
+	if hour != nil && (*hour < 0 || *hour > 23) {
+		return access.Invalid("eveningReminderHour", access.ReasonOutOfRange)
+	}
+	for _, u := range d.w.users {
+		if u.ID == userID {
+			if hour == nil {
+				u.EveningReminderHour = nil
+			} else {
+				h := *hour
+				u.EveningReminderHour = &h
+			}
+			return nil
+		}
+	}
+	return ErrUnknownUser
+}
+
 func (d fakeData) Households(_ context.Context, userID int64) ([]Membership, error) {
 	d.w.dataCalls++
 	return slices.Clone(d.w.members[userID]), nil

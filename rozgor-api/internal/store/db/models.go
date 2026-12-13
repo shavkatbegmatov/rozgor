@@ -403,19 +403,20 @@ type Transaction struct {
 }
 
 type User struct {
-	ID                 int64
-	TelegramID         int64
-	FirstName          string
-	LastName           *string
-	Username           *string
-	PhotoUrl           *string
-	Locale             string
-	Timezone           string
-	BlockedAt          *time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	LastSeenAt         *time.Time
-	DefaultHouseholdID *int64
+	ID                  int64
+	TelegramID          int64
+	FirstName           string
+	LastName            *string
+	Username            *string
+	PhotoUrl            *string
+	Locale              string
+	Timezone            string
+	BlockedAt           *time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	LastSeenAt          *time.Time
+	DefaultHouseholdID  *int64
+	EveningReminderHour *int16
 }
 
 type UtilityService struct {

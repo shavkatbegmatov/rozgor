@@ -175,6 +175,7 @@ var smartCatalog = map[string]map[string]string{
 			"/hamyon — qancha pulingiz bor va maqsadingiz\n" +
 			"/bugun — bugungi yozuvlar\n" +
 			"/oy — shu oy hisobotingiz\n" +
+			"/eslatma — kechki eslatma\n" +
 			"/yordam — misollar",
 		msgHelpChild: "👛 <b>Hamyoningiz</b>\n\n" + // HTML
 			"Pul sarflasangiz, oddiy xabar bilan yozing:\n" +
@@ -190,6 +191,7 @@ var smartCatalog = map[string]map[string]string{
 			"/hamyon — hamyoningiz, maqsadingiz va oxirgi yozuvlar\n" +
 			"/bugun — bugungi yozuvlar\n" +
 			"/oy — shu oydagi xarajat va kirimlaringiz\n" +
+			"/eslatma — kechki eslatma: bugun hech narsa yozmagan boʻlsangiz, eslataman\n" +
 			"/til — tilni tanlash\n" +
 			"/bekor — ochiq savolni bekor qilish\n" +
 			"/yordam — shu yordam",

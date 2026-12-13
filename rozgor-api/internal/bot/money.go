@@ -47,6 +47,9 @@ type BotUser struct {
 	// Locale is the user's language (users.locale): every reply and
 	// notification to them is in it ("" in fakes: their Telegram app's).
 	Locale string
+	// EveningReminderHour is the hour of the user's evening reminder
+	// (users.evening_reminder_hour, 0–23); nil: off.
+	EveningReminderHour *int
 }
 
 // Membership is one active membership of the user.
@@ -71,6 +74,9 @@ type Data interface {
 	SetDefaultHousehold(ctx context.Context, userID int64, householdID *int64) error
 	// SetLocale saves the user's language (/til; the app's settings save the same field).
 	SetLocale(ctx context.Context, userID int64, locale string) error
+	// SetEveningReminder sets the hour of the user's evening reminder (nil:
+	// off) through the service the app's settings use (household.SetPreferences).
+	SetEveningReminder(ctx context.Context, userID int64, hour *int) error
 	// UseAlias returns the category taught for a normalized phrase and counts the use.
 	UseAlias(ctx context.Context, userID, householdID int64, phrase string) (categoryID int64, ok bool, err error)
 	// PeekAlias is UseAlias without counting: nothing is written (a secret
@@ -281,6 +287,8 @@ func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled 
 		if c.Drafts != nil {
 			return c.secretCommand(ctx, in, locale)
 		}
+	case "eslatma", "reminder":
+		return c.eveningCommand(ctx, in, locale)
 	case "til", "language", "lang":
 		return c.languageCommand(ctx, in, locale)
 	case "bekor", "cancel":

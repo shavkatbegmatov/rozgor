@@ -161,7 +161,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Til va vaqt mintaqasini oʻzgartirish */
+        /** Til, vaqt mintaqasi va shaxsiy sozlamalarni oʻzgartirish */
         patch: operations["updateMe"];
         trace?: never;
     };
@@ -2681,6 +2681,8 @@ export interface components {
              * @description Bot yozuvlari tushadigan xonadon; `null` boʻlsa bot yagona xonadonni oladi yoki soʻraydi
              */
             defaultHouseholdId: number | null;
+            /** @description Kechki eslatma soati (`timezone` boʻyicha); `null` — oʻchiq */
+            eveningReminderHour: number | null;
             firstName: string;
             lastName: string | null;
             username: string | null;
@@ -5144,6 +5146,13 @@ export interface operations {
                      *     xonadon berilsa `422`. `null` — tanlov bekor qilinadi.
                      */
                     defaultHouseholdId?: number | null;
+                    /**
+                     * @description Kechki eslatma soati (foydalanuvchi vaqt mintaqasida, `timezone`):
+                     *     shu kuni foydalanuvchi hech qanday amal yozmagan boʻlsa, bot shu
+                     *     soatda shaxsiy chatga eslatma yuboradi. `null` — oʻchiq (standart).
+                     *     Oraliqdan tashqari qiymat — `422`.
+                     */
+                    eveningReminderHour?: number | null;
                 };
             };
         };

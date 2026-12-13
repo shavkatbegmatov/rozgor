@@ -17,7 +17,7 @@ import (
 func TestRuCatalog(t *testing.T) {
 	others := []map[string]string{planningCatalog["uz"], circleCatalog["uz"], smartCatalog["uz"], backupCatalog["uz"],
 		gapCatalog["uz"], pocketCatalog["uz"], sharedUtilityCatalog["uz"], secretCatalog["uz"], bankListCatalog["uz"],
-		entryListCatalog["uz"]}
+		entryListCatalog["uz"], eveningCatalog["uz"]}
 	main := map[string]string{}
 	for k, v := range catalog["uz"] {
 		if !slices.ContainsFunc(others, func(m map[string]string) bool { _, ok := m[k]; return ok }) {
@@ -39,6 +39,7 @@ func TestRuCatalog(t *testing.T) {
 		{"secret", secretCatalog["uz"], ruSecretMessages},
 		{"bank lists", bankListCatalog["uz"], ruBankListMessages},
 		{"entry lists", entryListCatalog["uz"], ruEntryListMessages},
+		{"evening", eveningCatalog["uz"], ruEveningMessages},
 	}
 	for _, a := range areas {
 		t.Run(a.name, func(t *testing.T) {

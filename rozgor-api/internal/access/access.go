@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
@@ -68,6 +69,12 @@ var allowed = map[Permission]map[string]bool{
 	ManageGoals:       {RoleOwner: true, RoleAdult: true, RoleChild: true},
 	BatchTransactions: {RoleOwner: true, RoleAdult: true},
 	StatementRules:    {RoleOwner: true, RoleAdult: true},
+}
+
+// RolesWith lists the roles that grant p, sorted: for SQL run on the system
+// path that must pick the same memberships as Can (role = ANY($n)).
+func RolesWith(p Permission) []string {
+	return slices.Sorted(maps.Keys(allowed[p]))
 }
 
 // IsChild reports whether the membership is a child's (bolalar rejimi): it

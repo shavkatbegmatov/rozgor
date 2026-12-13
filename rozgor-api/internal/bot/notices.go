@@ -91,6 +91,8 @@ func (c *Money) notice(ctx context.Context, n notify.Notification, userID int64,
 			return reply{}, bad(err)
 		}
 		return c.debtPlan(m, p, locale)
+	case notify.KindEveningReminder:
+		return c.eveningNotice(n, locale)
 	}
 	return reply{}, fmt.Errorf("bot: unknown notification kind %q: %w", n.Kind, notify.ErrPermanent)
 }

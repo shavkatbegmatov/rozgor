@@ -70,7 +70,7 @@ export function useUpdateMe() {
   const { client } = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (patch: { locale?: Locale; timezone?: string }): Promise<User> =>
+    mutationFn: async (patch: { locale?: Locale; timezone?: string; eveningReminderHour?: number | null }): Promise<User> =>
       unwrap(await client.PATCH('/api/v1/me', { body: patch })),
     onSuccess: (user) => {
       queryClient.setQueryData<MeResponse | null>(queryKeys.me, (prev) => (prev ? { ...prev, user } : prev));

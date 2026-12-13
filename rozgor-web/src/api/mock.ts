@@ -95,6 +95,12 @@ export interface MockOptions {
    * as "Sirli xarajat". Dev mock: on; tests: off unless asked (the other figures stay as they were).
    */
   secretSeed?: boolean;
+  /**
+   * «Yil yakuni»: older history back to 1 January of last year (incomes a tenth lower), so the year
+   * screen has a previous year to compare with. Dev mock: on; tests: off unless asked (ids and figures
+   * of everything else stay as they were).
+   */
+  yearSeed?: boolean;
   signedIn?: boolean;
   /** The signed-in user's language (users.locale). */
   locale?: S['Locale'];
@@ -927,6 +933,8 @@ export function createMockFetch(options: MockOptions = {}) {
       insert: (tx) =>
         void insertTx(hid, { ...base, type: tx.type, occurredAt: tx.occurredAt, amountMinor: tx.amountMinor, currency: tx.account.currency, accountId: tx.account.id, categoryId: cat(tx.category), memberId: tx.member.id, note: tx.note ?? '' }),
       rnd: prng(7),
+      yearSeed: options.yearSeed ?? false,
+      yearRnd: prng(2025),
     });
 
     // ── Phase 5: a family circle with shared pots, and the gift ledger ──

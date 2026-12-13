@@ -243,6 +243,10 @@ func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled 
 		return c.reportAs(ctx, in, locale, c.today, c.today, access.ReadLedger)
 	case "oy", "month":
 		return c.reportAs(ctx, in, locale, c.month, c.month, access.ReadLedger)
+	case "yil", "year":
+		if c.Planning != nil {
+			return c.yearCommand(ctx, in, locale)
+		}
 	case "xonadon", "household":
 		return c.householdCommand(ctx, in, locale)
 	case "qarz", "qarzlar", "debts":

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
@@ -21,6 +22,7 @@ type planWorld struct {
 	goals   map[int64][]planning.Goal
 	digests map[int64]planning.Digest
 	unusual map[int64][]planning.UnusualCategory // household → the items of any month
+	years   map[int64]planning.YearSummary       // household → the summary of any year
 	json    map[int64]string                     // household → its JSON copy
 	csv     map[int64]string
 	chatOf  map[int64]int64 // chat → household
@@ -34,6 +36,7 @@ type planWorld struct {
 		from, to time.Time
 	}
 	unusualMonths  []time.Time // the month of each Unusual call
+	yearCalls      []int       // the year of each Year call
 	exportUsers    []int64     // who each export ran as
 	pendingBackups map[[2]int64]bool
 	links          int
@@ -45,8 +48,8 @@ func (w *world) plan() *planWorld {
 	if w.pw == nil {
 		w.pw = &planWorld{
 			budgets: map[int64][]planning.Budget{}, goals: map[int64][]planning.Goal{}, digests: map[int64]planning.Digest{},
-			unusual: map[int64][]planning.UnusualCategory{},
-			json:    map[int64]string{}, csv: map[int64]string{}, chatOf: map[int64]int64{}, hhChat: map[int64]int64{},
+			unusual: map[int64][]planning.UnusualCategory{}, years: map[int64]planning.YearSummary{},
+			json: map[int64]string{}, csv: map[int64]string{}, chatOf: map[int64]int64{}, hhChat: map[int64]int64{},
 			titles: map[int64]string{}, owners: map[int64]int64{},
 		}
 	}
@@ -113,6 +116,26 @@ func (p fakePlanning) Unusual(_ context.Context, userID, hh int64, month time.Ti
 	pw := p.w.plan()
 	pw.unusualMonths = append(pw.unusualMonths, month)
 	return planning.UnusualSpending{Month: month.Format("2006-01"), Items: slices.Clone(pw.unusual[hh])}, nil
+}
+
+// Year returns the household's summary for any year (none: an empty one);
+// a year before 2000 or after the clock's (Asia/Tashkent) is out_of_range,
+// as in the service.
+func (p fakePlanning) Year(_ context.Context, userID, hh int64, year int) (planning.YearSummary, error) {
+	if _, err := p.w.load(userID, hh, access.ReadLedger); err != nil {
+		return planning.YearSummary{}, err
+	}
+	if year < 2000 || year > p.w.now.In(location("Asia/Tashkent")).Year() {
+		return planning.YearSummary{}, access.Invalid("year", access.ReasonOutOfRange)
+	}
+	pw := p.w.plan()
+	pw.yearCalls = append(pw.yearCalls, year)
+	s, ok := pw.years[hh]
+	if !ok {
+		s = planning.YearSummary{ThroughDate: strconv.Itoa(year) + "-12-31", Complete: true, Currencies: []planning.YearCurrency{}}
+	}
+	s.Year = year
+	return s, nil
 }
 
 func (p fakePlanning) ExportHouseholdJSON(_ context.Context, userID, hh int64, w io.Writer) error {

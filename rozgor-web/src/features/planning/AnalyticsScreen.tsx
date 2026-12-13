@@ -1,13 +1,12 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ChevronRight, Download, RotateCw } from 'lucide-react';
+import { ChevronRight, Download, RotateCw, Sparkles } from 'lucide-react';
 import type { AccountType, BreakdownBy } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
 import { formatDay, formatMonth, monthName } from '../../lib/dateLabels';
 import { dayKey, monthBounds, monthKey, monthOf, parseMonthKey, type YearMonth } from '../../lib/dates';
 import { formatDirected, formatMoney, roundToWhole } from '../../lib/money';
 import { Button } from '../../ui/Button';
-import { CategoryIcon } from '../../ui/CategoryIcon';
 import { Segmented } from '../../ui/controls';
 import { ErrorState, LoadingState } from '../../ui/ErrorState';
 import { Row, Section } from '../../ui/Section';
@@ -35,7 +34,8 @@ import {
   type UnusualBlock,
 } from './analyticsModel';
 import { usePt, type PT } from './i18n';
-import { ProgressBar } from './parts';
+import { CategoryChip, ProgressBar } from './parts';
+import { yearCardYear } from './yearWindow';
 
 const shortMonth = (t: PT, month: number) => t(`plan.month.${month}` as 'plan.month.1');
 
@@ -47,6 +47,7 @@ const CUT_KEY = { category: 'an.cut.category', member: 'an.cut.member', accountT
  * totals, the categories spent more than usual, and a cut by category, member, account type or day.
  * Everything per currency; numbers open the matching History where such a filter exists (category,
  * member, day). URL: ?range=6|12|24&month=YYYY-MM&by=… (24 only when a requested month needs it)
+ * A row at the top opens «Yil yakuni» (YearScreen) — the current year, or the one just finished in January.
  */
 export function AnalyticsScreen() {
   const { t } = usePt();
@@ -74,10 +75,26 @@ export function AnalyticsScreen() {
   const rangeOptions = WINDOWS.filter((w) => w !== 24 || range === 24).map((w) => ({ value: String(w), label: t(`an.range.${w}`) }));
 
   const totals = monthTotals(series, monthKey(month));
+  // In January the year worth looking back on is the one just finished.
+  const summaryYear = yearCardYear(dayKey(new Date(), timezone)) ?? now.year;
 
   return (
     <>
       <ScreenHeader title={t('an.title')} back />
+
+      <Link
+        to={`/analytics/year?year=${summaryYear}`}
+        className="mb-4 flex min-h-14 items-center gap-3 rounded-2xl bg-surface px-4 py-2.5 hover:bg-surface-muted"
+      >
+        <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
+          <Sparkles size={18} aria-hidden="true" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="font-medium">{t('year.open', { year: summaryYear })}</span>
+          <span className="truncate text-[13px] text-ink-muted">{t('year.openHint')}</span>
+        </span>
+        <ChevronRight size={18} className="shrink-0 text-ink-muted" aria-hidden="true" />
+      </Link>
 
       <Segmented
         label={t('an.range')}
@@ -211,15 +228,6 @@ function Empty({ t }: { t: PT }) {
     <Section>
       <p className="px-4 py-4 text-ink-muted">{t('an.none')}</p>
     </Section>
-  );
-}
-
-/** A category's icon in a round chip, as in every category list of this screen. */
-function CategoryChip({ icon }: { icon: string | null | undefined }) {
-  return (
-    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-muted text-ink-muted">
-      <CategoryIcon icon={icon} size={18} />
-    </span>
   );
 }
 

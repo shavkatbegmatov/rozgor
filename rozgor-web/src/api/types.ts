@@ -107,6 +107,10 @@ export type BreakdownRow = operations['getBreakdown']['responses'][200]['content
 export type BreakdownBy = operations['getBreakdown']['parameters']['query']['by'];
 export type UnusualSpending = Schemas['UnusualSpending'];
 export type UnusualCategory = Schemas['UnusualCategory'];
+export type YearSummary = Schemas['YearSummary'];
+export type YearCurrency = Schemas['YearCurrency'];
+export type YearCategory = Schemas['YearCategory'];
+export type YearExpense = Schemas['YearExpense'];
 
 export type TransactionListQuery = NonNullable<operations['listTransactions']['parameters']['query']>;
 export type CreateInviteBody = NonNullable<operations['createInvite']['requestBody']>['content']['application/json'];

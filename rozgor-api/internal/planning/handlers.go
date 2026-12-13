@@ -5,6 +5,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
@@ -50,6 +51,7 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	route("GET "+base+"/analytics/monthly", h.monthly)
 	route("GET "+base+"/analytics/breakdown", h.breakdown)
 	route("GET "+base+"/analytics/unusual", h.unusual)
+	route("GET "+base+"/analytics/year", h.year)
 	route("GET "+base+"/export/transactions.csv", h.exportCSV)
 	route("GET "+base+"/export/transactions.xlsx", h.exportXLSX)
 	route("POST "+base+"/export/transactions/send", h.sendCSV)
@@ -345,6 +347,27 @@ func (h *Handlers) unusual(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.Service.Unusual(r.Context(), uid, hid, *month)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// year: a missing or non-integer year is 422 year: invalid (contract); the
+// range (2000 … the current year, household time) is the service's.
+func (h *Handlers) year(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	year, err := strconv.Atoi(r.URL.Query().Get("year"))
+	if err != nil {
+		fail(w, r, access.Invalid("year", httpx.ReasonInvalid))
+		return
+	}
+	out, err := h.Service.Year(r.Context(), uid, hid, year)
 	if err != nil {
 		fail(w, r, err)
 		return

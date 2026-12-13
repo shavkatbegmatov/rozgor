@@ -61,7 +61,7 @@ SELECT EXISTS (
   JOIN households h ON h.id = c.household_id AND h.archived_at IS NULL
   WHERE c.household_id = $1 AND c.chat_id = $2
     AND ($3::text <> 'weekly_digest' OR c.weekly_digest)
-    AND ($3::text <> 'monthly_report' OR c.monthly_report)
+    AND ($3::text NOT IN ('monthly_report', 'year_report') OR c.monthly_report)
 )::bool AS current
 `
 
@@ -72,7 +72,8 @@ type ChatRecipientCurrentParams struct {
 }
 
 // A chat row is still worth sending: the group is still linked to the
-// household (an active one) and, for the reports, the setting is still on.
+// household (an active one) and, for the reports, the setting is still on
+// (the year report goes with the monthly report's setting).
 func (q *Queries) ChatRecipientCurrent(ctx context.Context, arg ChatRecipientCurrentParams) (bool, error) {
 	row := q.db.QueryRow(ctx, chatRecipientCurrent, arg.HouseholdID, arg.ChatID, arg.Kind)
 	var current bool

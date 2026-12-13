@@ -1785,6 +1785,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/analytics/year": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Yil yakuni
+         * @description Kalendar yilining (`year`, xonadon vaqt mintaqasida) jamlanmasi: oyma-oy xarajat va daromad,
+         *     jamgʻarilgani, eng katta toifalar va xarajatlar, kim qancha, oʻtgan yil bilan solishtirish.
+         *     Hammasi yozuvlardan (`postings`, toifa yozuvi — tahlil kabi) hisoblanadi, valyutalar alohida
+         *     (hech qachon qoʻshilmaydi); hech narsa yozilmaydi. Bot 1-yanvardagi yil hisobotini va `/yil`
+         *     buyrugʻini shu qoidadan chizadi.
+         *     - Davr: 1-yanvar 00:00 dan `throughDate` kunining oxirigacha. Oʻtgan yil — 31-dekabrgacha
+         *       (butun yil); joriy yil — bugungacha (ertangi kun va undan keyingi sanali amallar kirmaydi).
+         *       Kelajakdagi yil yoki 2000 dan oldingi yil — `422`, `year: out_of_range`; son boʻlmagan
+         *       yoki yoʻq `year` — `422`, `year: invalid`.
+         *     - Oʻtgan yil bilan solishtirish (`prev…` maydonlari) — oldingi yilning xuddi shu kunlari:
+         *       1-yanvardan `throughDate`ning oʻsha yildagi kunigacha (29-fevral — 28-fevral). Shu tufayli
+         *       tugamagan yil ham toʻliq yil bilan emas, teng davr bilan solishtiriladi.
+         *     - Valyuta faqat davrda shu valyutada toifa yozuvi boʻlsa qaytadi. Tartib: valyuta (alifbo).
+         *     - `categories` — yuqori darajadagi xarajat toifalari: ichki toifaning sarfi ota toifasiga
+         *       qoʻshiladi (arxivlanganlari ham). Yigʻindisi musbatlari, kattasidan (teng boʻlsa —
+         *       kichik `categoryId`), valyutada koʻpi bilan 10 ta. "Sirli xarajat" tizim toifasi hech
+         *       qachon roʻyxatga chiqmaydi (umumiy xarajatga kiradi).
+         *     - `biggest` — davrning eng katta xarajat amallari (amalning shu valyutadagi xarajat toifa
+         *       yozuvlari yigʻindisi), valyutada koʻpi bilan 5 ta; teng boʻlsa — avval yozilgani (vaqti, keyin
+         *       id). Muhrlangan sirli xarajat (toifasi "Sirli xarajat") hech qachon chiqmaydi.
+         *     - `members` — davrdagi har aʼzoning (amalning `memberId`si) xarajat va daromadi; ikkalasi nol
+         *       boʻlgan aʼzo qaytmaydi. Tartib: xarajat kattasidan, keyin `memberId`.
+         *     - Foizlar — butun son, nolga qarab kesilgan (`percent`, `savedPercent`).
+         *     Ruxsat — tahlil kabi: owner, adult, proxy, viewer; bola — `403`.
+         */
+        get: operations["getYearSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/export/transactions.csv": {
         parameters: {
             query?: never;
@@ -4087,6 +4130,106 @@ export interface components {
             usualMinor: number;
             /** @description (amountMinor − usualMinor) × 100 / usualMinor, pastga yaxlitlangan (kamida 30) */
             percent: number;
+        };
+        YearSummary: {
+            year: number;
+            /**
+             * Format: date
+             * @description Davrning oxirgi kuni (kiradi): oʻtgan yil — 31-dekabr, joriy yil — bugun (xonadon vaqtida)
+             */
+            throughDate: string;
+            /** @description Yil tugagan (`throughDate` — 31-dekabr) */
+            complete: boolean;
+            /**
+             * Format: date
+             * @description Solishtiriladigan oldingi yil davrining oxirgi kuni (kiradi)
+             */
+            prevThroughDate: string;
+            /** @description Davrdagi kunlar soni (1-yanvardan `throughDate`gacha, ikkalasi ham) */
+            days: number;
+            /** @description Davrning nechta kunida (xonadon vaqtida) toifa yozuvi bor amal boʻlgan */
+            entryDays: number;
+            /** @description Davrdagi toifa yozuvi bor amallar soni (barcha valyutalarda) */
+            transactionCount: number;
+            currencies: components["schemas"]["YearCurrency"][];
+        };
+        YearCurrency: {
+            currency: string;
+            /** Format: int64 */
+            expenseMinor: number;
+            /** Format: int64 */
+            incomeMinor: number;
+            /**
+             * Format: int64
+             * @description incomeMinor − expenseMinor (manfiy boʻlishi mumkin)
+             */
+            savedMinor: number;
+            /** @description savedMinor × 100 / incomeMinor; daromad nol yoki manfiy boʻlsa `null` */
+            savedPercent: number | null;
+            /**
+             * Format: int64
+             * @description Oldingi yilning shu davridagi xarajat (yozuv boʻlmasa 0)
+             */
+            prevExpenseMinor: number;
+            /** Format: int64 */
+            prevIncomeMinor: number;
+            /** @description Yanvardan dekabrgacha, har doim 12 ta; `throughDate`dan keyingi oylar — nol */
+            months: {
+                /** @description YYYY-MM */
+                month: string;
+                /** Format: int64 */
+                expenseMinor: number;
+                /** Format: int64 */
+                incomeMinor: number;
+            }[];
+            categories: components["schemas"]["YearCategory"][];
+            biggest: components["schemas"]["YearExpense"][];
+            members: {
+                /** Format: int64 */
+                memberId: number;
+                /** Format: int64 */
+                expenseMinor: number;
+                /** Format: int64 */
+                incomeMinor: number;
+            }[];
+        };
+        YearCategory: {
+            /**
+             * Format: int64
+             * @description Yuqori darajadagi xarajat toifasi
+             */
+            categoryId: number;
+            /**
+             * Format: int64
+             * @description Toifa va ichki toifalaridagi sarf (> 0)
+             */
+            amountMinor: number;
+            /** @description amountMinor × 100 / valyutaning expenseMinor (expenseMinor ≤ 0 boʻlsa 0); kichik ulush 0 boʻlishi mumkin */
+            percent: number;
+            /**
+             * Format: int64
+             * @description Oldingi yilning shu davridagi sarf (manfiy boʻlsa yoki yozuv boʻlmasa 0)
+             */
+            prevAmountMinor: number;
+            /** @description Toifa yozuvi shu toifada (yoki ichki toifasida) boʻlgan amallar soni */
+            count: number;
+        };
+        YearExpense: {
+            /** Format: int64 */
+            transactionId: number;
+            /** Format: date-time */
+            occurredAt: string;
+            /** Format: int64 */
+            amountMinor: number;
+            /**
+             * Format: int64
+             * @description Amalning xarajat toifasi (bir nechta boʻlsa — eng kattasi, teng boʻlsa kichik id)
+             */
+            categoryId: number;
+            /** Format: int64 */
+            memberId: number;
+            /** @description Amal izohi; boʻsh boʻlsa `null` */
+            note: string | null;
         };
         Goal: {
             /** Format: int64 */
@@ -7688,6 +7831,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnusualSpending"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getYearSummary: {
+        parameters: {
+            query: {
+                year: number;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YearSummary"];
                 };
             };
             401: components["responses"]["Error"];

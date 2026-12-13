@@ -796,6 +796,36 @@ npm run typecheck && npm run lint && npm test && npm run build
   boʻlsa — eskirgan tugma). Web: «Sozlamalar» → «Kechki eslatma» (yoqilganda 21:00, soatlar 18–23, boshqa
   joyda tanlangan soat ham koʻrinadi), yozish rolisiz foydalanuvchiga koʻrsatilmaydi.
 
+## Yil yakuni
+
+- `getYearSummary` (`GET …/analytics/year?year=`): kalendar yilining jamlanmasi — har valyutada xarajat,
+  daromad, jamgʻarilgani, 12 oy, eng katta toifalar (≤ 10; ichki toifa ota toifasiga qoʻshiladi), eng katta
+  xarajatlar (≤ 5), aʼzolar, yozuvli kunlar va amallar soni. Qoida va chegaralar bitta joyda —
+  `rozgor-api/internal/planning/year.go` boshida: toʻrt SQL soʻrov, hammasi yozuvlardan (`postings`), natijani
+  sof funksiya (`buildYear`) yigʻadi. Hech narsa yozmaydi; valyutalar alohida; foizlar butun sonlarda.
+- Davr — 1-yanvardan `throughDate`gacha (oʻtgan yil — 31-dekabr, joriy yil — bugun, xonadon vaqtida;
+  ertangi sanali amal kirmaydi). Oʻtgan yil bilan solishtirish — oldingi yilning xuddi shu kunlari
+  (29-fevral → 28-fevral): tugamagan yil toʻliq yil bilan solishtirilmaydi.
+- «Sirli xarajat»: summasi jami, oylar va aʼzolar yigʻindisiga kiradi; tizim toifasi hech qachon toifalar
+  roʻyxatiga chiqmaydi, muhrlangan sirli xarajat eng katta xarajatlarga chiqmaydi (ochilgandan keyin —
+  oddiy xarajat). `secret_expenses` oʻqilmaydi. Ruxsat — tahlil kabi (bola — `403`).
+- «Jamgʻarildi» (yoki «xarajat daromaddan koʻp») faqat shu valyutada daromad boʻlsa koʻrsatiladi (web ham,
+  bot ham): faqat sarflanadigan valyuta yoki daromadni yozmaydigan oila uchun bu raqam maʼnosiz.
+- Bot: 1-yanvar 12:00 da (xonadon vaqti) oʻtgan yil hisoboti (`year_report`, `internal/bot/year.go`) —
+  oylik hisobot boradigan joyga va uning sozlamasi bilan (guruh, aks holda boshliqlar; guruh ololmasa —
+  boshliqlarga), xonadon va yilga bitta, amalsiz yilga yoʻq. `/yil` — shu yil bugungacha, `/yil 2025` —
+  oʻsha yil. Amal izohi botda hech qachon chiqmaydi; guruhga bitta amallar (eng katta xarajatlar) chiqmaydi;
+  guruhdagi `/yil` — `/hisobot` kabi faqat xonadon darajasi, 1-yanvar hisobotida — oylik hisobotdagidek
+  aʼzolar ham.
+- Web: `/analytics/year?year=` (`features/planning/YearScreen.tsx`, alohida lazy chunk; mantiq —
+  `yearModel.ts`, sof). Ekran faqat server raqamlarini joylaydi (oʻzgarish foizi — bigint). Kirish —
+  «Tahlil» tepasidagi qator va bosh sahifada 15-dekabrdan 31-yanvargacha kichik karta (dekabrda — joriy
+  yil, yanvarda — tugagan yil); boshlangʻich bundle'ga faqat sana oynasi (`yearWindow.ts`) tushadi. Oy
+  ustuni «Tahlil»ning oʻsha oyini ochadi (u koʻrsata oladigan 24 oy ichida), eng katta xarajat — amalni;
+  toifa qatori havola emas (tarixda yil filtri yoʻq).
+- Soxta server (`src/api/mockPlanning.ts`) qoidani takrorlaydi; dev mock'dagi `yearSeed` oʻtgan yilni
+  toʻldiradi (solishtirish koʻrinsin). Qoida oʻzgarsa, u ham shu PR'da oʻzgaradi.
+
 ## Mavzu (yorugʻ va qorongʻi)
 
 - Ikki palitra `rozgor-web/src/index.css`da. Komponentlar faqat semantik utilitalarni ishlatadi

@@ -77,6 +77,7 @@ func TestPlanningRolesAndIsolation(t *testing.T) {
 			return request{"GET", w.pa + "/analytics/breakdown?by=accountType&from=" + febFrom + "&to=" + febTo, nil}
 		}},
 		{"unusual spending", permRead, 200, func() request { return request{"GET", w.pa + "/analytics/unusual?month=2026-02", nil} }},
+		{"year summary", permRead, 200, func() request { return request{"GET", w.pa + "/analytics/year?year=2025", nil} }},
 		{"csv export", permRead, 200, func() request {
 			return request{"GET", w.pa + "/export/transactions.csv?from=" + febFrom + "&to=" + febTo, nil}
 		}},
@@ -269,6 +270,35 @@ func TestPlanningAPIContract(t *testing.T) {
 		day, ok := r.body["throughDay"].(float64)
 		if r.status != 200 || !ok || (int(day) != before.Day() && int(day) != after.Day()) {
 			t.Fatalf("current month: %d %s", r.status, r.raw)
+		}
+	}
+
+	// Yil yakuni: an integer year from 2000 to the current one.
+	for _, q := range []string{"", "?year=", "?year=abc", "?year=2025.0", "?year=2025-01", "?year=99999999999999999999"} {
+		r = o.do("GET", w.pa+"/analytics/year"+q, nil, nil)
+		expect(t, "year "+q, r, 422, httpx.CodeValidationFailed)
+		if !strings.Contains(r.raw, `"fields":{"year":"invalid"}`) {
+			t.Fatalf("year %q details: %s", q, r.raw)
+		}
+	}
+	for _, q := range []string{"1999", "-1", strconv.Itoa(time.Now().In(tashkentZone).Year() + 1)} {
+		r = o.do("GET", w.pa+"/analytics/year?year="+q, nil, nil)
+		expect(t, "year "+q, r, 422, httpx.CodeValidationFailed)
+		if !strings.Contains(r.raw, `"fields":{"year":"out_of_range"}`) {
+			t.Fatalf("year %s details: %s", q, r.raw)
+		}
+	}
+	r = o.do("GET", w.pa+"/analytics/year?year=2001", nil, nil)
+	if r.status != 200 || r.raw != `{"year":2001,"throughDate":"2001-12-31","complete":true,"prevThroughDate":"2000-12-31","days":365,"entryDays":0,"transactionCount":0,"currencies":[]}`+"\n" {
+		t.Fatalf("empty year: %d %s", r.status, r.raw)
+	}
+	// The current year runs to today (Asia/Tashkent); skipped when the
+	// request straddles midnight.
+	before = time.Now().In(tashkentZone)
+	r = o.do("GET", w.pa+"/analytics/year?year="+strconv.Itoa(before.Year()), nil, nil)
+	if after := time.Now().In(tashkentZone); after.Format(time.DateOnly) == before.Format(time.DateOnly) {
+		if r.status != 200 || r.body["throughDate"] != before.Format(time.DateOnly) || r.body["days"] != float64(before.YearDay()) {
+			t.Fatalf("current year: %d %s", r.status, r.raw)
 		}
 	}
 

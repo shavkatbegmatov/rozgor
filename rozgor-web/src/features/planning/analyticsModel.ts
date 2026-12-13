@@ -38,7 +38,8 @@ export interface MonthSeries {
   totalIncome: bigint;
 }
 
-const height = (value: bigint, max: bigint) => (value <= 0n || max <= 0n ? 0 : Math.max(2, Number((value * 100n) / max)));
+/** A bar's height 0–100 relative to `max`; never 0 for a positive value (it would look like nothing). */
+export const barHeight = (value: bigint, max: bigint) => (value <= 0n || max <= 0n ? 0 : Math.max(2, Number((value * 100n) / max)));
 
 /**
  * One series per currency over exactly `months` (missing months — the server omits them — are 0;
@@ -65,7 +66,7 @@ export function monthlySeries(rows: readonly MonthlyAnalyticsRow[], months: read
     }
     const points = months.map((month, i) => {
       const cell = map.get(keys[i]!) ?? { expense: 0n, income: 0n };
-      return { month, key: keys[i]!, expense: cell.expense, income: cell.income, expenseHeight: height(cell.expense, max), incomeHeight: height(cell.income, max) };
+      return { month, key: keys[i]!, expense: cell.expense, income: cell.income, expenseHeight: barHeight(cell.expense, max), incomeHeight: barHeight(cell.income, max) };
     });
     return {
       currency,
@@ -283,7 +284,7 @@ export function calendarMonths(rows: readonly BreakdownRow[], month: YearMonth):
     const cells: CalendarDay[] = days.map((day) => {
       const c = map.get(day) ?? { expense: 0n, count: 0 };
       const level = c.expense <= 0n ? 0 : Math.min(4, 1 + Number((c.expense * 4n - 1n) / max));
-      return { day, date: parseDayKey(day)!.day, expense: c.expense, count: c.count, level, height: height(c.expense, max) };
+      return { day, date: parseDayKey(day)!.day, expense: c.expense, count: c.count, level, height: barHeight(c.expense, max) };
     });
     // Monday-first: weekday() is 0 = Sunday … 6 = Saturday.
     const lead = (weekday(days[0]!) + 6) % 7;

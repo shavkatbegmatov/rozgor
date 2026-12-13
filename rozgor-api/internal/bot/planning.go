@@ -33,6 +33,8 @@ type Planning interface {
 	// Unusual is analytics/unusual: the month's categories spent clearly
 	// more than usual (the monthly report's «Odatdagidan koʻp»).
 	Unusual(ctx context.Context, userID, householdID int64, month time.Time) (planning.UnusualSpending, error)
+	// Year is analytics/year: «Yil yakuni» (/yil and the 1 January report).
+	Year(ctx context.Context, userID, householdID int64, year int) (planning.YearSummary, error)
 	ExportHouseholdJSON(ctx context.Context, userID, householdID int64, w io.Writer) error
 	ExportTransactionsCSV(ctx context.Context, userID, householdID int64, from, to time.Time, w io.Writer) error
 	ExportTransactionsXLSX(ctx context.Context, userID, householdID int64, from, to time.Time, w io.Writer) error

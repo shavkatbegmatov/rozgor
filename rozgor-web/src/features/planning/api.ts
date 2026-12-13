@@ -68,6 +68,23 @@ export function useUnusualSpending(hid: number, month: string) {
 }
 
 /**
+ * «Yil yakuni»: one calendar year (household zone) — up to today for the current year — with the same
+ * days of the year before for comparison. Under planKeys, so any ledger write refreshes it. Switching
+ * years keeps the previous year on screen (marked as a placeholder) until the next one arrives, so the
+ * page does not collapse into a spinner and jump; never across households.
+ */
+export function useYearSummary(hid: number, year: number) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: planKeys.year(hid, year),
+    queryFn: async () =>
+      unwrap(await client.GET('/api/v1/households/{householdId}/analytics/year', { params: { ...hidPath(hid), query: { year } } })),
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === hid ? previous : undefined),
+    staleTime: 30_000,
+  });
+}
+
+/**
  * Budget suggestions from the three whole months before `month` — the current month (household zone);
  * the server reads the month itself, `month` only keys the cache so a new month asks afresh. Under
  * planKeys, so any ledger write refreshes it. A helper: the screen shows nothing while it loads or fails.

@@ -985,3 +985,304 @@ func (q *Queries) UpdateHouseholdChat(ctx context.Context, arg UpdateHouseholdCh
 	)
 	return i, err
 }
+
+const yearBiggest = `-- name: YearBiggest :many
+WITH legs AS (
+  SELECT t.id, t.occurred_at, t.member_id, t.note, p.currency, p.category_id,
+         SUM(p.amount_minor) AS amount_minor,
+         bool_or(c.system_key IS NOT DISTINCT FROM $2::text) AS secret
+  FROM transactions t
+  JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+  JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id AND c.kind = 'expense'
+  WHERE t.household_id = $3 AND t.occurred_at >= $4::timestamptz AND t.occurred_at < $5::timestamptz
+  GROUP BY t.id, t.occurred_at, t.member_id, t.note, p.currency, p.category_id
+), txs AS (
+  SELECT id, occurred_at, member_id, note, currency, SUM(amount_minor) AS amount_minor,
+         (array_agg(category_id ORDER BY amount_minor DESC, category_id))[1] AS category_id
+  FROM legs
+  GROUP BY id, occurred_at, member_id, note, currency
+  HAVING NOT bool_or(secret)
+), ranked AS (
+  SELECT txs.id, txs.occurred_at, txs.member_id, txs.note, txs.currency, txs.amount_minor, txs.category_id, row_number() OVER (PARTITION BY currency ORDER BY amount_minor DESC, occurred_at, id) AS rn
+  FROM txs
+  WHERE amount_minor > 0
+)
+SELECT id::bigint AS transaction_id, occurred_at::timestamptz AS occurred_at, member_id::bigint AS member_id,
+       note::text AS note, currency::text AS currency, amount_minor::bigint AS amount_minor,
+       category_id::bigint AS category_id
+FROM ranked
+WHERE rn <= $1::int
+ORDER BY currency, rn
+`
+
+type YearBiggestParams struct {
+	Lim         int32
+	SecretKey   string
+	HouseholdID int64
+	FromAt      time.Time
+	ToAt        time.Time
+}
+
+type YearBiggestRow struct {
+	TransactionID int64
+	OccurredAt    time.Time
+	MemberID      int64
+	Note          string
+	Currency      string
+	AmountMinor   int64
+	CategoryID    int64
+}
+
+// The lim biggest expenses per currency over [from_at, to_at): a
+// transaction's amount is the sum of its expense category legs in the
+// currency (only positive ones), its category the biggest of those legs'
+// categories (tie: smaller id). Ties: earlier occurred_at, then smaller id.
+// A transaction with a leg in the secret system category (a sealed secret
+// expense) is never one.
+func (q *Queries) YearBiggest(ctx context.Context, arg YearBiggestParams) ([]YearBiggestRow, error) {
+	rows, err := q.db.Query(ctx, yearBiggest,
+		arg.Lim,
+		arg.SecretKey,
+		arg.HouseholdID,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []YearBiggestRow{}
+	for rows.Next() {
+		var i YearBiggestRow
+		if err := rows.Scan(
+			&i.TransactionID,
+			&i.OccurredAt,
+			&i.MemberID,
+			&i.Note,
+			&i.Currency,
+			&i.AmountMinor,
+			&i.CategoryID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const yearCategories = `-- name: YearCategories :many
+SELECT top.id AS category_id, p.currency,
+       COALESCE(SUM(p.amount_minor) FILTER (WHERE t.occurred_at >= $1::timestamptz), 0)::bigint AS amount_minor,
+       COALESCE(SUM(p.amount_minor) FILTER (WHERE t.occurred_at < $1::timestamptz), 0)::bigint AS prev_minor,
+       (COUNT(DISTINCT t.id) FILTER (WHERE t.occurred_at >= $1::timestamptz))::int AS tx_count
+FROM transactions t
+JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id AND c.kind = 'expense'
+JOIN categories top ON top.id = COALESCE(c.parent_id, c.id) AND top.household_id = c.household_id
+WHERE t.household_id = $2
+  AND ((t.occurred_at >= $1::timestamptz AND t.occurred_at < $3::timestamptz)
+    OR (t.occurred_at >= $4::timestamptz AND t.occurred_at < $5::timestamptz))
+  AND c.system_key IS DISTINCT FROM $6::text
+  AND top.system_key IS DISTINCT FROM $6::text
+GROUP BY top.id, p.currency
+ORDER BY p.currency, top.id
+`
+
+type YearCategoriesParams struct {
+	FromAt      time.Time
+	HouseholdID int64
+	ToAt        time.Time
+	PrevFrom    time.Time
+	PrevTo      time.Time
+	SecretKey   string
+}
+
+type YearCategoriesRow struct {
+	CategoryID  int64
+	Currency    string
+	AmountMinor int64
+	PrevMinor   int64
+	TxCount     int32
+}
+
+// Expense per top-level expense category (a child category's spending goes to
+// its parent, archived ones too) and currency: amount_minor over the period
+// [from_at, to_at), prev_minor over the previous year's [prev_from, prev_to),
+// tx_count = the period's transactions with a category leg in it. The secret
+// system category (secret_key) is left out.
+func (q *Queries) YearCategories(ctx context.Context, arg YearCategoriesParams) ([]YearCategoriesRow, error) {
+	rows, err := q.db.Query(ctx, yearCategories,
+		arg.FromAt,
+		arg.HouseholdID,
+		arg.ToAt,
+		arg.PrevFrom,
+		arg.PrevTo,
+		arg.SecretKey,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []YearCategoriesRow{}
+	for rows.Next() {
+		var i YearCategoriesRow
+		if err := rows.Scan(
+			&i.CategoryID,
+			&i.Currency,
+			&i.AmountMinor,
+			&i.PrevMinor,
+			&i.TxCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const yearMembers = `-- name: YearMembers :many
+WITH cur AS (
+  SELECT t.id, t.member_id, t.occurred_at, p.currency, c.kind, p.amount_minor
+  FROM transactions t
+  JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+  JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id
+  WHERE t.household_id = $2 AND t.occurred_at >= $3::timestamptz AND t.occurred_at < $4::timestamptz
+)
+SELECT member_id::bigint AS member_id, currency::text AS currency,
+       COALESCE(SUM(amount_minor) FILTER (WHERE kind = 'expense'), 0)::bigint AS expense_minor,
+       COALESCE(-SUM(amount_minor) FILTER (WHERE kind = 'income'), 0)::bigint AS income_minor,
+       (SELECT COUNT(DISTINCT id) FROM cur)::int AS tx_count,
+       (SELECT COUNT(DISTINCT (occurred_at AT TIME ZONE $1::text)::date) FROM cur)::int AS entry_days
+FROM cur
+GROUP BY member_id, currency
+ORDER BY member_id, currency
+`
+
+type YearMembersParams struct {
+	Tz          string
+	HouseholdID int64
+	FromAt      time.Time
+	ToAt        time.Time
+}
+
+type YearMembersRow struct {
+	MemberID     int64
+	Currency     string
+	ExpenseMinor int64
+	IncomeMinor  int64
+	TxCount      int32
+	EntryDays    int32
+}
+
+// Expense and income per member (the transaction's member_id) and currency
+// over [from_at, to_at); every row also carries the period's counts:
+// tx_count = transactions with a category leg, entry_days = the days (in tz)
+// with such a transaction. No row: no category postings at all.
+func (q *Queries) YearMembers(ctx context.Context, arg YearMembersParams) ([]YearMembersRow, error) {
+	rows, err := q.db.Query(ctx, yearMembers,
+		arg.Tz,
+		arg.HouseholdID,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []YearMembersRow{}
+	for rows.Next() {
+		var i YearMembersRow
+		if err := rows.Scan(
+			&i.MemberID,
+			&i.Currency,
+			&i.ExpenseMinor,
+			&i.IncomeMinor,
+			&i.TxCount,
+			&i.EntryDays,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const yearMonths = `-- name: YearMonths :many
+
+SELECT (t.occurred_at >= $1::timestamptz)::bool AS current,
+       to_char(t.occurred_at AT TIME ZONE $2::text, 'YYYY-MM')::text AS month, p.currency,
+       COALESCE(SUM(p.amount_minor) FILTER (WHERE c.kind = 'expense'), 0)::bigint AS expense_minor,
+       COALESCE(-SUM(p.amount_minor) FILTER (WHERE c.kind = 'income'), 0)::bigint AS income_minor
+FROM transactions t
+JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id
+WHERE t.household_id = $3
+  AND ((t.occurred_at >= $1::timestamptz AND t.occurred_at < $4::timestamptz)
+    OR (t.occurred_at >= $5::timestamptz AND t.occurred_at < $6::timestamptz))
+GROUP BY 1, 2, 3
+ORDER BY 1, 2, 3
+`
+
+type YearMonthsParams struct {
+	FromAt      time.Time
+	Tz          string
+	HouseholdID int64
+	ToAt        time.Time
+	PrevFrom    time.Time
+	PrevTo      time.Time
+}
+
+type YearMonthsRow struct {
+	Current      bool
+	Month        string
+	Currency     string
+	ExpenseMinor int64
+	IncomeMinor  int64
+}
+
+// ── Year summary (internal/planning/year.go) ────────────────────────────────
+// Expense and income per month (in tz) and currency over the year's period
+// [from_at, to_at) (current) and the previous year's same days
+// [prev_from, prev_to) (not current); prev_to <= from_at. Months without
+// category postings are absent.
+func (q *Queries) YearMonths(ctx context.Context, arg YearMonthsParams) ([]YearMonthsRow, error) {
+	rows, err := q.db.Query(ctx, yearMonths,
+		arg.FromAt,
+		arg.Tz,
+		arg.HouseholdID,
+		arg.ToAt,
+		arg.PrevFrom,
+		arg.PrevTo,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []YearMonthsRow{}
+	for rows.Next() {
+		var i YearMonthsRow
+		if err := rows.Scan(
+			&i.Current,
+			&i.Month,
+			&i.Currency,
+			&i.ExpenseMinor,
+			&i.IncomeMinor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

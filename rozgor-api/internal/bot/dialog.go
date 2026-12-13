@@ -8,6 +8,7 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/meter"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
 )
 
 // askKind is what the user's next message is for.
@@ -207,16 +208,19 @@ const (
 	draftSecret                        // a secret expense typed after /sirli (secret.go)
 	draftBatch                         // several forwarded bank messages at once (bank_lists.go)
 	draftBalances                      // a bank's balance list (bank_lists.go)
+	draftLines                         // several entries typed in one message, one per line (entry_lists.go)
+	draftTyped                         // one line of a draftLines list, opened on its own (entry_lists.go)
 )
 
 // isList reports whether a draft of kind k stands for a list (one per user
 // and kind; dropped last when the user's drafts are too many).
-func isList(k draftKind) bool { return k == draftBatch || k == draftBalances }
+func isList(k draftKind) bool { return k == draftBatch || k == draftBalances || k == draftLines }
 
 // smartDraft is a transaction the user has not saved yet, read from a bank
-// message or a receipt, or typed after /sirli. It holds only what was parsed
-// (never the message's text) and lives in memory for draftTTL: nothing is
-// written before "Saqlash" (a secret expense: before its date is chosen).
+// message or a receipt, typed after /sirli or typed as one line of several.
+// It holds only what was parsed (never the message's text) and lives in
+// memory for draftTTL: nothing is written before "Saqlash" (a secret
+// expense: before its date is chosen).
 type smartDraft struct {
 	token        int64 // random id in the buttons' callback data
 	kind         draftKind
@@ -244,6 +248,7 @@ type smartDraft struct {
 	// author (their own private chat), and once saved the transaction and
 	// its reveal date (a civil date) — a draft stays until it expires, so a
 	// second press shows the saved expense instead of writing again.
+	// A typed line (draftTyped) keeps its cleaned note and small too.
 	note     string
 	catName  string
 	accName  string
@@ -251,10 +256,18 @@ type smartDraft struct {
 	small    bool // a whole soʻm amount under 1000, typed plain: probably a slip
 	savedTx  int64
 	until    time.Time
+	// A typed line (draftTyped): the utility service its words name (only
+	// what the link rule reads: id, kind, name, category), linked only while
+	// the category written allows it (linkFor; nil: none).
+	link *utility.UtilityService
 	// A list of bank messages (draftBatch: each one's draft, never its text;
-	// dropped: how many did not fit) or a bank's balance list
-	// (draftBalances: occurredAt is when the bank sent it, nil unknown).
+	// dropped: how many did not fit), a list of typed lines (draftLines: each
+	// readable one's draft, the unreadable ones clipped to unreadRunes for
+	// display — the user's own words — and dropped: how many lines were not
+	// read) or a bank's balance list (draftBalances: occurredAt is when the
+	// bank sent it, nil unknown).
 	batch    []batchItem
+	unread   []string
 	dropped  int
 	balances []cardBalance
 }

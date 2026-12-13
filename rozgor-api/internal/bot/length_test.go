@@ -9,6 +9,8 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/i18n"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/quickentry"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
 )
 
 // Reports that grow with data stay within one Telegram message (4096 UTF-16
@@ -78,6 +80,51 @@ func reportsFitOneMessage(t *testing.T, locale string) {
 	r = f.send("/balans")
 	checkFits(t, "/balans", r.Text)
 	mustContain(t, r.Text, prefix(msgMoreEntries))
+}
+
+// A list of typed lines (entry_lists.go) at its worst — 25 entries with long
+// notes and names, each on its own account, linked and dated, and a block of
+// unreadable lines — shortens its lines to stay one message and still shows
+// every entry; even made of characters escaping to five bytes, it is sent.
+func TestEntryListFitsOneMessage(t *testing.T) {
+	for _, locale := range i18n.Locales {
+		t.Run(locale, func(t *testing.T) { entryListFits(t, locale) })
+	}
+}
+
+func entryListFits(t *testing.T, locale string) {
+	now := time.Date(2026, 11, 15, 10, 0, 0, 0, time.UTC)
+	c := &Money{Now: func() time.Time { return now }}
+	long := strings.Repeat("🏦", 30) + strings.Repeat("Ш", 30) // the 60-rune limit of names
+	m := Membership{HouseholdID: 1, MemberID: 1, Role: "owner", Timezone: "Asia/Tashkent", BaseCurrency: "UZS",
+		HouseholdName: strings.Repeat("🏠", 50) + strings.Repeat("&", 50)}
+	accs := []ledger.Account{{ID: 10, Name: long, Currency: "UZS"}, {ID: 11, Name: long, Currency: "UZS"}}
+	key := "utilities"
+	cats := []ledger.Category{{ID: 20, Kind: "expense", Name: long, SystemKey: &key}}
+	svc := &utility.UtilityService{ID: 30, Kind: "electricity", Name: long}
+	d := smartDraft{kind: draftLines, hh: 1, token: 7, dropped: 9}
+	at := now.AddDate(0, 0, -2)
+	for i := range quickentry.MaxLines {
+		it := batchItem{draft: smartDraft{kind: draftTyped, hh: 1, typ: ledger.TypeExpense, amount: 999_999_999_999_00, currency: "UZS",
+			accountID: int64(10 + i%2), categoryID: 20, note: strings.Repeat("😀", 200), occurredAt: &at, link: svc, small: true}}
+		if i%5 == 4 {
+			it.tx = 1 // found recorded
+		}
+		d.batch = append(d.batch, it)
+	}
+	for range 3 {
+		d.unread = append(d.unread, clip(strings.Repeat("&", 100), unreadRunes))
+	}
+	text := c.batchView(locale, m, d, accs, cats).Text
+	checkFits(t, "a list of typed lines", text)
+	mustContain(t, text, "\n1. ", "\n25. ", "🔗", "👛", "❗", T(locale, msgLinesHintOpen))
+
+	amp := strings.Repeat("&", 60)
+	accs[0].Name, accs[1].Name, cats[0].Name, svc.Name = amp, amp, amp, amp
+	for i := range d.batch {
+		d.batch[i].draft.note = amp
+	}
+	checkFits(t, "a list of escaped names", c.batchView(locale, m, d, accs, cats).Text)
 }
 
 func checkFits(t *testing.T, what, text string) {

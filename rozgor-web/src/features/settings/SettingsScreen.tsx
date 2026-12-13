@@ -21,6 +21,7 @@ import { useCurrentHousehold, useMembers } from '../households/current';
 import { ExpertSettingsSection } from '../expert/entry';
 import { ROLE_KEY } from '../households/roles';
 import { setSelectedHouseholdId } from '../households/selection';
+import { EveningReminderSection } from './EveningReminderSection';
 import { ThemeSection } from './ThemeSection';
 
 const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
@@ -45,6 +46,7 @@ export function SettingsScreen({ user }: { user: User }) {
   const config = useConfig();
   const update = useUpdateMe();
   const logout = useLogout();
+  const { me } = useCurrentHousehold();
   const device = deviceTimezone();
   const zones = Array.from(new Set([user.timezone, ...COMMON_ZONES, ...(device ? [device] : [])]));
   const pendingLocale = update.isPending ? update.variables?.locale : undefined;
@@ -162,6 +164,8 @@ export function SettingsScreen({ user }: { user: User }) {
           {t(errorKey(update.error))}
         </p>
       ) : null}
+
+      <EveningReminderSection user={user} households={me.households} />
 
       <Button
         variant="danger"

@@ -749,6 +749,31 @@ npm run typecheck && npm run lint && npm test && npm run build
   toifa yoki valyutani taklif qilmaydi (`features/planning/budgetSuggest.ts`). Taklif faqat joriy oy koʻrinishida; yuklanayotganda yoki xatoda boʻlim yoʻq.
 - Soxta server (`src/api/mockPlanning.ts`) qoidani takrorlaydi: qoida oʻzgarsa, u ham shu PR'da oʻzgaradi.
 
+## Kechki eslatma
+
+- Model `rozgor-api/migrations/0020_evening_reminder.sql` boshida, kod — `internal/notify/evening.go`
+  (navbat va yuborishdan oldingi tekshiruv), `internal/bot/evening.go` (xabar, `/eslatma`, tugmalar).
+  Foydalanuvchining oʻz sozlamasi (`users.evening_reminder_hour`, 0–23, oʻz `timezone`ida; NULL — oʻchiq,
+  standart): shu kuni hech narsa yozmagan boʻlsa, bot shu soatda shaxsiy chatga bitta eslatma yuboradi.
+  Hech kimga oʻzi yoqilmaydi. Eslatma pul yozmaydi.
+- Yozish bitta yoʻldan: `household.SetPreferences` — ilova sozlamalari (`updateMe.eveningReminderHour`)
+  ham, botdagi `/eslatma` va eslatmaning «🔕 Eslatmani oʻchirish» tugmasi ham. 0–23 dan tashqari — `422
+  out_of_range`; butun son boʻlmagan qiymat — boshqa maydonlardagidek `400`.
+- Navbat — rejalashtirgich (tizim yoʻli, xabarnoma navbati): soatdan boshlab `EveningWindow` (2 soat)
+  ichida, kalit `evening:<mahalliy sana>` — kuniga bittadan ortiq emas; oʻtkazib yuborilgan oyna (uzilish)
+  keyin yuborilmaydi, kun oxirida (yarim tun) kesiladi. Xonadon — bot yozadigan (`default_household_id`),
+  u yaroqsiz boʻlsa yozish huquqi (`access.WriteWallet`) bor eng kichik aʼzolik; bunday aʼzoligi yoʻq
+  (faqat viewer) foydalanuvchiga hech narsa bormaydi. Rollar SQL'ga `access.RolesWith` orqali — `Can` bilan
+  bitta jadvaldan.
+- «Hech narsa yozmagan» yuborish paytida, iloji boricha kech hal qilinadi (`eveningCurrent`, umumiy rol
+  tekshiruvidan oldin — bola ham oladi): soat oʻzgarmagan, bloklanmagan, aʼzolik hali yozadigan, mahalliy
+  sana va oyna hali oʻsha, va foydalanuvchi mahalliy yarim tundan beri hech bir xonadonda (chiqib ketganida
+  ham) amal yaratmagan (`created_by`, `created_at`; `transactions_created_by_idx`). Tashlab yuborilgan qator
+  kalitini band qiladi — shu kuni qayta navbatga qoʻyilmaydi.
+- Botdagi tugmalar faqat bosgan odamning oʻz sozlamasini oʻzgartiradi (tugmadagi foydalanuvchi boshqa
+  boʻlsa — eskirgan tugma). Web: «Sozlamalar» → «Kechki eslatma» (yoqilganda 21:00, soatlar 18–23, boshqa
+  joyda tanlangan soat ham koʻrinadi), yozish rolisiz foydalanuvchiga koʻrsatilmaydi.
+
 ## Mavzu (yorugʻ va qorongʻi)
 
 - Ikki palitra `rozgor-web/src/index.css`da. Komponentlar faqat semantik utilitalarni ishlatadi

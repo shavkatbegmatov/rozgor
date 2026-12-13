@@ -294,6 +294,7 @@ export function createMockFetch(options: MockOptions = {}) {
       locale: options.locale ?? 'uz',
       timezone: 'Asia/Tashkent',
       defaultHouseholdId: null,
+      eveningReminderHour: null,
     } as S['User'],
     households: [] as S['HouseholdDetail'][],
     ledgers: new Map<number, Ledger>(),
@@ -2088,6 +2089,13 @@ export function createMockFetch(options: MockOptions = {}) {
       if (body.defaultHouseholdId !== undefined) {
         if (body.defaultHouseholdId !== null && !state.households.some((h) => h.id === body.defaultHouseholdId)) return invalid('defaultHouseholdId');
         next.defaultHouseholdId = body.defaultHouseholdId as number | null;
+      }
+      if (body.eveningReminderHour !== undefined) {
+        const hour = body.eveningReminderHour;
+        // Like the server: not an integer is a malformed body (400), an hour outside 0–23 is 422.
+        if (hour !== null && !isInt(hour)) return error(400, 'bad_request', 'Soʻrov notoʻgʻri');
+        if (hour !== null && (hour < 0 || hour > 23)) return invalid('eveningReminderHour', 'out_of_range');
+        next.eveningReminderHour = hour;
       }
       state.user = next;
       return json(200, state.user);

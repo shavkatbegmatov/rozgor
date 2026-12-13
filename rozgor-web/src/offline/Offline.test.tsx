@@ -69,7 +69,7 @@ describe('offline: the app says so calmly and shows no stale numbers', () => {
     const snap = readSnapshot()!;
     expect(snap.accounts.length).toBeGreaterThan(0);
     expect(Object.keys(snap.accounts[0]!).sort()).toEqual(['archived', 'currency', 'id', 'name', 'ownerMemberId', 'type']);
-    expect(Object.keys(toSnapshot({ id: 1, firstName: 'A', lastName: null, username: null, photoUrl: null, locale: 'uz', timezone: 'Asia/Tashkent', defaultHouseholdId: null }, { id: 2, name: 'H', baseCurrency: 'UZS', timezone: 'Asia/Tashkent', myRole: 'owner', myMemberId: 3, memberCount: 1, createdAt: '' }, [makeAccount({ id: 5, balanceMinor: 999 })], [makeCategory({ id: 6, kind: 'expense' })]).accounts[0]!)).not.toContain('balanceMinor');
+    expect(Object.keys(toSnapshot({ id: 1, firstName: 'A', lastName: null, username: null, photoUrl: null, locale: 'uz', timezone: 'Asia/Tashkent', defaultHouseholdId: null, eveningReminderHour: null }, { id: 2, name: 'H', baseCurrency: 'UZS', timezone: 'Asia/Tashkent', myRole: 'owner', myMemberId: 3, memberCount: 1, createdAt: '' }, [makeAccount({ id: 5, balanceMinor: 999 })], [makeCategory({ id: 6, kind: 'expense' })]).accounts[0]!)).not.toContain('balanceMinor');
   });
 });
 
@@ -180,7 +180,7 @@ describe('offline: the outbox', () => {
   });
 
   it('another user signing in on this device: the previous user’s snapshot goes, the outbox waits for a decision', () => {
-    saveSnapshot(toSnapshot({ id: 77, firstName: 'B', lastName: null, username: null, photoUrl: null, locale: 'uz', timezone: 'Asia/Tashkent', defaultHouseholdId: null }, { id: 2, name: 'H', baseCurrency: 'UZS', timezone: 'Asia/Tashkent', myRole: 'owner', myMemberId: 3, memberCount: 1, createdAt: '' }, [], []));
+    saveSnapshot(toSnapshot({ id: 77, firstName: 'B', lastName: null, username: null, photoUrl: null, locale: 'uz', timezone: 'Asia/Tashkent', defaultHouseholdId: null, eveningReminderHour: null }, { id: 2, name: 'H', baseCurrency: 'UZS', timezone: 'Asia/Tashkent', myRole: 'owner', myMemberId: 3, memberCount: 1, createdAt: '' }, [], []));
     enqueue(77, { clientId: 'a', householdId: 2, body: { type: 'expense', amountMinor: 1, accountId: 1, clientId: 'a' }, label: { account: 'x', category: null, currency: 'UZS' } });
     claimForUser(1);
     expect(readOutbox().items).toHaveLength(1);

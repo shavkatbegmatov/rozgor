@@ -10,7 +10,7 @@ import (
 )
 
 const getUser = `-- name: GetUser :one
-SELECT id, telegram_id, first_name, last_name, username, photo_url, locale, timezone, blocked_at, created_at, updated_at, last_seen_at, default_household_id FROM users WHERE id = $1
+SELECT id, telegram_id, first_name, last_name, username, photo_url, locale, timezone, blocked_at, created_at, updated_at, last_seen_at, default_household_id, evening_reminder_hour FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -30,6 +30,7 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.UpdatedAt,
 		&i.LastSeenAt,
 		&i.DefaultHouseholdID,
+		&i.EveningReminderHour,
 	)
 	return i, err
 }
@@ -71,9 +72,12 @@ UPDATE users SET
   timezone = COALESCE($2, timezone),
   default_household_id = CASE WHEN $3::bool
                               THEN $4::bigint
-                              ELSE default_household_id END
-WHERE id = $5
-RETURNING id, telegram_id, first_name, last_name, username, photo_url, locale, timezone, blocked_at, created_at, updated_at, last_seen_at, default_household_id
+                              ELSE default_household_id END,
+  evening_reminder_hour = CASE WHEN $5::bool
+                               THEN $6::smallint
+                               ELSE evening_reminder_hour END
+WHERE id = $7
+RETURNING id, telegram_id, first_name, last_name, username, photo_url, locale, timezone, blocked_at, created_at, updated_at, last_seen_at, default_household_id, evening_reminder_hour
 `
 
 type UpdateMyPreferencesParams struct {
@@ -81,15 +85,22 @@ type UpdateMyPreferencesParams struct {
 	Timezone            *string
 	SetDefaultHousehold bool
 	DefaultHouseholdID  *int64
+	SetEveningReminder  bool
+	EveningReminderHour *int16
 	ID                  int64
 }
 
+// The user's own settings (users_update_self): a NULL locale or timezone
+// keeps the stored one; the default household and the evening reminder hour
+// change only when their set_* flag is true (NULL then clears them).
 func (q *Queries) UpdateMyPreferences(ctx context.Context, arg UpdateMyPreferencesParams) (User, error) {
 	row := q.db.QueryRow(ctx, updateMyPreferences,
 		arg.Locale,
 		arg.Timezone,
 		arg.SetDefaultHousehold,
 		arg.DefaultHouseholdID,
+		arg.SetEveningReminder,
+		arg.EveningReminderHour,
 		arg.ID,
 	)
 	var i User
@@ -107,6 +118,7 @@ func (q *Queries) UpdateMyPreferences(ctx context.Context, arg UpdateMyPreferenc
 		&i.UpdatedAt,
 		&i.LastSeenAt,
 		&i.DefaultHouseholdID,
+		&i.EveningReminderHour,
 	)
 	return i, err
 }
@@ -119,7 +131,7 @@ ON CONFLICT (telegram_id) DO UPDATE SET
   last_name  = EXCLUDED.last_name,
   username   = EXCLUDED.username,
   photo_url  = COALESCE(EXCLUDED.photo_url, users.photo_url)
-RETURNING id, telegram_id, first_name, last_name, username, photo_url, locale, timezone, blocked_at, created_at, updated_at, last_seen_at, default_household_id
+RETURNING id, telegram_id, first_name, last_name, username, photo_url, locale, timezone, blocked_at, created_at, updated_at, last_seen_at, default_household_id, evening_reminder_hour
 `
 
 type UpsertTelegramUserParams struct {
@@ -155,6 +167,7 @@ func (q *Queries) UpsertTelegramUser(ctx context.Context, arg UpsertTelegramUser
 		&i.UpdatedAt,
 		&i.LastSeenAt,
 		&i.DefaultHouseholdID,
+		&i.EveningReminderHour,
 	)
 	return i, err
 }

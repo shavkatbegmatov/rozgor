@@ -487,6 +487,7 @@ var catalog = map[string]map[string]string{
 			"/doira — oila doiralari: kim kimga qancha berishi kerak\n" +
 			"/gap — gaplar: navbat kimda, kim toʻladi\n" +
 			"/toyona — kim bilan qancha toʻyona oldi-berdi boʻlgan\n" +
+			"/eslatma — kechki eslatma\n" +
 			"/til — tilni tanlash\n" +
 			"/yordam — misollar\n\n" +
 			"Oila guruhiga meni qoʻshib, u yerda /ulash yozsangiz, haftalik xulosa va oylik hisobot guruhga keladi.",
@@ -523,6 +524,7 @@ var catalog = map[string]map[string]string{
 			"/doira — oila doiralari: umumiy ishlarda kim kimga qancha berishi kerak\n" +
 			"/gap — gaplar: joriy navbat, kim toʻladi, sizdan nima kutilmoqda\n" +
 			"/toyona Akmal — toʻyga borishdan oldin: Akmal bilan qancha toʻyona oldi-berdi boʻlgan\n" +
+			"/eslatma — kechki eslatma: bugun hech narsa yozmagan boʻlsangiz, tanlagan soatingizda eslataman\n" +
 			"/xonadon — xonadonni almashtirish\n" +
 			"/til — tilni tanlash: oʻzbekcha (lotin yoki kirill) yoki ruscha\n" +
 			"/bekor — ochiq savolni bekor qilish\n" +

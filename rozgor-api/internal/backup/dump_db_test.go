@@ -220,6 +220,8 @@ func fill(t *testing.T, st *store.Store, name string) {
 		payer_household_id, period, paid_on, amount_minor, currency, note, transaction_id, confirm_status, confirm_decided_at, client_id, created_by)
 		VALUES ($1, $2, $3, $4, 'gas', 'Gaz', 'Hovli', $5, '2026-11-01', '2026-11-15', 1500000, 'UZS', $6, $7, 'confirmed', '2026-11-16T08:00:00Z',
 		'0b6f7c1e-2d3a-4b5c-8d9e-1f2a3b4c5d6e', $8)`, share, circle, parents, psvc, hh, awkward[4], txid, users[0])
+	// 0020: the first user's evening reminder at 21:00 (the others' stay off).
+	ex(`UPDATE users SET evening_reminder_hour = 21 WHERE id = $1`, users[0])
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -20,12 +20,18 @@ SELECT id FROM users WHERE id = $1 FOR UPDATE;
 UPDATE users SET last_seen_at = now() WHERE id = $1;
 
 -- name: UpdateMyPreferences :one
+-- The user's own settings (users_update_self): a NULL locale or timezone
+-- keeps the stored one; the default household and the evening reminder hour
+-- change only when their set_* flag is true (NULL then clears them).
 UPDATE users SET
   locale   = COALESCE(sqlc.narg(locale), locale),
   timezone = COALESCE(sqlc.narg(timezone), timezone),
   default_household_id = CASE WHEN @set_default_household::bool
                               THEN sqlc.narg(default_household_id)::bigint
-                              ELSE default_household_id END
+                              ELSE default_household_id END,
+  evening_reminder_hour = CASE WHEN @set_evening_reminder::bool
+                               THEN sqlc.narg(evening_reminder_hour)::smallint
+                               ELSE evening_reminder_hour END
 WHERE id = @id
 RETURNING *;
 

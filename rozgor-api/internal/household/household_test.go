@@ -502,7 +502,7 @@ func TestTimezoneMustBeKnownToPostgres(t *testing.T) {
 	if _, err := h.svc.Update(ctx, h.owner.ID, h.id, household.UpdateInput{Timezone: &zoneName}); !errors.As(err, &ve) || ve.Fields["timezone"] != "invalid" {
 		t.Fatalf("update %s: %v", zoneName, err)
 	}
-	if _, err := h.svc.SetPreferences(ctx, h.owner.ID, nil, &zoneName, false, nil); !errors.As(err, &ve) {
+	if _, err := h.svc.SetPreferences(ctx, h.owner.ID, household.Preferences{Timezone: &zoneName}); !errors.As(err, &ve) {
 		t.Fatalf("preferences %s: %v", zoneName, err)
 	}
 	if _, err := h.svc.Create(ctx, h.owner, household.CreateInput{Name: "X", DisplayName: "X", BaseCurrency: "UZS", Timezone: zoneName, TimezoneGiven: true}); !errors.As(err, &ve) {

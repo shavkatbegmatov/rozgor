@@ -85,13 +85,16 @@ func (h *Handlers) patchMe(w http.ResponseWriter, r *http.Request) {
 		Locale             *string               `json:"locale"`
 		Timezone           *string               `json:"timezone"`
 		DefaultHouseholdID httpx.Optional[int64] `json:"defaultHouseholdId"`
+		// A non-integer (a string, 21.5) is a malformed body (400), like
+		// every typed field; an integer outside 0–23 is out_of_range (422).
+		EveningReminderHour httpx.Optional[int] `json:"eveningReminderHour"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 	fields := map[string]string{}
-	if in.Locale == nil && in.Timezone == nil && !in.DefaultHouseholdID.Set {
+	if in.Locale == nil && in.Timezone == nil && !in.DefaultHouseholdID.Set && !in.EveningReminderHour.Set {
 		fields["locale"] = httpx.ReasonRequired
 		fields["timezone"] = httpx.ReasonRequired
 	}
@@ -104,12 +107,18 @@ func (h *Handlers) patchMe(w http.ResponseWriter, r *http.Request) {
 	if in.DefaultHouseholdID.Set && !in.DefaultHouseholdID.Null && in.DefaultHouseholdID.Value <= 0 {
 		fields["defaultHouseholdId"] = httpx.ReasonInvalid
 	}
+	if in.EveningReminderHour.Set && !in.EveningReminderHour.Null && !ValidReminderHour(in.EveningReminderHour.Value) {
+		fields["eveningReminderHour"] = access.ReasonOutOfRange
+	}
 	if len(fields) > 0 {
 		httpx.WriteError(w, r, httpx.Validation(fields))
 		return
 	}
-	user, err := h.Service.SetPreferences(r.Context(), p.User.ID, in.Locale, in.Timezone,
-		in.DefaultHouseholdID.Set, in.DefaultHouseholdID.Ptr())
+	user, err := h.Service.SetPreferences(r.Context(), p.User.ID, Preferences{
+		Locale: in.Locale, Timezone: in.Timezone,
+		SetDefaultHousehold: in.DefaultHouseholdID.Set, DefaultHouseholdID: in.DefaultHouseholdID.Ptr(),
+		SetEveningReminder: in.EveningReminderHour.Set, EveningReminderHour: in.EveningReminderHour.Ptr(),
+	})
 	if err != nil {
 		httpx.WriteError(w, r, access.HTTP(err))
 		return

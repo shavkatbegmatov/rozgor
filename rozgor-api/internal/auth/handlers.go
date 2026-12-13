@@ -22,6 +22,9 @@ type UserJSON struct {
 	Locale             string  `json:"locale"`
 	Timezone           string  `json:"timezone"`
 	DefaultHouseholdID *int64  `json:"defaultHouseholdId"`
+	// EveningReminderHour is the hour (0–23, in Timezone) of the evening
+	// reminder; nil: off.
+	EveningReminderHour *int16 `json:"eveningReminderHour"`
 }
 
 // NewUserJSON converts a database user.
@@ -29,7 +32,7 @@ func NewUserJSON(u db.User) UserJSON {
 	return UserJSON{
 		ID: u.ID, FirstName: u.FirstName, LastName: u.LastName, Username: u.Username,
 		PhotoURL: u.PhotoUrl, Locale: u.Locale, Timezone: u.Timezone,
-		DefaultHouseholdID: u.DefaultHouseholdID,
+		DefaultHouseholdID: u.DefaultHouseholdID, EveningReminderHour: u.EveningReminderHour,
 	}
 }
 

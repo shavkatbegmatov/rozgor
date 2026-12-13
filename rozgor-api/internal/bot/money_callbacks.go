@@ -182,6 +182,8 @@ func (c *Money) Callback(ctx context.Context, cb Callback) (res callbackResult, 
 		res, err = c.secretAction(ctx, u, a, cb, locale)
 	case isBankListOp(a.op):
 		res, err = c.bankListAction(ctx, u, a, cb, locale)
+	case isEveningOp(a.op):
+		res, err = c.eveningAction(ctx, u, a, locale)
 	case a.op == cbAccept || a.op == cbReject:
 		res, err = c.confirmAction(ctx, u, a, locale)
 	default:

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Role } from '../../api/types';
-import { assignableRoles, can, canEditTransaction, childCanEdit, INVITE_ROLES, type Capability } from './permissions';
+import { assignableRoles, can, canEditTransaction, childCanEdit, INVITE_ROLES, recordsTransactions, type Capability } from './permissions';
 
 // The contract's role table, row by row (docs/openapi.yaml header).
 const TABLE: Record<Capability, Role[]> = {
@@ -47,5 +47,10 @@ describe('role table', () => {
     expect(childCanEdit({ createdBy: 7, type: 'transfer' }, 7)).toBe(true);
     expect(childCanEdit({ createdBy: 3, type: 'expense' }, 7)).toBe(false);
     expect(childCanEdit({ createdBy: 7, type: 'opening' }, 7)).toBe(false);
+  });
+
+  it('who records transactions (the evening reminder; the server\'s WriteWallet): everyone but a viewer', () => {
+    const roles: Role[] = ['owner', 'adult', 'proxy', 'viewer', 'child'];
+    expect(roles.filter(recordsTransactions)).toEqual(['owner', 'adult', 'proxy', 'child']);
   });
 });

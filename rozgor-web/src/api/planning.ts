@@ -12,7 +12,11 @@ import { ledgerKeys } from './ledger';
  */
 export const planKeys = {
   all: (hid: number) => [...ledgerKeys.all(hid), 'plan'] as const,
+  /** Every budget list (any month, with or without the archived ones). */
+  budgetLists: (hid: number) => [...ledgerKeys.all(hid), 'plan', 'budgets'] as const,
   budgets: (hid: number, month: string, archived = false) => [...ledgerKeys.all(hid), 'plan', 'budgets', month, archived] as const,
+  /** Suggestions from the three months before `month` (the current one): a new month asks afresh. */
+  budgetSuggestions: (hid: number, month: string) => [...ledgerKeys.all(hid), 'plan', 'budgetSuggestions', month] as const,
   goals: (hid: number, archived: boolean) => [...ledgerKeys.all(hid), 'plan', 'goals', archived] as const,
   monthly: (hid: number, from: string, to: string) => [...ledgerKeys.all(hid), 'plan', 'monthly', from, to] as const,
   breakdown: (hid: number, by: string, from: string, to: string) => [...ledgerKeys.all(hid), 'plan', 'breakdown', by, from, to] as const,

@@ -91,6 +91,7 @@ func TestPlanningRolesAndIsolation(t *testing.T) {
 		{"update budget", permManage, 200, func() request {
 			return request{"PATCH", w.pa + "/budgets/" + id(w.freshBudget()), map[string]any{"amountMinor": 700, "archived": true}}
 		}},
+		{"budget suggestions", permManage, 200, func() request { return request{"GET", w.pa + "/budgets/suggestions", nil} }},
 		{"create goal", permManage, 201, func() request {
 			return request{"POST", w.pa + "/goals", map[string]any{"title": "Uy", "targetMinor": 1000, "accountId": w.freshAccount(), "targetOn": "2027-06-01"}}
 		}},
@@ -194,6 +195,22 @@ func TestPlanningAPIContract(t *testing.T) {
 		t.Fatalf("past month safe-to-spend: %s", r.raw)
 	}
 	expect(t, "bad month", o.do("GET", w.pa+"/budgets?month=2026-2", nil, nil), 422, httpx.CodeValidationFailed)
+
+	// Byudjet takliflari: the three whole months before the current one
+	// (Asia/Tashkent; skipped when the request straddles midnight at a
+	// month's end), nothing recorded in them, an existing budget or not.
+	{
+		before := time.Now().In(tashkentZone)
+		r := o.do("GET", w.pa+"/budgets/suggestions", nil, nil)
+		if after := time.Now().In(tashkentZone); after.Format("2006-01") == before.Format("2006-01") {
+			cur := time.Date(before.Year(), before.Month(), 1, 0, 0, 0, 0, time.UTC)
+			want := `{"baselineMonths":["` + cur.AddDate(0, -3, 0).Format("2006-01") + `","` + cur.AddDate(0, -2, 0).Format("2006-01") +
+				`","` + cur.AddDate(0, -1, 0).Format("2006-01") + `"],"items":[]}` + "\n"
+			if r.status != 200 || r.raw != want {
+				t.Fatalf("empty suggestions: %d %s, want %s", r.status, r.raw, want)
+			}
+		}
+	}
 
 	// Goals.
 	r = o.do("POST", w.pa+"/goals", map[string]any{"title": "Haj", "targetMinor": 1000, "newAccount": map[string]any{"name": "Haj uchun", "type": "deposit"}}, nil)

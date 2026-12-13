@@ -1622,6 +1622,46 @@ export interface paths {
         patch: operations["updateBudget"];
         trace?: never;
     };
+    "/api/v1/households/{householdId}/budgets/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tarixdan byudjet taklifi (owner, adult)
+         * @description Joriy oydan (xonadon vaqt mintaqasida) oldingi uch butun oyning sarfidan har valyuta uchun
+         *     umumiy oylik limit va xarajat toifalariga limit taklif qilinadi. Hammasi yozuvlardan
+         *     (`postings`) hisoblanadi, valyutalar alohida; hech narsa yozilmaydi — byudjetni mijoz
+         *     odatdagi `createBudget` / `updateBudget` bilan, foydalanuvchi tanlagandan keyin yozadi.
+         *     Mavjud byudjetlar hisobga olinmaydi: taklif byudjet bor-yoʻqligidan qatʼi nazar qaytadi.
+         *     - Oy sarfi (`monthsMinor`) — shu byudjet oʻsha oyda koʻrsatgan boʻladigan sarf (`listBudgets`
+         *       dagi `spentMinor` qoidasi): toifa — oʻzi va ichki toifalari (arxivlanganlari ham), umumiy
+         *       limit — shu valyutadagi barcha xarajat ("Sirli xarajat" ham); manfiy boʻlsa 0.
+         *     - Valyuta faqat uch oyning har birida shu valyutada xarajat boʻlsa (umumiy oy sarfi > 0)
+         *       taklif qilinadi: tarixi toʻliq kiritilmagan davrdan limit chiqarilmaydi.
+         *     - Toifa — faqat yuqori darajadagi, arxivlanmagan xarajat toifasi; "Sirli xarajat" tizim
+         *       toifasi hech qachon. Toifa qaytadi, agar uch oyning kamida ikkitasida sarf boʻlsa va uch
+         *       oylik yigʻindisi shu valyutadagi umumiy uch oylik sarfning kamida 3 % i boʻlsa.
+         *     - `usualMinor` — uch oylik yigʻindining uchdan biri (yarmidan yuqoriga yaxlitlangan);
+         *       `suggestedMinor` — `usualMinor` ikki muhim raqamgacha yuqoriga yaxlitlangan
+         *       (`274533333` → `280000000`; 100 dan kichigi oʻzgarmaydi). `suggestedMinor` 10^13 dan oshsa
+         *       taklif qaytmaydi (`createBudget` uni qabul qilmaydi).
+         *     - Tartib: valyuta (alifbo); valyuta ichida avval umumiy limit (`categoryId: null`), keyin
+         *       toifalar `usualMinor` kattasidan (teng boʻlsa `categoryId` kichigidan). Har valyutada
+         *       koʻpi bilan 10 ta toifa.
+         *     Ruxsat — byudjet qoʻyish kabi: owner, adult; qolganlari (bola ham) — `403`.
+         */
+        get: operations["listBudgetSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/goals": {
         parameters: {
             query?: never;
@@ -3986,6 +4026,31 @@ export interface components {
             amountMinor: number;
             /** @default 80 */
             alertPercent: number;
+        };
+        BudgetSuggestions: {
+            /** @description Taklif asosidagi uch butun oy (YYYY-MM), eskisidan boshlab; joriy oy kirmaydi */
+            baselineMonths: string[];
+            items: components["schemas"]["BudgetSuggestion"][];
+        };
+        BudgetSuggestion: {
+            /**
+             * Format: int64
+             * @description `null` — umumiy oylik limit; aks holda yuqori darajadagi xarajat toifasi
+             */
+            categoryId: number | null;
+            currency: string;
+            /** @description `baselineMonths` tartibida har oydagi sarf (byudjet hisoblaydigandek; manfiy boʻlsa 0) */
+            monthsMinor: number[];
+            /**
+             * Format: int64
+             * @description Uch oylik yigʻindining uchdan biri (yarmidan yuqoriga yaxlitlangan)
+             */
+            usualMinor: number;
+            /**
+             * Format: int64
+             * @description Taklif qilingan limit — `usualMinor` ikki muhim raqamgacha yuqoriga yaxlitlangan (≥ usualMinor)
+             */
+            suggestedMinor: number;
         };
         FrequentExpense: {
             /** Format: int64 */
@@ -7397,6 +7462,31 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    listBudgetSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetSuggestions"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     listGoals: {

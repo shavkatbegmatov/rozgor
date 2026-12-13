@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useApi } from '../../api/ApiContext';
 import { unwrap } from '../../api/errors';
@@ -66,6 +67,21 @@ export function useUnusualSpending(hid: number, month: string) {
   });
 }
 
+/**
+ * Budget suggestions from the three whole months before `month` — the current month (household zone);
+ * the server reads the month itself, `month` only keys the cache so a new month asks afresh. Under
+ * planKeys, so any ledger write refreshes it. A helper: the screen shows nothing while it loads or fails.
+ */
+export function useBudgetSuggestions(hid: number, month: string, enabled: boolean) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: planKeys.budgetSuggestions(hid, month),
+    queryFn: async () => unwrap(await client.GET('/api/v1/households/{householdId}/budgets/suggestions', { params: hidPath(hid) })),
+    staleTime: 30_000,
+    enabled,
+  });
+}
+
 export function useHouseholdChat(hid: number, enabled: boolean) {
   const { client } = useApi();
   return useQuery({
@@ -85,6 +101,24 @@ export function useCreateBudget(hid: number) {
       unwrap(await client.POST('/api/v1/households/{householdId}/budgets', { params: hidPath(hid), body })),
     onSuccess: () => refreshPlan(queryClient, hid),
   });
+}
+
+/**
+ * Several budgets in a row («Tanlanganlarni qoʻyish»): the same createBudget call, one budget at a time,
+ * but without a refresh after each one — the caller refreshes the budget lists once, at the end.
+ */
+export function useBudgetWriter(hid: number) {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMemo(
+    () => ({
+      create: async (body: BudgetInput): Promise<Budget> =>
+        unwrap(await client.POST('/api/v1/households/{householdId}/budgets', { params: hidPath(hid), body })),
+      /** Refetches every budget list (any month); settles, never rejects, when the ones on screen are back. */
+      refresh: (): Promise<void> => queryClient.invalidateQueries({ queryKey: planKeys.budgetLists(hid) }),
+    }),
+    [client, queryClient, hid],
+  );
 }
 
 export function useUpdateBudget(hid: number) {

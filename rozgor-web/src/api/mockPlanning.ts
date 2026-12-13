@@ -1,10 +1,10 @@
 /**
  * Phase 4 part of the in-memory API fake (see mock.ts): Central Bank rates, budgets with their
- * spending, savings goals, analytics (monthly, breakdowns and "odatdagidan koʻp" — `unusualSpending`),
- * exports and the household's Telegram group. Loaded only with mock.ts, so it never reaches a
- * production bundle.
+ * spending and the suggestions from history (`budgetSuggestions`), savings goals, analytics (monthly,
+ * breakdowns and "odatdagidan koʻp" — `unusualSpending`), exports and the household's Telegram group.
+ * Loaded only with mock.ts, so it never reaches a production bundle.
  *
- * Rules followed: role table (budgets and goals managed by owner / adult, exports and analytics read
+ * Rules followed: role table (budgets, their suggestions and goals for owner / adult, exports and analytics read
  * by every reader, the full copy and the group by the owner), limits (100 active budgets, 50 goals →
  * 409 limit_reached), one active budget per category (or overall) and currency and one active goal
  * per account (409 conflict), budgets on expense categories only, a goal's account moved only within
@@ -18,6 +18,9 @@
  * zero per account so every balance stays as it was) for the charts. That history and the main seed
  * spend differently enough that most months have a category or two "odatdagidan koʻp" (with the
  * tests' clock, 15 Nov 2026: Uy-roʻzgʻor in November, Taksi and Yoqilgʻi in September, nothing in October).
+ * With that clock the suggestions are the overall UZS limit and seven categories; the overall limit and
+ * three of them already have a budget, so the Budgets screen offers Transport, Salomatlik, Kommunal and
+ * Bolalar.
  */
 import { can, type Capability } from '../features/households/permissions';
 import { dayKey, parseDayKey, shiftDay, shiftMonth, zonedToUtc } from '../lib/dates';
@@ -164,6 +167,94 @@ export function unusualSpending(rows: readonly UnusualExpense[], month: string, 
     .map(({ item }) => item);
 }
 
+/**
+ * One expense amount as `listBudgetSuggestions` sees it: local month (household zone), currency and the
+ * posting's own category (a subcategory too); negative for a refund.
+ */
+export interface SuggestExpense {
+  month: string;
+  currency: string;
+  categoryId: number | null;
+  amountMinor: number;
+}
+
+/** Contract (`listBudgetSuggestions`): at most this many category items per currency. */
+export const SUGGEST_MAX_PER_CURRENCY = 10;
+/** Contract: a suggestion above 10^13 is not returned (createBudget would not take it). */
+const SUGGEST_MAX_MINOR = 10n ** 13n;
+
+/** Rounded up to two significant digits; below 100 unchanged (274 533 333 → 280 000 000, 101 → 110, 994 → 1 000). */
+export function roundUpTwoDigits(value: bigint): bigint {
+  if (value < 100n) return value;
+  let unit = 1n;
+  while (value / unit >= 100n) unit *= 10n;
+  return ((value + unit - 1n) / unit) * unit;
+}
+
+/**
+ * The contract's rule for budget suggestions, over plain expense rows (exact integer arithmetic):
+ * - a month's value is what the budget would show as spent that month: overall — every expense of the
+ *   currency ("Sirli xarajat" too); a category — itself and its subcategories (archived ones too);
+ *   summed first, a net refund counts as 0;
+ * - a currency is offered only if each of the three months has expense (overall month > 0);
+ * - one overall item per covered currency, and the top-level, active, non-secret expense categories with
+ *   spending in at least two of the three months and a three-month sum of at least 3 % of the overall one;
+ * - usual = sum ÷ 3 rounded half up, suggested = usual rounded up to two significant digits; an item
+ *   above 10^13 is not returned (and does not take a place among the ten);
+ * - currency A–Z, overall first, then the largest usual (then the smaller category id), at most ten
+ *   categories per currency.
+ */
+export function budgetSuggestions(rows: readonly SuggestExpense[], baseline: readonly string[], categories: readonly S['Category'][]): S['BudgetSuggestion'][] {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const topOf = (id: number | null) => {
+    const c = id === null ? undefined : byId.get(id);
+    return c ? (c.parentId ?? c.id) : null;
+  };
+  const offerable = (id: number) => {
+    const c = byId.get(id);
+    return !!c && c.kind === 'expense' && c.parentId === null && !c.archived && c.systemKey !== 'secret';
+  };
+  const overall = new Map<string, bigint[]>();
+  const scoped = new Map<string, { currency: string; categoryId: number; months: bigint[] }>();
+  for (const r of rows) {
+    const slot = baseline.indexOf(r.month);
+    if (slot < 0) continue;
+    const months = overall.get(r.currency) ?? [0n, 0n, 0n];
+    overall.set(r.currency, months);
+    months[slot]! += BigInt(r.amountMinor);
+    const top = topOf(r.categoryId);
+    if (top === null || !offerable(top)) continue;
+    const key = `${r.currency}:${top}`;
+    const cell = scoped.get(key) ?? { currency: r.currency, categoryId: top, months: [0n, 0n, 0n] };
+    scoped.set(key, cell);
+    cell.months[slot]! += BigInt(r.amountMinor);
+  }
+
+  const clamp = (v: bigint) => (v > 0n ? v : 0n);
+  const item = (currency: string, categoryId: number | null, raw: readonly bigint[]) => {
+    const months = raw.map(clamp);
+    const sum = months.reduce((s, v) => s + v, 0n);
+    const usual = (sum + 1n) / 3n; // ÷ 3, half up: a remainder of 2 rounds up, 1 down
+    const suggested = roundUpTwoDigits(usual);
+    return { months, sum, usual, suggested, out: { categoryId, currency, monthsMinor: months.map(Number), usualMinor: Number(usual), suggestedMinor: Number(suggested) } };
+  };
+  const out: S['BudgetSuggestion'][] = [];
+  for (const currency of [...overall.keys()].sort()) {
+    const months = overall.get(currency)!;
+    if (!months.every((v) => v > 0n)) continue;
+    const all = item(currency, null, months);
+    if (all.suggested <= SUGGEST_MAX_MINOR) out.push(all.out);
+    const picked = [...scoped.values()]
+      .filter((c) => c.currency === currency)
+      .map((c) => item(currency, c.categoryId, c.months))
+      // Spending in two of the three months, and at least 3 % of the overall three months.
+      .filter((c) => c.months.filter((v) => v > 0n).length >= 2 && c.sum * 100n >= all.sum * 3n && c.suggested <= SUGGEST_MAX_MINOR)
+      .sort((a, b) => (a.usual > b.usual ? -1 : a.usual < b.usual ? 1 : a.out.categoryId! - b.out.categoryId!));
+    out.push(...picked.slice(0, SUGGEST_MAX_PER_CURRENCY).map((c) => c.out));
+  }
+  return out;
+}
+
 /** Contract: `qolgan summa ÷ qolgan toʻliq oylar, kamida 1 oy; yuqoriga yaxlitlangan`. */
 export function fullMonthsBetween(today: string, target: string): number {
   const a = parseDayKey(today)!;
@@ -278,6 +369,17 @@ export function createPlanningMock(deps: PlanningMockDeps) {
       // Like the server: active budgets only, unless archived ones are asked for.
       const includeArchived = url.searchParams.get('includeArchived') === 'true';
       return json(200, { month, items: st.budgets.filter((b) => includeArchived || !b.archived).map((b) => toBudget(h, b, month)) });
+    }
+    if (rest === '/budgets/suggestions' && method === 'GET') {
+      // Like setting a budget: owner and adult only. Existing budgets are not filtered out.
+      const no = need('plan.manage');
+      if (no) return no;
+      const baselineMonths = baselineMonthsOf(today(h.timezone).slice(0, 7));
+      const rows: SuggestExpense[] = deps
+        .txs(hid)
+        .filter((tx) => kindOf(hid, tx) === 'expense')
+        .map((tx) => ({ month: dayKey(tx.occurredAt, h.timezone).slice(0, 7), currency: tx.currency, categoryId: tx.categoryId, amountMinor: tx.amountMinor }));
+      return json(200, { baselineMonths, items: budgetSuggestions(rows, baselineMonths, deps.categories(hid)) });
     }
     if (rest === '/budgets' && method === 'POST') {
       const no = need('plan.manage');

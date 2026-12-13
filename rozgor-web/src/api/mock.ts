@@ -34,7 +34,7 @@
  *    (`accountId: fee_currency`). createDebt's `clientId`: a repeated key returns that debt with 200.
  *  - phase 3 (mockUtilities.ts): properties, utility services with status, meter readings, recurring
  *    rules, `utilityServiceId` / `recurringRuleId` on transactions and their list filters.
- *  - phase 4 (mockPlanning.ts): rates, budgets, goals, analytics, exports, the Telegram group, and
+ *  - phase 4 (mockPlanning.ts): rates, budgets and their suggestions, goals, analytics, exports, the Telegram group, and
  *    eleven months of older history for the charts (balances unchanged).
  *  - phase 5 (mockCircles.ts): family circles, invites, shared pots with entries and positions, and
  *    the gift ledger.

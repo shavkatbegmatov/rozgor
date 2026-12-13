@@ -385,7 +385,8 @@ func TestChildEveryOperation(t *testing.T) {
 		"updateBudget": {want: 403, prep: func() request {
 			return request{"PATCH", pa + "/budgets/" + id(w.budgetA), map[string]any{"amountMinor": 5}}
 		}},
-		"listGoals": {want: 200, prep: func() request { return request{"GET", pa + "/goals?includeArchived=true", nil} }},
+		"listBudgetSuggestions": {want: 403, prep: func() request { return request{"GET", pa + "/budgets/suggestions", nil} }},
+		"listGoals":             {want: 200, prep: func() request { return request{"GET", pa + "/goals?includeArchived=true", nil} }},
 		"createGoal": {want: 201, prep: func() request {
 			return request{"POST", pa + "/goals", map[string]any{"title": "Kitob", "targetMinor": 1000, "accountId": w.kidCash}}
 		}},

@@ -160,7 +160,7 @@ ichidagi ekran, botda `/yil` va 1-yanvardagi yil hisoboti) shu kuni prod'ga chiq
 hali sinamagan, birinchi yil hisoboti 2027-yil 1-yanvarda; «Oy oxiri prognozi» (bosh sahifadagi byudjet
 kartasi va «Byudjet va limitlar»da: sarflangani + surʼat + maʼlum toʻlovlar) shu kuni prod'ga chiqdi
 (PR #68) — egasi hali sinamagan; «Oilaviy xarid roʻyxati» (umumiy roʻyxat ilovada va botda, guruhda
-ham; olinganlar bitta xarajat boʻlib yoziladi) shu kuni yozildi, `xarid-royxati` tarmogʻida;
+ham; olinganlar bitta xarajat boʻlib yoziladi) shu kuni yozildi, PR #69 ochiq;
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

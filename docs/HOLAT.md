@@ -956,6 +956,16 @@ chegarasiga uriladi:
   bir haftalik kuzatuvdek tortiladi; kommunal hisob summasi faqat bogʻlangan toʻlovdan (hisoblagich
   boʻyicha taxmin ishlatilmaydi — bosh sahifadagi «Yaqin toʻlovlar» uni koʻrsatsa ham, prognozda «summa
   nomaʼlum»); toifa byudjetlari uchun prognoz yoʻq; botda yoʻq.
+- sqlc kodi soʻrovlarga moslandi (2026-12-14, tarmoq `sqlc-drift`, PR hali ochilmagan): `rozgor-api/`
+  ichida `sqlc generate` (v1.31.1) endi `git status`ni toza qoldiradi. Avval `store/db/models.go` da
+  0008–0019 migratsiyalaridagi jadvallarning modellari (`AccountCheckpoint`, `BackupLog`, `CircleGap*`,
+  `CircleSharedService`, `CircleUtilityPayment`, `PocketMoney*`, `ReceiptItem`, `ReconciledEntry`,
+  `SecretExpense`, `StatementRule`) va `AuditLog.Hidden`, `CirclePotEntry.GapRound` maydonlari yoʻq edi,
+  `circles.sql.go` dagi `SELECT *`/`RETURNING *` soʻrovlari esa `gap_round`ni oʻqimasdi — har yangi
+  soʻrovdan keyin bu farqni qoʻlda qaytarish kerak edi. Xulq oʻzgarmagan: yangi modellar faqat tur
+  (ularni hech bir soʻrov qaytarmaydi); `audit_log` boʻyicha yagona soʻrov hamon `INSERT` — `hidden`
+  oʻqilmaydi; pot yozuvi soʻrovlari `gap_round`ni ham oʻqiydi (jadvalga `SELECT` butun jadval boʻyicha
+  berilgan), kod uni ishlatmaydi. Endi sqlc kodi qoʻlda tuzatilmasdan qayta yasaladi.
 - #48–#50 bir-birining ustiga qurilgan tarmoqlar edi (har biri `master`ga qaratilgan). Squash commit
   boshqa xeshga ega boʻlgani uchun har birlashtirishdan keyin keyingi tarmoq `master` bilan ziddiyat
   berdi. Yechim: squash commit'ning daraxti birlashtirilgan tarmoq uchi bilan aynan bir xil ekani

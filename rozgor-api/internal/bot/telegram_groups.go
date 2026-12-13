@@ -143,8 +143,8 @@ func (b *Bot) sendText(ctx context.Context, chatID int64, rep reply) error {
 	return err
 }
 
-// onGroupCallback handles a press in a group: the /ulash household choice;
-// any other data changes nothing there.
+// onGroupCallback handles a press in a group: the /ulash household choice
+// and the shopping list's marks; any other data changes nothing there.
 func (b *Bot) onGroupCallback(ctx context.Context, cq *models.CallbackQuery, msg *models.Message) {
 	var res callbackResult
 	if b.groupsEnabled() && isGroup(msg.Chat.Type) {
@@ -168,6 +168,9 @@ func (b *Bot) onGroupCallback(ctx context.Context, cq *models.CallbackQuery, msg
 	params := &tgbot.EditMessageTextParams{ChatID: msg.Chat.ID, MessageID: msg.ID, Text: res.Edit.Text}
 	if res.Edit.HTML {
 		params.ParseMode = models.ParseModeHTML
+	}
+	if markup := groupMarkup(res.Edit.Markup); markup != nil {
+		params.ReplyMarkup = markup // the list keeps its buttons
 	}
 	if _, err := b.api.EditMessageText(ctx, params); err != nil {
 		b.log.Warn("telegram editMessageText failed", "error", err)

@@ -32,6 +32,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/pocket"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/rates"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/receiptfetch"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/shopping"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/migrations"
@@ -165,7 +166,8 @@ func run(cfg config.Config, log *slog.Logger) error {
 		Utilities: utilities,
 		Planning:  &planning.Service{Store: st}, Chats: &bot.DBChats{Store: st}, Rates: &rates.Service{Store: st},
 		Circles: &circle.Service{Store: st}, Gifts: &gift.Service{Store: st},
-		Pocket: &pocket.Service{Store: st, Ledger: ledgerSvc},
+		Pocket:   &pocket.Service{Store: st, Ledger: ledgerSvc},
+		Shopping: &shopping.Service{Store: st, Ledger: ledgerSvc},
 	}, log)
 	if err != nil {
 		return fmt.Errorf("telegram bot: %w", err)

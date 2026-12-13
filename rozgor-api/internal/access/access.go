@@ -180,6 +180,16 @@ type RuleExistsError struct {
 
 func (e *RuleExistsError) Error() string { return "rule exists" }
 
+// ItemsChangedError: shopping list items a request named are no longer what
+// the caller saw — gone from the list (recorded, cleared or deleted by
+// someone else meanwhile) or, for clearing, not bought; nothing was written.
+// It maps to 409 items_changed with details.itemIds, the offending ids.
+type ItemsChangedError struct {
+	ItemIDs []int64
+}
+
+func (e *ItemsChangedError) Error() string { return "items changed" }
+
 // DuplicateReceiptError is ErrDuplicateReceipt; TransactionID is the
 // transaction that recorded the receipt when the caller can see it (nil
 // otherwise: its existence is all that is revealed).
@@ -346,6 +356,7 @@ func HTTP(err error) error {
 		bc *BalanceChangedError
 		bm *BalanceMismatchError
 		re *RuleExistsError
+		ic *ItemsChangedError
 	)
 	switch {
 	case err == nil:
@@ -382,6 +393,10 @@ func HTTP(err error) error {
 	case errors.As(err, &re):
 		e := httpx.E(http.StatusConflict, httpx.CodeRuleExists)
 		e.Details = map[string]any{"ruleId": re.RuleID}
+		return e
+	case errors.As(err, &ic):
+		e := httpx.E(http.StatusConflict, httpx.CodeItemsChanged)
+		e.Details = map[string]any{"itemIds": ic.ItemIDs}
 		return e
 	case errors.Is(err, ErrConflict):
 		e := httpx.E(http.StatusConflict, httpx.CodeConflict)

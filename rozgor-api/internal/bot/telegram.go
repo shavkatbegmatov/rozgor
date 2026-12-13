@@ -52,6 +52,8 @@ type Services struct {
 	Gifts   Gifts
 	// Pocket (optional): the recurring pocket money rules.
 	Pocket Pocket
+	// Shopping (optional): the household's shopping list (/xarid).
+	Shopping Shopping
 }
 
 // Bot is the Telegram I/O layer.
@@ -108,6 +110,7 @@ func New(cfg Config, svc Services, log *slog.Logger) (*Bot, error) {
 		b.money.Circles = svc.Circles
 		b.money.Gifts = svc.Gifts
 		b.money.Pocket = svc.Pocket
+		b.money.Shopping = svc.Shopping
 		// 6-bosqich: smart entry, when the ledger reads drafts (ledger.Service does).
 		if s, ok := svc.Ledger.(Smart); ok {
 			b.money.Smart = s
@@ -203,14 +206,17 @@ func (b *Bot) setup(ctx context.Context) {
 		b.log.Warn("telegram setMyCommands failed", "error", err)
 	}
 	if b.money != nil && b.money.Planning != nil {
-		group := []models.BotCommand{
-			{Command: "hisobot", Description: T(defaultLocale, msgCommandReport)},
-			{Command: "yil", Description: T(defaultLocale, msgCommandYear)},
-			{Command: "byudjet", Description: T(defaultLocale, msgCommandBudget)},
-			{Command: "ulash", Description: T(defaultLocale, msgCommandLink)},
-			{Command: "uzish", Description: T(defaultLocale, msgCommandUnlink)},
-			{Command: "yordam", Description: T(defaultLocale, msgCommandHelp)},
+		group := []models.BotCommand{{Command: "hisobot", Description: T(defaultLocale, msgCommandReport)}}
+		if b.money.Shopping != nil {
+			group = append(group, models.BotCommand{Command: "xarid", Description: T(defaultLocale, msgCommandShopping)})
 		}
+		group = append(group,
+			models.BotCommand{Command: "yil", Description: T(defaultLocale, msgCommandYear)},
+			models.BotCommand{Command: "byudjet", Description: T(defaultLocale, msgCommandBudget)},
+			models.BotCommand{Command: "ulash", Description: T(defaultLocale, msgCommandLink)},
+			models.BotCommand{Command: "uzish", Description: T(defaultLocale, msgCommandUnlink)},
+			models.BotCommand{Command: "yordam", Description: T(defaultLocale, msgCommandHelp)},
+		)
 		if _, err := b.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{
 			Commands: group, Scope: &models.BotCommandScopeAllGroupChats{},
 		}); err != nil {
@@ -243,6 +249,9 @@ func (b *Bot) commandList(locale string) []models.BotCommand {
 		cmd("bugun", msgCommandToday), cmd("oy", msgCommandMonth))
 	if b.money.Planning != nil {
 		commands = append(commands, cmd("yil", msgCommandYear))
+	}
+	if b.money.Shopping != nil {
+		commands = append(commands, cmd("xarid", msgCommandShopping))
 	}
 	if b.money.Drafts != nil {
 		commands = append(commands, cmd("sirli", msgCommandSecret))

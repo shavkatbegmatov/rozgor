@@ -34,6 +34,7 @@ const (
 	// "15.12" must not become an expense of 15,12 soʻm; any other text
 	// ends it.
 	answered
+	askShoppingAmount // the total paid for a shopping list's purchase (target: the draft's token; shopping.go)
 )
 
 // dialog is one open follow-up of a user: small and plain, nothing escaped.
@@ -210,6 +211,7 @@ const (
 	draftBalances                      // a bank's balance list (bank_lists.go)
 	draftLines                         // several entries typed in one message, one per line (entry_lists.go)
 	draftTyped                         // one line of a draftLines list, opened on its own (entry_lists.go)
+	draftShopping                      // the bought items of the shopping list, recorded as one expense (shopping.go)
 )
 
 // isList reports whether a draft of kind k stands for a list (one per user
@@ -270,6 +272,11 @@ type smartDraft struct {
 	unread   []string
 	dropped  int
 	balances []cardBalance
+	// A shopping list's purchase (draftShopping): the bought items it
+	// records and their titles as shown; the note is the list service's.
+	// Once saved, savedTx: a second press shows it instead of writing.
+	listItems  []int64
+	listTitles []string
 }
 
 // Draft limits: a draft is kept draftTTL (time enough to check it against

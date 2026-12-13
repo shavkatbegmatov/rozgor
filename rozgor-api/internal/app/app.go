@@ -22,6 +22,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/planning"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/pocket"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/rates"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/shopping"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/statementrule"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
@@ -140,6 +141,7 @@ func New(d Deps) *App {
 	(&gift.Handlers{Service: &gift.Service{Store: d.Store}}).Register(api, require)
 	(&pocket.Handlers{Service: &pocket.Service{Store: d.Store, Ledger: &ledger.Service{Store: d.Store}}}).Register(api, require)
 	(&statementrule.Handlers{Service: &statementrule.Service{Store: d.Store}}).Register(api, require)
+	(&shopping.Handlers{Service: &shopping.Service{Store: d.Store}}).Register(api, require)
 
 	cop := http.NewCrossOriginProtection()
 	if origin := cfg.PublicOrigin(); origin != "" {
@@ -230,7 +232,9 @@ func Housekeep(ctx context.Context, s *store.Store) (sessions, logins int64, err
 	return
 }
 
-// RunHousekeeping runs Housekeep now and then every interval until ctx is done.
+// RunHousekeeping runs Housekeep now and then every interval until ctx is
+// done; with it, the done shopping items past their window go
+// (shopping.Purge).
 func RunHousekeeping(ctx context.Context, s *store.Store, log *slog.Logger, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -241,6 +245,13 @@ func RunHousekeeping(ctx context.Context, s *store.Store, log *slog.Logger, inte
 			log.Error("housekeeping failed", "error", err)
 		case sessions+logins > 0:
 			log.Info("housekeeping", "sessions_deleted", sessions, "login_requests_deleted", logins)
+		}
+		items, err := shopping.Purge(ctx, s, time.Now())
+		switch {
+		case err != nil && ctx.Err() == nil:
+			log.Error("shopping list purge failed", "error", err)
+		case items > 0:
+			log.Info("shopping list purged", "items_deleted", items)
 		}
 		select {
 		case <-ctx.Done():

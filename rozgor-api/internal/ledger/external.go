@@ -26,6 +26,46 @@ func (s *Service) CreateTransactionTx(ctx context.Context, tx *store.Tx, m acces
 	return transactionFrom(row), nil
 }
 
+// RecordTransactionTx is CreateTransactionTx for a write that goes with
+// other rows of its own (the shopping list's items): created is false when
+// the caller already used in.ClientID — nothing was written, the stored
+// transaction is returned (with access.ErrConflict when it is not the same
+// request), and the caller leaves its own rows alone. The transaction is
+// presented as CreateTransaction presents it.
+func (s *Service) RecordTransactionTx(ctx context.Context, tx *store.Tx, m access.Membership, in NewTransaction) (Transaction, bool, error) {
+	if err := m.Require(access.WriteTransactions); err != nil {
+		return Transaction{}, false, err
+	}
+	row, created, err := s.create(ctx, tx, m, in)
+	if err != nil {
+		return Transaction{}, false, err
+	}
+	t, err := presentOne(ctx, tx, m, row)
+	if err == nil {
+		err = markReceiptItems(ctx, tx, m.HouseholdID, &t)
+	}
+	return t, created, err
+}
+
+// PriorTransactionTx is the transaction the caller already recorded with
+// in.ClientID (found), presented; err is access.ErrConflict when it is not
+// what in would record (CreateTransaction's rule), and found is false when
+// the key is unused or empty. Nothing is written.
+func (s *Service) PriorTransactionTx(ctx context.Context, tx *store.Tx, m access.Membership, in NewTransaction) (Transaction, bool, error) {
+	_, row, found, verdict := priorRequest(ctx, tx, m, in)
+	if !found {
+		return Transaction{}, false, verdict
+	}
+	t, err := presentOne(ctx, tx, m, row)
+	if err == nil {
+		err = markReceiptItems(ctx, tx, m.HouseholdID, &t)
+	}
+	if err != nil {
+		return Transaction{}, false, err
+	}
+	return t, true, verdict
+}
+
 // NewCounterpartyTx creates a counterparty for m inside an open user
 // transaction (limit and audit included). Validation fields are named
 // prefix+field (e.g. "counterparty.name").

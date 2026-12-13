@@ -126,6 +126,9 @@ type Money struct {
 	// Pocket (choʻntak puli): the pocket money rules. nil: no /chontak and no
 	// pocket money buttons (the child's notice is still rendered).
 	Pocket Pocket
+	// Shopping (xarid roʻyxati): the household's shopping list. nil: no
+	// /xarid and no list buttons.
+	Shopping Shopping
 }
 
 func (c *Money) now() time.Time {
@@ -286,6 +289,10 @@ func (c *Money) command(ctx context.Context, in Incoming, cmd string, cancelled 
 	case "chontak", "pocket":
 		if c.Pocket != nil {
 			return c.report(ctx, in, locale, c.pocketReport)
+		}
+	case "xarid", "shopping":
+		if c.Shopping != nil {
+			return c.shoppingCommand(ctx, in, locale)
 		}
 	case "sirli", "secret":
 		if c.Drafts != nil {

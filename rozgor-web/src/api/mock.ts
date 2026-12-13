@@ -54,6 +54,9 @@
  *    seeded.
  *  - quick entry (mockFrequent.ts): `listFrequentExpenses` over the ledger as stored (viewer 403, a
  *    child only their own wallet).
+ *  - shopping list (mockShopping.ts): the household's shared list (viewer reads, child 403); recording
+ *    the bought things writes one expense through createTransaction. The seed has things to buy, two
+ *    bought, and earlier trips for the «Tez-tez olinadi» suggestions.
  */
 import { can, type Capability } from '../features/households/permissions';
 import { createCheckpointMock, type CheckpointRow, type MarkRow } from './mockCheckpoints';
@@ -62,6 +65,7 @@ import { createExpertMock } from './mockExpert';
 import { frequentExpenses } from './mockFrequent';
 import { createPlanningMock } from './mockPlanning';
 import { createPocketMock } from './mockPocket';
+import { createShoppingMock } from './mockShopping';
 import { createUtilitiesMock, periodOf } from './mockUtilities';
 import { createSharedUtilitiesMock } from './mockSharedUtilities';
 import type { components } from './schema';
@@ -355,6 +359,18 @@ export function createMockFetch(options: MockOptions = {}) {
         confirmStatus: 'none',
         confirmMemberId: null,
       }),
+  });
+
+  // Shopping list (mockShopping.ts): recording goes through the createTransaction route below.
+  const shopping = createShoppingMock({
+    clock,
+    tx: (hid, txId) => ledgerOf(hid).txs.find((tx) => tx.id === txId),
+    byClientId: (hid, clientId) => {
+      const l = ledgerOf(hid);
+      const txId = l.clientIds.get(clientId);
+      return txId === undefined ? undefined : l.txs.find((tx) => tx.id === txId);
+    },
+    createExpense: (h, body) => householdRoutes(h, '/transactions', 'POST', body, new URL('http://mock.test/')),
   });
 
   // Account checkpoints (mockCheckpoints.ts): derived from the ledger on every read.
@@ -974,6 +990,14 @@ export function createMockFetch(options: MockOptions = {}) {
     circles.seedGifts(detail, daysAgo);
     // ── Pocket money: a weekly rule for Sardor, due today (last, so the older seeds keep their ids) ──
     pocket.seed({ household: detail, me, from: humo, to: sardorCash });
+    // ── Shopping list: things to buy and earlier trips; the latest one stands for a recent market expense of mine ──
+    const marketIds = [cat('Bozor'), cat('Supermarket')];
+    const lastExpense =
+      l.txs
+        .filter((tx) => tx.type === 'expense' && tx.createdBy === me.id && tx.memberId === me.id && !tx.secret && marketIds.includes(tx.categoryId ?? 0))
+        .filter((tx) => Date.parse(tx.occurredAt) <= now - 2 * 864e5)
+        .sort((a, b) => (a.occurredAt < b.occurredAt ? 1 : -1))[0] ?? null;
+    shopping.seed({ household: detail, me: me.id, jasur: jasur.id, onam: onam.id, bobur: bobur.id, lastExpense });
   }
 
   /** Phase 6: the seeded user becomes Sardor, the child of the household (see the header). */
@@ -1405,6 +1429,8 @@ export function createMockFetch(options: MockOptions = {}) {
     if (utilities) return utilities;
     const pocketMoney = pocket.routes(h, rest, method, body, url);
     if (pocketMoney) return pocketMoney;
+    const shoppingRoutes = shopping.routes(h, rest, method, body);
+    if (shoppingRoutes) return shoppingRoutes;
     const planning = plan.routes(h, rest, method, body, url, child ? own : undefined);
     if (planning) return planning;
 

@@ -29,6 +29,7 @@ var messages = map[string]map[string]string{
 		CodeCheckpointExists:      "Bu hisobda shu paytga nazorat nuqtasi allaqachon qoʻyilgan",
 		CodeBalanceMismatch:       "Oraliq hisob-kitobi mos kelmadi: amallar yigʻindisi aytilgan qoldiqqa teng emas — yetishmagan amallarni kiritib, qayta urinib koʻring",
 		CodeRuleExists:            "Shunday qoida allaqachon bor: hisobi, yoʻnalishi, solishtirish usuli va matni bir xil",
+		CodeItemsChanged:          "Roʻyxat siz koʻrganingizdan keyin oʻzgargan — uni yangilab, qaytadan urinib koʻring",
 		"method_not_allowed":      "Bu HTTP usuli qoʻllab-quvvatlanmaydi",
 		"database_unavailable":    "Maʼlumotlar bazasi bilan aloqa yoʻq",
 
@@ -50,6 +51,8 @@ var messages = map[string]map[string]string{
 		CodeLimitReached + ".reconcile_transactions": "Oraliqda amallar juda koʻp (koʻpi bilan 20 000 ta): uni yana bitta nazorat nuqtasi bilan boʻling",
 		// Statement note rules, per household.
 		CodeLimitReached + ".statement_rules": "Xonadonda koʻpi bilan 500 ta izoh qoidasi boʻlishi mumkin",
+		// Shopping list, per household (done items do not count).
+		CodeLimitReached + ".shopping_items": "Xarid roʻyxatida koʻpi bilan 200 ta narsa boʻlishi mumkin",
 		// 5-bosqich.
 		CodeLimitReached + ".circles":           "Xonadon koʻpi bilan 10 ta oila doirasida boʻlishi mumkin",
 		CodeLimitReached + ".circle_households": "Doirada koʻpi bilan 30 ta xonadon boʻlishi mumkin",

@@ -956,7 +956,7 @@ chegarasiga uriladi:
   bir haftalik kuzatuvdek tortiladi; kommunal hisob summasi faqat bogʻlangan toʻlovdan (hisoblagich
   boʻyicha taxmin ishlatilmaydi — bosh sahifadagi «Yaqin toʻlovlar» uni koʻrsatsa ham, prognozda «summa
   nomaʼlum»); toifa byudjetlari uchun prognoz yoʻq; botda yoʻq.
-- sqlc kodi soʻrovlarga moslandi (2026-12-14, tarmoq `sqlc-drift`, PR hali ochilmagan): `rozgor-api/`
+- #70 (2026-12-14, ochiq, tarmoq `sqlc-drift`): sqlc kodi soʻrovlarga moslandi — `rozgor-api/`
   ichida `sqlc generate` (v1.31.1) endi `git status`ni toza qoldiradi. Avval `store/db/models.go` da
   0008–0019 migratsiyalaridagi jadvallarning modellari (`AccountCheckpoint`, `BackupLog`, `CircleGap*`,
   `CircleSharedService`, `CircleUtilityPayment`, `PocketMoney*`, `ReceiptItem`, `ReconciledEntry`,

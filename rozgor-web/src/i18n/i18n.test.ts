@@ -4,6 +4,7 @@ import { uz } from './uz';
 import { uzUtil } from '../features/utilities/strings';
 import { uzPlan } from '../features/planning/strings';
 import { uzExpert } from '../features/expert/strings';
+import { uzShop } from '../features/shopping/strings';
 
 describe('translate', () => {
   it('returns the uz text and interpolates params', () => {
@@ -60,8 +61,8 @@ describe('translate', () => {
 });
 
 describe('uz dictionary orthography (CLAUDE.md rule 8)', () => {
-  // The utilities, planning and expert areas' lazy dictionaries follow the same rules.
-  const entries = [...Object.entries(uz), ...Object.entries(uzUtil), ...Object.entries(uzPlan), ...Object.entries(uzExpert)];
+  // The utilities, planning, expert and shopping areas' lazy dictionaries follow the same rules.
+  const entries = [...Object.entries(uz), ...Object.entries(uzUtil), ...Object.entries(uzPlan), ...Object.entries(uzExpert), ...Object.entries(uzShop)];
 
   it('the utilities dictionary does not redefine main keys', () => {
     expect(Object.keys(uzUtil).filter((k) => k in uz)).toEqual([]);
@@ -73,6 +74,10 @@ describe('uz dictionary orthography (CLAUDE.md rule 8)', () => {
 
   it('the expert dictionary redefines no main key', () => {
     expect(Object.keys(uzExpert).filter((k) => k in uz)).toEqual([]);
+  });
+
+  it('the shopping dictionary redefines no main key', () => {
+    expect(Object.keys(uzShop).filter((k) => k in uz)).toEqual([]);
   });
 
   it('has no ASCII apostrophes, backticks or typographic quotes standing in for ʻ / ʼ', () => {

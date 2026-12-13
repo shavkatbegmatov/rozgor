@@ -369,6 +369,20 @@ type Session struct {
 	RevokedAt  *time.Time
 }
 
+type ShoppingItem struct {
+	ID            int64
+	HouseholdID   int64
+	Title         string
+	TitleKey      string
+	AddedBy       int64
+	CreatedAt     time.Time
+	BoughtBy      *int64
+	BoughtAt      *time.Time
+	DoneBy        *int64
+	DoneAt        *time.Time
+	TransactionID *int64
+}
+
 type Transaction struct {
 	ID               int64
 	HouseholdID      int64

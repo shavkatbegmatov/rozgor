@@ -476,6 +476,8 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 		title = msgReceiptTitle
 	case draftTyped:
 		title = msgTypedTitle
+	case draftShopping:
+		title = msgShopDraftTitle
 	}
 	amountKey := msgDraftExpense
 	if d.typ == ledger.TypeIncome {
@@ -507,7 +509,14 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	if len(d.items) > 0 {
 		lines = append(lines, T(locale, msgDraftItems, len(d.items)))
 	}
+	if d.kind == draftShopping {
+		lines = append(lines, T(locale, msgShopDraftItems, len(d.listTitles), esc(titleList(d.listTitles))))
+	}
+	// A purchase from the shopping list has no catch-all: its category is chosen.
+	needCat := d.kind == draftShopping && !draftCategoryOK(d, cats)
 	switch cc := categoryByID(cats, d.categoryID); {
+	case needCat:
+		lines = append(lines, T(locale, msgShopDraftNoCategory))
 	case cc != nil && d.learned:
 		lines = append(lines, T(locale, msgDraftCategoryLearn, esc(cc.Name)))
 	case cc != nil:
@@ -529,14 +538,21 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	}
 	lines = append(lines, "")
 	var rows [][]models.InlineKeyboardButton
-	if acc != nil && d.amount > 0 {
+	switch {
+	case acc != nil && d.amount > 0 && needCat:
+		lines = append(lines, T(locale, msgShopDraftHintCategory))
+		rows = append(rows, []models.InlineKeyboardButton{
+			{Text: T(locale, msgBtnDraftCategory), CallbackData: cbData(cbDraftCats, d.hh, d.token, 0)},
+			{Text: T(locale, msgBtnDraftAccount), CallbackData: cbData(cbDraftAccs, d.hh, d.token)},
+		})
+	case acc != nil && d.amount > 0:
 		lines = append(lines, T(locale, msgDraftHint))
 		rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnSave), CallbackData: cbData(cbDraftSave, d.hh, d.token)}})
 		rows = append(rows, []models.InlineKeyboardButton{
 			{Text: T(locale, msgBtnDraftCategory), CallbackData: cbData(cbDraftCats, d.hh, d.token, 0)},
 			{Text: T(locale, msgBtnDraftAccount), CallbackData: cbData(cbDraftAccs, d.hh, d.token)},
 		})
-	} else {
+	default:
 		lines = append(lines, T(locale, msgDraftHintAccount))
 		rows = append(rows, draftAccountRows(d, usableAccounts(accs, m.MemberID, d.currency))...)
 		rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnDraftCategory), CallbackData: cbData(cbDraftCats, d.hh, d.token, 0)}})
@@ -547,6 +563,13 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	}
 	rows = append(rows, last)
 	return reply{Text: strings.Join(lines, "\n"), HTML: true, Markup: &models.InlineKeyboardMarkup{InlineKeyboard: rows}}
+}
+
+// draftCategoryOK reports whether the draft's category is one of the active
+// categories of its kind.
+func draftCategoryOK(d smartDraft, cats []ledger.Category) bool {
+	cc := categoryByID(cats, d.categoryID)
+	return cc != nil && cc.Kind == d.typ && !cc.Archived
 }
 
 // draftAccountRows are one button per account (at most draftMaxAccBtn).
@@ -589,7 +612,7 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 	gone := callbackResult{Toast: T(locale, msgDraftGone), Edit: &reply{Text: T(locale, msgDraftGone)}}
 	d, ok := c.Drafts.Get(cb.From.ID, a.hh, a.id)
 	// A secret is saved only sealed (secret.go), a list by its own buttons.
-	if !ok || (d.kind != draftBank && d.kind != draftReceipt && d.kind != draftTyped) {
+	if !ok || (d.kind != draftBank && d.kind != draftReceipt && d.kind != draftTyped && d.kind != draftShopping) {
 		return gone, nil
 	}
 	m, err := c.membership(ctx, u.ID, a.hh)
@@ -600,8 +623,13 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 	if err != nil {
 		return callbackResult{Toast: T(locale, msgInternalError)}, err
 	}
-	if !(access.Membership{Role: m.Role}).Can(access.WriteWallet) {
+	if !(access.Membership{Role: m.Role}).Can(access.WriteWallet) || (d.kind == draftShopping && !canWrite(m)) {
 		return callbackResult{Toast: T(locale, msgForbiddenShort)}, nil
+	}
+	if d.kind == draftShopping && d.savedTx != 0 {
+		// Saved already (a second press, or one of two at once that lost).
+		v, err := c.alreadyRecorded(ctx, u, a.hh, d.savedTx, T(locale, msgShopAlready), locale)
+		return callbackResult{Toast: T(locale, msgShopAlready), Edit: &v}, err
 	}
 	if a.op == cbDraftCancel {
 		c.Drafts.Close(cb.From.ID, d.token)
@@ -695,6 +723,9 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 			c.Drafts.Put(cb.From.ID, d)
 			v := c.draftView(locale, m, d, accs, cats)
 			return callbackResult{Toast: T(locale, msgDraftChooseFirst), Edit: &v}, nil
+		}
+		if d.kind == draftShopping {
+			return c.saveShopping(ctx, u, m, cb.From.ID, d, accs, cats, locale)
 		}
 		return c.saveDraft(ctx, u, m, cb.From.ID, d, cats, locale)
 	}

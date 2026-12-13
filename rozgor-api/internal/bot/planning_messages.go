@@ -197,6 +197,7 @@ var planningCatalog = map[string]map[string]string{
 			"Xarajatlar guruhda emas, men bilan shaxsiy chatda yoziladi.",
 		msgGroupHelp: "<b>Roʻzgʻor guruhda</b>\n\n" + // HTML
 			"/hisobot — shu oy xarajat va daromadi\n" +
+			"/xarid — xarid roʻyxati (/xarid non, sut — qoʻshish)\n" +
 			"/yil — yil yakuni (/yil 2025 — oʻsha yil)\n" +
 			"/byudjet — shu oy byudjetlari\n" +
 			"/ulash — guruhni xonadonga ulash (boshliq)\n" +

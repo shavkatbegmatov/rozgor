@@ -702,6 +702,9 @@ func (c *Money) answer(ctx context.Context, in Incoming, d dialog, locale string
 	case askSecretDate:
 		rep, err = c.answerSecretDate(ctx, u, m, in, d, locale)
 		return rep, true, err
+	case askShoppingAmount:
+		rep, err = c.answerShoppingAmount(ctx, u, m, in, d, locale)
+		return rep, true, err
 	case askReading, askReadingReset:
 		rep, err = c.answerReading(ctx, u, m, in, d, locale)
 		return rep, true, err

@@ -176,6 +176,8 @@ func (c *Money) Callback(ctx context.Context, cb Callback) (res callbackResult, 
 		res, err = c.utilityAction(ctx, u, a, cb, locale)
 	case isPocketOp(a.op):
 		res, err = c.pocketAction(ctx, u, a, locale)
+	case isShoppingOp(a.op):
+		res, err = c.shoppingAction(ctx, u, a, cb, locale)
 	case isDraftOp(a.op):
 		res, err = c.draftAction(ctx, u, a, cb, locale)
 	case isSecretOp(a.op):

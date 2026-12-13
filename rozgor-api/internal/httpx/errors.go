@@ -43,6 +43,9 @@ const (
 	// Statement note rules: an edit would make a rule equal to another one of
 	// the household, 409 with details.ruleId.
 	CodeRuleExists = "rule_exists"
+	// Shopping list: items a request named are gone from the list (or, for
+	// clearing, not bought), 409 with details.itemIds.
+	CodeItemsChanged = "items_changed"
 )
 
 // Error is an API error that maps directly onto the contract's error body.

@@ -855,6 +855,43 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Soxta server (`src/api/mockPlanning.ts`, `spendingForecast`) qoidani takrorlaydi: qoida oʻzgarsa, u ham
   shu PR'da oʻzgaradi.
 
+## Oilaviy xarid roʻyxati
+
+- Model `rozgor-api/migrations/0021_shopping.sql` boshida, kod — `internal/shopping`. Xonadonning bitta
+  umumiy roʻyxati (`shopping_items`); narsa uch holatda: olinadi, olindi (`bought_by`, `bought_at`) va
+  tugagan (`done_at`: xarajat qilib yozilgan — `transaction_id` bilan, yoki yozilmasdan tozalangan).
+  Tugagan narsa roʻyxatda koʻrinmaydi (unga murojaat — `404`) va faqat «tez-tez olinadi» takliflari
+  uchun 90 kun saqlanadi; keyin uni rejalashtirgichning soatlik ishi oʻchiradi (tizim yoʻli, bir
+  yurishda koʻpi bilan 1000 qator). Roʻyxat oʻzgarishlari `audit_log`ga yozilmaydi (pul emas).
+- Roʻyxatning oʻzi pul emas: `postings`ga tegmaydi. Pul faqat «Xarajat qilib yozish»da
+  (`recordShopping`) yoziladi — oddiy `expense`, `ledger.Service.CreateTransactionTx` orqali (hamma
+  tekshiruv, audit va xato shakllari `createTransaction`niki), narsalar bilan bitta tranzaksiyada:
+  avval narsalar qulflanadi, keyin ledger. Narsalardan biri shu orada roʻyxatdan ketgan boʻlsa — hech
+  narsa yozilmaydi (`409 items_changed`, `details.itemIds`; amalning `422` tekshiruvlaridan oldin).
+  Ledgerga kirish — `RecordTransactionTx` / `PriorTransactionTx` (`ledger/external.go`): yozish
+  qilinganmi yoki kalit avval ishlatilganmi — shulardan. `clientId` majburiy: takror yuborilgan
+  soʻrov oʻsha amalni `200` bilan qaytaradi va narsalarga tegmaydi. Amal keyin tahrirlansa yoki
+  oʻchirilsa, narsalar tugaganligicha qoladi (`transaction_id` NULL boʻladi) — roʻyxatga qaytmaydi.
+- Nom: chetlari kesiladi, ichki boʻshliqlar bittaga keltiriladi (≤ 80 belgi). Takrorlanmaslik kaliti
+  (`title_key`) — kichik harflar, tutuq belgisining shakllari (`ʻ ʼ ‘ ’ ' \``) bitta deb; uni Go va web
+  bir xil hisoblaydi (bazaning lokali emas). Roʻyxatda (tugamaganlar) bir kalit bitta — noyob indeks.
+  Roʻyxatda koʻpi bilan 200 narsa (`409 limit_reached`, `shopping_items`).
+- Ruxsat: oʻqish — `ReadLedger` (owner, adult, proxy, viewer), yozish — `WriteTransactions` (owner,
+  adult, proxy); bola — `403`, RLS'da ham unga siyosat yoʻq. Yangi ruxsat qatori qoʻshilmagan.
+- Bot (`internal/bot/shopping.go`): `/xarid` (`/shopping`) shaxsiy chatda va ulangan guruhda —
+  roʻyxat va har narsa uchun belgilash tugmasi (koʻpi bilan 40 ta, qolgani matnda sanaladi);
+  `/xarid non, sut` qoʻshadi (vergul, nuqtali vergul, yangi qator; raqamlar orasidagi vergul — yoʻq).
+  Tugmani bosgan odam nomidan, uning ruxsati bilan; guruhda — faqat bosgan odam xonadon aʼzosi va
+  guruh hozir aynan shu xonadonga ulangan boʻlsa. Guruhdagi tahrir tugmalarni saqlaydi. «🧾 Yozish» va
+  «🧹 Tozalash» — faqat shaxsiy chatda va yozuvchi rollarga; tugmada koʻrsatilgan olinganlar soni
+  turadi, bosilganda soni boshqa boʻlsa hech narsa qilinmaydi, roʻyxat qayta chiziladi. «Yozish» summani
+  soʻraydi va mavjud qoralama ekranini ochadi (toifa: oxirgi xarid → `food` → tanlanadi; hisob:
+  summa bilan yozilgan soʻz → oxirgi xarid → tezkor yozuv qoidasi); `clientId` qoralamadan — ikki
+  bosish bir marta yozadi.
+- Web: «Xarid roʻyxati» ekrani (`/shopping`, alohida lazy chunk) va bosh sahifadagi kichik karta. Ochiq
+  ekran roʻyxatni 15 soniyada bir yangilaydi; boshqa ekranlarda soʻrov yoʻq. Yozish ledger keshini ham
+  yangilaydi. Soxta server qoidalarni takrorlaydi: qoida oʻzgarsa, u ham shu PR'da oʻzgaradi.
+
 ## Mavzu (yorugʻ va qorongʻi)
 
 - Ikki palitra `rozgor-web/src/index.css`da. Komponentlar faqat semantik utilitalarni ishlatadi

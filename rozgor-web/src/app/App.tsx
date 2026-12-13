@@ -104,6 +104,8 @@ const OfflineApp = lazy(() => offlineScreens().then((m) => ({ default: m.Offline
 const ForeignOutboxGate = lazy(() => offlineScreens().then((m) => ({ default: m.ForeignOutboxGate })));
 // Expert mode: a full-screen workbench outside the app layout, with its own strings (lazy as well).
 const ExpertRoute = lazy(() => withStrings(import('../features/expert/ExpertRoute')).then((m) => ({ default: m.ExpertRoute })));
+// «Oilaviy xarid roʻyxati»: its own chunk with its strings; Home's card only links to it.
+const ShoppingScreen = lazy(() => withStrings(import('../features/shopping/ShoppingScreen')).then((m) => ({ default: m.ShoppingScreen })));
 const GiftPersonScreen = lazy(() => withStrings(import('../features/gifts/GiftPersonScreen')).then((m) => ({ default: m.GiftPersonScreen })));
 
 /**
@@ -229,6 +231,7 @@ function SignedIn({ me }: { me: MeResponse }) {
           <Route path="pocket-money" element={<Lazy><PocketScreen /></Lazy>} />
           <Route path="pocket-money/new" element={<Lazy><NewPocketScreen /></Lazy>} />
           <Route path="pocket-money/:ruleId" element={<Lazy><EditPocketScreen /></Lazy>} />
+          <Route path="shopping" element={<Lazy><ShoppingScreen /></Lazy>} />
           <Route path="budgets" element={<Lazy><BudgetsScreen /></Lazy>} />
           <Route path="goals" element={<Lazy><GoalsScreen /></Lazy>} />
           <Route path="goals/new" element={<Lazy><NewGoalScreen /></Lazy>} />

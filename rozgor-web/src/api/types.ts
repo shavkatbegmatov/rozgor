@@ -166,3 +166,9 @@ export type GiftInput = Schemas['GiftInput'];
 export type GiftDirection = Gift['direction'];
 export type GiftPage = operations['listGifts']['responses'][200]['content']['application/json'];
 export type GiftTotal = GiftPage['totals'][number];
+// Oilaviy xarid roʻyxati: the household's shared shopping list (not money until recorded).
+export type ShoppingList = Schemas['ShoppingList'];
+export type ShoppingItem = Schemas['ShoppingItem'];
+export type ShoppingItemsInput = Schemas['ShoppingItemsInput'];
+export type ShoppingItemUpdate = Schemas['ShoppingItemUpdate'];
+export type ShoppingRecordInput = Schemas['ShoppingRecordInput'];

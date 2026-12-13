@@ -974,6 +974,174 @@ export interface paths {
         patch: operations["updateStatementRule"];
         trace?: never;
     };
+    "/api/v1/households/{householdId}/shopping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Xarid roʻyxati (owner, adult, proxy, viewer)
+         * @description `items` — roʻyxatdagi hamma narsa (tugaganlari emas; koʻpi bilan 200 ta, sahifalanmaydi):
+         *     avval olinadiganlar (`createdAt`, keyin `id` oʻsish tartibida), keyin olinganlar
+         *     (`boughtAt`, keyin `id` oʻsish tartibida).
+         *
+         *     `frequent` — «tez-tez olinadi» takliflari: oxirgi 90 kunda tugagan narsalar (yozilgan ham,
+         *     tozalangan ham) nomlari boʻyicha guruhlanadi (registr, ortiqcha boʻshliq va tutuq belgisining
+         *     shakli farqsiz — `addShoppingItems`dagi kalit qoidasi), kamida 2 marta tugagani va hozir
+         *     roʻyxatda yoʻqlari; soni kamayish, keyin oxirgi tugagani yangiroq, keyin kalit tartibida,
+         *     koʻpi bilan 12 ta. Nomi — guruhdagi eng oxirgi tugagan narsaniki.
+         *
+         *     `lastRecord` — soʻrov yuborgan aʼzoning oʻzi `recordShopping` bilan yozgan eng oxirgi (hali
+         *     oʻchirilmagan) xarajatining hisobi va toifasi: yozish formasining standarti. Yoʻq boʻlsa —
+         *     `null`. Ular keyin arxivlangan boʻlishi mumkin — mijoz tekshirib ishlatadi. Child — `403`.
+         */
+        get: operations["getShoppingList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/shopping/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Roʻyxatga bir yoki bir nechta narsa qoʻshish (owner, adult, proxy)
+         * @description Har `titles` elementi — bitta narsa (mijoz «non, sut, tuxum» kabi matnni oʻzi boʻladi).
+         *     Nom chetlaridagi boʻshliqlar olib tashlanadi, ichidagi ketma-ket boʻshliqlar bittaga
+         *     keltiriladi va shu holda saqlanadi.
+         *
+         *     Takror qoʻshilmaydi: roʻyxatda (olinadi yoki olindi holatida) shu nomli narsa bor boʻlsa yoki
+         *     soʻrovda bir nom ikki marta kelsa, yangi qator ochilmaydi. Nomlar kalit boʻyicha
+         *     solishtiriladi: kichik harflar, ortiqcha boʻshliqsiz, tutuq belgisining shakllari (`ʻ`, `ʼ`,
+         *     `‘`, `’`, `'`, `` ` ``) bitta deb. Javobda — har xil kalitli har nom uchun bitta narsa
+         *     (yangisi yoki roʻyxatda bori), soʻrovdagi birinchi uchrash tartibida.
+         *
+         *     Tekshiruvlar (`422 validation_failed`, `details.fields`): `titles` boʻsh roʻyxat — `titles:
+         *     required`, 50 tadan koʻp — `titles: too_many`; har nom (`titles.<n>`): boʻsh — `required`;
+         *     80 belgidan uzun — `too_long`; boshqaruv belgisi bor — `invalid`. Belgilar Unicode kod
+         *     nuqtalari boʻyicha sanaladi. Bittasi xato boʻlsa hech narsa qoʻshilmaydi. Roʻyxatda koʻpi bilan 200 narsa (tugaganlari sanalmaydi): sigʻmasa hech
+         *     narsa qoʻshilmaydi — `409 limit_reached` (`details.limit: shopping_items`).
+         */
+        post: operations["addShoppingItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/shopping/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                itemId: components["parameters"]["ShoppingItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Narsani roʻyxatdan oʻchirish (owner, adult, proxy)
+         * @description Olinadigan yoki olingan narsa roʻyxatdan butunlay oʻchadi (takliflarga ham kirmaydi —
+         *     u olinmagan). Tugagan yoki yoʻq narsa — `404`.
+         */
+        delete: operations["deleteShoppingItem"];
+        options?: never;
+        head?: never;
+        /**
+         * Narsani olindi deb belgilash, belgini olish yoki nomini oʻzgartirish (owner, adult, proxy)
+         * @description `bought: true` — olindi: `boughtBy` soʻrov yuborgan aʼzo, `boughtAt` hozir; allaqachon
+         *     olingan boʻlsa — oʻzgarmaydi (birinchi belgilagan qoladi). `bought: false` — yana olinadi.
+         *     `title` — `addShoppingItems`dagi qoidalar bilan (`title: required | too_long | invalid`);
+         *     roʻyxatdagi boshqa narsaning kaliti bilan bir xil — `422 title: duplicate`.
+         *
+         *     Boʻsh tana — `422 body: required`. Tugagan yoki yoʻq narsa — `404` (roʻyxatdan allaqachon
+         *     ketgan: mijoz roʻyxatni qayta oʻqiydi).
+         */
+        patch: operations["updateShoppingItem"];
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/shopping/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Olinganlarni bitta xarajat qilib yozish (owner, adult, proxy)
+         * @description Bitta tranzaksiyada: `itemIds` narsalari qulflanadi, `createTransaction`dagidek oddiy
+         *     `expense` yoziladi (`amountMinor`, `accountId`, `categoryId`, `occurredAt`; aʼzo — soʻrov
+         *     yuborgan; hamma tekshiruvlar va xato shakllari oʻsha, maydon nomlari ham) va narsalar
+         *     tugaydi: olinmagani shu aʼzo nomidan olindi deb belgilanadi, hammasi amalga bogʻlanadi.
+         *
+         *     `note` berilmasa — narsalar nomi `, ` bilan, roʻyxatdagi tartibda (500 belgidan oshsa,
+         *     499 belgi va `…`). Boʻsh satr — izohsiz.
+         *
+         *     Narsalardan biri endi roʻyxatda yoʻq (shu orada boshqa aʼzo yozgan, tozalagan yoki
+         *     oʻchirgan) — hech narsa yozilmaydi: `409 items_changed`, `details.itemIds` — roʻyxatda
+         *     yoʻqlari. Bu amalning oʻz tekshiruvlaridan (`422`) oldin tekshiriladi. `itemIds` — 1–100
+         *     ta, musbat va takrorsiz (`itemIds: required | too_many | invalid`).
+         *
+         *     `clientId` majburiy (`clientId: required | invalid`): shu kalit bilan amal allaqachon
+         *     yozilgan boʻlsa (qayta yuborish), oʻsha amal `200` bilan qaytadi va narsalarga tegilmaydi —
+         *     ular shu orada roʻyxatdan ketgan boʻlsa ham; amal maydonlari farq qilsa —
+         *     `createTransaction`dagidek `409 conflict`.
+         */
+        post: operations["recordShopping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/shopping/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Olinganlarni xarajat yozmasdan roʻyxatdan olib tashlash (owner, adult, proxy)
+         * @description Masalan, xarid allaqachon boshqa yoʻl bilan yozilgan (bank xabari, chek) yoki boshqa
+         *     birov toʻlagan. `itemIds` narsalari tugaydi, hech qanday amal yozilmaydi; takliflar uchun
+         *     tarixda qoladi. Har biri roʻyxatda va olingan boʻlishi shart: aks holda hech narsa
+         *     oʻzgarmaydi — `409 items_changed`, `details.itemIds` — roʻyxatda yoʻq yoki olinmaganlari.
+         *     `itemIds` — 1–100 ta, takrorsiz.
+         */
+        post: operations["clearShoppingItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/transactions/{transactionId}/receipt-items": {
         parameters: {
             query?: never;
@@ -2745,7 +2913,8 @@ export interface components {
                  *     ekspert rejim: `transaction_changed` (409, `applyTransactionBatch`),
                  *     `balance_changed` (409, `adjustAccountBalance`); nazorat nuqtalari:
                  *     `checkpoint_exists` (409), `balance_mismatch` (409, `reconcileAccountCheckpoint`);
-                 *     izoh qoidalari: `rule_exists` (409, `updateStatementRule`).
+                 *     izoh qoidalari: `rule_exists` (409, `updateStatementRule`); xarid roʻyxati:
+                 *     `items_changed` (409, `recordShopping`, `clearShoppingItems`; `details.itemIds`).
                  */
                 code: string;
                 /** @description Odam oʻqiydigan qisqa izoh (oʻzbekcha) */
@@ -4248,6 +4417,65 @@ export interface components {
              */
             amountMinor: number | null;
         };
+        ShoppingList: {
+            items: components["schemas"]["ShoppingItem"][];
+            /** @description «Tez-tez olinadi» takliflari (nomlar) */
+            frequent: string[];
+            /** @description Soʻrovchining oxirgi `recordShopping` xarajati hisobi va toifasi */
+            lastRecord: {
+                /** Format: int64 */
+                accountId: number;
+                /** Format: int64 */
+                categoryId: number;
+            } | null;
+        };
+        ShoppingItem: {
+            /** Format: int64 */
+            id: number;
+            title: string;
+            /**
+             * Format: int64
+             * @description Qoʻshgan aʼzo (`Member.id`)
+             */
+            addedBy: number;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: int64
+             * @description Olgan aʼzo; `null` — hali olinmagan
+             */
+            boughtBy: number | null;
+            /** Format: date-time */
+            boughtAt: string | null;
+        };
+        ShoppingItemsInput: {
+            titles: string[];
+        };
+        ShoppingItemUpdate: {
+            title?: string;
+            bought?: boolean;
+        };
+        ShoppingRecordInput: {
+            itemIds: number[];
+            /** Format: int64 */
+            amountMinor: number;
+            /** Format: int64 */
+            accountId: number;
+            /** Format: int64 */
+            categoryId: number;
+            /**
+             * Format: date-time
+             * @description Berilmasa — hozir
+             */
+            occurredAt?: string;
+            /** @description Berilmasa — narsalar nomi `, ` bilan */
+            note?: string;
+            /**
+             * Format: uuid
+             * @description Mijoz yaratgan kalit; takroriy yuborishdan himoya
+             */
+            clientId: string;
+        };
         FrequentExpense: {
             /** Format: int64 */
             categoryId: number;
@@ -5213,6 +5441,7 @@ export interface components {
         CheckpointId: number;
         ServiceId: number;
         RuleId: number;
+        ShoppingItemId: number;
         CircleId: number;
         PotId: number;
         EntryId: number;
@@ -6578,6 +6807,190 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StatementRule"];
                 };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getShoppingList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShoppingList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    addShoppingItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShoppingItemsInput"];
+            };
+        };
+        responses: {
+            /** @description Qoʻshildi (yoki roʻyxatda bor edi) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ShoppingItem"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    deleteShoppingItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                itemId: components["parameters"]["ShoppingItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Oʻchirildi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateShoppingItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                itemId: components["parameters"]["ShoppingItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShoppingItemUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShoppingItem"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    recordShopping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShoppingRecordInput"];
+            };
+        };
+        responses: {
+            /** @description Shu `clientId` bilan allaqachon yozilgan amal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            /** @description Xarajat yozildi, narsalar roʻyxatdan ketdi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    clearShoppingItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    itemIds: number[];
+                };
+            };
+        };
+        responses: {
+            /** @description Tozalandi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];

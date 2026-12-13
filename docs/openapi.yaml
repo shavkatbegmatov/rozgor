@@ -35,6 +35,8 @@ info:
     | Nazorat nuqtalarini yozish, tasdiqlash va tasdiqni bekor qilish | ha | ha | yoʻq | yoʻq | yoʻq |
     | Bank koʻchirmasining izoh qoidalari: oʻqish va yozish (`…/statement-rules`) | ha | ha | yoʻq | yoʻq | yoʻq |
     | Byudjet takliflari (`listBudgetSuggestions`) | ha | ha | yoʻq | yoʻq | yoʻq |
+    | Xarid roʻyxatini oʻqish (`getShoppingList`) | ha | ha | ha | ha | yoʻq |
+    | Xarid roʻyxatiga yozish: qoʻshish, belgilash, tahrirlash, oʻchirish, tozalash, xarajat qilib yozish | ha | ha | ha | yoʻq | yoʻq |
     | Aʼzolar, takliflar, xonadon sozlamasi | ha | yoʻq | yoʻq | yoʻq | yoʻq |
 
     Ruxsat yetmasa `403 forbidden`. Bolalar rejimi qoidalari pastda.
@@ -265,6 +267,18 @@ info:
       hech qachon amal yozmaydi. Pulga taʼsiri yoʻq. Oʻqish va yozish — owner, adult; proxy, viewer
       va child — `403`.
 
+    Xarid roʻyxati (`…/shopping`):
+    - Xonadonning bitta umumiy roʻyxati: kim nima qoʻshgani, kim nimani olgani (`boughtBy`). Narsa
+      uch holatda: olinadi (`boughtAt` yoʻq), olindi (`boughtAt` bor) va tugagan — xarajat qilib
+      yozilgan (`recordShopping`) yoki yozilmasdan tozalangan (`clearShoppingItems`). Tugagan narsa
+      roʻyxatda koʻrinmaydi va unga murojaat — `404`; u faqat «tez-tez olinadi» takliflari uchun
+      90 kun saqlanadi, keyin rejalashtirgich uni oʻchiradi.
+    - Roʻyxatning oʻzi pul emas: `postings`ga tegmaydi. Pul faqat `recordShopping`da yoziladi — oddiy
+      `expense`, `createTransaction`dagi hamma tekshiruvlardan oʻtadi, narsalar bilan bitta
+      tranzaksiyada. Amal keyin tahrirlansa yoki oʻchirilsa, narsalar tugaganligicha qoladi.
+    - Oʻqish — owner, adult, proxy, viewer; yozish (qoʻshish, belgilash, tahrirlash, oʻchirish,
+      tozalash, xarajat qilib yozish) — owner, adult, proxy; child — `403`.
+
 servers:
   - url: /
 
@@ -283,6 +297,7 @@ tags:
   - name: planning
   - name: circles
   - name: smart
+  - name: shopping
 
 security:
   - bearerAuth: []
@@ -1728,6 +1743,208 @@ paths:
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/shopping:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    get:
+      tags: [shopping]
+      operationId: getShoppingList
+      summary: Xarid roʻyxati (owner, adult, proxy, viewer)
+      description: |
+        `items` — roʻyxatdagi hamma narsa (tugaganlari emas; koʻpi bilan 200 ta, sahifalanmaydi):
+        avval olinadiganlar (`createdAt`, keyin `id` oʻsish tartibida), keyin olinganlar
+        (`boughtAt`, keyin `id` oʻsish tartibida).
+
+        `frequent` — «tez-tez olinadi» takliflari: oxirgi 90 kunda tugagan narsalar (yozilgan ham,
+        tozalangan ham) nomlari boʻyicha guruhlanadi (registr, ortiqcha boʻshliq va tutuq belgisining
+        shakli farqsiz — `addShoppingItems`dagi kalit qoidasi), kamida 2 marta tugagani va hozir
+        roʻyxatda yoʻqlari; soni kamayish, keyin oxirgi tugagani yangiroq, keyin kalit tartibida,
+        koʻpi bilan 12 ta. Nomi — guruhdagi eng oxirgi tugagan narsaniki.
+
+        `lastRecord` — soʻrov yuborgan aʼzoning oʻzi `recordShopping` bilan yozgan eng oxirgi (hali
+        oʻchirilmagan) xarajatining hisobi va toifasi: yozish formasining standarti. Yoʻq boʻlsa —
+        `null`. Ular keyin arxivlangan boʻlishi mumkin — mijoz tekshirib ishlatadi. Child — `403`.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ShoppingList'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/shopping/items:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    post:
+      tags: [shopping]
+      operationId: addShoppingItems
+      summary: Roʻyxatga bir yoki bir nechta narsa qoʻshish (owner, adult, proxy)
+      description: |
+        Har `titles` elementi — bitta narsa (mijoz «non, sut, tuxum» kabi matnni oʻzi boʻladi).
+        Nom chetlaridagi boʻshliqlar olib tashlanadi, ichidagi ketma-ket boʻshliqlar bittaga
+        keltiriladi va shu holda saqlanadi.
+
+        Takror qoʻshilmaydi: roʻyxatda (olinadi yoki olindi holatida) shu nomli narsa bor boʻlsa yoki
+        soʻrovda bir nom ikki marta kelsa, yangi qator ochilmaydi. Nomlar kalit boʻyicha
+        solishtiriladi: kichik harflar, ortiqcha boʻshliqsiz, tutuq belgisining shakllari (`ʻ`, `ʼ`,
+        `‘`, `’`, `'`, `` ` ``) bitta deb. Javobda — har xil kalitli har nom uchun bitta narsa
+        (yangisi yoki roʻyxatda bori), soʻrovdagi birinchi uchrash tartibida.
+
+        Tekshiruvlar (`422 validation_failed`, `details.fields`): `titles` boʻsh roʻyxat — `titles:
+        required`, 50 tadan koʻp — `titles: too_many`; har nom (`titles.<n>`): boʻsh — `required`;
+        80 belgidan uzun — `too_long`; boshqaruv belgisi bor — `invalid`. Belgilar Unicode kod
+        nuqtalari boʻyicha sanaladi. Bittasi xato boʻlsa hech narsa qoʻshilmaydi. Roʻyxatda koʻpi bilan 200 narsa (tugaganlari sanalmaydi): sigʻmasa hech
+        narsa qoʻshilmaydi — `409 limit_reached` (`details.limit: shopping_items`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ShoppingItemsInput'}
+      responses:
+        '200':
+          description: Qoʻshildi (yoki roʻyxatda bor edi)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/ShoppingItem'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/shopping/items/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - $ref: '#/components/parameters/ShoppingItemId'
+    patch:
+      tags: [shopping]
+      operationId: updateShoppingItem
+      summary: Narsani olindi deb belgilash, belgini olish yoki nomini oʻzgartirish (owner, adult, proxy)
+      description: |
+        `bought: true` — olindi: `boughtBy` soʻrov yuborgan aʼzo, `boughtAt` hozir; allaqachon
+        olingan boʻlsa — oʻzgarmaydi (birinchi belgilagan qoladi). `bought: false` — yana olinadi.
+        `title` — `addShoppingItems`dagi qoidalar bilan (`title: required | too_long | invalid`);
+        roʻyxatdagi boshqa narsaning kaliti bilan bir xil — `422 title: duplicate`.
+
+        Boʻsh tana — `422 body: required`. Tugagan yoki yoʻq narsa — `404` (roʻyxatdan allaqachon
+        ketgan: mijoz roʻyxatni qayta oʻqiydi).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ShoppingItemUpdate'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ShoppingItem'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [shopping]
+      operationId: deleteShoppingItem
+      summary: Narsani roʻyxatdan oʻchirish (owner, adult, proxy)
+      description: |
+        Olinadigan yoki olingan narsa roʻyxatdan butunlay oʻchadi (takliflarga ham kirmaydi —
+        u olinmagan). Tugagan yoki yoʻq narsa — `404`.
+      responses:
+        '204': {description: Oʻchirildi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/shopping/record:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    post:
+      tags: [shopping]
+      operationId: recordShopping
+      summary: Olinganlarni bitta xarajat qilib yozish (owner, adult, proxy)
+      description: |
+        Bitta tranzaksiyada: `itemIds` narsalari qulflanadi, `createTransaction`dagidek oddiy
+        `expense` yoziladi (`amountMinor`, `accountId`, `categoryId`, `occurredAt`; aʼzo — soʻrov
+        yuborgan; hamma tekshiruvlar va xato shakllari oʻsha, maydon nomlari ham) va narsalar
+        tugaydi: olinmagani shu aʼzo nomidan olindi deb belgilanadi, hammasi amalga bogʻlanadi.
+
+        `note` berilmasa — narsalar nomi `, ` bilan, roʻyxatdagi tartibda (500 belgidan oshsa,
+        499 belgi va `…`). Boʻsh satr — izohsiz.
+
+        Narsalardan biri endi roʻyxatda yoʻq (shu orada boshqa aʼzo yozgan, tozalagan yoki
+        oʻchirgan) — hech narsa yozilmaydi: `409 items_changed`, `details.itemIds` — roʻyxatda
+        yoʻqlari. Bu amalning oʻz tekshiruvlaridan (`422`) oldin tekshiriladi. `itemIds` — 1–100
+        ta, musbat va takrorsiz (`itemIds: required | too_many | invalid`).
+
+        `clientId` majburiy (`clientId: required | invalid`): shu kalit bilan amal allaqachon
+        yozilgan boʻlsa (qayta yuborish), oʻsha amal `200` bilan qaytadi va narsalarga tegilmaydi —
+        ular shu orada roʻyxatdan ketgan boʻlsa ham; amal maydonlari farq qilsa —
+        `createTransaction`dagidek `409 conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ShoppingRecordInput'}
+      responses:
+        '200':
+          description: Shu `clientId` bilan allaqachon yozilgan amal
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Transaction'}
+        '201':
+          description: Xarajat yozildi, narsalar roʻyxatdan ketdi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Transaction'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/shopping/clear:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+    post:
+      tags: [shopping]
+      operationId: clearShoppingItems
+      summary: Olinganlarni xarajat yozmasdan roʻyxatdan olib tashlash (owner, adult, proxy)
+      description: |
+        Masalan, xarid allaqachon boshqa yoʻl bilan yozilgan (bank xabari, chek) yoki boshqa
+        birov toʻlagan. `itemIds` narsalari tugaydi, hech qanday amal yozilmaydi; takliflar uchun
+        tarixda qoladi. Har biri roʻyxatda va olingan boʻlishi shart: aks holda hech narsa
+        oʻzgarmaydi — `409 items_changed`, `details.itemIds` — roʻyxatda yoʻq yoki olinmaganlari.
+        `itemIds` — 1–100 ta, takrorsiz.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemIds]
+              properties:
+                itemIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: {type: integer, format: int64}
+      responses:
+        '204': {description: Tozalandi}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
 
   /api/v1/households/{householdId}/transactions/{transactionId}/receipt-items:
     parameters:
@@ -4409,6 +4626,11 @@ components:
       in: path
       required: true
       schema: {type: integer, format: int64}
+    ShoppingItemId:
+      name: itemId
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
     CircleId:
       name: circleId
       in: path
@@ -4483,7 +4705,8 @@ components:
                 ekspert rejim: `transaction_changed` (409, `applyTransactionBatch`),
                 `balance_changed` (409, `adjustAccountBalance`); nazorat nuqtalari:
                 `checkpoint_exists` (409), `balance_mismatch` (409, `reconcileAccountCheckpoint`);
-                izoh qoidalari: `rule_exists` (409, `updateStatementRule`).
+                izoh qoidalari: `rule_exists` (409, `updateStatementRule`); xarid roʻyxati:
+                `items_changed` (409, `recordShopping`, `clearShoppingItems`; `details.itemIds`).
             message:
               type: string
               description: Odam oʻqiydigan qisqa izoh (oʻzbekcha)
@@ -6160,6 +6383,83 @@ components:
           type: [integer, 'null']
           format: int64
           description: '`null` — summa nomaʼlum (yigʻindiga kirmaydi)'
+
+    ShoppingList:
+      type: object
+      required: [items, frequent, lastRecord]
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items: {$ref: '#/components/schemas/ShoppingItem'}
+        frequent:
+          type: array
+          maxItems: 12
+          items: {type: string}
+          description: «Tez-tez olinadi» takliflari (nomlar)
+        lastRecord:
+          type: [object, 'null']
+          required: [accountId, categoryId]
+          properties:
+            accountId: {type: integer, format: int64}
+            categoryId: {type: integer, format: int64}
+          description: Soʻrovchining oxirgi `recordShopping` xarajati hisobi va toifasi
+
+    ShoppingItem:
+      type: object
+      required: [id, title, addedBy, createdAt, boughtBy, boughtAt]
+      properties:
+        id: {type: integer, format: int64}
+        title: {type: string, maxLength: 80}
+        addedBy: {type: integer, format: int64, description: Qoʻshgan aʼzo (`Member.id`)}
+        createdAt: {type: string, format: date-time}
+        boughtBy:
+          type: [integer, 'null']
+          format: int64
+          description: Olgan aʼzo; `null` — hali olinmagan
+        boughtAt: {type: [string, 'null'], format: date-time}
+
+    ShoppingItemsInput:
+      type: object
+      required: [titles]
+      properties:
+        titles:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: {type: string, maxLength: 80}
+
+    ShoppingItemUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        title: {type: string, maxLength: 80}
+        bought: {type: boolean}
+
+    ShoppingRecordInput:
+      type: object
+      required: [itemIds, amountMinor, accountId, categoryId, clientId]
+      properties:
+        itemIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {type: integer, format: int64}
+        amountMinor: {type: integer, format: int64, minimum: 1}
+        accountId: {type: integer, format: int64}
+        categoryId: {type: integer, format: int64}
+        occurredAt:
+          type: string
+          format: date-time
+          description: Berilmasa — hozir
+        note:
+          type: string
+          maxLength: 500
+          description: Berilmasa — narsalar nomi `, ` bilan
+        clientId:
+          type: string
+          format: uuid
+          description: Mijoz yaratgan kalit; takroriy yuborishdan himoya
 
     FrequentExpense:
       type: object

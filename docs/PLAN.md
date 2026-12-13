@@ -151,8 +151,8 @@ prod'ga chiqdi (PR #58) — egasi hali sinamagan; shu kuni «Odatdagidan koʻp»
 oylik sarfi oldingi uch oyning odatiy sarfi bilan solishtiriladi — «Tahlil» ekranida va oylik hisobotda;
 PR #59) — egasi hali sinamagan; yangi xarajat formasidagi «Tez yozish» tugmalari (aʼzoning eng koʻp
 «toifa + hisob» juftlari) 2026-12-13 da prod'ga chiqdi (PR #60) — egasi hali sinamagan; «Byudjet va
-limitlar» ekraniga oldingi uch oy sarfidan limit taklifi («Tarixdan taklif») yozildi (`byudjet-taklif` —
-hali `master`da emas);
+limitlar» ekranidagi oldingi uch oy sarfidan limit taklifi («Tarixdan taklif») shu kuni prod'ga chiqdi
+(PR #61) — egasi hali sinamagan;
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

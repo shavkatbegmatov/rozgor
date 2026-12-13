@@ -749,6 +749,28 @@ npm run typecheck && npm run lint && npm test && npm run build
   toifa yoki valyutani taklif qilmaydi (`features/planning/budgetSuggest.ts`). Taklif faqat joriy oy koʻrinishida; yuklanayotganda yoki xatoda boʻlim yoʻq.
 - Soxta server (`src/api/mockPlanning.ts`) qoidani takrorlaydi: qoida oʻzgarsa, u ham shu PR'da oʻzgaradi.
 
+## Bir xabarda bir nechta yozuv (bot)
+
+- Shaxsiy chatdagi xabarning kamida ikki qatorida summa boʻlsa (`quickentry.Lines`, sof funksiya: boʻsh va
+  belgidan iborat qatorlar tashlanadi, koʻpi bilan `MaxLines` = 25 qator oʻqiladi, ortigʻi sanaladi), u bitta
+  roʻyxat boʻlib javob oladi (`internal/bot/entry_lists.go`, `draftLines`): bank xabarlari roʻyxatidagidek
+  «Hammasini yozish», har qatorni alohida qoralama qilib ochadigan raqamli tugmalar (`draftTyped`) va
+  «Yopish» — tugmalar ham, saqlash ham umumiy (`batchView`, `saveBatch`). Summasi bitta qatorda boʻlgan
+  xabar («150 ming bozor\nnaqd») avvalgidek bitta yozuv. Bosilmaguncha hech narsa yozilmaydi.
+- Har qator oddiy tezkor yozuv qoidasi bilan hal qilinadi (`pickEntry`: toifa, hisob, «kecha», kommunal
+  bogʻlanishi — `entryLink`, `record` bilan bitta qoida), faqat yozmasdan: roʻyxatlar xabarga bir marta
+  olinadi, oʻrganilgan ibora faqat oʻqiladi (`PeekAlias`, ishlatilgani sanalmaydi). Bola — faqat oʻz
+  hamyoni, iborasiz va bogʻlanishsiz; viewer — rad.
+- Har qator bir marta yoziladi: `clientId` xabar va qator raqamidan (`lineClientID`; boʻsh qatorlar ham
+  sanaladi, shuning uchun raqam boshqa qatorlarga bogʻliq emas) — qayta kelgan xabar, ikkinchi bosish yoki
+  alohida ochib saqlangan qator topiladi, qayta yozilmaydi. Roʻyxat ibora oʻrgatmaydi; alohida ochilgan
+  qatorda toifa qoʻlda tanlansa, izoh ibora boʻla olsa (1–3 soʻz) oʻrgatiladi (`RememberPhrase`).
+- Oʻqilmagan qator koʻrsatiladi (24 belgigacha kesilgan nusxa, faqat xotirada), lekin raqam olmaydi va hech
+  qachon yozilmaydi. Butun soʻmda 1000 dan kichik, raqam bilan yozilgan summa ⚠️ bilan belgilanadi.
+  Roʻyxat bitta xabarga sigʻmasa izoh va nomlar bosqichma-bosqich qisqaradi (`listWidthSteps`).
+- Roʻyxat javobida byudjet satrlari va toʻyona tugmasi yoʻq (rejalashtirgichning byudjet ogohlantirishlari
+  baribir keladi). Bogʻlangan kommunal xizmat shu orada arxivlangan boʻlsa, qator bogʻlanishsiz yoziladi.
+
 ## Mavzu (yorugʻ va qorongʻi)
 
 - Ikki palitra `rozgor-web/src/index.css`da. Komponentlar faqat semantik utilitalarni ishlatadi

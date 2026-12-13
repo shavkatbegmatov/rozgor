@@ -13,6 +13,7 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/quickentry"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/smartentry"
 )
 
@@ -71,8 +72,8 @@ func isBankListOp(op string) bool {
 	return false
 }
 
-// batchItem is one bank message of a list: its draft (no token) and the
-// transaction recorded from it (0: not yet).
+// batchItem is one bank message (or typed line: entry_lists.go) of a list:
+// its draft (no token) and the transaction recorded from it (0: not yet).
 type batchItem struct {
 	draft smartDraft
 	tx    int64
@@ -116,7 +117,7 @@ func (c *Money) Burst(ctx context.Context, tg, hh int64, p *burst) ([]reply, err
 	}
 	switch {
 	case len(p.items) == 1 && p.dropped == 0:
-		r, e := c.showBankItem(ctx, u, m, tg, p.items[0], bankLists{}, locale)
+		r, e := c.showItem(ctx, u, m, tg, p.items[0], bankLists{}, locale)
 		add(r, p.items[0].msgID, e)
 	case len(p.items) > 0:
 		r, e := c.openBatch(ctx, u, m, tg, p, locale)
@@ -178,86 +179,165 @@ func itemCategory(d smartDraft, cats []ledger.Category) *ledger.Category {
 	return fallbackCategory(cats, d.typ)
 }
 
-// batchView lists a draftBatch: one line per message with what will happen
-// to it, «Hammasini yozish» while anything is ready, and a numbered button
-// per message.
-func (c *Money) batchView(locale string, m Membership, d smartDraft, accs []ledger.Account, cats []ledger.Category) reply {
-	loc := location(m.Timezone)
-	lines := []string{T(locale, msgBatchTitle, esc(m.HouseholdName), len(d.batch)), ""}
-	ready, written, found, unset := 0, 0, 0, 0
-	var nums []models.InlineKeyboardButton
+// itemState is where a list item stands.
+type itemState uint8
+
+const (
+	stateReady   itemState = iota // written by «Hammasini yozish»
+	stateWritten                  // written by this list
+	stateFound                    // found recorded before
+	stateUnset                    // no account: waits to be opened
+)
+
+// listCounts counts a list's items by state.
+type listCounts struct{ ready, written, found, unset int }
+
+// listStates is the state of each item of a list and their counts.
+func listStates(d smartDraft, accs []ledger.Account, m Membership) ([]itemState, listCounts) {
+	states := make([]itemState, len(d.batch))
+	var n listCounts
 	for i, it := range d.batch {
-		dr := it.draft
-		when := "—"
-		if dr.occurredAt != nil {
-			when = dr.occurredAt.In(loc).Format("02.01 15:04")
-		}
-		sign := "➖"
-		if dr.typ == ledger.TypeIncome {
-			sign = "➕"
-		}
-		line := strconv.Itoa(i+1) + ". " + when + " · " + sign + " " + esc(money(locale, dr.amount, dr.currency))
-		if dr.merchant != "" {
-			line += " · " + esc(clip(dr.merchant, 32))
-		}
-		label := strconv.Itoa(i + 1)
 		switch {
 		case it.done:
-			written++
-			line = "✅ " + line
+			states[i] = stateWritten
+			n.written++
 		case it.tx != 0:
-			found++
-			line += " — " + T(locale, msgBatchFound)
+			states[i] = stateFound
+			n.found++
 		case !itemReady(it, accs, m):
-			unset++
-			line += " — ❔ " + T(locale, msgBatchNoAccount)
-			label = "❔" + label
+			states[i] = stateUnset
+			n.unset++
 		default:
-			ready++
-			if cc := itemCategory(dr, cats); cc != nil {
-				line += " → " + esc(cc.Name)
-			}
+			n.ready++
 		}
-		lines = append(lines, line)
-		nums = append(nums, models.InlineKeyboardButton{Text: label, CallbackData: cbData(cbBatchOpen, d.hh, d.token, int64(i+1))})
 	}
-	lines = append(lines, "")
-	if written > 0 || found > 0 {
-		lines = append(lines, T(locale, msgBatchDone, written, found))
-	}
-	if ready > 0 {
-		lines = append(lines, T(locale, msgBatchHint, ready))
-	}
-	if unset > 0 {
-		lines = append(lines, T(locale, msgBatchHintUnset))
-	}
-	if d.dropped > 0 {
-		lines = append(lines, T(locale, msgBatchDropped, maxBurstItems, d.dropped))
-	}
-	lines = append(lines, T(locale, msgBatchHintOpen))
-	var rows [][]models.InlineKeyboardButton
-	if ready > 0 {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnBatchSave, ready), CallbackData: cbData(cbBatchSave, d.hh, d.token)}})
-	}
-	for len(nums) > 0 {
-		n := min(batchPerRow, len(nums))
-		rows = append(rows, nums[:n])
-		nums = nums[n:]
-	}
-	rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnBatchClose), CallbackData: cbData(cbBatchClose, d.hh, d.token)}})
-	return reply{Text: strings.Join(lines, "\n"), HTML: true, Markup: &models.InlineKeyboardMarkup{InlineKeyboard: rows}}
+	return states, n
 }
 
-// bankListAction runs a list button for the pressing Telegram user.
+// itemLine marks an item's line with its state; ready is what a ready item
+// will be written with.
+func itemLine(locale string, st itemState, line string, ready func() string) string {
+	switch st {
+	case stateWritten:
+		return "✅ " + line
+	case stateFound:
+		return line + " — " + T(locale, msgBatchFound)
+	case stateUnset:
+		return line + " — ❔ " + T(locale, msgBatchNoAccount)
+	}
+	return line + ready()
+}
+
+// listFooter is what a list says under its items: what was written, what
+// «Hammasini yozish» does, what was left out. unread (a list of typed lines:
+// the lines that are not entries) and small (some amount looks like a slip)
+// are said only when set.
+func listFooter(locale string, d smartDraft, n listCounts, unread string, small bool) []string {
+	k := listKeysOf(d.kind)
+	var lines []string
+	if n.written > 0 || n.found > 0 {
+		lines = append(lines, T(locale, msgBatchDone, n.written, n.found))
+	}
+	if unread != "" {
+		lines = append(lines, unread)
+	}
+	if n.ready > 0 {
+		lines = append(lines, T(locale, k.hint, n.ready))
+	}
+	if n.unset > 0 {
+		lines = append(lines, T(locale, k.hintUnset))
+	}
+	if small {
+		lines = append(lines, T(locale, msgLinesSmall, esc(money(locale, smallSomLimit, quickentry.CurrencyUZS))))
+	}
+	if d.dropped > 0 {
+		lines = append(lines, T(locale, k.dropped, k.max, d.dropped))
+	}
+	return append(lines, T(locale, k.hintOpen))
+}
+
+// listKeys are the texts in which a list of typed lines differs from a list
+// of bank messages, and how many items a list holds.
+type listKeys struct {
+	hint, hintUnset, hintOpen, dropped string
+	max                                int
+}
+
+func listKeysOf(k draftKind) listKeys {
+	if k == draftLines {
+		return listKeys{msgLinesHint, msgLinesHintUnset, msgLinesHintOpen, msgLinesDropped, quickentry.MaxLines}
+	}
+	return listKeys{msgBatchHint, msgBatchHintUnset, msgBatchHintOpen, msgBatchDropped, maxBurstItems}
+}
+
+// batchView lists a draftBatch or a draftLines (linesText): one line per
+// item with what will happen to it, «Hammasini yozish» while anything is
+// ready, and a numbered button per item.
+func (c *Money) batchView(locale string, m Membership, d smartDraft, accs []ledger.Account, cats []ledger.Category) reply {
+	states, n := listStates(d, accs, m)
+	var text string
+	if d.kind == draftLines {
+		text = c.linesText(locale, m, d, states, n, accs, cats)
+	} else {
+		loc := location(m.Timezone)
+		lines := []string{T(locale, msgBatchTitle, esc(m.HouseholdName), len(d.batch)), ""}
+		for i, it := range d.batch {
+			dr := it.draft
+			when := "—"
+			if dr.occurredAt != nil {
+				when = dr.occurredAt.In(loc).Format("02.01 15:04")
+			}
+			line := strconv.Itoa(i+1) + ". " + when + " · " + signOf(dr.typ) + " " + esc(money(locale, dr.amount, dr.currency))
+			if dr.merchant != "" {
+				line += " · " + esc(clip(dr.merchant, 32))
+			}
+			lines = append(lines, itemLine(locale, states[i], line, func() string {
+				if cc := itemCategory(dr, cats); cc != nil {
+					return " → " + esc(cc.Name)
+				}
+				return ""
+			}))
+		}
+		lines = append(lines, "")
+		text = strings.Join(append(lines, listFooter(locale, d, n, "", false)...), "\n")
+	}
+	var rows [][]models.InlineKeyboardButton
+	if n.ready > 0 {
+		rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnBatchSave, n.ready), CallbackData: cbData(cbBatchSave, d.hh, d.token)}})
+	}
+	nums := make([]models.InlineKeyboardButton, len(d.batch))
+	for i := range d.batch {
+		label := strconv.Itoa(i + 1)
+		if states[i] == stateUnset {
+			label = "❔" + label
+		}
+		nums[i] = models.InlineKeyboardButton{Text: label, CallbackData: cbData(cbBatchOpen, d.hh, d.token, int64(i+1))}
+	}
+	for len(nums) > 0 {
+		k := min(batchPerRow, len(nums))
+		rows = append(rows, nums[:k])
+		nums = nums[k:]
+	}
+	rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnBatchClose), CallbackData: cbData(cbBatchClose, d.hh, d.token)}})
+	return reply{Text: text, HTML: true, Markup: &models.InlineKeyboardMarkup{InlineKeyboard: rows}}
+}
+
+// signOf marks an expense ➖ and an income ➕ in a list.
+func signOf(typ string) string {
+	if typ == ledger.TypeIncome {
+		return "➕"
+	}
+	return "➖"
+}
+
+// bankListAction runs a list button for the pressing Telegram user: a list
+// of bank messages or of typed lines (the same buttons), or a balance list.
 func (c *Money) bankListAction(ctx context.Context, u BotUser, a action, cb Callback, locale string) (callbackResult, error) {
 	tg := cb.From.ID
 	gone := callbackResult{Toast: T(locale, msgDraftGone), Edit: &reply{Text: T(locale, msgDraftGone)}}
-	want := draftBatch
-	if a.op == cbBalanceView || a.op == cbBalanceFix {
-		want = draftBalances
-	}
 	d, ok := c.Drafts.Get(tg, a.hh, a.id)
-	if !ok || d.kind != want {
+	balances := a.op == cbBalanceView || a.op == cbBalanceFix
+	if !ok || balances != (d.kind == draftBalances) || (!balances && d.kind != draftBatch && d.kind != draftLines) {
 		return gone, nil
 	}
 	m, err := c.membership(ctx, u.ID, a.hh)
@@ -280,7 +360,7 @@ func (c *Money) bankListAction(ctx context.Context, u BotUser, a action, cb Call
 		if i < 0 || i >= len(d.batch) {
 			return callbackResult{Toast: T(locale, msgStaleButton)}, nil
 		}
-		r, err := c.showBankItem(ctx, u, m, tg, d.batch[i], bankLists{}, locale)
+		r, err := c.showItem(ctx, u, m, tg, d.batch[i], bankLists{}, locale)
 		return callbackResult{Send: &r}, err
 	case cbBatchSave:
 		return c.saveBatch(ctx, u, m, tg, d, locale)
@@ -293,9 +373,12 @@ func (c *Money) bankListAction(ctx context.Context, u BotUser, a action, cb Call
 	return callbackResult{Toast: T(locale, msgStaleButton)}, nil
 }
 
-// saveBatch records every ready message of the list, as the user, each once
-// (its clientId): one found recorded is marked, not written again. What was
-// written stays marked in the list, so a second press writes nothing more.
+// saveBatch records every ready message (typed line) of the list, as the
+// user, each once (its clientId): one found recorded is marked, not written
+// again. What was written stays marked in the list, so a second press writes
+// nothing more. Unlike a single entry, a list teaches no phrase and adds no
+// budget lines or gift button to its answer (one answer for many entries;
+// the scheduler's budget alerts still come).
 func (c *Money) saveBatch(ctx context.Context, u BotUser, m Membership, tg int64, d smartDraft, locale string) (callbackResult, error) {
 	accs, cats, err := c.lists(ctx, u, m)
 	if err != nil {
@@ -316,13 +399,16 @@ func (c *Money) saveBatch(ctx context.Context, u BotUser, m Membership, tg int64
 		}
 		in := ledger.NewTransaction{
 			Type: dr.typ, AmountMinor: dr.amount, AccountID: dr.accountID, CategoryID: cat.ID,
-			Note: dr.merchant, ClientID: dr.clientID, Source: ledger.SourceBot,
+			Note: dr.noteText(), ClientID: dr.clientID, Source: ledger.SourceBot,
+		}
+		if l := dr.linkFor(cat); l != nil {
+			in.UtilityServiceID = l.ID
 		}
 		if dr.occurredAt != nil && !dr.occurredAt.After(c.now().Add(time.Hour)) {
 			at := *dr.occurredAt
 			in.OccurredAt = &at
 		}
-		tx, created, err := c.Ledger.CreateTransaction(ctx, u.ID, m.HouseholdID, in)
+		tx, created, err := c.createDraft(ctx, u.ID, m.HouseholdID, in)
 		var ve *access.ValidationError
 		switch {
 		case errors.Is(err, access.ErrConflict), errors.As(err, &ve):

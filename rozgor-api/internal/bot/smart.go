@@ -232,7 +232,7 @@ func (c *Money) smart(ctx context.Context, in Incoming, text, locale string) (re
 		}) {
 			return reply{}, true, nil
 		}
-		rep, err = c.showBankItem(ctx, u, m, in.From.ID, it, lists, locale)
+		rep, err = c.showItem(ctx, u, m, in.From.ID, it, lists, locale)
 	}
 	if rep.ReplyTo == 0 {
 		rep.ReplyTo = in.MessageID
@@ -311,11 +311,12 @@ func (c *Money) readBank(ctx context.Context, u BotUser, m Membership, text, loc
 	return batchItem{draft: draft}, l, reply{}, true, nil
 }
 
-// showBankItem answers one bank message: the transaction it recorded
-// already, or its draft (l: the lists it was read with; empty: listed anew).
-func (c *Money) showBankItem(ctx context.Context, u BotUser, m Membership, tg int64, it batchItem, l bankLists, locale string) (reply, error) {
+// showItem answers one bank message or one typed line of a list: the
+// transaction it recorded already, or its draft (l: the lists it was read
+// with; empty: listed anew).
+func (c *Money) showItem(ctx context.Context, u BotUser, m Membership, tg int64, it batchItem, l bankLists, locale string) (reply, error) {
 	if it.tx != 0 {
-		return c.alreadyRecorded(ctx, u, m.HouseholdID, it.tx, T(locale, msgBankAlready), locale)
+		return c.alreadyRecorded(ctx, u, m.HouseholdID, it.tx, T(locale, it.draft.alreadyKey()), locale)
 	}
 	var err error
 	if l.accs == nil {
@@ -470,14 +471,20 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	loc := location(m.Timezone)
 	now := c.now().In(loc)
 	title := msgBankTitle
-	if d.kind == draftReceipt {
+	switch d.kind {
+	case draftReceipt:
 		title = msgReceiptTitle
+	case draftTyped:
+		title = msgTypedTitle
 	}
 	amountKey := msgDraftExpense
 	if d.typ == ledger.TypeIncome {
 		amountKey = msgDraftIncome
 	}
 	lines := []string{T(locale, title, esc(m.HouseholdName)), "", T(locale, amountKey, esc(money(locale, d.amount, d.currency)))}
+	if d.kind == draftTyped && d.small {
+		lines = append(lines, T(locale, msgTypedSmall, esc(money(locale, d.amount, d.currency)), esc(money(locale, d.amount*slipFactor, d.currency))))
+	}
 	acc := accountByID(accs, d.accountID)
 	switch {
 	case d.card != "" && acc != nil:
@@ -489,9 +496,12 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	default:
 		lines = append(lines, T(locale, msgDraftChooseAccount))
 	}
-	if d.merchant != "" {
+	switch {
+	case d.kind == draftTyped && d.note != "":
+		lines = append(lines, T(locale, msgLineNote, esc(clip(d.note, 100))))
+	case d.merchant != "":
 		lines = append(lines, T(locale, msgDraftMerchant, esc(clip(d.merchant, 100))))
-	} else if d.shop != "" {
+	case d.shop != "":
 		lines = append(lines, T(locale, msgDraftMerchant, esc(clip(d.shop, 100))))
 	}
 	if len(d.items) > 0 {
@@ -508,6 +518,10 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 			name = fb.Name
 		}
 		lines = append(lines, T(locale, msgDraftCategoryNone, esc(name)))
+	}
+	// A typed line's utility link holds while the category allows it.
+	if l := d.linkFor(itemCategory(d, cats)); l != nil {
+		lines = append(lines, T(locale, msgTypedLink, esc(l.Name)))
 	}
 	if d.occurredAt != nil {
 		t := d.occurredAt.In(loc)
@@ -574,7 +588,8 @@ func fallbackCategory(cats []ledger.Category, kind string) *ledger.Category {
 func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callback, locale string) (callbackResult, error) {
 	gone := callbackResult{Toast: T(locale, msgDraftGone), Edit: &reply{Text: T(locale, msgDraftGone)}}
 	d, ok := c.Drafts.Get(cb.From.ID, a.hh, a.id)
-	if !ok || (d.kind != draftBank && d.kind != draftReceipt) { // a secret is saved only sealed (secret.go), a list by its own buttons
+	// A secret is saved only sealed (secret.go), a list by its own buttons.
+	if !ok || (d.kind != draftBank && d.kind != draftReceipt && d.kind != draftTyped) {
 		return gone, nil
 	}
 	m, err := c.membership(ctx, u.ID, a.hh)
@@ -705,7 +720,8 @@ func receiptFetchFailed(locale string, err error) (callbackResult, error) {
 }
 
 // saveDraft records the draft through the ledger, as the user: the bank
-// message once (its clientId), the receipt once per household (receiptRef).
+// message or the typed line once (its clientId), the receipt once per
+// household (receiptRef).
 func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64, d smartDraft, cats []ledger.Category, locale string) (callbackResult, error) {
 	cat := categoryByID(cats, d.categoryID)
 	if cat == nil || cat.Kind != d.typ {
@@ -713,23 +729,30 @@ func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64
 			return callbackResult{Toast: T(locale, msgNoCategory)}, nil
 		}
 	}
-	note := d.merchant
-	if note == "" {
-		note = d.shop
-	}
 	in := ledger.NewTransaction{
 		Type: d.typ, AmountMinor: d.amount, AccountID: d.accountID, CategoryID: cat.ID,
-		Note: note, ClientID: d.clientID, Source: ledger.SourceBot, ReceiptRef: d.receiptRef, ReceiptItems: d.items,
+		Note: d.noteText(), ClientID: d.clientID, Source: ledger.SourceBot, ReceiptRef: d.receiptRef, ReceiptItems: d.items,
+	}
+	if l := d.linkFor(cat); l != nil {
+		in.UtilityServiceID = l.ID
 	}
 	if d.occurredAt != nil && !d.occurredAt.After(c.now().Add(time.Hour)) {
 		at := *d.occurredAt
 		in.OccurredAt = &at
 	}
-	remember := d.picked && d.merchant != "" && m.Role != access.RoleChild
-	if remember {
-		in.RememberPhrase = d.merchant
+	// A category chosen by hand is learned for the merchant — or for a typed
+	// note short enough to be a phrase a quick entry looks up.
+	phrase := d.merchant
+	if d.kind == draftTyped {
+		if _, ok := aliasPhrase(d.note); ok {
+			phrase = d.note
+		}
 	}
-	tx, created, err := c.Ledger.CreateTransaction(ctx, u.ID, m.HouseholdID, in)
+	remember := d.picked && phrase != "" && m.Role != access.RoleChild
+	if remember {
+		in.RememberPhrase = phrase
+	}
+	tx, created, err := c.createDraft(ctx, u.ID, m.HouseholdID, in)
 	var dup *access.DuplicateReceiptError
 	switch {
 	case errors.As(err, &dup):
@@ -753,10 +776,10 @@ func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64
 	var extra []string
 	toast := T(locale, msgDraftSavedToast)
 	if !created {
-		toast = T(locale, msgBankAlready)
+		toast = T(locale, d.alreadyKey())
 	} else {
 		if remember && tx.CategoryID != nil && *tx.CategoryID == cat.ID {
-			extra = append(extra, T(locale, msgDraftRemembered, esc(clip(d.merchant, 40)), esc(cat.Name)))
+			extra = append(extra, T(locale, msgDraftRemembered, esc(clip(phrase, 40)), esc(cat.Name)))
 		}
 		if l, err := c.balanceDiffLine(ctx, u, m, tx, d, locale); err != nil {
 			return callbackResult{}, err
@@ -769,7 +792,7 @@ func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64
 		return callbackResult{}, err
 	}
 	if !created {
-		v.Text = esc(T(locale, msgBankAlready)) + "\n\n" + v.Text
+		v.Text = esc(T(locale, d.alreadyKey())) + "\n\n" + v.Text
 	}
 	return callbackResult{Toast: toast, Edit: &v}, nil
 }

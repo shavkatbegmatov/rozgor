@@ -24,6 +24,7 @@ import { TransactionAmount, TransactionRow } from '../transactions/TransactionRo
 import { yearCardYear } from '../planning/yearWindow';
 import { ApproxLine } from './ApproxLine';
 import { BudgetCard } from './BudgetCard';
+import { ShoppingCard } from './ShoppingCard';
 
 const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
 // Circles (phase 5) are for owners and adults only and live in their own chunk with their strings;
@@ -86,6 +87,8 @@ export function HomeScreen({ me }: { me: MeResponse }) {
       <YearCard />
 
       <BudgetCard />
+
+      <ShoppingCard />
 
       <PendingConfirmations items={awaiting.data?.pages[0]?.items ?? NO_TX} lookups={lookups} />
       <RejectedMine items={rejected.data?.pages[0]?.items ?? NO_TX} lookups={lookups} />

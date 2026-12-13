@@ -16,6 +16,7 @@ import { ruGift } from '../features/gifts/strings.ru';
 import { ruPocket } from '../features/pocket/strings.ru';
 import { ruShared } from '../features/sharedUtilities/strings.ru';
 import { ruExpert } from '../features/expert/strings.ru';
+import { ruShop } from '../features/shopping/strings.ru';
 
 export const ru = {
   ...ruCore,
@@ -30,4 +31,5 @@ export const ru = {
   ...ruPocket,
   ...ruShared,
   ...ruExpert,
+  ...ruShop,
 };

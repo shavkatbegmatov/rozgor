@@ -24,10 +24,14 @@ import (
 //	                      linked household who may read the ledger)
 //	/yil [year]           «Yil yakuni» of this year or another (the same
 //	                      members; household level — year.go)
+//	/xarid [titles]       the shopping list, its titles put on it first (the
+//	                      same members; adding and marking need a role that
+//	                      writes — shopping.go)
 //	/yordam               what the bot does here (registered users)
 //	/sirli                refused: a secret expense only in the private chat
 //
-// Nothing is ever recorded from a group, ordinary messages get no reply and
+// Nothing is ever recorded from a group (the shopping list is marked there,
+// its purchase recorded in the private chat), ordinary messages get no reply and
 // people who are not members of the linked household get no data. Every
 // read runs as the sender through the services (RLS and roles apply).
 //
@@ -58,19 +62,20 @@ type GroupIncoming struct {
 	BotUsername string // the bot's own username: "/cmd@other_bot" is not ours
 }
 
-// parseGroupCommand splits "/name[@bot] [arg]". ok is false for a text that
-// is not a command or a command addressed to another bot.
+// parseGroupCommand splits "/name[@bot] [arg]" (the argument may also start
+// on the next line). ok is false for a text that is not a command or a
+// command addressed to another bot.
 func parseGroupCommand(text, botUsername string) (name, arg string, ok bool) {
 	text = strings.TrimSpace(text)
 	if !strings.HasPrefix(text, "/") {
 		return "", "", false
 	}
-	cmd, rest, _ := strings.Cut(text, " ")
+	cmd, rest := cutCommand(text)
 	name, target, addressed := strings.Cut(cmd[1:], "@")
 	if addressed && (botUsername == "" || !strings.EqualFold(target, botUsername)) {
 		return "", "", false
 	}
-	return strings.ToLower(name), strings.TrimSpace(rest), name != ""
+	return strings.ToLower(name), rest, name != ""
 }
 
 // Group handles a message in a group or supergroup. ok is false when the
@@ -91,6 +96,10 @@ func (c *Money) Group(ctx context.Context, in GroupIncoming) (reply, bool, error
 	}
 	switch cmd {
 	case "ulash", "uzish", "hisobot", "byudjet", "yil", "year", "yordam", "help", "sirli", "secret":
+	case "xarid", "shopping":
+		if c.Shopping == nil {
+			return reply{}, false, nil
+		}
 	default:
 		return reply{}, false, nil
 	}
@@ -123,6 +132,12 @@ func (c *Money) Group(ctx context.Context, in GroupIncoming) (reply, bool, error
 		// A secret is written only in the private chat: nothing is parsed
 		// or recorded from a group (whose members just read the message).
 		rep = reply{Text: T(locale, msgSecretGroup)}
+	case "xarid", "shopping":
+		var silent bool
+		rep, silent, err = c.groupShopping(ctx, u, in, arg, locale)
+		if silent {
+			return reply{}, false, err
+		}
 	default:
 		var silent bool
 		rep, silent, err = c.groupRead(ctx, u, in, cmd, arg, locale)
@@ -333,12 +348,16 @@ func parseGroupLink(data string) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
-// GroupCallback handles a press in a group: only the household choice of
-// /ulash. Anything else is answered as stale and changes nothing (ledger
-// buttons are never shown in groups). ok is always true for a group press.
+// GroupCallback handles a press in a group: the household choice of /ulash
+// and the shopping list's marks (shoppingGroupPress). Anything else is
+// answered as stale and changes nothing (ledger buttons are never shown in
+// groups). ok is always true for a group press.
 func (c *Money) GroupCallback(ctx context.Context, cb GroupCallback) (callbackResult, error) {
 	u, err := c.lookupUser(ctx, cb.From.ID)
 	locale := userLocale(u, err, cb.From)
+	if a, known, valid := parseAction(cb.Data); known && isShoppingOp(a.op) {
+		return c.shoppingGroupPress(ctx, u, err, cb, a, valid, locale)
+	}
 	hh, valid := parseGroupLink(cb.Data)
 	if !valid || c.Planning == nil {
 		return callbackResult{Toast: T(locale, msgStaleButton)}, nil

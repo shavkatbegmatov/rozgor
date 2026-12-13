@@ -59,6 +59,11 @@ var (
 	// serialises every write of the household's rules (the upsert key).
 	LimitStatementRules = Limit{"statement_rules", 500, lockClassStatementRules,
 		`SELECT count(*) FROM statement_rules WHERE household_id = $1`}
+	// Items on the household's shopping list (done ones do not count). Its
+	// lock also serialises the writes that set an item's key (adding,
+	// renaming), so a key is checked and written under it.
+	LimitShoppingItems = Limit{"shopping_items", 200, lockClassShoppingItems,
+		`SELECT count(*) FROM shopping_items WHERE household_id = $1 AND done_at IS NULL`}
 )
 
 // Advisory lock classes (the first key of pg_advisory_xact_lock(int, int)).
@@ -84,6 +89,7 @@ const (
 	lockClassPocketRules        int32 = 0x525a0b01
 	lockClassAccountCheckpoints int32 = 0x525a0b02
 	lockClassStatementRules     int32 = 0x525a0b03
+	lockClassShoppingItems      int32 = 0x525a0b04
 	// LockClassPot serialises the writes of one circle pot (entries, members)
 	// and the checks that depend on its positions (leaving the circle, the
 	// bounds of its sums).
@@ -211,4 +217,20 @@ func Reserve(ctx context.Context, tx *store.Tx, householdID int64, l Limit) erro
 		return &LimitError{Kind: l.Kind, Max: l.Max}
 	}
 	return err
+}
+
+// ReserveN is Reserve for n new rows at once: a *LimitError unless all of
+// them fit (none is created then).
+func ReserveN(ctx context.Context, tx *store.Tx, householdID int64, l Limit, n int64) error {
+	if err := XactLock(ctx, tx, l.class, householdID); err != nil {
+		return err
+	}
+	var have int64
+	if err := tx.Raw.QueryRow(ctx, l.count, householdID).Scan(&have); err != nil {
+		return err
+	}
+	if have+n > l.Max {
+		return &LimitError{Kind: l.Kind, Max: l.Max}
+	}
+	return nil
 }

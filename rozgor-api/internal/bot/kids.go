@@ -44,7 +44,8 @@ var childCommandText = map[string]string{
 func childRefused(cmd string) bool {
 	switch cmd {
 	case "nusxa", "backup", "doira", "doiralar", "circles", "toyona", "gifts", "gap", "gaplar", "gaps",
-		"sirli", "secret": // parents keep seeing what a child spends on (the ledger refuses it too)
+		"sirli", "secret", // parents keep seeing what a child spends on (the ledger refuses it too)
+		"xarid", "shopping": // the list is the household's (the service refuses a child too)
 		return true
 	}
 	return false

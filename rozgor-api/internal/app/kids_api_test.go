@@ -494,6 +494,24 @@ func TestChildEveryOperation(t *testing.T) {
 			return request{"DELETE", pa + "/statement-rules/" + id(w.freshStatementRule()), nil}
 		}},
 
+		// Shopping list: the household's, not a child's wallet — neither read nor write.
+		"getShoppingList": {want: 403, prep: func() request { return request{"GET", pa + "/shopping", nil} }},
+		"addShoppingItems": {want: 403, prep: func() request {
+			return request{"POST", pa + "/shopping/items", map[string]any{"titles": []string{"Konfet"}}}
+		}},
+		"updateShoppingItem": {want: 403, prep: func() request {
+			return request{"PATCH", w.shoppingItem(w.freshShoppingItem(false)), map[string]any{"bought": true}}
+		}},
+		"deleteShoppingItem": {want: 403, prep: func() request { return request{"DELETE", w.shoppingItem(w.freshShoppingItem(false)), nil} }},
+		"recordShopping": {want: 403, prep: func() request {
+			body := w.shoppingRecord(w.freshShoppingItem(true))
+			body["accountId"] = w.kidCash
+			return request{"POST", pa + "/shopping/record", body}
+		}},
+		"clearShoppingItems": {want: 403, prep: func() request {
+			return request{"POST", pa + "/shopping/clear", map[string]any{"itemIds": []int64{w.freshShoppingItem(true)}}}
+		}},
+
 		"parseBankMessage": {want: 200, prep: func() request {
 			return request{"POST", pa + "/bank-messages/parse", map[string]any{"text": "Oplata ➖ 7 000.00 UZS\n💳 HUMOCARD *5678\n💰 1 000.00 UZS"}}
 		}},

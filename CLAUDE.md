@@ -826,6 +826,35 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Soxta server (`src/api/mockPlanning.ts`) qoidani takrorlaydi; dev mock'dagi `yearSeed` oʻtgan yilni
   toʻldiradi (solishtirish koʻrinsin). Qoida oʻzgarsa, u ham shu PR'da oʻzgaradi.
 
+## Oy oxiri prognozi
+
+- `getSpendingForecast` (`GET …/budgets/forecast`): joriy oyning har valyutasida oy oxirigacha xarajat
+  ≈ sarflangani + qolgan kunlarga surʼat boʻyicha taxmin + oyning qolgan qismidagi maʼlum toʻlovlar. Qoida
+  va chegaralar bitta joyda — `rozgor-api/internal/planning/forecast.go` boshida: hammasi yozuvlardan va
+  mavjud qoidalardan, natijani sof funksiya (`buildForecast`) yigʻadi, butun sonlarda (`math/big`). Hech narsa
+  yozmaydi; valyutalar alohida; byudjet amalni toʻxtatmaydi.
+- Sarflangani (`spentMinor`) — umumiy limitning `spentMinor`i bilan aynan bir xil (test solishtiradi).
+  Rejali xarajat (takrorlanuvchi qoida yoki kommunal xizmatga bogʻlangan) surʼatga hech qachon kirmaydi —
+  qolgani «maʼlum toʻlov» boʻlib keladi; bir martalik katta xarajat (≥ 4 × p90, kamida 20 ta namunada)
+  sarflanganda turadi, surʼatga kirmaydi. Surʼat: tarix (oldingi uch butun oy, valyutadagi birinchi xarajat
+  kunidan) ≥ 14 kun boʻlsa `(V + 7·h) ÷ (t + 7)`, aks holda `V ÷ t` va faqat oyning 7-kunidan.
+- Maʼlum toʻlovlar: faol takrorlanuvchi xarajat qoidasining oyning qolgan qismidagi har muddati (muddati
+  oʻtgani ham) va ochiq kommunal hisob. Kommunal hisob «ochiq»mi — toʻlov eslatmasi bilan **bitta SQL**
+  (`OpenUtilityBills`, `store/queries/utilities.sql`; doiradan tasdiqlangan toʻlov ham yopadi, foydalanuvchi
+  yoʻlida `app_shared_utility_paid` orqali): eslatma va prognoz bir-biridan ajralmasin. Xizmatga faol qoida
+  bogʻlangan boʻlsa — faqat qoida orqali. Summa: qoidaniki, boʻlmasa oxirgi bogʻlangan toʻlov; kommunalda —
+  oxirgi hisob oyining bogʻlangan toʻlovlari; boʻlmasa nomaʼlum (yigʻindiga kirmaydi, alohida sanaladi):
+  toʻlovni bogʻlamaydigan oila uchun ikki marta sanash boʻlmasin.
+- Ruxsat — `listBudgets` kabi (bola — `403`). Faqat umumiy limit bilan solishtiriladi (toifa byudjetlari
+  uchun prognoz yoʻq); botda yoʻq.
+- Web: bosh sahifadagi byudjet kartasi (`features/home/BudgetCard.tsx`, boshlangʻich bundle — qoʻshimcha
+  kichik: chiziqdagi xira davomi va «Oy oxiriga ≈ … · limitdan ≈ … oshadi/qoladi»; limit boʻlmasa ham
+  prognoz qatori) va «Byudjet va limitlar»dagi «Oy oxiri prognozi» boʻlimi (`ForecastSection.tsx`, faqat
+  joriy oyda; mantiq — `forecastModel.ts`, `forecastDetail.ts`, sof). Kesh kaliti ledger prefiksi ostida;
+  byudjet, takrorlanuvchi qoida, kommunal xizmat va doira kommunal toʻlovi oʻzgarganda ham yangilanadi.
+- Soxta server (`src/api/mockPlanning.ts`, `spendingForecast`) qoidani takrorlaydi: qoida oʻzgarsa, u ham
+  shu PR'da oʻzgaradi.
+
 ## Mavzu (yorugʻ va qorongʻi)
 
 - Ikki palitra `rozgor-web/src/index.css`da. Komponentlar faqat semantik utilitalarni ishlatadi

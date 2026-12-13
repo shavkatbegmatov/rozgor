@@ -111,6 +111,9 @@ export type YearSummary = Schemas['YearSummary'];
 export type YearCurrency = Schemas['YearCurrency'];
 export type YearCategory = Schemas['YearCategory'];
 export type YearExpense = Schemas['YearExpense'];
+export type SpendingForecast = Schemas['SpendingForecast'];
+export type ForecastCurrency = Schemas['ForecastCurrency'];
+export type ForecastPayment = Schemas['ForecastPayment'];
 
 export type TransactionListQuery = NonNullable<operations['listTransactions']['parameters']['query']>;
 export type CreateInviteBody = NonNullable<operations['createInvite']['requestBody']>['content']['application/json'];

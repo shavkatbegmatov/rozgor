@@ -79,6 +79,32 @@ export const uzPlan = {
   'budget.suggest.usualHint': 'Oldingi 3 oyda oʻrtacha: {amount}',
   'budget.suggest.use': 'Taklif: {amount}',
 
+  // Month-end forecast (getSpendingForecast)
+  'forecast.title': 'Oy oxiri prognozi',
+  'forecast.titleIn': 'Oy oxiri prognozi · {currency}',
+  'forecast.headline': '≈ {amount}',
+  'forecast.headlineSub': 'oy oxirigacha xarajat',
+  'forecast.over': 'Limitdan ≈ {amount} oshadi',
+  'forecast.under': 'Limitdan ≈ {amount} qoladi',
+  'forecast.even': 'Limit darajasida',
+  'forecast.spent': 'Sarflandi',
+  'forecast.oneOff': 'shundan bir martalik ({count} ta)',
+  'forecast.oneOffNote': 'surʼatga qoʻshilmagan',
+  'forecast.pace': 'Surʼat boʻyicha, yana {days} kun',
+  'forecast.daily': 'kuniga ≈ {amount}',
+  'forecast.upcoming': 'Maʼlum toʻlovlar',
+  'forecast.approx': '≈ {amount}',
+  'forecast.unknownAmount': 'summa nomaʼlum',
+  'forecast.overdue': 'muddati oʻtgan',
+  'forecast.more': 'yana {count} ta',
+  'forecast.unknownNote': '{count} ta toʻlovning summasi nomaʼlum — prognozga qoʻshilmagan.',
+  'forecast.basis.history':
+    'Surʼat — shu oydagi kundalik xarajatlar va oldingi oylardagi odatiy sarf asosida. Takrorlanuvchi va kommunal toʻlovlar alohida qoʻshiladi, bir martalik katta xarajatlar surʼatga kirmaydi. Bu taxmin, limit esa faqat eslatadi.',
+  'forecast.basis.month':
+    'Surʼat — faqat shu oydagi kundalik xarajatlar asosida: oldingi oylar tarixi hali qisqa. Takrorlanuvchi va kommunal toʻlovlar alohida qoʻshiladi. Bu taxmin, limit esa faqat eslatadi.',
+  'forecast.basis.in': '{currency}: {text}',
+  'forecast.error': 'Oy oxiri prognozini yuklab boʻlmadi.',
+
   // Goals
   'goal.title': 'Maqsadlar',
   'goal.add': 'Maqsad qoʻyish',

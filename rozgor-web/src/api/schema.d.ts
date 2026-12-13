@@ -1662,6 +1662,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/budgets/forecast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Oy oxiri prognozi — joriy oy xarajati qayerga borib yetadi
+         * @description Joriy kalendar oy (xonadon vaqt mintaqasida) uchun har valyutada: shu oyda sarflangani +
+         *     oyning qolgan kunlariga surʼat boʻyicha taxmin + oyning qolgan qismidagi maʼlum toʻlovlar.
+         *     Hammasi yozuvlardan (`postings`) va mavjud qoidalardan hisoblanadi, valyutalar alohida,
+         *     butun sonlarda; hech narsa yozilmaydi. Byudjet amalni hech qachon toʻxtatmaydi — bu faqat
+         *     koʻrsatish uchun.
+         *
+         *     Belgilar: `t` — bugungi kun raqami, `D` — oy kunlari, `daysLeft = D − t` (bugun kirmaydi).
+         *     - `spentMinor` — shu oyga sanalgan hamma xarajat (kelgusi sanalisi ham): umumiy limitning
+         *       `listBudgets` dagi `spentMinor` qoidasi bilan aynan bir xil ("Sirli xarajat" ham).
+         *     - **Rejali xarajat** — takrorlanuvchi qoidaga yoki kommunal xizmatga bogʻlangan xarajat
+         *       amali. U surʼatga hech qachon qoʻshilmaydi: kelgusidagisi `upcoming` orqali keladi.
+         *     - **Bir martalik xarajat** — rejali boʻlmagan bitta amal (uning shu valyutadagi xarajat
+         *       yozuvlari yigʻindisi) `≥ 4 × p90`; p90 — tarix oynasi va joriy oyning bugungacha (bugun
+         *       ham) boʻlgan rejali boʻlmagan, musbat xarajatlari summalarining 90-persentili (eng yaqin
+         *       daraja: oʻsish tartibida `⌈0,9·n⌉`-chisi). Bunday xarajat kamida 20 ta boʻlmasa bir
+         *       martalik aniqlanmaydi. Surʼatga qoʻshilmaydi; joriy oydagilari `spentMinor` ichida
+         *       turadi va `oneOffMinor` / `oneOffCount` da koʻrsatiladi.
+         *     - **Oddiy xarajat** — rejali ham, bir martalik ham emas. Surʼat faqat shulardan.
+         *     - **Tarix** — joriy oydan oldingi uch butun oy; tarix kunlari shu valyutadagi birinchi
+         *       xarajat kunidan boshlanadi (undan oldingi kunlar maʼlumot yoʻq deb hisoblanmaydi).
+         *       Tarix kunlari ≥ 14 boʻlsa `basis: history`: odatiy kunlik surʼat `h` = tarixdagi oddiy
+         *       xarajat ÷ tarix kunlari, kunlik surʼat = `(V + 7·h) ÷ (t + 7)` (tarix bir haftalik
+         *       kuzatuvdek tortiladi), bu yerda `V` — joriy oyning bugungacha (bugun ham) oddiy xarajati.
+         *       Aks holda `basis: month`: kunlik surʼat = `V ÷ t`, va valyuta faqat `t ≥ 7` boʻlsa
+         *       qaytadi. Kelgusi sanali amal `V` ga kirmaydi (faqat `spentMinor` ga). Manfiy surʼat 0.
+         *     - `paceMinor` = kunlik surʼat × `daysLeft`, `dailyPaceMinor` = kunlik surʼat; ikkalasi
+         *       aniq kasrdan yarmidan yuqoriga yaxlitlanadi (shuning uchun koʻpaytmasi `paceMinor` dan
+         *       biroz farq qilishi mumkin).
+         *     - **Maʼlum toʻlovlar** (`upcoming`), oyning qolgan qismida, hali toʻlanmagani (muddati
+         *       oʻtgani va bugungisi ham):
+         *       - takrorlanuvchi xarajat qoidasi (arxivlanmagan, toʻxtatilmagan): jadvaldagi har sana
+         *         `max(nextDueOn, oy boshi)` dan oy oxirigacha (haftalik qoida bir necha marta kelishi
+         *         mumkin); summa — qoida summasi, boʻlmasa qoidaning oxirgi bogʻlangan toʻlovi, u ham
+         *         boʻlmasa nomaʼlum (`amountMinor: null`);
+         *       - kommunal xizmat (`billingDay` bor, shu oy hisobi ochiq — toʻlov eslatmasidagi qoida
+         *         bilan bir xil, doiradan tasdiqlangan toʻlov ham hisobni yopadi), agar unga bogʻlangan
+         *         faol takrorlanuvchi xarajat qoidasi boʻlmasa (aks holda qoida orqali keladi): sana —
+         *         shu oyning `billingDay` i; summa — xizmatning eng soʻnggi hisob oyi uchun bogʻlangan
+         *         toʻlovlari yigʻindisi, boʻlmasa nomaʼlum.
+         *       `upcomingMinor` — summasi maʼlumlarining yigʻindisi; `upcomingCount` — hammasi,
+         *       `unknownCount` — summasi nomaʼlumlari. Roʻyxatda koʻpi bilan 10 ta: sana, keyin
+         *       `recurring` oldin, keyin `id` boʻyicha.
+         *     - `projectedMinor = spentMinor + paceMinor + upcomingMinor`.
+         *     - `budgetMinor` — shu valyutadagi faol umumiy oylik limit (`categoryId: null`), boʻlmasa `null`.
+         *     - Valyuta qaytadi, agar shu oyda unda xarajat, maʼlum toʻlov yoki faol umumiy limit boʻlsa va
+         *       uni prognoz qilib boʻlsa (yuqoridagi `basis` sharti). Tartib — valyuta (alifbo).
+         *     Ruxsat — `listBudgets` kabi: owner, adult, proxy, viewer; bola — `403`.
+         */
+        get: operations["getSpendingForecast"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/goals": {
         parameters: {
             query?: never;
@@ -4096,6 +4162,91 @@ export interface components {
              * @description Taklif qilingan limit — `usualMinor` ikki muhim raqamgacha yuqoriga yaxlitlangan (≥ usualMinor)
              */
             suggestedMinor: number;
+        };
+        SpendingForecast: {
+            /** @description Joriy oy (YYYY-MM), xonadon vaqtida */
+            month: string;
+            /**
+             * Format: date
+             * @description Bugungi sana (xonadon vaqtida)
+             */
+            today: string;
+            daysInMonth: number;
+            /** @description Bugundan keyingi kunlar soni (bugun kirmaydi); oyning oxirgi kunida 0 */
+            daysLeft: number;
+            currencies: components["schemas"]["ForecastCurrency"][];
+        };
+        ForecastCurrency: {
+            currency: string;
+            /**
+             * @description `history` — surʼat shu oy va oldingi oylar odatidan; `month` — faqat shu oydan (tarix 14 kundan kam)
+             * @enum {string}
+             */
+            basis: "history" | "month";
+            /** @description Surʼatda ishlatilgan tarix kunlari (`month` da 0) */
+            historyDays: number;
+            /**
+             * Format: int64
+             * @description Shu oydagi hamma xarajat — umumiy limitning `spentMinor` i bilan bir xil
+             */
+            spentMinor: number;
+            /**
+             * Format: int64
+             * @description Kunlik surʼat (oddiy xarajat)
+             */
+            dailyPaceMinor: number;
+            /**
+             * Format: int64
+             * @description Qolgan kunlarga surʼat boʻyicha taxmin
+             */
+            paceMinor: number;
+            /**
+             * Format: int64
+             * @description Summasi maʼlum kelgusi toʻlovlar yigʻindisi
+             */
+            upcomingMinor: number;
+            /** @description Oyning qolgan qismidagi hamma maʼlum toʻlovlar soni */
+            upcomingCount: number;
+            /** @description Ulardan summasi nomaʼlumlari (yigʻindiga kirmagan) */
+            unknownCount: number;
+            upcoming: components["schemas"]["ForecastPayment"][];
+            /**
+             * Format: int64
+             * @description Shu oydagi bir martalik xarajatlar (surʼatga qoʻshilmagan)
+             */
+            oneOffMinor: number;
+            oneOffCount: number;
+            /**
+             * Format: int64
+             * @description `spentMinor + paceMinor + upcomingMinor`
+             */
+            projectedMinor: number;
+            /**
+             * Format: int64
+             * @description Shu valyutadagi faol umumiy oylik limit; boʻlmasa `null`
+             */
+            budgetMinor: number | null;
+        };
+        ForecastPayment: {
+            /**
+             * @description `recurring` — takrorlanuvchi qoida (`id` — qoida), `utility` — kommunal xizmat (`id` — xizmat)
+             * @enum {string}
+             */
+            kind: "recurring" | "utility";
+            /** Format: int64 */
+            id: number;
+            /** @description Qoida nomi yoki xizmat nomi */
+            title: string;
+            /**
+             * Format: date
+             * @description Muddat (bugundan oldin boʻlsa — muddati oʻtgan, hali toʻlanmagan)
+             */
+            dueOn: string;
+            /**
+             * Format: int64
+             * @description `null` — summa nomaʼlum (yigʻindiga kirmaydi)
+             */
+            amountMinor: number | null;
         };
         FrequentExpense: {
             /** Format: int64 */
@@ -7634,6 +7785,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BudgetSuggestions"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getSpendingForecast: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendingForecast"];
                 };
             };
             401: components["responses"]["Error"];

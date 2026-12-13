@@ -12,6 +12,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/planning"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
 )
 
@@ -646,6 +647,52 @@ func TestSharedUtilityReminders(t *testing.T) {
 	drain()
 	if slices.Contains(rec.kinds, notify.KindCircleUtilityPayment) || !slices.Contains(rec.kinds, notify.KindCircleUtilityPaymentRejected) {
 		t.Fatalf("after rejecting delivered %v", rec.kinds)
+	}
+}
+
+// TestSharedUtilityForecast: the spending forecast reads the bill reminder's
+// rule on the user path — a confirmed circle payment closes A's bill for every
+// role that reads A's ledger (a viewer sees no raw circle rows), a pending one
+// does not.
+func TestSharedUtilityForecast(t *testing.T) {
+	s := newShared(t)
+	ctx := context.Background()
+	// From the 7th the month basis gives A (no history) a forecast.
+	s.clock = time.Date(2026, 11, 10, 12, 0, 0, 0, s.clock.Location())
+	viewer := newUser(t, s.st, "Kuzatuvchi")
+	addMember(t, s.st, s.hh["A"], viewer, "viewer", "Kuzatuvchi")
+	plan := &planning.Service{Store: s.st, Now: func() time.Time { return s.clock }}
+	bills := func(user int64) []int64 {
+		t.Helper()
+		f, err := plan.Forecast(ctx, user, s.hh["A"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, c := range f.Currencies {
+			for _, p := range c.Upcoming {
+				if p.Kind != planning.PaymentUtility || p.DueOn != "2026-11-05" || p.AmountMinor != nil {
+					t.Fatalf("payment %+v", p)
+				}
+				ids = append(ids, p.ID)
+			}
+		}
+		return ids
+	}
+
+	p := s.pay(*s.share(s.gas).ShareID, 1000)
+	for _, user := range []int64{s.owner["A"], viewer} {
+		if got := bills(user); !slices.Equal(got, []int64{s.gas, s.power}) {
+			t.Fatalf("pending, user %d: bills %v, want Gaz %d and Elektr %d", user, got, s.gas, s.power)
+		}
+	}
+	if _, err := s.decide(p, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []int64{s.owner["A"], viewer} {
+		if got := bills(user); !slices.Equal(got, []int64{s.power}) {
+			t.Fatalf("confirmed, user %d: bills %v, want only Elektr %d", user, got, s.power)
+		}
 	}
 }
 

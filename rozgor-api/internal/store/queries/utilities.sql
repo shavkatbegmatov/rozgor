@@ -201,6 +201,60 @@ LEFT JOIN transactions t ON t.utility_service_id = s.id AND t.household_id = s.h
 WHERE s.household_id = @household_id AND s.id = ANY(@service_ids::bigint[])
 GROUP BY s.id, b.since_at;
 
+-- name: OpenUtilityBills :many
+-- The household's services whose bill of bill_on's month is open: the one
+-- rule of the utility bill reminder (notify, the system path) and of the
+-- spending forecast's known payments (planning, a user path), kept in one
+-- statement so the two cannot drift. A bill is open when the service, its
+-- property and the household are active, the service has a billing day, no
+-- expense linked to it is for that month's bill (transactions.utility_period),
+-- whenever it was paid — a bill paid the day before its billing date stays
+-- paid, and a late payment of last month's bill does not close this month's —
+-- and no other household of a family circle paid that month's bill with this
+-- one's confirmation (xonadonlararo kommunal, 0012). service_id narrows it to
+-- one service (NULL: every service of the household).
+--
+-- The confirmed circle payment is looked up twice on purpose, so the statement
+-- means the same on either path: on the system path the raw rows are visible
+-- and app_shared_utility_paid sees nothing (no app.user_id); on a user path
+-- RLS shows the raw rows only to the circle's owners and adults, and
+-- app_shared_utility_paid gives any ledger reader of the household the
+-- confirmed ones.
+WITH m AS (SELECT date_trunc('month', CAST(@bill_on AS date)::timestamp)::date AS period)
+SELECT s.id, s.name, s.currency, s.billing_day::int AS billing_day
+FROM utility_services s
+JOIN properties p ON p.id = s.property_id AND p.household_id = s.household_id AND p.archived_at IS NULL
+JOIN households h ON h.id = s.household_id AND h.archived_at IS NULL
+CROSS JOIN m
+WHERE s.household_id = @household_id
+  AND (sqlc.narg(service_id)::bigint IS NULL OR s.id = sqlc.narg(service_id)::bigint)
+  AND s.archived_at IS NULL AND s.billing_day IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM transactions t
+    WHERE t.utility_service_id = s.id AND t.household_id = s.household_id AND t.utility_period = m.period)
+  AND NOT EXISTS (
+    SELECT 1 FROM circle_utility_payments c
+    WHERE c.service_id = s.id AND c.period = m.period AND c.confirm_status = 'confirmed')
+  AND NOT EXISTS (
+    SELECT 1 FROM app_shared_utility_paid(s.household_id, ARRAY[s.id], m.period, NULL::date))
+ORDER BY s.id;
+
+-- name: LatestUtilityBillAmounts :many
+-- For each of service_ids (the household's): the sum of its linked expenses in
+-- its currency for the latest bill month (transactions.utility_period) any of
+-- them was for. A service without such an expense has no row.
+SELECT s.id AS service_id, SUM(t.amount_minor)::bigint AS amount_minor
+FROM utility_services s
+JOIN LATERAL (
+  SELECT max(l.utility_period) AS period FROM transactions l
+  WHERE l.utility_service_id = s.id AND l.household_id = s.household_id AND l.currency = s.currency
+) last ON last.period IS NOT NULL
+JOIN transactions t ON t.utility_service_id = s.id AND t.household_id = s.household_id
+                   AND t.currency = s.currency AND t.utility_period = last.period
+WHERE s.household_id = @household_id AND s.id = ANY(@service_ids::bigint[])
+GROUP BY s.id
+ORDER BY s.id;
+
 -- name: UtilityPeriodPayment :one
 -- The latest payment linked to the service for the bill of `period`.
 SELECT * FROM transactions

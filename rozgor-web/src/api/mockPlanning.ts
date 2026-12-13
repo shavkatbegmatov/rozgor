@@ -1,12 +1,12 @@
 /**
  * Phase 4 part of the in-memory API fake (see mock.ts): Central Bank rates, budgets with their
- * spending and the suggestions from history (`budgetSuggestions`), savings goals, analytics (monthly,
- * breakdowns, "odatdagidan koʻp" — `unusualSpending`, «Yil yakuni» — `yearSummary`), exports and the
- * household's Telegram group.
+ * spending, the suggestions from history (`budgetSuggestions`) and the month-end forecast
+ * (`spendingForecast`), savings goals, analytics (monthly, breakdowns, "odatdagidan koʻp" —
+ * `unusualSpending`, «Yil yakuni» — `yearSummary`), exports and the household's Telegram group.
  * Loaded only with mock.ts, so it never reaches a production bundle.
  *
- * Rules followed: role table (budgets, their suggestions and goals for owner / adult, exports and analytics read
- * by every reader, the full copy and the group by the owner), limits (100 active budgets, 50 goals →
+ * Rules followed: role table (budgets, their suggestions and goals for owner / adult, the forecast, exports
+ * and analytics read by every reader, the full copy and the group by the owner), limits (100 active budgets, 50 goals →
  * 409 limit_reached), one active budget per category (or overall) and currency and one active goal
  * per account (409 conflict), budgets on expense categories only, a goal's account moved only within
  * its currency. Spending is recomputed from the transactions on every read, in the household zone:
@@ -23,7 +23,12 @@
  * three of them already have a budget, so the Budgets screen offers Transport, Salomatlik, Kommunal and
  * Bolalar. With `yearSeed` (dev mock) the history goes on back to 1 January of last year, incomes a
  * tenth lower, so «Yil yakuni» compares the current year with a full previous one.
+ * The forecast reads the same ledger plus the utilities mock's rules and services (deps.forecastSources):
+ * with the tests' clock it is UZS only, on the `history` basis, with the kindergarten and the mobile
+ * rules (known amounts) and three open bills without a known amount among its payments.
  */
+import { daysBetween } from '../features/utilities/due';
+import { nextDueAfter } from '../features/utilities/recurring';
 import { can, type Capability } from '../features/households/permissions';
 import { dayKey, parseDayKey, shiftDay, shiftMonth, zonedToUtc } from '../lib/dates';
 import type { components } from './schema';
@@ -42,6 +47,8 @@ export interface PlanningMockDeps {
   balance: (hid: number, accountId: number) => number;
   addAccount: (hid: number, a: Pick<S['Account'], 'name' | 'type' | 'currency' | 'ownerMemberId' | 'cardLast4'>) => S['Account'];
   rates: 'seeded' | 'none';
+  /** The month-end forecast's other inputs (utilities mock): the recurring rules and the services, `period` — the current month. */
+  forecastSources: (h: S['HouseholdDetail'], period: string) => { rules: readonly ForecastRule[]; services: readonly ForecastService[] };
 }
 
 interface PlanState {
@@ -407,6 +414,213 @@ export function yearSummary(rows: readonly YearRow[], year: number, throughDate:
   };
 }
 
+/**
+ * One expense-kind transaction (`expense`, or a `debt_charge` to an expense category) as
+ * `getSpendingForecast` reads it. The mock's transactions carry one expense leg each.
+ */
+export interface ForecastTx {
+  /** Local day (household zone). */
+  day: string;
+  currency: string;
+  /** Its expense amount in `currency`; negative for a refund. */
+  amountMinor: number;
+  recurringRuleId: number | null;
+  utilityServiceId: number | null;
+  /** The bill month (YYYY-MM) a utility payment is for. */
+  utilityPeriod: string | null;
+}
+
+/** A recurring rule as the forecast reads it. */
+export type ForecastRule = Pick<S['RecurringRule'], 'id' | 'title' | 'kind' | 'currency' | 'amountMinor' | 'frequency' | 'dayOfMonth' | 'nextDueOn' | 'utilityServiceId' | 'paused' | 'archived'> & {
+  /** Its latest linked payment in its currency — by the due date it paid; null: none. */
+  lastPaymentMinor: number | null;
+};
+
+/** A utility service as the forecast reads it. */
+export interface ForecastService {
+  id: number;
+  name: string;
+  currency: string;
+  billingDay: number | null;
+  /** Neither the service nor its property is archived. */
+  active: boolean;
+  /** A confirmed payment by another household of a family circle covers this month's bill. */
+  sharedPaid: boolean;
+}
+
+export interface ForecastInput {
+  /** Today in the household zone (YYYY-MM-DD). */
+  today: string;
+  txs: readonly ForecastTx[];
+  rules: readonly ForecastRule[];
+  services: readonly ForecastService[];
+  /** Active overall monthly limits (`categoryId: null`): currency → amount. */
+  budgets: ReadonlyMap<string, number>;
+}
+
+/** Contract (`getSpendingForecast`): the constants of the rule. */
+export const FORECAST = {
+  /** At most this many known payments listed per currency. */
+  maxListed: 10,
+  /** History days needed for the `history` basis. */
+  minHistoryDays: 14,
+  /** Days of the month needed for the `month` basis. */
+  minMonthDays: 7,
+  /** The history weighs like this many days of observation. */
+  historyWeightDays: 7,
+  /** Ordinary expenses needed before anything counts as a one-off. */
+  oneOffMinCount: 20,
+  /** A one-off is at least this many times the 90th percentile. */
+  oneOffFactor: 4n,
+} as const;
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** `value / divisor` rounded half up; both non-negative, divisor > 0. */
+const divHalfUp = (value: bigint, divisor: bigint) => (2n * value + divisor) / (2n * divisor);
+const monthShift = (month: string, delta: number) => {
+  const ym = shiftMonth({ year: Number(month.slice(0, 4)), month: Number(month.slice(5, 7)) }, delta);
+  return `${ym.year}-${pad2(ym.month)}`;
+};
+
+type DatedPayment = S['ForecastPayment'] & { currency: string };
+
+/**
+ * Known payments in the rest of `month` (not paid yet; overdue and today's included), every currency:
+ * - an expense rule, not archived, not paused: each date of its schedule from max(nextDueOn, the 1st)
+ *   to the month's end; amount — the rule's, else its latest linked payment (`lastPaymentMinor`), else null;
+ * - a service with a billing day whose bill of `month` is open (as the billing reminder: active, nothing
+ *   linked for that bill month, no confirmed circle payment), unless an active expense rule is linked to
+ *   it (that rule stands for it): this month's billing day; amount — what was paid for its latest bill
+ *   month (in its currency), else null.
+ * Ordered by date, a rule before a service, then id.
+ */
+function knownPayments(month: string, monthEnd: string, txs: readonly ForecastTx[], rules: readonly ForecastRule[], services: readonly ForecastService[]): DatedPayment[] {
+  const monthStart = `${month}-01`;
+  const items: DatedPayment[] = [];
+  const active = rules.filter((r) => r.kind === 'expense' && !r.archived && !r.paused);
+  for (const rule of active) {
+    const amountMinor = rule.amountMinor ?? rule.lastPaymentMinor;
+    // Every step moves at least a week on, so this ends.
+    for (let due = rule.nextDueOn; due <= monthEnd; due = nextDueAfter({ ...rule, nextDueOn: due })) {
+      if (due >= monthStart) items.push({ kind: 'recurring', id: rule.id, title: rule.title, dueOn: due, amountMinor, currency: rule.currency });
+    }
+  }
+  const covered = new Set(active.map((r) => r.utilityServiceId).filter((id) => id !== null));
+  for (const s of services) {
+    if (!s.active || s.billingDay === null || s.sharedPaid || covered.has(s.id)) continue;
+    const linked = txs.filter((tx) => tx.utilityServiceId === s.id);
+    if (linked.some((tx) => tx.utilityPeriod === month)) continue;
+    const own = linked.filter((tx) => tx.currency === s.currency && tx.utilityPeriod !== null);
+    const lastBill = own.reduce<string | null>((max, tx) => (max === null || tx.utilityPeriod! > max ? tx.utilityPeriod : max), null);
+    const amountMinor = lastBill === null ? null : Number(own.filter((tx) => tx.utilityPeriod === lastBill).reduce((sum, tx) => sum + BigInt(tx.amountMinor), 0n));
+    items.push({ kind: 'utility', id: s.id, title: s.name, dueOn: `${month}-${pad2(s.billingDay)}`, amountMinor, currency: s.currency });
+  }
+  const kindRank = (p: DatedPayment) => (p.kind === 'recurring' ? 0 : 1);
+  return items.sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : kindRank(a) - kindRank(b) || a.id - b.id));
+}
+
+/**
+ * The contract's month-end forecast (`getSpendingForecast`), over plain rows (exact integer arithmetic).
+ * `t` — today's day of the month, `D` — the month's days, `daysLeft = D − t`.
+ * - spent: every expense of the month in the currency, future-dated ones too (the overall budget's spent);
+ * - scheduled: linked to a recurring rule or a utility service — never in the pace;
+ * - one-off: a non-scheduled transaction ≥ 4 × p90, p90 being the nearest-rank 90th percentile of the
+ *   positive non-scheduled amounts from the history window's start through today; none below 20 of them;
+ * - history: the three whole months before, counted from the currency's first expense day; ≥ 14 days →
+ *   `history`, daily = (V + 7·h) ÷ (t + 7) with h = the history's ordinary expense ÷ its days; else `month`,
+ *   daily = V ÷ t, the currency left out below day 7. V — the month's ordinary expense through today;
+ *   a negative pace is 0; daily and pace (daily × daysLeft) each rounded half up from the exact fraction;
+ * - a currency is returned with an expense this month, a known payment or an active overall limit;
+ *   currencies A–Z, at most ten payments listed each.
+ */
+export function spendingForecast({ today, txs, rules, services, budgets }: ForecastInput): S['SpendingForecast'] {
+  const month = today.slice(0, 7);
+  const t = Number(today.slice(8, 10));
+  const daysInMonth = Number(shiftDay(`${monthShift(month, 1)}-01`, -1).slice(8, 10));
+  const daysLeft = daysInMonth - t;
+  const monthStart = `${month}-01`;
+  const monthEnd = `${month}-${pad2(daysInMonth)}`;
+  const historyStart = `${monthShift(month, -3)}-01`;
+  const historyEnd = shiftDay(monthStart, -1);
+  const inMonth = (tx: ForecastTx) => tx.day >= monthStart && tx.day <= monthEnd;
+  const plain = (tx: ForecastTx) => tx.recurringRuleId === null && tx.utilityServiceId === null;
+
+  const payments = knownPayments(month, monthEnd, txs, rules, services);
+  const currencies = new Set([...budgets.keys(), ...txs.filter(inMonth).map((tx) => tx.currency), ...payments.map((p) => p.currency)]);
+
+  const out: S['ForecastCurrency'][] = [];
+  for (const currency of [...currencies].sort()) {
+    const mine = txs.filter((tx) => tx.currency === currency);
+    const first = mine.reduce<string | null>((min, tx) => (min === null || tx.day < min ? tx.day : min), null);
+    const from = first !== null && first > historyStart ? first : historyStart;
+    const historyDays = first === null || from > historyEnd ? 0 : daysBetween(from, historyEnd) + 1;
+
+    // The one-off threshold: 4 × the nearest-rank p90 (the ⌈0.9·n⌉-th smallest) of at least 20 amounts.
+    const sample = mine
+      .filter((tx) => plain(tx) && tx.amountMinor > 0 && tx.day >= historyStart && tx.day <= today)
+      .map((tx) => BigInt(tx.amountMinor))
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const threshold = sample.length >= FORECAST.oneOffMinCount ? FORECAST.oneOffFactor * sample[Math.floor((9 * sample.length + 9) / 10) - 1]! : null;
+
+    let spent = 0n;
+    let thisMonth = 0n;
+    let history = 0n;
+    let oneOff = 0n;
+    let oneOffCount = 0;
+    for (const tx of mine) {
+      const amount = BigInt(tx.amountMinor);
+      if (inMonth(tx)) spent += amount;
+      if (!plain(tx)) continue;
+      if (threshold !== null && amount >= threshold) {
+        if (inMonth(tx)) {
+          oneOff += amount;
+          oneOffCount += 1;
+        }
+      } else if (inMonth(tx)) {
+        if (tx.day <= today) thisMonth += amount;
+      } else if (tx.day >= historyStart && tx.day <= historyEnd) history += amount;
+    }
+
+    let basis: S['ForecastCurrency']['basis'];
+    let numerator: bigint;
+    let denominator: bigint;
+    if (historyDays >= FORECAST.minHistoryDays) {
+      // (V + 7·H/hd) ÷ (t + 7) = (V·hd + 7·H) ÷ (hd·(t + 7)).
+      basis = 'history';
+      const weight = BigInt(FORECAST.historyWeightDays);
+      numerator = thisMonth * BigInt(historyDays) + weight * history;
+      denominator = BigInt(historyDays) * (BigInt(t) + weight);
+    } else {
+      if (t < FORECAST.minMonthDays) continue;
+      basis = 'month';
+      numerator = thisMonth;
+      denominator = BigInt(t);
+    }
+    if (numerator < 0n) numerator = 0n;
+    const pace = divHalfUp(numerator * BigInt(daysLeft), denominator);
+
+    const listed = payments.filter((p) => p.currency === currency);
+    const upcoming = listed.reduce((sum, p) => sum + BigInt(p.amountMinor ?? 0), 0n);
+    out.push({
+      currency,
+      basis,
+      historyDays: basis === 'history' ? historyDays : 0,
+      spentMinor: Number(spent),
+      dailyPaceMinor: Number(divHalfUp(numerator, denominator)),
+      paceMinor: Number(pace),
+      upcomingMinor: Number(upcoming),
+      upcomingCount: listed.length,
+      unknownCount: listed.filter((p) => p.amountMinor === null).length,
+      upcoming: listed.slice(0, FORECAST.maxListed).map(({ kind, id, title, dueOn, amountMinor }) => ({ kind, id, title, dueOn, amountMinor })),
+      oneOffMinor: Number(oneOff),
+      oneOffCount,
+      projectedMinor: Number(spent + pace + upcoming),
+      budgetMinor: budgets.get(currency) ?? null,
+    });
+  }
+  return { month, today, daysInMonth, daysLeft, currencies: out };
+}
+
 /** Contract: `qolgan summa ÷ qolgan toʻliq oylar, kamida 1 oy; yuqoriga yaxlitlangan`. */
 export function fullMonthsBetween(today: string, target: string): number {
   const a = parseDayKey(today)!;
@@ -532,6 +746,24 @@ export function createPlanningMock(deps: PlanningMockDeps) {
         .filter((tx) => kindOf(hid, tx) === 'expense')
         .map((tx) => ({ month: dayKey(tx.occurredAt, h.timezone).slice(0, 7), currency: tx.currency, categoryId: tx.categoryId, amountMinor: tx.amountMinor }));
       return json(200, { baselineMonths, items: budgetSuggestions(rows, baselineMonths, deps.categories(hid)) });
+    }
+    if (rest === '/budgets/forecast' && method === 'GET') {
+      // Like listBudgets: every reader (the child was turned away above).
+      const todayKey = today(h.timezone);
+      const txs: ForecastTx[] = deps
+        .txs(hid)
+        .filter((tx) => kindOf(hid, tx) === 'expense')
+        .map((tx) => ({
+          day: dayKey(tx.occurredAt, h.timezone),
+          currency: tx.currency,
+          amountMinor: tx.amountMinor,
+          recurringRuleId: tx.recurringRuleId ?? null,
+          utilityServiceId: tx.utilityServiceId ?? null,
+          utilityPeriod: tx.utilityPeriod ?? null,
+        }));
+      const { rules, services } = deps.forecastSources(h, todayKey.slice(0, 7));
+      const budgets = new Map(st.budgets.filter((b) => !b.archived && b.categoryId === null).map((b) => [b.currency, b.amountMinor]));
+      return json(200, spendingForecast({ today: todayKey, txs, rules, services, budgets }));
     }
     if (rest === '/budgets' && method === 'POST') {
       const no = need('plan.manage');

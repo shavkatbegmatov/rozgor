@@ -80,6 +80,32 @@ export const ruPlan: Record<keyof typeof uzPlan, string> = {
   'budget.suggest.usualHint': 'В среднем за 3 предыдущих месяца: {amount}',
   'budget.suggest.use': 'Предложено: {amount}',
 
+  // Month-end forecast (getSpendingForecast)
+  'forecast.title': 'Прогноз на конец месяца',
+  'forecast.titleIn': 'Прогноз на конец месяца · {currency}',
+  'forecast.headline': '≈ {amount}',
+  'forecast.headlineSub': 'расходы к концу месяца',
+  'forecast.over': 'Лимит будет превышен на ≈ {amount}',
+  'forecast.under': 'Останется ≈ {amount}',
+  'forecast.even': 'Ровно по лимиту',
+  'forecast.spent': 'Потрачено',
+  'forecast.oneOff': 'из них разовые ({count})',
+  'forecast.oneOffNote': 'не учтены в темпе',
+  'forecast.pace': 'По текущему темпу, ещё {days} {days:день|дня|дней}',
+  'forecast.daily': '≈ {amount} в день',
+  'forecast.upcoming': 'Известные платежи',
+  'forecast.approx': '≈ {amount}',
+  'forecast.unknownAmount': 'сумма неизвестна',
+  'forecast.overdue': 'просрочен',
+  'forecast.more': 'ещё {count}',
+  'forecast.unknownNote': 'Сумма {count} {count:платежа|платежей|платежей} неизвестна — в прогноз не включена.',
+  'forecast.basis.history':
+    'Темп — по ежедневным расходам этого месяца и обычным тратам прошлых месяцев. Регулярные и коммунальные платежи добавляются отдельно, крупные разовые расходы в темп не входят. Это оценка, а лимит лишь напоминает.',
+  'forecast.basis.month':
+    'Темп — только по ежедневным расходам этого месяца: история прошлых месяцев пока короткая. Регулярные и коммунальные платежи добавляются отдельно. Это оценка, а лимит лишь напоминает.',
+  'forecast.basis.in': '{currency}: {text}',
+  'forecast.error': 'Не удалось загрузить прогноз на конец месяца.',
+
   // Goals
   'goal.title': 'Цели',
   'goal.add': 'Поставить цель',

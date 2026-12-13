@@ -45,6 +45,7 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	route("POST "+base+"/budgets", h.createBudget)
 	route("PATCH "+base+"/budgets/{budgetId}", h.updateBudget)
 	route("GET "+base+"/budgets/suggestions", h.budgetSuggestions)
+	route("GET "+base+"/budgets/forecast", h.forecast)
 	route("GET "+base+"/goals", h.listGoals)
 	route("POST "+base+"/goals", h.createGoal)
 	route("PATCH "+base+"/goals/{goalId}", h.updateGoal)
@@ -212,6 +213,20 @@ func (h *Handlers) budgetSuggestions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.Service.BudgetSuggestions(r.Context(), uid, hid)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handlers) forecast(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	out, err := h.Service.Forecast(r.Context(), uid, hid)
 	if err != nil {
 		fail(w, r, err)
 		return

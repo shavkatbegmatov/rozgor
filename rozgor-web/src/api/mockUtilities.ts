@@ -22,6 +22,7 @@ import { daysBetween, dayInMonth } from '../features/utilities/due';
 import { firstDueOn, nextDueAfter } from '../features/utilities/recurring';
 import { divRoundHalfUp, milliToNumber, tariffCost, toMilli } from '../features/utilities/tariff';
 import { dayKey, shiftDay } from '../lib/dates';
+import type { ForecastRule, ForecastService } from './mockPlanning';
 import type { components } from './schema';
 
 type S = components['schemas'];
@@ -731,11 +732,40 @@ export function createUtilitiesMock(deps: UtilityMockDeps) {
   /** The household's active services with a billing day (the seed shares one). */
   const billedServices = (hid: number) => stateOf(hid).services.filter((s) => !serviceArchived(stateOf(hid), s) && s.billingDay !== null).map((s) => ({ id: s.id, kind: s.kind }));
 
+  /**
+   * For the month-end forecast (mockPlanning): every rule with its latest linked payment in its
+   * currency (by the due date it paid; a positive amount, else none), and every service as the
+   * forecast reads it for `period`.
+   */
+  function forecastSources(h: S['HouseholdDetail'], period: string): { rules: ForecastRule[]; services: ForecastService[] } {
+    const st = stateOf(h.id);
+    const txs = deps.txs(h.id);
+    const lastPayment = (rule: S['RecurringRule']) => {
+      const dues = [...(st.paidDues.get(rule.id) ?? new Map<string, number>())].sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0));
+      for (const [, txId] of dues) {
+        const tx = txs.find((t) => t.id === txId && t.recurringRuleId === rule.id && t.currency === rule.currency);
+        if (tx) return tx.amountMinor > 0 ? tx.amountMinor : null;
+      }
+      return null;
+    };
+    return {
+      rules: st.rules.map((r) => ({ ...r, lastPaymentMinor: lastPayment(r) })),
+      services: st.services.map((s) => ({
+        id: s.id,
+        name: s.name,
+        currency: s.currency,
+        billingDay: s.billingDay,
+        active: !serviceArchived(st, s),
+        sharedPaid: (deps.sharedPaid?.(h.id, s.id, period) ?? 0) > 0,
+      })),
+    };
+  }
+
   /** A copy of the household's state and a function that puts it back (an all-or-nothing batch). */
   function snapshot(hid: number): () => void {
     const saved = structuredClone(stateOf(hid));
     return () => void states.set(hid, saved);
   }
 
-  return { routes, beforeCreate, afterCreate, patchLink, matchesFilters, seed, serviceInfo, billedServices, snapshot };
+  return { routes, beforeCreate, afterCreate, patchLink, matchesFilters, seed, serviceInfo, billedServices, forecastSources, snapshot };
 }

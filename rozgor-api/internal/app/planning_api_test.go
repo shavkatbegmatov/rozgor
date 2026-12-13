@@ -71,6 +71,7 @@ func TestPlanningRolesAndIsolation(t *testing.T) {
 		prep func() request
 	}{
 		{"list budgets", permRead, 200, func() request { return request{"GET", w.pa + "/budgets?month=2026-02", nil} }},
+		{"spending forecast", permRead, 200, func() request { return request{"GET", w.pa + "/budgets/forecast", nil} }},
 		{"list goals", permRead, 200, func() request { return request{"GET", w.pa + "/goals?includeArchived=true", nil} }},
 		{"monthly analytics", permRead, 200, func() request { return request{"GET", w.pa + "/analytics/monthly?from=2026-01&to=2026-12", nil} }},
 		{"breakdown", permRead, 200, func() request {
@@ -209,6 +210,35 @@ func TestPlanningAPIContract(t *testing.T) {
 				`","` + cur.AddDate(0, -1, 0).Format("2006-01") + `"],"items":[]}` + "\n"
 			if r.status != 200 || r.raw != want {
 				t.Fatalf("empty suggestions: %d %s, want %s", r.status, r.raw, want)
+			}
+		}
+	}
+
+	// Oy oxiri prognozi: the contract's shape (the numbers are the rule's,
+	// internal/planning). Whether a currency is forecast depends on today's
+	// day, so only what is there is checked.
+	{
+		r := o.do("GET", w.pa+"/budgets/forecast", nil, nil)
+		expect(t, "forecast", r, 200, "")
+		for _, k := range []string{"month", "today", "daysInMonth", "daysLeft", "currencies"} {
+			if _, ok := r.body[k]; !ok {
+				t.Fatalf("SpendingForecast lacks %s: %s", k, r.raw)
+			}
+		}
+		currencies, ok := r.body["currencies"].([]any)
+		if !ok {
+			t.Fatalf("forecast currencies: %s", r.raw)
+		}
+		for _, c := range currencies {
+			c := c.(map[string]any)
+			for _, k := range []string{"currency", "basis", "historyDays", "spentMinor", "dailyPaceMinor", "paceMinor", "upcomingMinor",
+				"upcomingCount", "unknownCount", "upcoming", "oneOffMinor", "oneOffCount", "projectedMinor", "budgetMinor"} {
+				if _, ok := c[k]; !ok {
+					t.Fatalf("ForecastCurrency lacks %s: %s", k, r.raw)
+				}
+			}
+			if _, ok := c["upcoming"].([]any); !ok || (c["currency"] == "UZS" && c["budgetMinor"] != float64(100000)) {
+				t.Fatalf("forecast currency: %s", r.raw)
 			}
 		}
 	}

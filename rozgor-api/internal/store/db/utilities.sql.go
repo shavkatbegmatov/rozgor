@@ -508,6 +508,53 @@ func (q *Queries) LatestRecurringDue(ctx context.Context, arg LatestRecurringDue
 	return recurring_due_on, err
 }
 
+const latestUtilityBillAmounts = `-- name: LatestUtilityBillAmounts :many
+SELECT s.id AS service_id, SUM(t.amount_minor)::bigint AS amount_minor
+FROM utility_services s
+JOIN LATERAL (
+  SELECT max(l.utility_period) AS period FROM transactions l
+  WHERE l.utility_service_id = s.id AND l.household_id = s.household_id AND l.currency = s.currency
+) last ON last.period IS NOT NULL
+JOIN transactions t ON t.utility_service_id = s.id AND t.household_id = s.household_id
+                   AND t.currency = s.currency AND t.utility_period = last.period
+WHERE s.household_id = $1 AND s.id = ANY($2::bigint[])
+GROUP BY s.id
+ORDER BY s.id
+`
+
+type LatestUtilityBillAmountsParams struct {
+	HouseholdID int64
+	ServiceIds  []int64
+}
+
+type LatestUtilityBillAmountsRow struct {
+	ServiceID   int64
+	AmountMinor int64
+}
+
+// For each of service_ids (the household's): the sum of its linked expenses in
+// its currency for the latest bill month (transactions.utility_period) any of
+// them was for. A service without such an expense has no row.
+func (q *Queries) LatestUtilityBillAmounts(ctx context.Context, arg LatestUtilityBillAmountsParams) ([]LatestUtilityBillAmountsRow, error) {
+	rows, err := q.db.Query(ctx, latestUtilityBillAmounts, arg.HouseholdID, arg.ServiceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LatestUtilityBillAmountsRow{}
+	for rows.Next() {
+		var i LatestUtilityBillAmountsRow
+		if err := rows.Scan(&i.ServiceID, &i.AmountMinor); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMeterReadings = `-- name: ListMeterReadings :many
 
 SELECT id, service_id, reading_on, (value * 1000)::bigint AS value_milli, is_reset, balance_minor,
@@ -924,6 +971,83 @@ func (q *Queries) NextMeterReading(ctx context.Context, arg NextMeterReadingPara
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const openUtilityBills = `-- name: OpenUtilityBills :many
+WITH m AS (SELECT date_trunc('month', CAST($3 AS date)::timestamp)::date AS period)
+SELECT s.id, s.name, s.currency, s.billing_day::int AS billing_day
+FROM utility_services s
+JOIN properties p ON p.id = s.property_id AND p.household_id = s.household_id AND p.archived_at IS NULL
+JOIN households h ON h.id = s.household_id AND h.archived_at IS NULL
+CROSS JOIN m
+WHERE s.household_id = $1
+  AND ($2::bigint IS NULL OR s.id = $2::bigint)
+  AND s.archived_at IS NULL AND s.billing_day IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM transactions t
+    WHERE t.utility_service_id = s.id AND t.household_id = s.household_id AND t.utility_period = m.period)
+  AND NOT EXISTS (
+    SELECT 1 FROM circle_utility_payments c
+    WHERE c.service_id = s.id AND c.period = m.period AND c.confirm_status = 'confirmed')
+  AND NOT EXISTS (
+    SELECT 1 FROM app_shared_utility_paid(s.household_id, ARRAY[s.id], m.period, NULL::date))
+ORDER BY s.id
+`
+
+type OpenUtilityBillsParams struct {
+	HouseholdID int64
+	ServiceID   *int64
+	BillOn      time.Time
+}
+
+type OpenUtilityBillsRow struct {
+	ID         int64
+	Name       string
+	Currency   string
+	BillingDay int32
+}
+
+// The household's services whose bill of bill_on's month is open: the one
+// rule of the utility bill reminder (notify, the system path) and of the
+// spending forecast's known payments (planning, a user path), kept in one
+// statement so the two cannot drift. A bill is open when the service, its
+// property and the household are active, the service has a billing day, no
+// expense linked to it is for that month's bill (transactions.utility_period),
+// whenever it was paid — a bill paid the day before its billing date stays
+// paid, and a late payment of last month's bill does not close this month's —
+// and no other household of a family circle paid that month's bill with this
+// one's confirmation (xonadonlararo kommunal, 0012). service_id narrows it to
+// one service (NULL: every service of the household).
+//
+// The confirmed circle payment is looked up twice on purpose, so the statement
+// means the same on either path: on the system path the raw rows are visible
+// and app_shared_utility_paid sees nothing (no app.user_id); on a user path
+// RLS shows the raw rows only to the circle's owners and adults, and
+// app_shared_utility_paid gives any ledger reader of the household the
+// confirmed ones.
+func (q *Queries) OpenUtilityBills(ctx context.Context, arg OpenUtilityBillsParams) ([]OpenUtilityBillsRow, error) {
+	rows, err := q.db.Query(ctx, openUtilityBills, arg.HouseholdID, arg.ServiceID, arg.BillOn)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OpenUtilityBillsRow{}
+	for rows.Next() {
+		var i OpenUtilityBillsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Currency,
+			&i.BillingDay,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const prevMeterReading = `-- name: PrevMeterReading :one

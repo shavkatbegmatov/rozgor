@@ -155,7 +155,7 @@ limitlar» ekranidagi oldingi uch oy sarfidan limit taklifi («Tarixdan taklif»
 (PR #61) — egasi hali sinamagan; botga bir xabarda bir nechta yozuv (har biri yangi qatorda, bitta
 roʻyxat va «Hammasini yozish») 2026-12-14 da prod'ga chiqdi (PR #63) — egasi hali sinamagan; kechki
 eslatma (shu kuni hech narsa yozmagan aʼzoga tanlagan soatida bot xabari, standart holda oʻchiq)
-yozildi (`kechki-eslatma` — hali `master`da emas);
+shu kuni prod'ga chiqdi (PR #64) — egasi hali sinamagan;
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

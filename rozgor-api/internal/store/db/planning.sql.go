@@ -39,6 +39,39 @@ func (q *Queries) ActiveBudgetExists(ctx context.Context, arg ActiveBudgetExists
 	return taken, err
 }
 
+const activeGeneralBudgets = `-- name: ActiveGeneralBudgets :many
+SELECT currency, amount_minor FROM budgets
+WHERE household_id = $1 AND category_id IS NULL AND archived_at IS NULL
+ORDER BY currency
+`
+
+type ActiveGeneralBudgetsRow struct {
+	Currency    string
+	AmountMinor int64
+}
+
+// The household's active general monthly limits (category_id NULL), one per
+// currency at most (budgets_active_uq).
+func (q *Queries) ActiveGeneralBudgets(ctx context.Context, householdID int64) ([]ActiveGeneralBudgetsRow, error) {
+	rows, err := q.db.Query(ctx, activeGeneralBudgets, householdID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ActiveGeneralBudgetsRow{}
+	for rows.Next() {
+		var i ActiveGeneralBudgetsRow
+		if err := rows.Scan(&i.Currency, &i.AmountMinor); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const activeGoalOnAccount = `-- name: ActiveGoalOnAccount :one
 SELECT EXISTS (
   SELECT 1 FROM goals
@@ -224,6 +257,49 @@ func (q *Queries) DeleteHouseholdChat(ctx context.Context, householdID int64) (i
 	return result.RowsAffected(), nil
 }
 
+const expenseCurrenciesBefore = `-- name: ExpenseCurrenciesBefore :many
+SELECT c.code::text AS currency
+FROM unnest($1::text[]) AS c(code)
+CROSS JOIN LATERAL (
+  SELECT 1 AS found
+  FROM transactions t
+  JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+  JOIN categories k ON k.id = p.category_id AND k.household_id = p.household_id AND k.kind = 'expense'
+  WHERE t.household_id = $2 AND t.occurred_at < $3 AND p.currency = c.code
+  ORDER BY t.occurred_at DESC
+  LIMIT 1
+) e
+ORDER BY 1
+`
+
+type ExpenseCurrenciesBeforeParams struct {
+	Currencies  []string
+	HouseholdID int64
+	BeforeAt    time.Time
+}
+
+// Which of currencies have an expense category leg before before_at. One
+// probe per currency, newest first, that stops at the first leg found.
+func (q *Queries) ExpenseCurrenciesBefore(ctx context.Context, arg ExpenseCurrenciesBeforeParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, expenseCurrenciesBefore, arg.Currencies, arg.HouseholdID, arg.BeforeAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var currency string
+		if err := rows.Scan(&currency); err != nil {
+			return nil, err
+		}
+		items = append(items, currency)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const exportTransactionsPage = `-- name: ExportTransactionsPage :many
 
 SELECT t.id, t.type, t.occurred_at, t.amount_minor, t.currency,
@@ -349,6 +425,123 @@ func (q *Queries) FindChatHousehold(ctx context.Context, chatID int64) (int64, e
 	var household_id int64
 	err := row.Scan(&household_id)
 	return household_id, err
+}
+
+const forecastExpenses = `-- name: ForecastExpenses :many
+
+SELECT t.occurred_at, p.currency,
+       (t.recurring_rule_id IS NOT NULL OR t.utility_service_id IS NOT NULL)::bool AS scheduled,
+       SUM(p.amount_minor)::bigint AS amount_minor
+FROM transactions t
+JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id AND c.kind = 'expense'
+WHERE t.household_id = $1 AND t.occurred_at >= $2 AND t.occurred_at < $3
+GROUP BY t.id, p.currency
+`
+
+type ForecastExpensesParams struct {
+	HouseholdID int64
+	FromAt      time.Time
+	ToAt        time.Time
+}
+
+type ForecastExpensesRow struct {
+	OccurredAt  time.Time
+	Currency    string
+	Scheduled   bool
+	AmountMinor int64
+}
+
+// ── Spending forecast (internal/planning/forecast.go) ───────────────────────
+// Every transaction with an expense category leg in [from_at, to_at): the sum
+// of those legs per currency (signs as in ListBudgetsWithSpent: spending is
+// positive), when it happened, and whether it is scheduled (linked to a
+// recurring rule or a utility service).
+func (q *Queries) ForecastExpenses(ctx context.Context, arg ForecastExpensesParams) ([]ForecastExpensesRow, error) {
+	rows, err := q.db.Query(ctx, forecastExpenses, arg.HouseholdID, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ForecastExpensesRow{}
+	for rows.Next() {
+		var i ForecastExpensesRow
+		if err := rows.Scan(
+			&i.OccurredAt,
+			&i.Currency,
+			&i.Scheduled,
+			&i.AmountMinor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const forecastRecurringRules = `-- name: ForecastRecurringRules :many
+SELECT r.id, r.household_id, r.title, r.kind, r.amount_minor, r.currency, r.account_id, r.category_id, r.member_id, r.frequency, r.weekday, r.day_of_month, r.month, r.next_due_on, r.remind_days_before, r.utility_service_id, r.paused_at, r.created_by, r.created_at, r.updated_at, r.archived_at,
+       COALESCE((SELECT t.amount_minor FROM transactions t
+                 WHERE t.recurring_rule_id = r.id AND t.household_id = r.household_id AND t.currency = r.currency
+                 ORDER BY t.recurring_due_on DESC
+                 LIMIT 1), 0)::bigint AS last_amount_minor
+FROM recurring_rules r
+WHERE r.household_id = $1 AND r.kind = 'expense' AND r.archived_at IS NULL AND r.paused_at IS NULL
+ORDER BY r.id
+`
+
+type ForecastRecurringRulesRow struct {
+	RecurringRule   RecurringRule
+	LastAmountMinor int64
+}
+
+// The household's active expense rules (not archived, not paused) with the
+// amount of the latest payment linked to the rule in its currency (by the due
+// date it paid; 0: none — an expense's amount is positive).
+func (q *Queries) ForecastRecurringRules(ctx context.Context, householdID int64) ([]ForecastRecurringRulesRow, error) {
+	rows, err := q.db.Query(ctx, forecastRecurringRules, householdID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ForecastRecurringRulesRow{}
+	for rows.Next() {
+		var i ForecastRecurringRulesRow
+		if err := rows.Scan(
+			&i.RecurringRule.ID,
+			&i.RecurringRule.HouseholdID,
+			&i.RecurringRule.Title,
+			&i.RecurringRule.Kind,
+			&i.RecurringRule.AmountMinor,
+			&i.RecurringRule.Currency,
+			&i.RecurringRule.AccountID,
+			&i.RecurringRule.CategoryID,
+			&i.RecurringRule.MemberID,
+			&i.RecurringRule.Frequency,
+			&i.RecurringRule.Weekday,
+			&i.RecurringRule.DayOfMonth,
+			&i.RecurringRule.Month,
+			&i.RecurringRule.NextDueOn,
+			&i.RecurringRule.RemindDaysBefore,
+			&i.RecurringRule.UtilityServiceID,
+			&i.RecurringRule.PausedAt,
+			&i.RecurringRule.CreatedBy,
+			&i.RecurringRule.CreatedAt,
+			&i.RecurringRule.UpdatedAt,
+			&i.RecurringRule.ArchivedAt,
+			&i.LastAmountMinor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const forgetTelegramChat = `-- name: ForgetTelegramChat :execrows

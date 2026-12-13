@@ -235,6 +235,58 @@ FROM cur
 GROUP BY member_id, currency
 ORDER BY member_id, currency;
 
+-- ── Spending forecast (internal/planning/forecast.go) ───────────────────────
+
+-- name: ForecastExpenses :many
+-- Every transaction with an expense category leg in [from_at, to_at): the sum
+-- of those legs per currency (signs as in ListBudgetsWithSpent: spending is
+-- positive), when it happened, and whether it is scheduled (linked to a
+-- recurring rule or a utility service).
+SELECT t.occurred_at, p.currency,
+       (t.recurring_rule_id IS NOT NULL OR t.utility_service_id IS NOT NULL)::bool AS scheduled,
+       SUM(p.amount_minor)::bigint AS amount_minor
+FROM transactions t
+JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id AND c.kind = 'expense'
+WHERE t.household_id = @household_id AND t.occurred_at >= @from_at AND t.occurred_at < @to_at
+GROUP BY t.id, p.currency;
+
+-- name: ExpenseCurrenciesBefore :many
+-- Which of currencies have an expense category leg before before_at. One
+-- probe per currency, newest first, that stops at the first leg found.
+SELECT c.code::text AS currency
+FROM unnest(@currencies::text[]) AS c(code)
+CROSS JOIN LATERAL (
+  SELECT 1 AS found
+  FROM transactions t
+  JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+  JOIN categories k ON k.id = p.category_id AND k.household_id = p.household_id AND k.kind = 'expense'
+  WHERE t.household_id = @household_id AND t.occurred_at < @before_at AND p.currency = c.code
+  ORDER BY t.occurred_at DESC
+  LIMIT 1
+) e
+ORDER BY 1;
+
+-- name: ForecastRecurringRules :many
+-- The household's active expense rules (not archived, not paused) with the
+-- amount of the latest payment linked to the rule in its currency (by the due
+-- date it paid; 0: none — an expense's amount is positive).
+SELECT sqlc.embed(r),
+       COALESCE((SELECT t.amount_minor FROM transactions t
+                 WHERE t.recurring_rule_id = r.id AND t.household_id = r.household_id AND t.currency = r.currency
+                 ORDER BY t.recurring_due_on DESC
+                 LIMIT 1), 0)::bigint AS last_amount_minor
+FROM recurring_rules r
+WHERE r.household_id = @household_id AND r.kind = 'expense' AND r.archived_at IS NULL AND r.paused_at IS NULL
+ORDER BY r.id;
+
+-- name: ActiveGeneralBudgets :many
+-- The household's active general monthly limits (category_id NULL), one per
+-- currency at most (budgets_active_uq).
+SELECT currency, amount_minor FROM budgets
+WHERE household_id = @household_id AND category_id IS NULL AND archived_at IS NULL
+ORDER BY currency;
+
 -- ── Export ──────────────────────────────────────────────────────────────────
 
 -- name: ExportTransactionsPage :many

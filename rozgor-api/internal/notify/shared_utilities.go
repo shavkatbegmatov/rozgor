@@ -87,24 +87,11 @@ func utilityPaymentCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotif
 	return status == "rejected", nil
 }
 
-// sharedBillPaidSQL: a confirmed circle payment covers the bill of $2's month.
-const sharedBillPaidSQL = `
-SELECT EXISTS (
-  SELECT 1 FROM circle_utility_payments
-  WHERE service_id = $1 AND period = date_trunc('month', $2::date::timestamp)::date AND confirm_status = 'confirmed'
-)`
-
-// utilityBillOpen is UtilityBillOpen that also counts the bill paid when
-// another household of a family circle paid it and this one confirmed it
-// (xonadonlararo kommunal): no "unpaid bill" reminder for it.
-func utilityBillOpen(ctx context.Context, tx *store.Tx, serviceID int64, billOn time.Time) (bool, error) {
-	open, err := tx.UtilityBillOpen(ctx, db.UtilityBillOpenParams{ServiceID: serviceID, BillOn: billOn})
-	if err != nil || !open {
-		return open, err
-	}
-	var covered bool
-	if err := tx.Raw.QueryRow(ctx, sharedBillPaidSQL, serviceID, billOn).Scan(&covered); err != nil {
-		return false, err
-	}
-	return !covered, nil
+// utilityBillOpen reports whether the service's bill of billOn's month is
+// still open (OpenUtilityBills): no linked expense is for it and no other
+// household of a family circle paid it with this one's confirmation
+// (xonadonlararo kommunal). The spending forecast reads the same statement.
+func utilityBillOpen(ctx context.Context, tx *store.Tx, householdID, serviceID int64, billOn time.Time) (bool, error) {
+	open, err := tx.OpenUtilityBills(ctx, db.OpenUtilityBillsParams{HouseholdID: householdID, ServiceID: &serviceID, BillOn: billOn})
+	return len(open) > 0, err
 }

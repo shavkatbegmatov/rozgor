@@ -34,8 +34,8 @@
  *    (`accountId: fee_currency`). createDebt's `clientId`: a repeated key returns that debt with 200.
  *  - phase 3 (mockUtilities.ts): properties, utility services with status, meter readings, recurring
  *    rules, `utilityServiceId` / `recurringRuleId` on transactions and their list filters.
- *  - phase 4 (mockPlanning.ts): rates, budgets and their suggestions, goals, analytics, exports, the Telegram group, and
- *    eleven months of older history for the charts (balances unchanged).
+ *  - phase 4 (mockPlanning.ts): rates, budgets with their suggestions and the month-end forecast, goals, analytics,
+ *    exports, the Telegram group, and eleven months of older history for the charts (balances unchanged).
  *  - phase 5 (mockCircles.ts): family circles, invites, shared pots with entries and positions, and
  *    the gift ledger.
  *  - pocket money (mockPocket.ts): recurring pocket-money rules for a child's wallet, one transfer
@@ -415,6 +415,7 @@ export function createMockFetch(options: MockOptions = {}) {
     balance: (hid, accountId) => balances(hid).get(accountId) ?? 0,
     addAccount: (hid, a) => addAccount(hid, a),
     rates: options.rates ?? (ratesParam === 'none' ? 'none' : 'seeded'),
+    forecastSources: (h, period) => util.forecastSources(h, period),
   });
 
   const circleParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mock-circle') : null;

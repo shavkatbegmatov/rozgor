@@ -98,7 +98,7 @@ describe('Home: "Bugun yana … sarflash mumkin"', () => {
     expect(card).toHaveTextContent(fill('home.safe.left', { amount: '0,10 soʻm' }));
   });
 
-  it('without a limit: managers are invited to set one, viewers see nothing', async () => {
+  it('without a limit: managers are invited to set one, viewers only see the forecast', async () => {
     await open('/', {}, budgetsWith([]));
     expect(await screen.findByRole('link', { name: U['home.safe.setUp'] })).toHaveAttribute('href', '/budgets?new=overall');
 
@@ -116,6 +116,8 @@ describe('Home: "Bugun yana … sarflash mumkin"', () => {
     await waitFor(() => expect(asked).toBeGreaterThan(0));
     expect(screen.queryByRole('link', { name: U['home.safe.setUp'] })).toBeNull();
     expect(screen.queryByRole('region', { name: U['home.safe.label'] })).toBeNull();
+    // Where the month is heading is for every reader (Forecast.test.tsx).
+    expect(await screen.findByRole('region', { name: U['home.forecast.label'] })).toBeInTheDocument();
   });
 
   it('no rates on the server: no approximate line at all', async () => {

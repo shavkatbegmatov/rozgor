@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { useApi } from '../../api/ApiContext';
 import { ApiError, unwrap } from '../../api/errors';
 import { ledgerKeys } from '../../api/ledger';
+import { refreshForecast } from '../../api/planning';
 import { utilityKeys } from '../../api/utilities';
 import { nextDueAfter } from './recurring';
 import type {
@@ -27,6 +28,8 @@ import type {
  */
 function refresh(queryClient: QueryClient, hid: number) {
   void queryClient.invalidateQueries({ queryKey: utilityKeys.all(hid) });
+  // Rules and billing days are the forecast's known payments.
+  void refreshForecast(queryClient, hid);
 }
 
 const replaceIn = <T extends { id: number }>(list: T[] | undefined, item: T) =>

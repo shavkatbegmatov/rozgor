@@ -1,11 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { useApi } from './ApiContext';
 import { unwrap } from './errors';
 import { ledgerKeys } from './ledger';
 
 /**
- * Reads of the planning area that Home needs (budgets for "bugun yana … sarflash mumkin", the rates
- * for "≈ … soʻm"), so they ship in the initial bundle; the rest lives in features/planning/api.ts.
+ * Reads of the planning area that Home needs (budgets for "bugun yana … sarflash mumkin", the
+ * month-end forecast, the rates for "≈ … soʻm"), so they ship in the initial bundle; the rest lives
+ * in features/planning/api.ts.
  *
  * Budgets, goals and analytics are computed from postings and balances, so their keys live under
  * ['ledger', hid, …]: the ledger refresh after any transaction write covers them too.
@@ -22,6 +23,8 @@ export const planKeys = {
   breakdown: (hid: number, by: string, from: string, to: string) => [...ledgerKeys.all(hid), 'plan', 'breakdown', by, from, to] as const,
   unusual: (hid: number, month: string) => [...ledgerKeys.all(hid), 'plan', 'unusual', month] as const,
   year: (hid: number, year: number) => [...ledgerKeys.all(hid), 'plan', 'year', year] as const,
+  /** The current month's forecast (the server's "today"; no parameters). */
+  forecast: (hid: number) => [...ledgerKeys.all(hid), 'plan', 'forecast'] as const,
   chat: (hid: number) => ['chat', hid] as const,
   rates: ['rates'] as const,
 };
@@ -54,4 +57,28 @@ export function useRates(enabled = true) {
     staleTime: 60 * 60_000,
     enabled,
   });
+}
+
+/**
+ * Where this month's spending is heading (getSpendingForecast): spent, a pace for the days left and
+ * the known payments still due, per currency. Any reader of the ledger; never asked for a child.
+ */
+export function useSpendingForecast(hid: number, enabled = true) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: planKeys.forecast(hid),
+    queryFn: async () =>
+      unwrap(await client.GET('/api/v1/households/{householdId}/budgets/forecast', { params: { path: { householdId: hid } } })),
+    staleTime: 30_000,
+    enabled,
+  });
+}
+
+/**
+ * Marks the forecast stale after a write outside the ledger that changes it: a general limit, a
+ * recurring rule, a utility service or a decision on a family circle's payment of a bill.
+ * Transaction writes need nothing more — the ledger refresh covers it.
+ */
+export function refreshForecast(queryClient: QueryClient, hid: number) {
+  return queryClient.invalidateQueries({ queryKey: planKeys.forecast(hid) });
 }

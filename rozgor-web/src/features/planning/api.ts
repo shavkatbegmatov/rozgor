@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { useApi } from '../../api/ApiContext';
 import { unwrap } from '../../api/errors';
 import { ledgerKeys } from '../../api/ledger';
-import { planKeys } from '../../api/planning';
+import { planKeys, refreshForecast } from '../../api/planning';
 import type { BreakdownBy, Budget, BudgetInput, BudgetPatch, Goal, GoalCreate, GoalUpdate, HouseholdChat, HouseholdChatPatch } from '../../api/types';
 import type { ExportFormat } from './exportModel';
 
@@ -131,8 +131,13 @@ export function useBudgetWriter(hid: number) {
     () => ({
       create: async (body: BudgetInput): Promise<Budget> =>
         unwrap(await client.POST('/api/v1/households/{householdId}/budgets', { params: hidPath(hid), body })),
-      /** Refetches every budget list (any month); settles, never rejects, when the ones on screen are back. */
-      refresh: (): Promise<void> => queryClient.invalidateQueries({ queryKey: planKeys.budgetLists(hid) }),
+      /**
+       * Refetches every budget list (any month) and the forecast (it compares with the general limit);
+       * settles, never rejects, when the ones on screen are back.
+       */
+      refresh: async (): Promise<void> => {
+        await Promise.all([queryClient.invalidateQueries({ queryKey: planKeys.budgetLists(hid) }), refreshForecast(queryClient, hid)]);
+      },
     }),
     [client, queryClient, hid],
   );

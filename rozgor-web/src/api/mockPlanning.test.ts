@@ -1,6 +1,6 @@
 /**
- * The mock's "odatdagidan koʻp" (getUnusualSpending), budget suggestions and «Yil yakuni»
- * (getYearSummary) follow the contract: each rule as a pure function, and the endpoint over the seeded
+ * The mock's "odatdagidan koʻp" (getUnusualSpending), budget suggestions, «Yil yakuni»
+ * (getYearSummary) and the month-end forecast (getSpendingForecast) follow the contract: each rule as a pure function, and the endpoint over the seeded
  * household (shape, validation, roles). The Analytics tests rely on what the seed gives with this clock.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,18 +9,25 @@ import { createMockFetch, type MockOptions } from './mock';
 import {
   baselineMonthsOf,
   budgetSuggestions,
+  FORECAST,
+  spendingForecast,
   prevYearDay,
   roundUpTwoDigits,
   unusualSpending,
   YEAR_MAX_BIGGEST,
   YEAR_MAX_CATEGORIES,
   yearSummary,
+  type ForecastInput,
+  type ForecastRule,
+  type ForecastService,
+  type ForecastTx,
   type SuggestExpense,
   type UnusualExpense,
   type YearRow,
 } from './mockPlanning';
 import type { components } from './schema';
 import { makeCategory } from '../test/fixtures';
+import { shiftDay as shiftDayKey } from '../lib/dates';
 
 type S = components['schemas'];
 
@@ -541,5 +548,322 @@ describe('year summary: the endpoint', () => {
     expect((await (await setup({ role: 'viewer' })).get('?year=2026')).status).toBe(200);
     expect((await (await setup({ role: 'proxy' })).get('?year=2026')).status).toBe(200);
     expect((await (await setup({ role: 'child' })).get('?year=2026')).status).toBe(403);
+  });
+});
+
+// ── Oy oxiri prognozi ────────────────────────────────────────────────────────
+
+/** One expense on a local day (UZS, not scheduled unless told). */
+const fx = (day: string, amountMinor: number, over: Partial<ForecastTx> = {}): ForecastTx => ({
+  day,
+  currency: 'UZS',
+  amountMinor,
+  recurringRuleId: null,
+  utilityServiceId: null,
+  utilityPeriod: null,
+  ...over,
+});
+const fRule = (over: Partial<ForecastRule> = {}): ForecastRule => ({
+  id: 1,
+  title: 'Bogʻcha',
+  kind: 'expense',
+  currency: 'UZS',
+  amountMinor: 80_000_000,
+  frequency: 'monthly',
+  dayOfMonth: 17,
+  nextDueOn: '2026-11-17',
+  utilityServiceId: null,
+  paused: false,
+  archived: false,
+  lastPaymentMinor: null,
+  ...over,
+});
+const fService = (over: Partial<ForecastService> = {}): ForecastService => ({
+  id: 10,
+  name: 'Sovuq suv',
+  currency: 'UZS',
+  billingDay: 15,
+  active: true,
+  sharedPaid: false,
+  ...over,
+});
+/** The forecast of 15 November 2026 (t = 15, 30 days, 15 left; history August–October, 92 days). */
+const forecastOn = (input: Partial<ForecastInput>, today = '2026-11-15') =>
+  spendingForecast({ today, txs: [], rules: [], services: [], budgets: new Map(), ...input });
+const uzsForecast = (input: Partial<ForecastInput>, today?: string) => forecastOn(input, today).currencies.find((c) => c.currency === 'UZS');
+
+describe('month-end forecast: the rule', () => {
+  it('the calendar: today, the month`s days and the days left (the last day has none)', () => {
+    expect(forecastOn({})).toEqual({ month: '2026-11', today: '2026-11-15', daysInMonth: 30, daysLeft: 15, currencies: [] });
+    expect(forecastOn({}, '2026-12-31')).toMatchObject({ daysInMonth: 31, daysLeft: 0 });
+    expect(forecastOn({}, '2028-02-10')).toMatchObject({ daysInMonth: 29, daysLeft: 19 });
+  });
+
+  it('history basis: (V + 7·H/hd) ÷ (t + 7), daily and pace each rounded half up from the exact fraction', () => {
+    // H = 9 200 000 over 92 days (100 000 a day), V = 3 000 000 in 15 days:
+    // daily = (3 000 000·92 + 7·9 200 000) ÷ (92·22) = 168 181,8… → 168 182; pace = ×15 → 2 522 727,2… → 2 522 727.
+    const c = uzsForecast({ txs: [fx('2026-08-01', 9_200_000), fx('2026-11-03', 3_000_000)] })!;
+    expect(c).toMatchObject({ basis: 'history', historyDays: 92, spentMinor: 3_000_000, dailyPaceMinor: 168_182, paceMinor: 2_522_727, projectedMinor: 5_522_727 });
+    expect(c.dailyPaceMinor * 15).not.toBe(c.paceMinor);
+  });
+
+  it('history days start at the currency`s first expense day; fewer than 14 is the month basis, an earlier expense all 92', () => {
+    const now = fx('2026-11-03', 3_000_000);
+    expect(uzsForecast({ txs: [fx('2026-10-18', 1), now] })).toMatchObject({ basis: 'history', historyDays: 14 });
+    expect(uzsForecast({ txs: [fx('2026-10-19', 1), now] })).toMatchObject({ basis: 'month', historyDays: 0, dailyPaceMinor: 200_000, paceMinor: 3_000_000 });
+    // A scheduled or negative expense starts the history as well; one before it makes all of it count.
+    expect(uzsForecast({ txs: [fx('2026-08-20', -5, { recurringRuleId: 9 }), now] })).toMatchObject({ basis: 'history', historyDays: 73 });
+    expect(uzsForecast({ txs: [fx('2026-07-31', 1), now] })).toMatchObject({ basis: 'history', historyDays: 92 });
+  });
+
+  it('month basis: V ÷ t, and the currency only from day 7', () => {
+    const txs = [fx('2026-11-02', 700_000)];
+    expect(forecastOn({ txs, budgets: new Map([['UZS', 1_000_000]]) }, '2026-11-06').currencies).toEqual([]);
+    expect(uzsForecast({ txs }, '2026-11-07')).toMatchObject({ basis: 'month', dailyPaceMinor: 100_000, paceMinor: 2_300_000, projectedMinor: 3_000_000 });
+  });
+
+  it('spent counts every expense of the month — future-dated and scheduled too; the pace only ordinary ones through today', () => {
+    const c = uzsForecast({
+      txs: [fx('2026-11-01', 700_000), fx('2026-11-20', 500_000), fx('2026-11-05', 4_000_000, { recurringRuleId: 1 }), fx('2026-11-06', 900_000, { utilityServiceId: 3, utilityPeriod: '2026-10' })],
+    })!;
+    expect(c.spentMinor).toBe(6_100_000);
+    expect(c).toMatchObject({ basis: 'month', dailyPaceMinor: 46_667, paceMinor: 700_000 });
+  });
+
+  it('a refund larger than the month`s spending is no pace, never a negative one', () => {
+    expect(uzsForecast({ txs: [fx('2026-11-02', 100_000), fx('2026-11-03', -400_000)] })).toMatchObject({ spentMinor: -300_000, dailyPaceMinor: 0, paceMinor: 0, projectedMinor: -300_000 });
+  });
+
+  it('one-offs: ≥ 4 × the nearest-rank p90 of the non-scheduled amounts from the history through today', () => {
+    const small = (n: number) => Array.from({ length: n }, (_, i) => fx(shiftDayKey('2026-08-01', i), 100_000));
+    const big = fx('2026-11-10', 1_000_000);
+    const atThreshold = fx('2026-11-11', 400_000);
+    const below = fx('2026-11-12', 399_999);
+    const future = fx('2026-11-25', 600_000);
+    const historyBig = fx('2026-09-25', 2_000_000);
+    const scheduled = fx('2026-11-04', 5_000_000, { recurringRuleId: 7 });
+    // The sample: 36 × 100 000, 399 999, 400 000, 1 000 000, 2 000 000 (not the future nor the scheduled one) —
+    // n = 40, rank ⌈36⌉ = 36 → p90 = 100 000, so 400 000 and more is a one-off.
+    const c = uzsForecast({ txs: [...small(36), big, atThreshold, below, future, historyBig, scheduled] })!;
+    expect(c).toMatchObject({ oneOffMinor: 2_000_000, oneOffCount: 3, spentMinor: 7_399_999 });
+    // Neither the month's one-offs nor the history's are in the pace: H = 3 600 000 over 92 days, V = 399 999.
+    // daily = (399 999·92 + 7·3 600 000) ÷ (92·22) = 30 632,3… → 30 632; pace = ×15 → 459 485,4… → 459 485.
+    expect(c).toMatchObject({ basis: 'history', historyDays: 92, dailyPaceMinor: 30_632, paceMinor: 459_485 });
+  });
+
+  it('fewer than 20 amounts in the sample: nothing is a one-off', () => {
+    const small = Array.from({ length: FORECAST.oneOffMinCount - 2 }, (_, i) => fx(shiftDayKey('2026-08-01', i), 100_000));
+    const c = uzsForecast({ txs: [...small, fx('2026-11-10', 1_000_000)] })!;
+    expect(c).toMatchObject({ oneOffMinor: 0, oneOffCount: 0 });
+    expect(uzsForecast({ txs: [...small, fx('2026-11-09', 100_000), fx('2026-11-10', 1_000_000)] })).toMatchObject({ oneOffMinor: 1_000_000, oneOffCount: 1 });
+  });
+
+  it('known payments: each date of an active expense rule from max(nextDueOn, the 1st) to the month`s end', () => {
+    const c = uzsForecast({
+      rules: [
+        fRule({ id: 1, nextDueOn: '2026-10-17' }), // overdue since last month: this month's date only
+        fRule({ id: 2, title: 'Mobil aloqa', amountMinor: 5_000_000, dayOfMonth: 12, nextDueOn: '2026-11-12' }), // overdue this month
+        fRule({ id: 3, title: 'Sport', frequency: 'weekly', dayOfMonth: null, amountMinor: 1_000_000, nextDueOn: '2026-11-10' }),
+        fRule({ id: 4, title: 'Keyingi oy', nextDueOn: '2026-12-05' }),
+        fRule({ id: 5, title: 'Toʻxtatilgan', paused: true }),
+        fRule({ id: 6, title: 'Arxiv', archived: true }),
+        fRule({ id: 7, title: 'Maosh', kind: 'income' }),
+      ],
+    })!;
+    expect(c.upcoming.map((p) => [p.id, p.dueOn, p.amountMinor])).toEqual([
+      [3, '2026-11-10', 1_000_000],
+      [2, '2026-11-12', 5_000_000],
+      [1, '2026-11-17', 80_000_000],
+      [3, '2026-11-17', 1_000_000],
+      [3, '2026-11-24', 1_000_000],
+    ]);
+    expect(c).toMatchObject({ upcomingMinor: 88_000_000, upcomingCount: 5, unknownCount: 0, spentMinor: 0, projectedMinor: 88_000_000, basis: 'month' });
+  });
+
+  it('a rule`s amount: its own, else its latest payment`s, else unknown (not in the sum)', () => {
+    const c = uzsForecast({ rules: [fRule({ id: 1, amountMinor: null, lastPaymentMinor: 7_500_000 }), fRule({ id: 2, amountMinor: null, nextDueOn: '2026-11-20', dayOfMonth: 20 })] })!;
+    expect(c.upcoming.map((p) => p.amountMinor)).toEqual([7_500_000, null]);
+    expect(c).toMatchObject({ upcomingMinor: 7_500_000, upcomingCount: 2, unknownCount: 1 });
+  });
+
+  it('an open utility bill: the billing day of this month, at what its latest bill month cost', () => {
+    const c = uzsForecast({
+      services: [fService({ id: 10 }), fService({ id: 11, name: 'Elektr', billingDay: 10 })],
+      txs: [
+        fx('2026-09-12', 200_000, { utilityServiceId: 11, utilityPeriod: '2026-09' }),
+        fx('2026-10-11', 300_000, { utilityServiceId: 11, utilityPeriod: '2026-10' }),
+        fx('2026-10-28', 50_000, { utilityServiceId: 11, utilityPeriod: '2026-10' }),
+        fx('2026-10-29', 9_900, { utilityServiceId: 11, utilityPeriod: '2026-10', currency: 'USD' }),
+      ],
+    })!;
+    expect(c.upcoming).toEqual([
+      { kind: 'utility', id: 11, title: 'Elektr', dueOn: '2026-11-10', amountMinor: 350_000 },
+      { kind: 'utility', id: 10, title: 'Sovuq suv', dueOn: '2026-11-15', amountMinor: null },
+    ]);
+  });
+
+  it('a bill is not open when this month`s is paid (whenever), a circle paid it, the service is archived or has no billing day', () => {
+    const open = (service: Partial<ForecastService>, txs: ForecastTx[] = []) => (uzsForecast({ services: [fService(service)], txs })?.upcomingCount ?? 0) > 0;
+    expect(open({})).toBe(true);
+    expect(open({}, [fx('2026-10-31', 100_000, { utilityServiceId: 10, utilityPeriod: '2026-11' })])).toBe(false);
+    expect(open({}, [fx('2026-11-02', 100_000, { utilityServiceId: 10, utilityPeriod: '2026-10' })])).toBe(true);
+    expect(open({ sharedPaid: true })).toBe(false);
+    expect(open({ active: false })).toBe(false);
+    expect(open({ billingDay: null })).toBe(false);
+  });
+
+  it('a service an active expense rule pays comes as that rule; a paused rule does not stand for it', () => {
+    const services = [fService({ id: 10 })];
+    expect(uzsForecast({ services, rules: [fRule({ utilityServiceId: 10 })] })!.upcoming.map((p) => p.kind)).toEqual(['recurring']);
+    expect(uzsForecast({ services, rules: [fRule({ utilityServiceId: 10, paused: true })] })!.upcoming.map((p) => p.kind)).toEqual(['utility']);
+  });
+
+  it('order: date, a rule before a bill, then id; at most ten listed, every one counted', () => {
+    const rules = Array.from({ length: 11 }, (_, i) => fRule({ id: 20 - i, title: `R${i}`, amountMinor: 1_000, nextDueOn: '2026-11-20', dayOfMonth: 20 }));
+    const c = uzsForecast({ rules: [...rules, fRule({ id: 1, nextDueOn: '2026-11-15', dayOfMonth: 15 })], services: [fService({ id: 0 })] })!;
+    expect(c.upcoming).toHaveLength(FORECAST.maxListed);
+    expect(c.upcoming.slice(0, 4).map((p) => [p.kind, p.id])).toEqual([
+      ['recurring', 1],
+      ['utility', 0],
+      ['recurring', 10],
+      ['recurring', 11],
+    ]);
+    expect(c).toMatchObject({ upcomingCount: 13, unknownCount: 1, upcomingMinor: 80_011_000 });
+  });
+
+  it('currencies: an expense this month, a known payment or an overall limit — A–Z; an old expense alone is not one', () => {
+    const f = forecastOn({
+      txs: [fx('2026-11-03', 4_500, { currency: 'USD' }), fx('2026-09-03', 100, { currency: 'RUB' })],
+      rules: [fRule({ currency: 'EUR', amountMinor: 1_000 })],
+      budgets: new Map([['UZS', 875_200_000]]),
+    });
+    expect(f.currencies.map((c) => [c.currency, c.budgetMinor])).toEqual([
+      ['EUR', null],
+      ['USD', null],
+      ['UZS', 875_200_000],
+    ]);
+    expect(f.currencies.find((c) => c.currency === 'UZS')).toMatchObject({ spentMinor: 0, paceMinor: 0, projectedMinor: 0, upcoming: [] });
+  });
+});
+
+describe('month-end forecast: the endpoint', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function setup(options: MockOptions = {}) {
+    const fetch = createMockFetch({ latencyMs: 0, seeded: true, signedIn: true, ...options });
+    const call = async <T,>(path: string, init?: { method: string; body: unknown }) => {
+      const res = await fetch(
+        new Request(`http://app.test${path}`, init ? { method: init.method, body: JSON.stringify(init.body), headers: { 'Content-Type': 'application/json' } } : undefined),
+      );
+      return { status: res.status, body: (await res.json()) as T };
+    };
+    const me = await call<{ households: { id: number }[] }>('/api/v1/me');
+    const base = `/api/v1/households/${me.body.households[0]!.id}`;
+    const forecast = async () => (await call<S['SpendingForecast']>(`${base}/budgets/forecast`)).body;
+    return { call, base, forecast };
+  }
+
+  it('the seeded household: UZS on the history basis, against the overall limit, with the open rules and bills', async () => {
+    const { call, base, forecast } = await setup();
+    const f = await forecast();
+    expect(f).toMatchObject({ month: '2026-11', today: '2026-11-15', daysInMonth: 30, daysLeft: 15 });
+    expect(f.currencies.map((c) => c.currency)).toEqual(['UZS']);
+    const uzs = f.currencies[0]!;
+    expect(uzs).toMatchObject({
+      basis: 'history',
+      historyDays: 92,
+      spentMinor: 546_950_000,
+      dailyPaceMinor: 38_060_425,
+      paceMinor: 570_906_374,
+      upcomingMinor: 85_000_000,
+      upcomingCount: 5,
+      unknownCount: 3,
+      oneOffMinor: 0,
+      oneOffCount: 0,
+      projectedMinor: 1_202_856_374,
+      budgetMinor: 875_200_000,
+    });
+    expect(uzs.upcoming.map((p) => [p.kind, p.title, p.dueOn, p.amountMinor])).toEqual([
+      ['recurring', 'Mobil aloqa', '2026-11-12', 5_000_000],
+      ['utility', 'Internet', '2026-11-12', null],
+      ['utility', 'Sovuq suv', '2026-11-15', null],
+      ['recurring', 'Bogʻcha', '2026-11-17', 80_000_000],
+      ['utility', 'Shirkat toʻlovi', '2026-11-17', null],
+    ]);
+    // Spent is exactly what the overall limit shows.
+    const budgets = (await call<{ items: S['Budget'][] }>(`${base}/budgets?month=2026-11`)).body.items;
+    expect(budgets.find((b) => b.categoryId === null)!.spentMinor).toBe(uzs.spentMinor);
+  });
+
+  it('paying a rule or a bill takes it off the list; the payment is spent but never pace', async () => {
+    const { call, base, forecast } = await setup();
+    const before = (await forecast()).currencies[0]!;
+    const accounts = (await call<{ items: S['Account'][] }>(`${base}/accounts`)).body.items;
+    const cash = accounts.find((a) => a.currency === 'UZS' && !a.archived)!;
+    const categories = (await call<{ items: S['Category'][] }>(`${base}/categories`)).body.items;
+    const expense = categories.find((c) => c.kind === 'expense' && !c.archived)!;
+    const pay = (body: Record<string, unknown>) =>
+      call(`${base}/transactions`, { method: 'POST', body: { type: 'expense', accountId: cash.id, categoryId: expense.id, occurredAt: '2026-11-15T06:00:00Z', ...body } });
+    const bogcha = before.upcoming.find((p) => p.title === 'Bogʻcha')!;
+    expect((await pay({ amountMinor: 80_000_000, recurringRuleId: bogcha.id, recurringDueOn: bogcha.dueOn })).status).toBe(201);
+    const water = before.upcoming.find((p) => p.title === 'Sovuq suv')!;
+    expect((await pay({ amountMinor: 12_000_000, utilityServiceId: water.id, utilityPeriod: '2026-11' })).status).toBe(201);
+    const after = (await forecast()).currencies[0]!;
+    expect(after.upcoming.map((p) => p.title)).toEqual(['Mobil aloqa', 'Internet', 'Shirkat toʻlovi']);
+    expect(after).toMatchObject({ spentMinor: before.spentMinor + 92_000_000, dailyPaceMinor: before.dailyPaceMinor, upcomingMinor: 5_000_000, unknownCount: 2 });
+  });
+
+  it('a rule without its own amount: the dates left in the month at its latest payment`s amount', async () => {
+    const { call, base, forecast } = await setup();
+    const categories = (await call<{ items: S['Category'][] }>(`${base}/categories`)).body.items;
+    const expense = categories.find((c) => c.kind === 'expense' && !c.archived)!;
+    const accounts = (await call<{ items: S['Account'][] }>(`${base}/accounts`)).body.items;
+    const cash = accounts.find((a) => a.currency === 'UZS' && !a.archived)!;
+    const created = await call<S['RecurringRule']>(`${base}/recurring`, {
+      method: 'POST',
+      body: { title: 'Repetitor', kind: 'expense', categoryId: expense.id, accountId: cash.id, frequency: 'weekly', weekday: 1, nextDueOn: '2026-11-16' },
+    });
+    expect(created.status).toBe(201);
+    const listed = async () => (await forecast()).currencies[0]!.upcoming.filter((p) => p.title === 'Repetitor').map((p) => [p.dueOn, p.amountMinor]);
+    expect(await listed()).toEqual([
+      ['2026-11-16', null],
+      ['2026-11-23', null],
+      ['2026-11-30', null],
+    ]);
+    const paid = await call(`${base}/transactions`, {
+      method: 'POST',
+      body: { type: 'expense', accountId: cash.id, categoryId: expense.id, amountMinor: 2_500_000, occurredAt: '2026-11-15T06:00:00Z', recurringRuleId: created.body.id, recurringDueOn: '2026-11-16' },
+    });
+    expect(paid.status).toBe(201);
+    expect(await listed()).toEqual([
+      ['2026-11-23', 2_500_000],
+      ['2026-11-30', 2_500_000],
+    ]);
+  });
+
+  it('without an active overall limit: budgetMinor null', async () => {
+    const { call, base, forecast } = await setup();
+    const budgets = (await call<{ items: S['Budget'][] }>(`${base}/budgets?month=2026-11`)).body.items;
+    const overall = budgets.find((b) => b.categoryId === null)!;
+    expect((await call(`${base}/budgets/${overall.id}`, { method: 'PATCH', body: { archived: true } })).status).toBe(200);
+    expect((await forecast()).currencies[0]!.budgetMinor).toBeNull();
+  });
+
+  it('readers may ask (like the budgets), a child may not; another household 404', async () => {
+    const status = async (options: MockOptions) => {
+      const { call, base } = await setup(options);
+      return (await call(`${base}/budgets/forecast`)).status;
+    };
+    expect(await status({ role: 'adult' })).toBe(200);
+    expect(await status({ role: 'viewer' })).toBe(200);
+    expect(await status({ role: 'proxy' })).toBe(200);
+    expect(await status({ role: 'child' })).toBe(403);
+    const { call } = await setup();
+    expect((await call('/api/v1/households/987654/budgets/forecast')).status).toBe(404);
   });
 });

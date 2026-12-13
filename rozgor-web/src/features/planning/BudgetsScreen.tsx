@@ -19,6 +19,7 @@ import { useCurrentHousehold } from '../households/current';
 import { useLookups, type Lookups } from '../transactions/lookups';
 import { useBudgetSuggestions, useCreateBudget, useUpdateBudget } from './api';
 import { BudgetSuggestions } from './BudgetSuggestions';
+import { ForecastSection } from './ForecastSection';
 import { BUDGET_MONTHS_BACK, barWidth, budgetState, clampBudgetMonth, type BudgetState } from './budgetModel';
 import { DEFAULT_ALERT_PERCENT, basisMonths, budgetCurrencies, offeredSuggestions, suggestionFor, type SuggestionRow } from './budgetSuggest';
 import { planErrorKey } from './errors';
@@ -90,6 +91,8 @@ export function BudgetsScreen() {
 
       {budgets.isPending || lookups.isPending ? <LoadingState /> : null}
       {budgets.isError ? <ErrorState error={budgets.error} onRetry={() => void budgets.refetch()} /> : null}
+      {/* Where this month is heading: about the month still running, so never for a past one. */}
+      {isCurrent ? <ForecastSection /> : null}
 
       {/*
         Three places, each always the same kind of element: the suggestions in the middle keep their

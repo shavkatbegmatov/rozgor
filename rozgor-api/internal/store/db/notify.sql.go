@@ -888,37 +888,8 @@ func (q *Queries) ReleaseNotification(ctx context.Context, arg ReleaseNotificati
 	return err
 }
 
-const utilityBillOpen = `-- name: UtilityBillOpen :one
-SELECT EXISTS (
-  SELECT 1 FROM utility_services s
-  JOIN properties p ON p.id = s.property_id AND p.household_id = s.household_id AND p.archived_at IS NULL
-  JOIN households h ON h.id = s.household_id AND h.archived_at IS NULL
-  WHERE s.id = $1 AND s.archived_at IS NULL AND s.billing_day IS NOT NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM transactions t
-      WHERE t.utility_service_id = s.id AND t.household_id = s.household_id
-        AND t.utility_period = date_trunc('month', CAST($2 AS date)::timestamp)::date)
-)::bool AS open
-`
-
-type UtilityBillOpenParams struct {
-	ServiceID int64
-	BillOn    time.Time
-}
-
-// A billing reminder is still worth sending: the service, its property and
-// household are active, it has a billing day, and no expense linked to it is
-// for the bill of bill_on's month (transactions.utility_period), whenever it
-// was paid: a bill paid the day before its billing date stays paid, and a
-// late payment of last month's bill does not silence this month's.
-func (q *Queries) UtilityBillOpen(ctx context.Context, arg UtilityBillOpenParams) (bool, error) {
-	row := q.db.QueryRow(ctx, utilityBillOpen, arg.ServiceID, arg.BillOn)
-	var open bool
-	err := row.Scan(&open)
-	return open, err
-}
-
 const utilityReadingOpen = `-- name: UtilityReadingOpen :one
+
 SELECT EXISTS (
   SELECT 1 FROM utility_services s
   JOIN properties p ON p.id = s.property_id AND p.household_id = s.household_id AND p.archived_at IS NULL
@@ -933,6 +904,8 @@ type UtilityReadingOpenParams struct {
 	ReadingOn time.Time
 }
 
+// Whether a billing reminder is still worth sending is OpenUtilityBills
+// (utilities.sql): the spending forecast reads the same rule.
 // A reading reminder is still worth sending: the service is active with a
 // reading day and has no reading for reading_on yet.
 func (q *Queries) UtilityReadingOpen(ctx context.Context, arg UtilityReadingOpenParams) (bool, error) {

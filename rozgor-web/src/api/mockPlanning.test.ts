@@ -6,8 +6,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FetchLike } from './client';
 import { createMockFetch, type MockOptions } from './mock';
-import { baselineMonthsOf, unusualSpending, type UnusualExpense } from './mockPlanning';
+import { baselineMonthsOf, budgetSuggestions, roundUpTwoDigits, unusualSpending, type SuggestExpense, type UnusualExpense } from './mockPlanning';
 import type { components } from './schema';
+import { makeCategory } from '../test/fixtures';
 
 type S = components['schemas'];
 
@@ -171,5 +172,146 @@ describe('unusual spending: the endpoint', () => {
     expect((await (await setup({ role: 'viewer' })).get('?month=2026-11')).status).toBe(200);
     expect((await (await setup({ role: 'proxy' })).get('?month=2026-11')).status).toBe(200);
     expect((await (await setup({ role: 'child' })).get('?month=2026-11')).status).toBe(403);
+  });
+});
+
+describe('budget suggestions: the rule', () => {
+  const cats = [
+    makeCategory({ id: 1, kind: 'expense', name: 'Oziq-ovqat' }),
+    makeCategory({ id: 11, kind: 'expense', name: 'Bozor', parentId: 1 }),
+    makeCategory({ id: 12, kind: 'expense', name: 'Eski', parentId: 1, archived: true }),
+    makeCategory({ id: 2, kind: 'expense', name: 'Kafe' }),
+    makeCategory({ id: 3, kind: 'expense', name: 'Jurnallar', archived: true }),
+    makeCategory({ id: 4, kind: 'expense', name: 'Sirli xarajat', systemKey: 'secret', archived: true }),
+  ];
+  const ex = (month: string, categoryId: number | null, amountMinor: number, currency = 'UZS'): SuggestExpense => ({ month, currency, categoryId, amountMinor });
+  /** The three months before November, oldest first. */
+  const each = (categoryId: number | null, amounts: readonly [number, number, number], currency = 'UZS') => BASELINE.map((m, i) => ex(m, categoryId, amounts[i]!, currency));
+  const run = (rows: SuggestExpense[], categories = cats) => budgetSuggestions(rows, BASELINE, categories);
+  const keys = (items: S['BudgetSuggestion'][]) => items.map((x) => `${x.currency}:${x.categoryId ?? '-'}`);
+
+  it('two significant digits, rounded up; below 100 unchanged', () => {
+    const values = [0n, 99n, 100n, 101n, 994n, 999n, 1_001n, 274_533_333n, 280_000_000n, 10n ** 13n, 10n ** 13n + 1n];
+    expect(values.map(roundUpTwoDigits)).toEqual([0n, 99n, 100n, 110n, 1_000n, 1_000n, 1_100n, 280_000_000n, 280_000_000n, 10n ** 13n, 11n * 10n ** 12n]);
+  });
+
+  it('an overall limit and the categories: the months, usual (÷ 3, half up) and the suggestion', () => {
+    expect(run([...each(1, [100_000, 100_000, 100_001]), ...each(2, [50_000, 50_001, 50_001])])).toEqual([
+      { categoryId: null, currency: 'UZS', monthsMinor: [150_000, 150_001, 150_002], usualMinor: 150_001, suggestedMinor: 160_000 },
+      { categoryId: 1, currency: 'UZS', monthsMinor: [100_000, 100_000, 100_001], usualMinor: 100_000, suggestedMinor: 100_000 },
+      { categoryId: 2, currency: 'UZS', monthsMinor: [50_000, 50_001, 50_001], usualMinor: 50_001, suggestedMinor: 51_000 },
+    ]);
+  });
+
+  it('a category`s budget covers its subcategories, archived ones too; a subcategory is never an item', () => {
+    const items = run([...each(2, [100_000, 100_000, 100_000]), ex(AUG, 11, 30_000), ex(SEP, 12, 30_000), ex(OCT, 1, 30_000)]);
+    expect(keys(items)).toEqual(['UZS:-', 'UZS:2', 'UZS:1']);
+    expect(items[2]).toMatchObject({ monthsMinor: [30_000, 30_000, 30_000], usualMinor: 30_000 });
+  });
+
+  it('"Sirli xarajat", archived categories and rows without a category count in the overall limit only', () => {
+    const rows = [...each(2, [100_000, 100_000, 100_000]), ...each(4, [900_000, 900_000, 900_000]), ...each(3, [200_000, 200_000, 200_000]), ex(AUG, null, 50_000)];
+    const items = run(rows);
+    expect(keys(items)).toEqual(['UZS:-', 'UZS:2']);
+    expect(items[0]!.monthsMinor).toEqual([1_250_000, 1_200_000, 1_200_000]);
+  });
+
+  it('a currency only when each of the three months has expense; a month netted to nothing does not count', () => {
+    expect(run([ex(SEP, 2, 1_000, 'USD'), ex(OCT, 2, 1_000, 'USD')])).toEqual([]);
+    expect(run([...each(2, [1_000, 1_000, 1_000], 'USD'), ex(AUG, 2, -1_000, 'USD')])).toEqual([]);
+  });
+
+  it('a month`s net refund is no spending: zero, never below', () => {
+    const rows = [...each(2, [100_000, 100_000, 100_000]), ...each(1, [60_000, 60_000, 60_000]), ex(OCT, 1, -90_000)];
+    expect(run(rows).find((x) => x.categoryId === 1)).toEqual({ categoryId: 1, currency: 'UZS', monthsMinor: [60_000, 60_000, 0], usualMinor: 40_000, suggestedMinor: 40_000 });
+  });
+
+  it('spending in at least two of the three months; the empty month still counts in the average', () => {
+    const base = each(2, [100_000, 100_000, 100_000]);
+    expect(keys(run([...base, ex(OCT, 1, 90_000)]))).toEqual(['UZS:-', 'UZS:2']);
+    expect(run([...base, ex(SEP, 1, 45_000), ex(OCT, 1, 45_000)]).find((x) => x.categoryId === 1)).toMatchObject({ monthsMinor: [0, 45_000, 45_000], usualMinor: 30_000 });
+  });
+
+  it('a category`s three months are at least 3 % of the overall three months', () => {
+    // Both overall sums are 1 000 000: 30 000 is exactly 3 %, 29 999 is not.
+    expect(keys(run([...each(2, [323_334, 323_333, 323_333]), ...each(1, [10_000, 10_000, 10_000])]))).toEqual(['UZS:-', 'UZS:2', 'UZS:1']);
+    expect(keys(run([...each(2, [323_335, 323_333, 323_333]), ...each(1, [10_000, 10_000, 9_999])]))).toEqual(['UZS:-', 'UZS:2']);
+  });
+
+  it('currency A–Z, the overall limit first, then the largest usual (then the smaller id); at most ten categories', () => {
+    const many = Array.from({ length: 12 }, (_, i) => makeCategory({ id: 100 + i, kind: 'expense' }));
+    // Usual 10 000 … 11 667 by i % 6: two categories share each value.
+    const rows = [...many.flatMap((c, i) => each(c.id, [10_000 + (i % 6) * 1_000, 10_000, 10_000])), ...each(2, [5_000, 5_000, 5_000], 'EUR')];
+    expect(keys(run(rows, [...cats, ...many]))).toEqual([
+      'EUR:-', 'EUR:2', 'UZS:-', 'UZS:105', 'UZS:111', 'UZS:104', 'UZS:110', 'UZS:103', 'UZS:109', 'UZS:102', 'UZS:108', 'UZS:101', 'UZS:107',
+    ]);
+  });
+
+  it('a suggestion above 10^13 is not returned and takes no place among the ten', () => {
+    const many = Array.from({ length: 10 }, (_, i) => makeCategory({ id: 200 + i, kind: 'expense' }));
+    const huge = 10_000_000_000_001; // usual 10^13 + 1 → 1.1 × 10^13
+    const rows = [...each(2, [huge, huge, huge]), ...many.flatMap((c) => each(c.id, [500_000_000_000, 500_000_000_000, 500_000_000_000]))];
+    // The overall limit (1.6 × 10^13) is over too.
+    expect(keys(run(rows, [...cats, ...many]))).toEqual(many.map((c) => `UZS:${c.id}`));
+  });
+
+  it('rows of other months are ignored', () => {
+    expect(keys(run([...each(2, [100_000, 100_000, 100_000]), ex('2026-07', 1, 9_000_000), ex(MONTH, 1, 9_000_000)]))).toEqual(['UZS:-', 'UZS:2']);
+  });
+});
+
+describe('budget suggestions: the endpoint', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function setup(options: MockOptions = {}) {
+    const fetch = createMockFetch({ latencyMs: 0, seeded: true, signedIn: true, ...options });
+    const get = async <T,>(path: string) => {
+      const res = await fetch(new Request(`http://app.test${path}`));
+      return { status: res.status, body: (await res.json()) as T };
+    };
+    const me = await get<{ households: { id: number }[] }>('/api/v1/me');
+    const base = `/api/v1/households/${me.body.households[0]!.id}`;
+    return { get, base };
+  }
+
+  it('the seeded household: August–October, the overall limit and seven categories — budgets already set included', async () => {
+    const { get, base } = await setup();
+    const { status, body } = await get<S['BudgetSuggestions']>(`${base}/budgets/suggestions`);
+    expect(status).toBe(200);
+    expect(body.baselineMonths).toEqual(BASELINE);
+    const categories = (await get<{ items: S['Category'][] }>(`${base}/categories`)).body.items;
+    const name = (id: number | null) => (id === null ? null : categories.find((c) => c.id === id)!.name);
+    expect(body.items.map((x) => [x.currency, name(x.categoryId), x.suggestedMinor])).toEqual([
+      ['UZS', null, 1_500_000_000],
+      ['UZS', 'Oziq-ovqat', 620_000_000],
+      ['UZS', 'Transport', 230_000_000],
+      ['UZS', 'Kafe va restoran', 140_000_000],
+      ['UZS', 'Salomatlik', 92_000_000],
+      ['UZS', 'Kommunal', 82_000_000],
+      ['UZS', 'Uy-roʻzgʻor', 65_000_000],
+      ['UZS', 'Bolalar', 45_000_000],
+    ]);
+    expect(body.items[0]).toEqual({ categoryId: null, currency: 'UZS', monthsMinor: [2_019_900_000, 1_530_800_000, 809_700_000], usualMinor: 1_453_466_667, suggestedMinor: 1_500_000_000 });
+    // The overall limit and three of these categories already have a budget: the server says so anyway.
+    const budgets = (await get<{ items: S['Budget'][] }>(`${base}/budgets?month=2026-11`)).body.items;
+    expect(budgets.map((b) => name(b.categoryId))).toEqual([null, 'Oziq-ovqat', 'Kafe va restoran', 'Uy-roʻzgʻor']);
+  });
+
+  it('like setting a budget: owner and adult; viewer, proxy and child get 403; another household 404', async () => {
+    const status = async (options: MockOptions) => {
+      const { get, base } = await setup(options);
+      return (await get(`${base}/budgets/suggestions`)).status;
+    };
+    expect(await status({ role: 'adult' })).toBe(200);
+    expect(await status({ role: 'viewer' })).toBe(403);
+    expect(await status({ role: 'proxy' })).toBe(403);
+    expect(await status({ role: 'child' })).toBe(403);
+    const { get } = await setup();
+    expect((await get('/api/v1/households/987654/budgets/suggestions')).status).toBe(404);
   });
 });

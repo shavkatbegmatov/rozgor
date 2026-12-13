@@ -1,13 +1,13 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Archive, ChevronRight, Pencil, PiggyBank, Plus, Undo2 } from 'lucide-react';
 import { useBudgets } from '../../api/planning';
-import type { Budget } from '../../api/types';
+import type { Budget, BudgetSuggestion } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
 import { iconButton } from '../../app/navigation';
 import { minorToInput, parseAmount, minorToNumber } from '../../lib/amount';
 import { monthKey, monthOf, parseMonthKey, shiftMonth } from '../../lib/dates';
-import { formatMoney, toMinor } from '../../lib/money';
+import { formatMoney, roundToWhole, toMinor } from '../../lib/money';
 import { useShell } from '../../shell/ShellContext';
 import { Button } from '../../ui/Button';
 import { CategoryIcon } from '../../ui/CategoryIcon';
@@ -17,16 +17,21 @@ import { Section } from '../../ui/Section';
 import { Sheet } from '../../ui/Sheet';
 import { useCurrentHousehold } from '../households/current';
 import { useLookups, type Lookups } from '../transactions/lookups';
-import { useCreateBudget, useUpdateBudget } from './api';
+import { useBudgetSuggestions, useCreateBudget, useUpdateBudget } from './api';
+import { BudgetSuggestions } from './BudgetSuggestions';
 import { BUDGET_MONTHS_BACK, barWidth, budgetState, clampBudgetMonth, type BudgetState } from './budgetModel';
+import { DEFAULT_ALERT_PERCENT, basisMonths, budgetCurrencies, offeredSuggestions, suggestionFor, type SuggestionRow } from './budgetSuggest';
 import { planErrorKey } from './errors';
 import { usePt, type PT } from './i18n';
 import { MonthSwitcher, ProgressBar, type Tone } from './parts';
 
 const TONE: Record<BudgetState, Tone> = { ok: 'ok', alert: 'warn', full: 'warn', over: 'over' };
 const NO_BUDGETS: Budget[] = [];
+const NO_ROWS: SuggestionRow[] = [];
 
-type SheetState = { mode: 'new'; kind: 'overall' | 'category' } | { mode: 'edit'; budget: Budget } | null;
+/** What a new budget starts with when it comes from a suggestion («summani oʻzgartirib qoʻyish»). */
+type Prefill = Pick<SuggestionRow, 'key' | 'categoryId' | 'currency' | 'suggestedMinor'>;
+type SheetState = { mode: 'new'; kind: 'overall' | 'category'; prefill?: Prefill } | { mode: 'edit'; budget: Budget } | null;
 
 export function BudgetsScreen() {
   const { t } = usePt();
@@ -42,6 +47,9 @@ export function BudgetsScreen() {
   const lookups = useLookups();
   const [sheet, setSheet] = useState<SheetState>(() => (canManage && params.get('new') === 'overall' ? { mode: 'new', kind: 'overall' } : null));
   const isCurrent = key === monthKey(now);
+  // Suggestions are about the month ahead: the current month only, for those who may set budgets.
+  const suggesting = canManage && isCurrent;
+  const suggestions = useBudgetSuggestions(household.id, monthKey(now), suggesting);
 
   const go = (delta: number) => setParams({ month: monthKey(shiftMonth(month, delta)) }, { replace: true });
   const list = budgets.data ?? NO_BUDGETS;
@@ -51,6 +59,19 @@ export function BudgetsScreen() {
   const byCategory = active
     .filter((b) => b.categoryId !== null)
     .sort((a, b) => b.percent - a.percent || (lookups.category(a.categoryId)?.name ?? '').localeCompare(lookups.category(b.categoryId)?.name ?? ''));
+  const ready = budgets.isSuccess && !lookups.isPending;
+  const offered = useMemo(
+    () =>
+      suggesting && ready && suggestions.data
+        ? offeredSuggestions(suggestions.data.items, { budgets: list, lookups, currencies: budgetCurrencies(household.baseCurrency, lookups.accounts) })
+        : NO_ROWS,
+    [suggesting, ready, suggestions.data, list, lookups, household.baseCurrency],
+  );
+  const basis = suggestions.data ? basisMonths(suggestions.data.baselineMonths) : null;
+  const suggested = offered.length > 0;
+  // The server answered, but three whole months of expense are not there yet.
+  const noHistory = suggesting && suggestions.isSuccess && suggestions.data.items.length === 0;
+  const add = () => setSheet({ mode: 'new', kind: overall.length === 0 ? 'overall' : 'category' });
 
   return (
     <>
@@ -59,7 +80,7 @@ export function BudgetsScreen() {
         back
         actions={
           canManage ? (
-            <button type="button" className={`-mr-2 ${iconButton}`} aria-label={t('budget.add')} onClick={() => setSheet({ mode: 'new', kind: overall.length === 0 ? 'overall' : 'category' })}>
+            <button type="button" className={`-mr-2 ${iconButton}`} aria-label={t('budget.add')} onClick={add}>
               <Plus size={22} aria-hidden="true" />
             </button>
           ) : null
@@ -70,19 +91,28 @@ export function BudgetsScreen() {
       {budgets.isPending || lookups.isPending ? <LoadingState /> : null}
       {budgets.isError ? <ErrorState error={budgets.error} onRetry={() => void budgets.refetch()} /> : null}
 
-      {budgets.isSuccess && !lookups.isPending ? (
+      {/*
+        Three places, each always the same kind of element: the suggestions in the middle keep their
+        state (a run, its outcome) when the first budgets turn the empty state into the lists.
+      */}
+      {ready ? (
         active.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
+          <div className={`flex flex-col items-center gap-3 px-6 pt-10 text-center ${suggested ? 'pb-6' : 'pb-10'}`}>
             <PiggyBank size={36} className="text-ink-muted" aria-hidden="true" />
             <h2 className="text-[18px] font-semibold">{t('budget.empty.title')}</h2>
             <p className="text-ink-muted">{t('budget.empty.body')}</p>
-            <p className="text-[14px] text-ink-muted">{t('budget.intro')}</p>
-            {canManage ? (
-              <Button icon={<Plus size={18} aria-hidden="true" />} onClick={() => setSheet({ mode: 'new', kind: 'overall' })}>
-                {t('budget.add')}
-              </Button>
-            ) : (
-              <p className="text-[14px] text-ink-muted">{t('budget.empty.readOnly')}</p>
+            {suggested ? null : (
+              <>
+                <p className="text-[14px] text-ink-muted">{t('budget.intro')}</p>
+                {noHistory ? <p className="text-[14px] text-ink-muted">{t('budget.suggest.notYet')}</p> : null}
+                {canManage ? (
+                  <Button icon={<Plus size={18} aria-hidden="true" />} onClick={() => setSheet({ mode: 'new', kind: 'overall' })}>
+                    {t('budget.add')}
+                  </Button>
+                ) : (
+                  <p className="text-[14px] text-ink-muted">{t('budget.empty.readOnly')}</p>
+                )}
+              </>
             )}
           </div>
         ) : (
@@ -105,14 +135,27 @@ export function BudgetsScreen() {
                 </ul>
               </Section>
             ) : null}
-            <p className="mb-6 px-4 text-[13px] text-ink-muted">{isCurrent ? t('budget.intro') : t('budget.pastMonth')}</p>
-            {canManage ? (
-              <Button variant="secondary" block icon={<Plus size={18} aria-hidden="true" />} onClick={() => setSheet({ mode: 'new', kind: overall.length === 0 ? 'overall' : 'category' })}>
-                {t('budget.add')}
-              </Button>
-            ) : null}
           </>
         )
+      ) : null}
+      {ready && suggesting ? (
+        <BudgetSuggestions
+          offered={offered}
+          basis={basis}
+          now={now}
+          onAdjust={(row) => setSheet({ mode: 'new', kind: row.categoryId === null ? 'overall' : 'category', prefill: row })}
+        />
+      ) : null}
+      {ready && (active.length > 0 || suggested) ? (
+        <>
+          {/* The suggestions already say that a limit blocks nothing. */}
+          {active.length > 0 && !suggested ? <p className="mb-6 px-4 text-[13px] text-ink-muted">{isCurrent ? t('budget.intro') : t('budget.pastMonth')}</p> : null}
+          {canManage ? (
+            <Button variant="secondary" block icon={<Plus size={18} aria-hidden="true" />} onClick={add}>
+              {t('budget.add')}
+            </Button>
+          ) : null}
+        </>
       ) : null}
 
       {archived.length > 0 && canManage ? (
@@ -135,7 +178,14 @@ export function BudgetsScreen() {
         </details>
       ) : null}
 
-      <BudgetSheet key={sheet ? (sheet.mode === 'edit' ? `e${sheet.budget.id}` : `n${sheet.kind}`) : 'closed'} state={sheet} budgets={active} lookups={lookups} onClose={() => setSheet(null)} />
+      <BudgetSheet
+        key={sheet ? (sheet.mode === 'edit' ? `e${sheet.budget.id}` : `n${sheet.kind}${sheet.prefill ? `:${sheet.prefill.key}` : ''}`) : 'closed'}
+        state={sheet}
+        budgets={active}
+        lookups={lookups}
+        suggestions={suggesting ? suggestions.data?.items : undefined}
+        onClose={() => setSheet(null)}
+      />
     </>
   );
 }
@@ -193,20 +243,35 @@ function BudgetRow({ budget, month, lookups, canManage, onEdit }: { budget: Budg
 
 const ALERT_OPTIONS = [50, 60, 70, 75, 80, 85, 90, 95];
 
-function BudgetSheet({ state, budgets, lookups, onClose }: { state: SheetState; budgets: readonly Budget[]; lookups: Lookups; onClose: () => void }) {
+function BudgetSheet({
+  state,
+  budgets,
+  lookups,
+  suggestions,
+  onClose,
+}: {
+  state: SheetState;
+  budgets: readonly Budget[];
+  lookups: Lookups;
+  /** The server's suggestions (current month): a hint under the amount for the budget being set. */
+  suggestions: readonly BudgetSuggestion[] | undefined;
+  onClose: () => void;
+}) {
   const { t } = usePt();
   const { haptic } = useShell();
   const { household } = useCurrentHousehold();
   const create = useCreateBudget(household.id);
   const update = useUpdateBudget(household.id);
   const editing = state?.mode === 'edit' ? state.budget : null;
-  const currencies = [...new Set([household.baseCurrency, ...lookups.accounts.filter((a) => !a.archived).map((a) => a.currency)])];
+  const prefill = state?.mode === 'new' ? state.prefill : undefined;
+  const currencies = budgetCurrencies(household.baseCurrency, lookups.accounts);
   const [kind, setKind] = useState<'overall' | 'category'>(editing ? (editing.categoryId === null ? 'overall' : 'category') : state?.mode === 'new' ? state.kind : 'overall');
-  const [categoryId, setCategoryId] = useState<number | null>(editing?.categoryId ?? null);
-  const [currency, setCurrency] = useState(editing?.currency ?? household.baseCurrency);
-  const [amount, setAmount] = useState(editing ? minorToInput(editing.amountMinor, editing.currency) : '');
-  const [alert, setAlert] = useState(editing?.alertPercent ?? 80);
+  const [categoryId, setCategoryId] = useState<number | null>(editing?.categoryId ?? prefill?.categoryId ?? null);
+  const [currency, setCurrency] = useState(editing?.currency ?? prefill?.currency ?? household.baseCurrency);
+  const [amount, setAmount] = useState(editing ? minorToInput(editing.amountMinor, editing.currency) : prefill ? minorToInput(prefill.suggestedMinor, prefill.currency) : '');
+  const [alert, setAlert] = useState(editing?.alertPercent ?? DEFAULT_ALERT_PERCENT);
   const [submitted, setSubmitted] = useState(false);
+  const amountInput = useRef<HTMLInputElement>(null);
   // A second tap while the first request is on its way must not create a second budget.
   const busy = useRef(false);
 
@@ -215,6 +280,9 @@ function BudgetSheet({ state, budgets, lookups, onClose }: { state: SheetState; 
   const expense = lookups.categories.filter((c) => c.kind === 'expense' && !c.archived);
   const ordered = expense.filter((c) => c.parentId === null).flatMap((p) => [p, ...expense.filter((c) => c.parentId === p.id)]);
   const parsed = parseAmount(amount, currency);
+  // A category budget without its category yet has nothing to compare with.
+  const suggestion = kind === 'category' && categoryId === null ? undefined : suggestionFor(suggestions, { categoryId: kind === 'overall' ? null : categoryId, currency });
+  const atSuggestion = !!suggestion && parsed.ok && parsed.minor === BigInt(suggestion.suggestedMinor);
   const amountError = submitted && (!parsed.ok || parsed.minor <= 0n) ? t('budget.err.amount') : null;
   const categoryError = submitted && kind === 'category' && categoryId === null ? t('budget.err.category') : null;
   const mutation = editing ? update : create;
@@ -304,7 +372,29 @@ function BudgetSheet({ state, budgets, lookups, onClose }: { state: SheetState; 
             ) : null}
           </>
         )}
-        <AmountInput label={t('budget.amount')} value={amount} onChange={setAmount} currency={currency} size="normal" error={amountError} />
+        <AmountInput label={t('budget.amount')} value={amount} onChange={setAmount} currency={currency} size="normal" error={amountError} inputRef={amountInput} />
+        {suggestion ? (
+          <div className="-mt-2 flex flex-wrap items-center justify-between gap-x-3 px-1">
+            <span className="py-2 text-[13px] text-ink-muted tabular">
+              {t('budget.suggest.usualHint', { amount: formatMoney(roundToWhole(BigInt(suggestion.usualMinor), currency), currency) })}
+            </span>
+            {atSuggestion ? null : (
+              <button
+                type="button"
+                className="group -mr-1 inline-flex min-h-11 items-center"
+                onClick={(e) => {
+                  setAmount(minorToInput(suggestion.suggestedMinor, currency));
+                  // The button goes away once the amount matches: a keyboard user lands on the amount.
+                  if (e.detail === 0) amountInput.current?.focus();
+                }}
+              >
+                <span className="rounded-full border border-line px-3 py-1 text-[13px] font-medium text-link tabular group-hover:bg-accent-soft">
+                  {t('budget.suggest.use', { amount: formatMoney(suggestion.suggestedMinor, currency) })}
+                </span>
+              </button>
+            )}
+          </div>
+        ) : null}
         <SelectField label={t('budget.alert')} value={alert} onChange={(e) => setAlert(Number(e.target.value))}>
           {ALERT_OPTIONS.map((p) => (
             <option key={p} value={p}>

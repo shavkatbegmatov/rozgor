@@ -731,6 +731,24 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Ruxsat: owner, adult, proxy va bola (faqat oʻz hamyoni); viewer — `403`. Soxta server
   (`src/api/mockFrequent.ts`) qoidani takrorlaydi: qoida oʻzgarsa, u ham shu PR'da oʻzgaradi.
 
+## Byudjet taklifi (tarixdan)
+
+- `listBudgetSuggestions` (`GET …/budgets/suggestions`): joriy oydan oldingi uch butun oyning sarfidan
+  har valyutaga umumiy limit va yuqori darajadagi xarajat toifalariga limit taklif qiladi. Qoida va
+  chegaralar bitta joyda — `rozgor-api/internal/planning/budget_suggest.go` boshida (bitta SQL soʻrov,
+  qoidaning oʻzi — sof funksiya). Hech narsa yozmaydi; byudjetni foydalanuvchi tanlagandan keyin web
+  odatdagi `createBudget` bilan yozadi (toʻplam uchun alohida yozish yoʻli yoʻq).
+- Oy sarfi — shu byudjet oʻsha oyda koʻrsatgan boʻladigan sarf (`listBudgets`dagi qoida: toifa — oʻzi va
+  ichki toifalari, arxivlanganlari ham; umumiy — hamma xarajat, «Sirli xarajat» ham), manfiy boʻlsa 0.
+  Valyuta faqat uch oyning har birida xarajat boʻlsa taklif qilinadi. Toifa: uch oyning kamida ikkitasida
+  sarf va uch oylik yigʻindisi umumiyning ≥ 3 % i; valyutada koʻpi bilan 10 ta. «Sirli xarajat» hech qachon
+  taklif boʻlmaydi. Taklif — oʻrtacha (uchdan bir, yarmidan yuqoriga) ikki muhim raqamgacha yuqoriga
+  yaxlitlangan; butun sonlarda, `float` yoʻq.
+- Ruxsat — byudjet qoʻyish kabi (owner, adult); qolganlari, bola ham — `403`. Server mavjud byudjetlarni
+  chiqarib tashlamaydi: web faol byudjeti bor kalitni (toifa yoki umumiy, valyuta) va forma saqlay olmaydigan
+  toifa yoki valyutani taklif qilmaydi (`features/planning/budgetSuggest.ts`). Taklif faqat joriy oy koʻrinishida; yuklanayotganda yoki xatoda boʻlim yoʻq.
+- Soxta server (`src/api/mockPlanning.ts`) qoidani takrorlaydi: qoida oʻzgarsa, u ham shu PR'da oʻzgaradi.
+
 ## Mavzu (yorugʻ va qorongʻi)
 
 - Ikki palitra `rozgor-web/src/index.css`da. Komponentlar faqat semantik utilitalarni ishlatadi

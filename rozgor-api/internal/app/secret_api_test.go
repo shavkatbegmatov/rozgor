@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -299,6 +300,50 @@ func TestSecretExpenseUnusualAPI(t *testing.T) {
 		if len(items) != 1 || numOf(items[0], "categoryId") != transport || numOf(items[0], "amountMinor") != 2_500_000 ||
 			numOf(items[0], "usualMinor") != 100_000 {
 			t.Fatalf("%s: only transport, never the secret category %d: %s", name, w.secretCat, r.raw)
+		}
+	}
+}
+
+// Byudjet takliflari (budgets/suggestions) never name the "Sirli xarajat"
+// category, for its author neither: sealed gifts in each of the three whole
+// months before this one count in the general limit only, while open
+// transport with the very same history is a category limit. (Proxy and
+// viewer may not ask: TestPlanningRolesAndIsolation.)
+func TestSecretExpenseBudgetSuggestionsAPI(t *testing.T) {
+	w := newSecretWorld(t)
+	transport := sqlID(t, w.st, "SELECT id FROM categories WHERE household_id = $1 AND system_key = 'transport'", w.a)
+	now := time.Now().In(tashkentZone)
+	for i := 1; i <= 3; i++ {
+		on := time.Date(now.Year(), now.Month()-time.Month(i), 1, 12, 0, 0, 0, tashkentZone).Format(time.RFC3339)
+		expect(t, "secret history", w.author.do("POST", w.pa+"/transactions", map[string]any{
+			"type": "expense", "amountMinor": 100_000, "accountId": w.cashA, "categoryId": w.gifts,
+			"note": secretNote, "secretUntil": w.until.Format(time.DateOnly), "occurredAt": on,
+		}, nil), 201, "")
+		expect(t, "transport history", w.owner.do("POST", w.pa+"/transactions", map[string]any{
+			"type": "expense", "amountMinor": 100_000, "accountId": w.cashA, "categoryId": transport, "occurredAt": on,
+		}, nil), 201, "")
+	}
+
+	for name, a := range map[string]actor{"author": w.author, "owner": w.owner} {
+		r := a.do("GET", w.pa+"/budgets/suggestions", nil, nil)
+		expect(t, name+" suggestions", r, 200, "")
+		w.noLeakOf(name+" suggestions", r)
+		items := itemsOf(r)
+		months := func(it map[string]any) []int64 {
+			raw, _ := it["monthsMinor"].([]any)
+			out := make([]int64, 0, len(raw))
+			for _, v := range raw {
+				f, _ := v.(float64)
+				out = append(out, int64(f))
+			}
+			return out
+		}
+		if len(items) != 2 ||
+			items[0]["categoryId"] != nil || items[0]["currency"] != "UZS" || numOf(items[0], "usualMinor") != 200_000 ||
+			numOf(items[0], "suggestedMinor") != 200_000 || !slices.Equal(months(items[0]), []int64{200_000, 200_000, 200_000}) ||
+			numOf(items[1], "categoryId") != transport || items[1]["currency"] != "UZS" || numOf(items[1], "usualMinor") != 100_000 ||
+			numOf(items[1], "suggestedMinor") != 100_000 || !slices.Equal(months(items[1]), []int64{100_000, 100_000, 100_000}) {
+			t.Fatalf("%s: the general limit and transport, never the secret category %d nor gifts %d: %s", name, w.secretCat, w.gifts, r.raw)
 		}
 	}
 }

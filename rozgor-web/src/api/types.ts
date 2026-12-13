@@ -34,6 +34,7 @@ export type TransactionPage = Schemas['TransactionPage'];
 export type TransactionBatch = Schemas['TransactionBatch'];
 export type TransactionBatchOperation = Schemas['TransactionBatchOperation'];
 export type TransactionBatchResult = Schemas['TransactionBatchResult'];
+export type FrequentExpense = Schemas['FrequentExpense'];
 export type AccountStatement = Schemas['AccountStatement'];
 export type AccountCheckpoint = Schemas['AccountCheckpoint'];
 export type AccountCheckpointDetail = Schemas['AccountCheckpointDetail'];

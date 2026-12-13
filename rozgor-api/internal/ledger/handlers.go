@@ -35,6 +35,8 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	route("PATCH "+base+"/transactions/{transactionId}", h.updateTransaction)
 	route("DELETE "+base+"/transactions/{transactionId}", h.deleteTransaction)
 	route("GET "+base+"/summary", h.summary)
+	// Tez yozish
+	route("GET "+base+"/frequent-expenses", h.listFrequentExpenses)
 	// 2-bosqich
 	route("POST "+base+"/transactions/{transactionId}/confirm", h.confirmTransaction)
 	route("GET "+base+"/counterparties", h.listCounterparties)
@@ -554,6 +556,22 @@ func (h *Handlers) deleteTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handlers) listFrequentExpenses(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	items, err := h.Service.FrequentExpenses(r.Context(), uid, hid)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, struct {
+		Items []FrequentExpense `json:"items"`
+	}{items})
 }
 
 // queryRange reads the required from and to query parameters.

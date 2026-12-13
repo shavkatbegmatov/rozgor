@@ -303,6 +303,56 @@ func TestSecretExpenseUnusualAPI(t *testing.T) {
 	}
 }
 
+// Tez yozish (frequent-expenses) never offers a sealed expense, its author's
+// neither: not as "Sirli xarajat" nor as its real category. Once opened, the
+// same expenses are an ordinary habit.
+func TestSecretExpenseFrequentAPI(t *testing.T) {
+	w := newSecretWorld(t)
+	transport := sqlID(t, w.st, "SELECT id FROM categories WHERE household_id = $1 AND system_key = 'transport'", w.a)
+	r := w.author.do("POST", w.pa+"/transactions", map[string]any{
+		"type": "expense", "amountMinor": 300_000, "accountId": w.cashA, "categoryId": w.gifts,
+		"note": secretNote, "secretUntil": w.until.Format(time.DateOnly),
+	}, nil)
+	expect(t, "second secret", r, 201, "")
+	second := num(r, "id")
+	for range 2 {
+		expect(t, "transport", w.author.do("POST", w.pa+"/transactions", map[string]any{
+			"type": "expense", "amountMinor": 5_000, "accountId": w.cashA, "categoryId": transport,
+		}, nil), 201, "")
+	}
+
+	pairs := func(a actor, what string) []map[string]any {
+		t.Helper()
+		r := a.do("GET", w.pa+"/frequent-expenses", nil, nil)
+		expect(t, what, r, 200, "")
+		w.noLeakOf(what, r)
+		return itemsOf(r)
+	}
+	items := pairs(w.author, "author")
+	if len(items) != 1 || numOf(items[0], "categoryId") != transport || numOf(items[0], "accountId") != w.cashA || numOf(items[0], "count") != 2 {
+		t.Fatalf("author: only transport, neither the secret category %d nor gifts %d: %v", w.secretCat, w.gifts, items)
+	}
+	if items := pairs(w.owner, "owner"); len(items) != 0 {
+		t.Fatalf("owner records none of these: %v", items)
+	}
+
+	for _, id := range []int64{w.tx, second} {
+		expect(t, "open", w.author.do("PATCH", w.pa+"/transactions/"+strconv.FormatInt(id, 10), map[string]any{"secretUntil": nil}, nil), 200, "")
+	}
+	r = w.author.do("GET", w.pa+"/frequent-expenses", nil, nil)
+	expect(t, "author after opening", r, 200, "")
+	found := false
+	for _, it := range itemsOf(r) {
+		if numOf(it, "categoryId") == w.secretCat {
+			t.Fatalf("the secret category after opening: %s", r.raw)
+		}
+		found = found || (numOf(it, "categoryId") == w.gifts && numOf(it, "accountId") == w.cashA && numOf(it, "count") == 2)
+	}
+	if !found || len(itemsOf(r)) != 2 {
+		t.Fatalf("opened gifts are an ordinary habit: %s", r.raw)
+	}
+}
+
 // Changes before the reveal: only the author; another household and the
 // child (whose wallet it does not touch) do not see it at all.
 func TestSecretExpenseChangesAndIsolationAPI(t *testing.T) {

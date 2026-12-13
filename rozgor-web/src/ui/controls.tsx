@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject, type SelectHTMLAttributes } from 'react';
 import { caretAfterDigits, digitsBefore, formatAmountInput, type AmountOptions } from '../lib/amount';
 import { currencyInfo } from '../lib/money';
 
@@ -102,6 +102,7 @@ export function AmountInput({
   autoFocus,
   allowNegative,
   hint,
+  inputRef,
 }: {
   label: string;
   value: string;
@@ -112,9 +113,12 @@ export function AmountInput({
   autoFocus?: boolean;
   allowNegative?: boolean;
   hint?: ReactNode;
+  /** The input itself, for a caller that moves the focus to it (e.g. after a quick-entry tap). */
+  inputRef?: RefObject<HTMLInputElement | null>;
 }) {
   const id = useId();
-  const input = useRef<HTMLInputElement>(null);
+  const ownInput = useRef<HTMLInputElement>(null);
+  const input = inputRef ?? ownInput;
   const pendingCaret = useRef<number | null>(null);
   const options: AmountOptions = { allowNegative };
 
@@ -123,7 +127,7 @@ export function AmountInput({
     const pos = caretAfterDigits(value, pendingCaret.current);
     pendingCaret.current = null;
     if (document.activeElement === input.current) input.current.setSelectionRange(pos, pos);
-  }, [value]);
+  }, [value, input]);
 
   const large = size === 'large';
   const symbol = currencyInfo(currency).symbol;

@@ -75,6 +75,9 @@ import {
 import { debtPartyName, sealedForMe, useLookups, type Lookups } from './lookups';
 import { ConfirmActions } from './ConfirmActions';
 import { CategoryPicker, CheckRow, DayPicker, FieldError, Notice } from './formParts';
+import { useFrequentExpenses } from './api';
+import { quickEntryItems, quickEntryOffered, type QuickItem } from './quickEntry';
+import { QuickEntryStrip } from './QuickEntryStrip';
 import { defaultAccountId, rememberAccount } from './accountMemory';
 import { internalWording } from '../debts/wording';
 import { activeServices, servicePayState } from '../utilities/due';
@@ -367,6 +370,13 @@ export function TransactionForm({
   const utilityServices = useUtilityServices(hid, current.can('ledger.read'));
   const properties = useProperties(hid, current.can('ledger.read'));
   const linkable = linkableServices(utilityServices.data, properties.data, original?.utilityServiceId ?? null);
+  // «Tez yozish»: the member's frequent "category + account" pairs on a new, plain expense. Loaded
+  // with the form (also while it shows income or a transfer, so switching to expense finds them);
+  // still loading or failed — no strip: it only speeds things up, it never stands in the way.
+  const amountInput = useRef<HTMLInputElement>(null);
+  const quickOffered = quickEntryOffered({ editing: original !== null, prefilled: smart !== undefined, linkedServiceId: initial.utilityServiceId });
+  const frequent = useFrequentExpenses(hid, quickOffered);
+  const quickItems = quickOffered && state.type === 'expense' && frequent.data ? quickEntryItems(frequent.data, lookups) : [];
 
   const ctx: TxContext = {
     services: linkable,
@@ -491,6 +501,18 @@ export function TransactionForm({
     }
     set(patch);
   };
+  const pickCategory = (categoryId: number) => {
+    haptic('selection');
+    set({ categoryId });
+    setUnlinkAsk(mismatchedService({ ...state, categoryId }, ctx));
+  };
+  // A quick-entry tap goes through the same setters as picking by hand (the service-link question,
+  // the account rules); then the amount, if still empty, takes the focus — on a phone the keyboard opens.
+  const pickQuick = (item: QuickItem) => {
+    pickCategory(item.categoryId);
+    pickAccount(item.accountId);
+    if (!state.amount.trim()) amountInput.current?.focus();
+  };
   const moved = currencyMoved(original, state, ctx);
   const toMoved = toCurrencyMoved(original, state, ctx);
 
@@ -562,20 +584,15 @@ export function TransactionForm({
             allowNegative={balanceEntry}
             hint={moved ? t('tx.currencyMoved', { currency }) : undefined}
             error={err('amount')}
+            inputRef={amountInput}
           />
 
+          {quickItems.length > 0 ? (
+            <QuickEntryStrip items={quickItems} categoryId={state.categoryId} accountId={state.accountId} onPick={pickQuick} />
+          ) : null}
+
           {categoryKind ? (
-            <CategoryPicker
-              kind={categoryKind}
-              categories={lookups.categories}
-              value={state.categoryId}
-              onChange={(categoryId) => {
-                haptic('selection');
-                set({ categoryId });
-                setUnlinkAsk(mismatchedService({ ...state, categoryId }, ctx));
-              }}
-              error={err('category')}
-            />
+            <CategoryPicker kind={categoryKind} categories={lookups.categories} value={state.categoryId} onChange={pickCategory} error={err('category')} />
           ) : null}
 
           {!secret && serviceOptions(state, ctx).length > 0 ? (

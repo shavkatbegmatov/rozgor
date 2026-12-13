@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -23,7 +25,7 @@ import (
 var (
 	childLedgerMatrix = map[string]int{
 		"list accounts": 200, "list categories": 200, "list transactions": 200, "summary": 200,
-		"debt history": 200, "awaiting me": 200, "rejected mine": 200, "related": 200,
+		"debt history": 200, "awaiting me": 200, "rejected mine": 200, "related": 200, "frequent expenses": 200,
 		// The world's child has no account yet: the owner's account is not its own.
 		"create transaction": 422,
 		// Transactions outside its wallet do not exist for a child.
@@ -282,7 +284,8 @@ func TestChildEveryOperation(t *testing.T) {
 		"updateTransaction": {want: 200, prep: func() request {
 			return request{"PATCH", pa + "/transactions/" + id(w.kidExpense(100)), map[string]any{"note": "tuzatdim"}}
 		}},
-		"deleteTransaction": {want: 204, prep: func() request { return request{"DELETE", pa + "/transactions/" + id(w.kidExpense(100)), nil} }},
+		"deleteTransaction":    {want: 204, prep: func() request { return request{"DELETE", pa + "/transactions/" + id(w.kidExpense(100)), nil} }},
+		"listFrequentExpenses": {want: 200, prep: func() request { return request{"GET", pa + "/frequent-expenses", nil} }},
 		// Ekspert rejim: neither is part of a child's wallet, not even for its
 		// own account and its own expense.
 		"applyTransactionBatch": {want: 403, prep: func() request {
@@ -757,6 +760,91 @@ func TestChildIsolation(t *testing.T) {
 	if got := ownIDs(r); !slices.Contains(got, w.kidCash) || !slices.Contains(got, w.parentCash) || !slices.Contains(got, w.sibCash) {
 		t.Fatalf("adult's accounts: %v", got)
 	}
+}
+
+// frequentPairs reads a frequent-expenses response as "category/account" →
+// count.
+func frequentPairs(t *testing.T, what string, r resp) map[string]int64 {
+	t.Helper()
+	expect(t, what, r, 200, "")
+	out := map[string]int64{}
+	for _, it := range itemsOf(r) {
+		out[fmt.Sprintf("%d/%d", numOf(it, "categoryId"), numOf(it, "accountId"))] = numOf(it, "count")
+	}
+	return out
+}
+
+// TestChildFrequentExpenses: a child's quick-entry buttons come from the
+// expenses it recorded itself inside its own wallet — never a parent's (not
+// even one on the kid's own account), and nothing that has left the wallet:
+// its expense moved to a parent's account, or its card given to a sibling.
+func TestChildFrequentExpenses(t *testing.T) {
+	w := newKidsWorld(t)
+	k, o := w.kid, w.owner
+	s := func(v int64) string { return strconv.FormatInt(v, 10) }
+	transport := sqlID(t, w.st, "SELECT id FROM categories WHERE household_id = $1 AND system_key = 'transport'", w.a)
+	key := func(cat, acc int64) string { return s(cat) + "/" + s(acc) }
+	spend := func(by actor, acc, cat int64) int64 {
+		t.Helper()
+		r := by.do("POST", w.pa+"/transactions", map[string]any{"type": "expense", "amountMinor": 1_000, "accountId": acc, "categoryId": cat}, nil)
+		expect(t, "expense", r, 201, "")
+		return num(r, "id")
+	}
+	// The world has one of each: the kid's food on its cash, the parent's
+	// on theirs, the sibling's on its own.
+	spend(k, w.kidCash, w.foodA)
+	spend(k, w.kidCard, w.foodA)
+	spend(k, w.kidCard, w.foodA)
+	moved := []int64{spend(k, w.kidCash, transport), spend(k, w.kidCash, transport)}
+	spend(o, w.parentCash, w.foodA)
+	spend(o, w.kidCash, w.foodA) // the parent's, on the kid's cash: not the kid's habit
+	spend(o, w.kidCash, w.foodA)
+	spend(w.sib, w.sibCash, w.foodA)
+
+	kidList := func(what string) map[string]int64 {
+		t.Helper()
+		r := k.do("GET", w.pa+"/frequent-expenses", nil, nil)
+		got := frequentPairs(t, what, r)
+		noLeak(t, what, r)
+		for _, it := range itemsOf(r) {
+			if a := numOf(it, "accountId"); a != w.kidCash && a != w.kidCard {
+				t.Fatalf("%s: a foreign account %d: %s", what, a, r.raw)
+			}
+		}
+		return got
+	}
+	want := map[string]int64{key(w.foodA, w.kidCash): 2, key(w.foodA, w.kidCard): 2, key(transport, w.kidCash): 2}
+	if got := kidList("kid"); !maps.Equal(got, want) {
+		t.Fatalf("kid's pairs %v, want %v", got, want)
+	}
+
+	// The parent moves the kid's transport to their own cash: recorded by the
+	// kid, but outside its wallet now — and not the parent's habit either.
+	for _, id := range moved {
+		expect(t, "move to the parent's cash", o.do("PATCH", w.pa+"/transactions/"+s(id), map[string]any{"accountId": w.parentCash}, nil), 200, "")
+	}
+	delete(want, key(transport, w.kidCash))
+	if got := kidList("kid after the move"); !maps.Equal(got, want) {
+		t.Fatalf("kid's pairs after the move %v, want %v", got, want)
+	}
+	parent := map[string]int64{key(w.foodA, w.parentCash): 2, key(w.foodA, w.kidCash): 2}
+	if got := frequentPairs(t, "parent", o.do("GET", w.pa+"/frequent-expenses", nil, nil)); !maps.Equal(got, parent) {
+		t.Fatalf("parent's pairs %v, want %v", got, parent)
+	}
+
+	// The kid's card goes to the sibling: its expenses there leave with it,
+	// and they are not the sibling's either.
+	expect(t, "card to the sibling", o.do("PATCH", w.pa+"/accounts/"+s(w.kidCard), map[string]any{"ownerMemberId": w.sib.memberID}, nil), 200, "")
+	delete(want, key(w.foodA, w.kidCard))
+	if got := kidList("kid after the card left"); !maps.Equal(got, want) {
+		t.Fatalf("kid's pairs after the card left %v, want %v", got, want)
+	}
+	sib := map[string]int64{key(w.foodA, w.sibCash): 2}
+	if got := frequentPairs(t, "sibling", w.sib.do("GET", w.pa+"/frequent-expenses", nil, nil)); !maps.Equal(got, sib) {
+		t.Fatalf("sibling's pairs %v, want %v", got, sib)
+	}
+	// Another household's path: 404 for the kid.
+	expect(t, "B's list", k.do("GET", w.pb+"/frequent-expenses", nil, nil), 404, httpx.CodeNotFound)
 }
 
 // asApp runs fn as the application role for userID (the RLS of the user

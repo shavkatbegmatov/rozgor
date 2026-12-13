@@ -500,6 +500,8 @@ var catalog = map[string]map[string]string{
 			"• 100$ sovgʻa\n\n" +
 			"Summa oldida «+» boʻlsa yoki «oylik», «maosh» kabi soʻz boʻlsa — daromad, qolgani — xarajat. " +
 			"«naqd» yoki «karta» hisobni, «kecha» kunni bildiradi. Lotin, kirill va rus yozuvida yozish mumkin.\n\n" +
+			"Bir nechta yozuvni bitta xabarda, har birini yangi qatordan yuborish mumkin: roʻyxat boʻlib keladi va " +
+			"«Hammasini yozish»ni bosmaguningizcha hech narsa yozilmaydi.\n\n" +
 			"Yozuvdan keyingi tugmalar bilan toifa va hisobni tuzatish yoki yozuvni oʻchirish mumkin. " +
 			"Tuzatgan toifangiz eslab qolinadi.\n\n" +
 			"<b>Bank xabari va chek</b>\n" +

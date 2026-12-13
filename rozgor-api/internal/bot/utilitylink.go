@@ -131,34 +131,81 @@ func linkAllowed(cat ledger.Category, svc utility.UtilityService) bool {
 	return cat.SystemKey != nil && (*cat.SystemKey == "utilities" || *cat.SystemKey == "telecom")
 }
 
-// linkService is the household's only active service of the kind the note
+// serviceLinker finds the service a note links to, listing the household's
+// services at most once however many entries ask (a message of several
+// entries may name several bills).
+type serviceLinker struct {
+	list func() ([]utility.UtilityService, error)
+	done bool
+	svcs []utility.UtilityService
+	err  error
+}
+
+func (c *Money) serviceLinker(ctx context.Context, userID, hh int64) *serviceLinker {
+	return &serviceLinker{list: func() ([]utility.UtilityService, error) {
+		if c.Utilities == nil {
+			return nil, nil
+		}
+		return c.Utilities.ListServices(ctx, userID, hh, false)
+	}}
+}
+
+// service is the household's only active service of the kind the note
 // names, in currency; nil when there is none or more than one.
-func (c *Money) linkService(ctx context.Context, userID, hh int64, note, currency string) (*utility.UtilityService, error) {
-	if c.Utilities == nil {
-		return nil, nil
-	}
+func (s *serviceLinker) service(note, currency string) (*utility.UtilityService, error) {
 	kind, ok := utilityKindOf(note)
 	if !ok {
 		return nil, nil
 	}
-	svcs, err := c.Utilities.ListServices(ctx, userID, hh, false)
-	if err != nil {
-		return nil, err
+	if !s.done {
+		s.done = true
+		s.svcs, s.err = s.list()
+	}
+	if s.err != nil {
+		return nil, s.err
 	}
 	var found *utility.UtilityService
-	for i := range svcs {
-		if svcs[i].Kind != kind || svcs[i].Archived {
+	for i := range s.svcs {
+		if s.svcs[i].Kind != kind || s.svcs[i].Archived {
 			continue
 		}
 		if found != nil {
 			return nil, nil // several: not clear which one
 		}
-		found = &svcs[i]
+		found = &s.svcs[i]
 	}
 	if found == nil || found.Currency != currency {
 		return nil, nil
 	}
-	return found, nil
+	svc := *found
+	return &svc, nil
+}
+
+// entryLink is a typed entry's utility rule (3-bosqich): an expense whose
+// words unambiguously name a utility bill is linked to the household's only
+// active service of that kind (none or several: no link, no question) — but
+// only when it is recorded in the service's own category or the general
+// utilities/telecom one. With no category found (the catch-all) it moves to
+// the service's category (ch changes); a category chosen for something else
+// (the car) means no link. Income and a child's entry are never linked. A
+// failed lookup is returned for logging and never blocks the entry.
+func entryLink(svcs *serviceLinker, kind quickentry.Kind, child bool, ch *entryChoice) (*utility.UtilityService, error) {
+	if kind != quickentry.Expense || child {
+		return nil, nil
+	}
+	link, err := svcs.service(ch.note, ch.acc.Currency)
+	if link == nil {
+		return nil, err
+	}
+	if ch.fallback {
+		if cc := serviceCategory(ch.cats, *link); cc != nil && !isCatchAll(*cc) {
+			ch.cat, ch.fallback = *cc, false
+		}
+	}
+	if !linkAllowed(ch.cat, *link) {
+		return nil, nil
+	}
+	return link, nil
 }
 
 // linkLine names the service a payment is linked to ("" when none or unknown).

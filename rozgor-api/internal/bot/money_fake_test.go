@@ -332,8 +332,11 @@ func (l fakeLedger) CreateTransaction(_ context.Context, userID, hh int64, in le
 		Note: in.Note, Source: in.Source, CreatedBy: m.MemberID,
 	}
 	if in.UtilityServiceID != 0 {
-		if s := l.w.findService(hh, in.UtilityServiceID); s == nil {
+		switch s := l.w.findService(hh, in.UtilityServiceID); {
+		case s == nil:
 			return ledger.Transaction{}, false, access.ErrNotFound
+		case s.Archived || l.w.propArchived(hh, s.PropertyID):
+			return ledger.Transaction{}, false, access.Archived("utilityServiceId") // as ledger's paymentService
 		}
 		id := in.UtilityServiceID
 		t.UtilityServiceID = &id

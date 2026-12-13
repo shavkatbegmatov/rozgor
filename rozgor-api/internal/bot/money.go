@@ -17,7 +17,6 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/quickentry"
-	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/utility"
 )
 
 // Ledger is the part of ledger.Service the bot uses. Every call runs as the
@@ -434,6 +433,13 @@ func parseErrorReply(locale string, err error) reply {
 }
 
 func (c *Money) entry(ctx context.Context, in Incoming, locale string) (reply, bool, error) {
+	// Several entries, one per line: one list, nothing written before a press
+	// (entry_lists.go). Asked before the message is read as one entry: a list
+	// may be longer than one entry may be.
+	if lines, dropped, ok := quickentry.Lines(in.Text); ok && c.Drafts != nil {
+		rep, err := c.entryList(ctx, in, lines, dropped, locale)
+		return rep, true, err
+	}
 	d, perr := quickentry.Parse(in.Text)
 	if perr != nil {
 		return parseErrorReply(locale, perr), true, nil
@@ -473,34 +479,23 @@ type entryChoice struct {
 type aliasLookup func(ctx context.Context, userID, householdID int64, phrase string) (int64, bool, error)
 
 // resolveEntry picks the category and account of a parsed entry the way a
-// quick entry does (pickCategory with alias, pickAccount with the account
-// last used through the bot). ok is false when rep (with err to report)
-// says why nothing can be recorded.
+// quick entry does (pickEntry over the household's active categories and
+// accounts). ok is false when rep (with err to report) says why nothing can
+// be recorded.
 func (c *Money) resolveEntry(ctx context.Context, u BotUser, m Membership, d quickentry.Draft, alias aliasLookup, locale string) (ch entryChoice, rep reply, ok bool, err error) {
-	if ch.cats, err = c.Ledger.ListCategories(ctx, u.ID, m.HouseholdID, false); err != nil {
-		rep, err = ledgerErrorReply(locale, err)
-		return ch, rep, false, err
-	}
-	if ch.accs, err = c.Ledger.ListAccounts(ctx, u.ID, m.HouseholdID, false); err != nil {
-		rep, err = ledgerErrorReply(locale, err)
-		return ch, rep, false, err
-	}
-	ch.note = cleanNote(d.Note)
-	var found bool
-	ch.cat, ch.fallback, found, err = c.pickCategory(ctx, u, m, string(d.Kind), d.Category, ch.note, ch.cats, alias)
+	accs, cats, err := c.lists(ctx, u, m)
 	if err != nil {
-		return ch, internalReply(locale), false, err
-	}
-	if !found {
-		return ch, reply{Text: T(locale, msgNoCategory)}, false, nil
+		rep, err = ledgerErrorReply(locale, err)
+		return ch, rep, false, err
 	}
 	var lastErr error
-	acc, pick := pickAccount(ch.accs, m.MemberID, m.BaseCurrency, d.Currency, d.Account, func() (int64, bool) {
-		id, ok, err := c.Data.LastBotAccount(ctx, u.ID, m.HouseholdID, m.MemberID)
-		lastErr = err
-		return id, ok && err == nil
-	})
-	if lastErr != nil {
+	ch, found, pick, err := c.pickEntry(ctx, u, m, d, cats, accs, alias, c.lastBotAccount(ctx, u, m, &lastErr))
+	switch {
+	case err != nil:
+		return ch, internalReply(locale), false, err
+	case !found:
+		return ch, reply{Text: T(locale, msgNoCategory)}, false, nil
+	case lastErr != nil:
 		return ch, internalReply(locale), false, lastErr
 	}
 	switch pick {
@@ -513,8 +508,45 @@ func (c *Money) resolveEntry(ctx context.Context, u BotUser, m Membership, d qui
 		}
 		return ch, reply{Text: T(locale, msgNoAccount, esc(m.HouseholdName)), HTML: true}, false, nil
 	}
-	ch.acc = acc
 	return ch, reply{}, true, nil
+}
+
+// pickEntry picks the category and the account of a parsed entry among the
+// household's active categories and accounts, as a quick entry does:
+// pickCategory with alias, then pickAccount with last (the account last used
+// through the bot). It writes nothing. found is false when the household has
+// no category of the entry's kind (the account is not picked then); pick
+// says whether an account was found (ch.acc).
+func (c *Money) pickEntry(ctx context.Context, u BotUser, m Membership, d quickentry.Draft, cats []ledger.Category, accs []ledger.Account, alias aliasLookup, last func() (int64, bool)) (ch entryChoice, found bool, pick pickResult, err error) {
+	ch.cats, ch.accs = cats, accs
+	ch.note = cleanNote(d.Note)
+	ch.cat, ch.fallback, found, err = c.pickCategory(ctx, u, m, string(d.Kind), d.Category, ch.note, cats, alias)
+	if err != nil || !found {
+		return ch, found, pickNone, err
+	}
+	ch.acc, pick = pickAccount(accs, m.MemberID, m.BaseCurrency, d.Currency, d.Account, last)
+	return ch, true, pick, nil
+}
+
+// lastBotAccount is pickAccount's last for the member: the account they last
+// used through the bot, read at most once however many entries ask. A failed
+// read counts as none and leaves its error in *errp.
+func (c *Money) lastBotAccount(ctx context.Context, u BotUser, m Membership, errp *error) func() (int64, bool) {
+	var (
+		done, ok bool
+		id       int64
+	)
+	return func() (int64, bool) {
+		if !done {
+			var err error
+			id, ok, err = c.Data.LastBotAccount(ctx, u.ID, m.HouseholdID, m.MemberID)
+			done, ok = true, ok && err == nil
+			if err != nil {
+				*errp = err
+			}
+		}
+		return id, ok
+	}
 }
 
 func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming, d quickentry.Draft, locale string) (reply, error) {
@@ -528,28 +560,10 @@ func (c *Money) record(ctx context.Context, u BotUser, m Membership, in Incoming
 	if !ok {
 		return why, err
 	}
+	// 3-bosqich: a utility bill's words link the expense (entryLink).
+	link, linkErr := entryLink(c.serviceLinker(ctx, u.ID, m.HouseholdID), d.Kind, child, &ch)
 	cats, accs, note := ch.cats, ch.accs, ch.note
 	cat, fallback, acc := ch.cat, ch.fallback, ch.acc
-	// 3-bosqich: an expense whose words unambiguously name a utility bill is
-	// linked to the household's only active service of that kind (none or
-	// several: no link, no question) — but only when it is recorded in the
-	// service's own category or the general utilities/telecom one. With no
-	// category found (the catch-all) it moves to the service's category; a
-	// category chosen for something else (the car) means no link. A failed
-	// lookup never blocks the entry.
-	var link *utility.UtilityService
-	var linkErr error
-	if d.Kind == quickentry.Expense && !child {
-		link, linkErr = c.linkService(ctx, u.ID, m.HouseholdID, note, acc.Currency)
-	}
-	if link != nil && fallback {
-		if cc := serviceCategory(cats, *link); cc != nil && !isCatchAll(*cc) {
-			cat, fallback = *cc, false
-		}
-	}
-	if link != nil && !linkAllowed(cat, *link) {
-		link = nil
-	}
 	var linkID int64
 	if link != nil {
 		linkID = link.ID
@@ -790,6 +804,14 @@ func pickAccount(accs []ledger.Account, memberID int64, base, currency string, h
 // (version 8, RFC 9562) built from SHA-256.
 func clientID(chatID int64, messageID int) string {
 	return uuidOf("rozgor/bot/v1:" + strconv.FormatInt(chatID, 10) + ":" + strconv.Itoa(messageID))
+}
+
+// lineClientID is the idempotency key of one line (quickentry.Line.No) of a
+// message of several entries: the same for the same message (a redelivered
+// one finds its lines written), unlike the message's own key (clientID) and
+// every other line's.
+func lineClientID(chatID int64, messageID, line int) string {
+	return uuidOf("rozgor/bot/v1:" + strconv.FormatInt(chatID, 10) + ":" + strconv.Itoa(messageID) + ":line:" + strconv.Itoa(line))
 }
 
 // uuidOf is a version 8 UUID (RFC 9562) built from the SHA-256 of seed.

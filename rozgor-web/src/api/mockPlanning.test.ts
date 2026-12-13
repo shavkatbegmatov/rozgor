@@ -1,12 +1,24 @@
 /**
- * The mock's "odatdagidan koʻp" (getUnusualSpending) follows the contract: the rule itself as a pure
- * function, and the endpoint over the seeded household (shape, validation, roles). The Analytics tests
- * rely on what the seed gives with this clock.
+ * The mock's "odatdagidan koʻp" (getUnusualSpending), budget suggestions and «Yil yakuni»
+ * (getYearSummary) follow the contract: each rule as a pure function, and the endpoint over the seeded
+ * household (shape, validation, roles). The Analytics tests rely on what the seed gives with this clock.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FetchLike } from './client';
 import { createMockFetch, type MockOptions } from './mock';
-import { baselineMonthsOf, budgetSuggestions, roundUpTwoDigits, unusualSpending, type SuggestExpense, type UnusualExpense } from './mockPlanning';
+import {
+  baselineMonthsOf,
+  budgetSuggestions,
+  prevYearDay,
+  roundUpTwoDigits,
+  unusualSpending,
+  YEAR_MAX_BIGGEST,
+  YEAR_MAX_CATEGORIES,
+  yearSummary,
+  type SuggestExpense,
+  type UnusualExpense,
+  type YearRow,
+} from './mockPlanning';
 import type { components } from './schema';
 import { makeCategory } from '../test/fixtures';
 
@@ -313,5 +325,221 @@ describe('budget suggestions: the endpoint', () => {
     expect(await status({ role: 'child' })).toBe(403);
     const { get } = await setup();
     expect((await get('/api/v1/households/987654/budgets/suggestions')).status).toBe(404);
+  });
+});
+
+// ── «Yil yakuni» ─────────────────────────────────────────────────────────────
+
+let yearId = 1000;
+/** One category amount (a transaction) on a local day; UZS expense in category 10 unless told otherwise. */
+const yr = (day: string, amountMinor: number, over: Partial<YearRow> = {}): YearRow => ({
+  id: yearId++,
+  occurredAt: `${day}T07:00:00Z`,
+  day,
+  currency: 'UZS',
+  kind: 'expense',
+  categoryId: 10,
+  topCategoryId: 10,
+  secret: false,
+  memberId: 1,
+  amountMinor,
+  note: '',
+  ...over,
+});
+
+describe('year summary: the rule', () => {
+  it('1 January → throughDate; last year the same days, 29 February → 28 February', () => {
+    expect(prevYearDay('2026-12-20')).toBe('2025-12-20');
+    expect(prevYearDay('2024-02-29')).toBe('2023-02-28');
+    const rows = [
+      yr('2024-01-01', 100),
+      yr('2024-02-29', 200),
+      yr('2024-03-01', 400), // after the last counted day
+      yr('2023-02-28', 30),
+      yr('2023-03-01', 50), // last year, but after its matching day
+      yr('2023-12-31', 800),
+      yr('2022-12-31', 70),
+    ];
+    const s = yearSummary(rows, 2024, '2024-02-29');
+    expect(s).toMatchObject({ year: 2024, throughDate: '2024-02-29', complete: false, prevThroughDate: '2023-02-28', days: 60, entryDays: 2, transactionCount: 2 });
+    expect(s.currencies[0]).toMatchObject({ expenseMinor: 300, prevExpenseMinor: 30 });
+  });
+
+  it('a finished year is complete: 365 or 366 days', () => {
+    expect(yearSummary([yr('2025-06-01', 1)], 2025, '2025-12-31')).toMatchObject({ complete: true, days: 365, prevThroughDate: '2024-12-31' });
+    expect(yearSummary([], 2024, '2024-12-31')).toMatchObject({ complete: true, days: 366, entryDays: 0, transactionCount: 0, currencies: [] });
+  });
+
+  it('twelve months, zero after the last day; income and expense apart; saved and its share', () => {
+    const c = yearSummary([yr('2026-01-15', 1_000), yr('2026-03-02', 500), yr('2026-03-20', 3_000, { kind: 'income', categoryId: 20, topCategoryId: 20 })], 2026, '2026-03-31').currencies[0]!;
+    expect(c.months).toHaveLength(12);
+    expect(c.months.slice(0, 4)).toEqual([
+      { month: '2026-01', expenseMinor: 1_000, incomeMinor: 0 },
+      { month: '2026-02', expenseMinor: 0, incomeMinor: 0 },
+      { month: '2026-03', expenseMinor: 500, incomeMinor: 3_000 },
+      { month: '2026-04', expenseMinor: 0, incomeMinor: 0 },
+    ]);
+    expect(c).toMatchObject({ expenseMinor: 1_500, incomeMinor: 3_000, savedMinor: 1_500, savedPercent: 50 });
+  });
+
+  it('savedPercent is truncated toward zero; null without positive income', () => {
+    const over = yearSummary([yr('2026-01-02', 350), yr('2026-01-03', 300, { kind: 'income' })], 2026, '2026-12-31').currencies[0]!;
+    expect([over.savedMinor, over.savedPercent]).toEqual([-50, -16]);
+    expect(yearSummary([yr('2026-01-02', 100), yr('2026-01-03', 300, { kind: 'income' })], 2026, '2026-12-31').currencies[0]!.savedPercent).toBe(66);
+    expect(yearSummary([yr('2026-01-02', 350)], 2026, '2026-12-31').currencies[0]!.savedPercent).toBeNull();
+  });
+
+  it('categories roll up into the top-level one; percent truncated; count — transactions; last year never negative', () => {
+    const rows = [
+      yr('2026-02-01', 600, { categoryId: 11, topCategoryId: 10 }),
+      yr('2026-02-02', 400),
+      yr('2026-02-03', 200, { categoryId: 30, topCategoryId: 30 }),
+      yr('2025-02-03', 500, { categoryId: 11, topCategoryId: 10 }),
+      yr('2025-02-04', -80, { categoryId: 30, topCategoryId: 30 }), // a refund last year
+    ];
+    expect(yearSummary(rows, 2026, '2026-12-31').currencies[0]!.categories).toEqual([
+      { categoryId: 10, amountMinor: 1_000, percent: 83, prevAmountMinor: 500, count: 2 },
+      { categoryId: 30, amountMinor: 200, percent: 16, prevAmountMinor: 0, count: 1 },
+    ]);
+  });
+
+  it('positive categories only; at most ten, the largest first, then the smaller id', () => {
+    const rows = [
+      ...Array.from({ length: 12 }, (_, i) => yr('2026-05-01', i < 4 ? 100 : 200, { categoryId: i + 1, topCategoryId: i + 1 })),
+      yr('2026-05-02', 50, { categoryId: 99, topCategoryId: 99 }),
+      yr('2026-05-03', -50, { categoryId: 99, topCategoryId: 99 }),
+    ];
+    const categories = yearSummary(rows, 2026, '2026-12-31').currencies[0]!.categories;
+    expect(categories).toHaveLength(YEAR_MAX_CATEGORIES);
+    expect(categories.map((c) => c.categoryId)).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 1, 2]);
+  });
+
+  it('"Sirli xarajat": in the totals and its member`s figure, never a category nor a biggest expense', () => {
+    const c = yearSummary([yr('2026-04-01', 9_000, { categoryId: 77, topCategoryId: 77, secret: true, memberId: 2 }), yr('2026-04-02', 100)], 2026, '2026-12-31').currencies[0]!;
+    expect(c.expenseMinor).toBe(9_100);
+    expect(c.categories.map((x) => [x.categoryId, x.percent])).toEqual([[10, 1]]);
+    expect(c.biggest.map((x) => x.amountMinor)).toEqual([100]);
+    expect(c.members).toEqual([
+      { memberId: 2, expenseMinor: 9_000, incomeMinor: 0 },
+      { memberId: 1, expenseMinor: 100, incomeMinor: 0 },
+    ]);
+  });
+
+  it('biggest: at most five expenses, the largest first, then the earlier (time, then id); an empty note is null', () => {
+    const rows = [
+      yr('2026-03-01', 500, { id: 9, occurredAt: '2026-03-01T10:00:00Z', note: 'kechki' }),
+      yr('2026-03-01', 500, { id: 8, occurredAt: '2026-03-01T10:00:00Z' }),
+      yr('2026-02-01', 500, { id: 20 }),
+      yr('2026-01-01', 700, { id: 3, categoryId: 11, topCategoryId: 10 }),
+      yr('2026-01-02', 100, { id: 4 }),
+      yr('2026-01-03', 200, { id: 5 }),
+      yr('2026-01-04', 300, { id: 6 }),
+      yr('2026-01-05', 9_999, { id: 7, kind: 'income' }),
+    ];
+    const biggest = yearSummary(rows, 2026, '2026-12-31').currencies[0]!.biggest;
+    expect(biggest).toHaveLength(YEAR_MAX_BIGGEST);
+    expect(biggest.map((x) => x.transactionId)).toEqual([3, 20, 8, 9, 6]);
+    expect(biggest[0]).toEqual({ transactionId: 3, occurredAt: '2026-01-01T07:00:00Z', amountMinor: 700, categoryId: 11, memberId: 1, note: null });
+    expect(biggest[3]!.note).toBe('kechki');
+  });
+
+  it('members: both zero left out; expense desc, then member id', () => {
+    const rows = [
+      yr('2026-01-01', 100, { memberId: 3 }),
+      yr('2026-01-02', 100, { memberId: 2 }),
+      yr('2026-01-03', 500, { memberId: 4, kind: 'income' }),
+      yr('2026-01-04', 40, { memberId: 5 }),
+      yr('2026-01-05', -40, { memberId: 5 }),
+    ];
+    expect(yearSummary(rows, 2026, '2026-12-31').currencies[0]!.members).toEqual([
+      { memberId: 2, expenseMinor: 100, incomeMinor: 0 },
+      { memberId: 3, expenseMinor: 100, incomeMinor: 0 },
+      { memberId: 4, expenseMinor: 0, incomeMinor: 500 },
+    ]);
+  });
+
+  it('a currency only with amounts in the period, A–Z; days with entries and transactions across currencies', () => {
+    const rows = [yr('2026-01-01', 100, { currency: 'USD' }), yr('2026-01-01', 100), yr('2026-01-02', 100, { currency: 'EUR' }), yr('2025-05-05', 100, { currency: 'RUB' })];
+    const s = yearSummary(rows, 2026, '2026-12-31');
+    expect(s.currencies.map((c) => c.currency)).toEqual(['EUR', 'USD', 'UZS']);
+    expect(s).toMatchObject({ entryDays: 2, transactionCount: 3 });
+  });
+});
+
+describe('year summary: the endpoint', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T07:00:00Z') });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function call<T>(fetch: FetchLike, path: string) {
+    const res = await fetch(new Request(`http://app.test${path}`));
+    return { status: res.status, body: (await res.json()) as T };
+  }
+
+  async function setup(options: MockOptions = {}) {
+    const fetch = createMockFetch({ latencyMs: 0, seeded: true, signedIn: true, ...options });
+    const me = await call<{ households: { id: number }[] }>(fetch, '/api/v1/me');
+    const base = `/api/v1/households/${me.body.households[0]!.id}`;
+    return { get: <T = S['YearSummary']>(query: string) => call<T>(fetch, `${base}/analytics/year${query}`) };
+  }
+  const uzsOf = (s: S['YearSummary']) => s.currencies.find((c) => c.currency === 'UZS')!;
+
+  it('the current year up to today, against the same days of last year (with yearSeed, a full one)', async () => {
+    const { status, body } = await (await setup({ yearSeed: true })).get('?year=2026');
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ year: 2026, throughDate: '2026-12-20', complete: false, prevThroughDate: '2025-12-20', days: 354 });
+    expect(body.currencies.map((c) => c.currency)).toEqual(['USD', 'UZS']);
+    const uzs = uzsOf(body);
+    expect(uzs.months).toHaveLength(12);
+    // Last year's incomes are a tenth lower in the seed.
+    expect(uzs.prevIncomeMinor).toBeGreaterThan(0);
+    expect(uzs.incomeMinor).toBeGreaterThan(uzs.prevIncomeMinor);
+    expect(uzs.categories.length).toBeGreaterThan(5);
+    expect(uzs.biggest).toHaveLength(YEAR_MAX_BIGGEST);
+    expect(body.entryDays).toBeGreaterThan(300);
+    // Without the older history the year before is empty: nothing to compare with.
+    const plain = uzsOf((await (await setup()).get('?year=2026')).body);
+    expect([plain.prevExpenseMinor, plain.prevIncomeMinor]).toEqual([0, 0]);
+  });
+
+  it('last year is whole: every month has income, compared with an empty 2024', async () => {
+    const { body } = await (await setup({ yearSeed: true })).get('?year=2025');
+    expect(body).toMatchObject({ year: 2025, throughDate: '2025-12-31', complete: true, prevThroughDate: '2024-12-31', days: 365 });
+    const uzs = uzsOf(body);
+    expect(uzs.months.every((m) => m.incomeMinor > 0 && m.expenseMinor > 0)).toBe(true);
+    expect([uzs.prevExpenseMinor, uzs.prevIncomeMinor]).toEqual([0, 0]);
+  });
+
+  it('the sealed secret expense counts in the totals only', async () => {
+    const plain = uzsOf((await (await setup({ yearSeed: true })).get('?year=2026')).body);
+    const sealed = uzsOf((await (await setup({ yearSeed: true, secretSeed: true })).get('?year=2026')).body);
+    expect(sealed.expenseMinor - plain.expenseMinor).toBe(75_000_000);
+    expect(sealed.categories.map((c) => [c.categoryId, c.amountMinor])).toEqual(plain.categories.map((c) => [c.categoryId, c.amountMinor]));
+    expect(sealed.biggest.map((x) => [x.amountMinor, x.note])).toEqual(plain.biggest.map((x) => [x.amountMinor, x.note]));
+    const spent = (c: S['YearCurrency']) => c.members.reduce((s, m) => s + m.expenseMinor, 0);
+    expect(spent(sealed) - spent(plain)).toBe(75_000_000);
+  });
+
+  it('2000 is the first year; a future or earlier year is out of range; a malformed or missing one is invalid', async () => {
+    const { get } = await setup();
+    expect((await get('?year=2000')).body).toMatchObject({ year: 2000, complete: true, currencies: [] });
+    const fields = async (query: string) => {
+      const r = await get<{ error: { code: string; details: { fields: Record<string, string> } } }>(query);
+      return [r.status, r.body.error.code, r.body.error.details.fields];
+    };
+    expect(await fields('?year=2027')).toEqual([422, 'validation_failed', { year: 'out_of_range' }]);
+    expect(await fields('?year=1999')).toEqual([422, 'validation_failed', { year: 'out_of_range' }]);
+    expect(await fields('?year=abc')).toEqual([422, 'validation_failed', { year: 'invalid' }]);
+    expect(await fields('?year=2026.5')).toEqual([422, 'validation_failed', { year: 'invalid' }]);
+    expect(await fields('')).toEqual([422, 'validation_failed', { year: 'invalid' }]);
+  });
+
+  it('readers may ask, a child may not', async () => {
+    expect((await (await setup({ role: 'viewer' })).get('?year=2026')).status).toBe(200);
+    expect((await (await setup({ role: 'proxy' })).get('?year=2026')).status).toBe(200);
+    expect((await (await setup({ role: 'child' })).get('?year=2026')).status).toBe(403);
   });
 });

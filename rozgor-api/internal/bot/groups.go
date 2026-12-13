@@ -22,6 +22,8 @@ import (
 //	/uzish                unlink it (an owner of the linked household)
 //	/hisobot, /byudjet    this month's totals / budgets (members of the
 //	                      linked household who may read the ledger)
+//	/yil [year]           «Yil yakuni» of this year or another (the same
+//	                      members; household level — year.go)
 //	/yordam               what the bot does here (registered users)
 //	/sirli                refused: a secret expense only in the private chat
 //
@@ -88,7 +90,7 @@ func (c *Money) Group(ctx context.Context, in GroupIncoming) (reply, bool, error
 		}
 	}
 	switch cmd {
-	case "ulash", "uzish", "hisobot", "byudjet", "yordam", "help", "sirli", "secret":
+	case "ulash", "uzish", "hisobot", "byudjet", "yil", "year", "yordam", "help", "sirli", "secret":
 	default:
 		return reply{}, false, nil
 	}
@@ -123,7 +125,7 @@ func (c *Money) Group(ctx context.Context, in GroupIncoming) (reply, bool, error
 		rep = reply{Text: T(locale, msgSecretGroup)}
 	default:
 		var silent bool
-		rep, silent, err = c.groupRead(ctx, u, in, cmd, locale)
+		rep, silent, err = c.groupRead(ctx, u, in, cmd, arg, locale)
 		if silent {
 			return reply{}, false, err
 		}
@@ -247,9 +249,10 @@ func (c *Money) groupUnlink(ctx context.Context, u BotUser, in GroupIncoming, lo
 	return reply{Text: T(locale, msgGroupUnlinked, esc(m.HouseholdName)), HTML: true}, nil
 }
 
-// groupRead answers /hisobot and /byudjet for a member of the linked
-// household whose role reads the ledger; silent for everyone else.
-func (c *Money) groupRead(ctx context.Context, u BotUser, in GroupIncoming, cmd, locale string) (reply, bool, error) {
+// groupRead answers /hisobot, /byudjet and /yil (arg: its year) for a
+// member of the linked household whose role reads the ledger; silent for
+// everyone else.
+func (c *Money) groupRead(ctx context.Context, u BotUser, in GroupIncoming, cmd, arg, locale string) (reply, bool, error) {
 	hh, linked, err := c.Planning.ChatHousehold(ctx, u.ID, in.ChatID)
 	if err != nil || !linked {
 		return reply{}, true, err
@@ -263,9 +266,12 @@ func (c *Money) groupRead(ctx context.Context, u BotUser, in GroupIncoming, cmd,
 		return reply{}, true, nil
 	}
 	var rep reply
-	if cmd == "byudjet" {
+	switch cmd {
+	case "byudjet":
 		rep, err = c.budgets(ctx, u, m, locale)
-	} else {
+	case "yil", "year":
+		rep, err = c.yearReply(ctx, u.ID, m, arg, true, locale)
+	default:
 		rep, err = c.groupMonth(ctx, u, m, locale)
 	}
 	rep.Markup = nil // no web_app buttons in groups

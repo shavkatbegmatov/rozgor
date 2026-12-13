@@ -477,6 +477,7 @@ var catalog = map[string]map[string]string{
 			"/balans — hisoblar qoldigʻi\n" +
 			"/bugun — bugungi yozuvlar\n" +
 			"/oy — shu oy hisoboti\n" +
+			"/yil — yil yakuni\n" +
 			"/sirli — sirli xarajat (masalan, sovgʻa)\n" +
 			"/qarz — ochiq qarzlar\n" +
 			"/kommunal — kommunal xizmatlar holati\n" +
@@ -516,6 +517,7 @@ var catalog = map[string]map[string]string{
 			"/balans — hisoblar qoldigʻi\n" +
 			"/bugun — bugungi yozuvlar\n" +
 			"/oy — shu oy hisoboti\n" +
+			"/yil — yil yakuni: jamgʻarilgani, eng koʻp xarajat, oʻtgan yil bilan solishtirish; /yil 2025 — oʻsha yil\n" +
 			"/sirli 250 ming velosiped — sirli xarajat: toifa va izoh siz tanlagan sanagacha boshqalardan yashirin\n" +
 			"/qarz — ochiq qarzlar: kim kimga qarzdor\n" +
 			"/kommunal — kommunal xizmatlar: toʻlov, koʻrsatkich, kutilayotgan summa\n" +

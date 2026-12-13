@@ -320,11 +320,12 @@ ORDER BY m.id;
 
 -- name: ChatRecipientCurrent :one
 -- A chat row is still worth sending: the group is still linked to the
--- household (an active one) and, for the reports, the setting is still on.
+-- household (an active one) and, for the reports, the setting is still on
+-- (the year report goes with the monthly report's setting).
 SELECT EXISTS (
   SELECT 1 FROM household_chats c
   JOIN households h ON h.id = c.household_id AND h.archived_at IS NULL
   WHERE c.household_id = @household_id AND c.chat_id = @chat_id
     AND (@kind::text <> 'weekly_digest' OR c.weekly_digest)
-    AND (@kind::text <> 'monthly_report' OR c.monthly_report)
+    AND (@kind::text NOT IN ('monthly_report', 'year_report') OR c.monthly_report)
 )::bool AS current;

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Baby, CalendarClock, ChartBar, ChevronRight, HandCoins, Receipt, Repeat } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Baby, CalendarClock, ChartBar, ChevronRight, HandCoins, Receipt, Repeat, Sparkles } from 'lucide-react';
 import { useDebts } from '../../api/debts';
 import { useAccounts, useSummary, useTransactionPages } from '../../api/ledger';
 import { useProperties, useRecurringRules, useUtilityServices } from '../../api/utilities';
@@ -21,6 +21,7 @@ import { ConfirmActions } from '../transactions/ConfirmActions';
 import { upcomingDue, type DueItem } from '../utilities/due';
 import { dueLabel } from '../utilities/dueLabel';
 import { TransactionAmount, TransactionRow } from '../transactions/TransactionRow';
+import { yearCardYear } from '../planning/yearWindow';
 import { ApproxLine } from './ApproxLine';
 import { BudgetCard } from './BudgetCard';
 
@@ -81,6 +82,8 @@ export function HomeScreen({ me }: { me: MeResponse }) {
         </ul>
         <ApproxLine amounts={balances} className="mt-1" />
       </section>
+
+      <YearCard />
 
       <BudgetCard />
 
@@ -245,6 +248,33 @@ function RejectedMine({ items, lookups }: { items: readonly Transaction[]; looku
         <TransactionRow key={tx.id} tx={tx} lookups={lookups} timezone={timezone} />
       ))}
     </Section>
+  );
+}
+
+/**
+ * «Yil yakuni» in its season (household zone): from 15 December the year that is ending, through
+ * January the one just finished. Only for those who can open Analytics (a child never gets Home at all).
+ * Nothing of the year screen ships with Home: only the date window (planning/yearWindow.ts).
+ */
+function YearCard() {
+  const { t } = useT();
+  const current = useCurrentHousehold();
+  const today = dayKey(new Date(), current.timezone);
+  const year = yearCardYear(today);
+  if (year === null || !current.can('ledger.read')) return null;
+  // December: the year is still going; January: it is over.
+  const ongoing = year === Number(today.slice(0, 4));
+  return (
+    <Link to={`/analytics/year?year=${year}`} className="mb-4 flex min-h-16 items-center gap-3 rounded-2xl bg-accent-soft px-4 py-3 hover:bg-selected">
+      <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface text-accent">
+        <Sparkles size={20} aria-hidden="true" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="font-semibold">{t('home.year.title', { year })}</span>
+        <span className="text-[13px] text-ink-muted">{t(ongoing ? 'home.year.ongoing' : 'home.year.done')}</span>
+      </span>
+      <ChevronRight size={18} className="shrink-0 text-ink-muted" aria-hidden="true" />
+    </Link>
   );
 }
 

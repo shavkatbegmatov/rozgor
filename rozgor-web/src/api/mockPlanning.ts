@@ -1,7 +1,8 @@
 /**
  * Phase 4 part of the in-memory API fake (see mock.ts): Central Bank rates, budgets with their
  * spending and the suggestions from history (`budgetSuggestions`), savings goals, analytics (monthly,
- * breakdowns and "odatdagidan koʻp" — `unusualSpending`), exports and the household's Telegram group.
+ * breakdowns, "odatdagidan koʻp" — `unusualSpending`, «Yil yakuni» — `yearSummary`), exports and the
+ * household's Telegram group.
  * Loaded only with mock.ts, so it never reaches a production bundle.
  *
  * Rules followed: role table (budgets, their suggestions and goals for owner / adult, exports and analytics read
@@ -20,7 +21,8 @@
  * tests' clock, 15 Nov 2026: Uy-roʻzgʻor in November, Taksi and Yoqilgʻi in September, nothing in October).
  * With that clock the suggestions are the overall UZS limit and seven categories; the overall limit and
  * three of them already have a budget, so the Budgets screen offers Transport, Salomatlik, Kommunal and
- * Bolalar.
+ * Bolalar. With `yearSeed` (dev mock) the history goes on back to 1 January of last year, incomes a
+ * tenth lower, so «Yil yakuni» compares the current year with a full previous one.
  */
 import { can, type Capability } from '../features/households/permissions';
 import { dayKey, parseDayKey, shiftDay, shiftMonth, zonedToUtc } from '../lib/dates';
@@ -253,6 +255,156 @@ export function budgetSuggestions(rows: readonly SuggestExpense[], baseline: rea
     out.push(...picked.slice(0, SUGGEST_MAX_PER_CURRENCY).map((c) => c.out));
   }
   return out;
+}
+
+/**
+ * One transaction's category amount as `getYearSummary` sees it: its local day (household zone), currency,
+ * kind and category (with the top-level one it rolls up into). The mock's transactions carry one category
+ * leg each, so a row is a transaction.
+ */
+export interface YearRow {
+  id: number;
+  occurredAt: string;
+  day: string;
+  currency: string;
+  kind: 'expense' | 'income';
+  categoryId: number;
+  topCategoryId: number;
+  /** In the "Sirli xarajat" system category (a sealed secret): counted in every total, never listed. */
+  secret: boolean;
+  memberId: number;
+  amountMinor: number;
+  note: string;
+}
+
+/** Contract (`getYearSummary`): at most this many categories and expenses per currency. */
+export const YEAR_MAX_CATEGORIES = 10;
+export const YEAR_MAX_BIGGEST = 5;
+
+/** The same calendar day a year earlier; 29 February has none and becomes 28 February. */
+export function prevYearDay(day: string): string {
+  const md = day.slice(5);
+  return `${Number(day.slice(0, 4)) - 1}-${md === '02-29' ? '02-28' : md}`;
+}
+
+/** Days from 1 January of `day`'s year through `day`, both included. */
+function daysInto(day: string): number {
+  const p = parseDayKey(day)!;
+  return Math.round((Date.UTC(p.year, p.month - 1, p.day) - Date.UTC(p.year, 0, 1)) / 864e5) + 1;
+}
+
+/** Whole percent of `part` in `total`, truncated toward zero (BigInt division does exactly that). */
+const truncPercent = (part: bigint, total: bigint) => Number((part * 100n) / total);
+
+/**
+ * The contract's «Yil yakuni» over plain rows (exact integer arithmetic):
+ * - the period is 1 January → `throughDate` (local days, both included); `prev…` — 1 January of the year
+ *   before → the same day of that year (29 February → 28 February);
+ * - a currency is returned only with category amounts in the period; currencies A–Z; months always 12;
+ * - categories: top-level expense categories (subcategories rolled up), positive totals only, largest
+ *   first (then the smaller id), ≤ 10; "Sirli xarajat" never listed but counted in the totals;
+ *   `percent` truncated (0 when expense ≤ 0), `prevAmountMinor` never negative, `count` — transactions;
+ * - biggest: ≤ 5 expenses, largest first, then the earlier one (time, then id); a sealed secret never;
+ * - members: by the transaction's member, both zero omitted, expense desc then memberId;
+ * - `savedPercent` truncated toward zero, null without positive income.
+ */
+export function yearSummary(rows: readonly YearRow[], year: number, throughDate: string): S['YearSummary'] {
+  const from = `${year}-01-01`;
+  const prevFrom = `${year - 1}-01-01`;
+  const prevThroughDate = prevYearDay(throughDate);
+  const current = rows.filter((r) => r.day >= from && r.day <= throughDate);
+  const previous = rows.filter((r) => r.day >= prevFrom && r.day <= prevThroughDate);
+  const currencies = [...new Set(current.map((r) => r.currency))].sort();
+  const sum = (list: readonly YearRow[]) => list.reduce((s, r) => s + BigInt(r.amountMinor), 0n);
+
+  const items = currencies.map((currency): S['YearCurrency'] => {
+    const mine = current.filter((r) => r.currency === currency);
+    const before = previous.filter((r) => r.currency === currency);
+    const expenses = mine.filter((r) => r.kind === 'expense');
+    const expense = sum(expenses);
+    const income = sum(mine.filter((r) => r.kind === 'income'));
+    const saved = income - expense;
+
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const month = `${year}-${String(i + 1).padStart(2, '0')}`;
+      const inMonth = mine.filter((r) => r.day.slice(0, 7) === month);
+      return {
+        month,
+        expenseMinor: Number(sum(inMonth.filter((r) => r.kind === 'expense'))),
+        incomeMinor: Number(sum(inMonth.filter((r) => r.kind === 'income'))),
+      };
+    });
+
+    const byTop = new Map<number, { amount: bigint; count: number }>();
+    for (const r of expenses) {
+      if (r.secret) continue;
+      const cell = byTop.get(r.topCategoryId) ?? { amount: 0n, count: 0 };
+      cell.amount += BigInt(r.amountMinor);
+      cell.count += 1;
+      byTop.set(r.topCategoryId, cell);
+    }
+    const prevByTop = new Map<number, bigint>();
+    for (const r of before) {
+      if (r.kind === 'expense' && !r.secret) prevByTop.set(r.topCategoryId, (prevByTop.get(r.topCategoryId) ?? 0n) + BigInt(r.amountMinor));
+    }
+    const categories = [...byTop]
+      .filter(([, c]) => c.amount > 0n)
+      .sort(([ia, a], [ib, b]) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : ia - ib))
+      .slice(0, YEAR_MAX_CATEGORIES)
+      .map(([categoryId, c]) => {
+        const prev = prevByTop.get(categoryId) ?? 0n;
+        return {
+          categoryId,
+          amountMinor: Number(c.amount),
+          percent: expense > 0n ? truncPercent(c.amount, expense) : 0,
+          prevAmountMinor: Number(prev > 0n ? prev : 0n),
+          count: c.count,
+        };
+      });
+
+    const biggest = expenses
+      .filter((r) => !r.secret)
+      .sort((a, b) => b.amountMinor - a.amountMinor || Date.parse(a.occurredAt) - Date.parse(b.occurredAt) || a.id - b.id)
+      .slice(0, YEAR_MAX_BIGGEST)
+      .map((r) => ({ transactionId: r.id, occurredAt: r.occurredAt, amountMinor: r.amountMinor, categoryId: r.categoryId, memberId: r.memberId, note: r.note === '' ? null : r.note }));
+
+    const byMember = new Map<number, { expense: bigint; income: bigint }>();
+    for (const r of mine) {
+      const cell = byMember.get(r.memberId) ?? { expense: 0n, income: 0n };
+      if (r.kind === 'expense') cell.expense += BigInt(r.amountMinor);
+      else cell.income += BigInt(r.amountMinor);
+      byMember.set(r.memberId, cell);
+    }
+    const members = [...byMember]
+      .filter(([, m]) => m.expense !== 0n || m.income !== 0n)
+      .sort(([ia, a], [ib, b]) => (b.expense > a.expense ? 1 : b.expense < a.expense ? -1 : ia - ib))
+      .map(([memberId, m]) => ({ memberId, expenseMinor: Number(m.expense), incomeMinor: Number(m.income) }));
+
+    return {
+      currency,
+      expenseMinor: Number(expense),
+      incomeMinor: Number(income),
+      savedMinor: Number(saved),
+      savedPercent: income > 0n ? truncPercent(saved, income) : null,
+      prevExpenseMinor: Number(sum(before.filter((r) => r.kind === 'expense'))),
+      prevIncomeMinor: Number(sum(before.filter((r) => r.kind === 'income'))),
+      months,
+      categories,
+      biggest,
+      members,
+    };
+  });
+
+  return {
+    year,
+    throughDate,
+    complete: throughDate === `${year}-12-31`,
+    prevThroughDate,
+    days: daysInto(throughDate),
+    entryDays: new Set(current.map((r) => r.day)).size,
+    transactionCount: new Set(current.map((r) => r.id)).size,
+    currencies: items,
+  };
 }
 
 /** Contract: `qolgan summa ÷ qolgan toʻliq oylar, kamida 1 oy; yuqoriga yaxlitlangan`. */
@@ -574,6 +726,37 @@ export function createPlanningMock(deps: PlanningMockDeps) {
       }
       return json(200, { month, baselineMonths: baselineMonthsOf(month), throughDay, items: unusualSpending(rows, month, throughDay) });
     }
+    if (rest === '/analytics/year' && method === 'GET') {
+      const raw = url.searchParams.get('year');
+      if (raw === null || !/^\d{1,9}$/.test(raw)) return invalid('year');
+      const year = Number(raw);
+      const todayKey = today(h.timezone);
+      const thisYear = Number(todayKey.slice(0, 4));
+      if (year < 2000 || year > thisYear) return invalid('year', 'out_of_range');
+      const categories = deps.categories(hid);
+      const topOf = new Map(categories.map((c) => [c.id, c.parentId ?? c.id]));
+      const secret = new Set(categories.filter((c) => c.systemKey === 'secret').map((c) => c.id));
+      const rows: YearRow[] = [];
+      for (const tx of deps.txs(hid)) {
+        const kind = kindOf(hid, tx);
+        if (!kind || tx.categoryId === null) continue;
+        rows.push({
+          id: tx.id,
+          occurredAt: tx.occurredAt,
+          day: dayKey(tx.occurredAt, h.timezone),
+          currency: tx.currency,
+          kind,
+          categoryId: tx.categoryId,
+          topCategoryId: topOf.get(tx.categoryId) ?? tx.categoryId,
+          // Stored sealed (the real category waits in the secrets map): the summary never sees it.
+          secret: secret.has(tx.categoryId),
+          memberId: tx.memberId,
+          amountMinor: tx.amountMinor,
+          note: tx.note,
+        });
+      }
+      return json(200, yearSummary(rows, year, year < thisYear ? `${year}-12-31` : todayKey));
+    }
 
     // Exports
     if (rest === '/export/transactions.csv' && method === 'GET') {
@@ -679,10 +862,25 @@ export function createPlanningMock(deps: PlanningMockDeps) {
     earners: { account: S['Account']; member: S['Member']; incomeSoum: number; day: number; income: string }[];
     insert: (tx: { type: 'expense' | 'income'; occurredAt: string; amountMinor: number; account: S['Account']; member: S['Member']; category: string; note?: string }) => void;
     rnd: () => number;
+    /**
+     * «Yil yakuni» (MockOptions.yearSeed): a second, older stretch of history back to 1 January of last
+     * year, with its own random stream (`yearRnd`) and incomes a tenth lower, so the year screen has a
+     * full previous year to compare with. Without it everything else is exactly as it was.
+     */
+    yearSeed?: boolean;
+    yearRnd?: () => number;
+  }
+
+  /** A stretch of older history, `first`…`last` days ago; `incomeScale` scales the incomes. */
+  interface HistoryWindow {
+    first: number;
+    last: number;
+    rnd: () => number;
+    incomeScale: number;
   }
 
   /** Older history: incomes as they are, expenses scaled so that each payer's account ends where it started. */
-  function seedHistory(ctx: SeedContext) {
+  function seedHistory(ctx: SeedContext, window: HistoryWindow) {
     const tz = ctx.household.timezone;
     const todayKey = today(tz);
     const startOfDay = (key: string, hour: number, minute: number) => {
@@ -693,21 +891,22 @@ export function createPlanningMock(deps: PlanningMockDeps) {
       ['Bozor', 3], ['Supermarket', 3], ['Non va sut', 2], ['Kafe va restoran', 2], ['Taksi', 2], ['Yoqilgʻi', 1], ['Uy-roʻzgʻor', 1], ['Salomatlik', 1], ['Kiyim-kechak', 1], ['Bolalar', 1],
     ];
     const weighted = DAILY.flatMap(([name, w]) => Array<string>(w).fill(name));
-    const pick = <T,>(list: readonly T[]) => list[Math.floor(ctx.rnd() * list.length)]!;
-    const first = ctx.openingDaysAgo + 1;
-    const last = 335;
+    const rnd = window.rnd;
+    const pick = <T,>(list: readonly T[]) => list[Math.floor(rnd() * list.length)]!;
+    const { first, last } = window;
     for (const earner of ctx.earners) {
       const planned: { day: string; hour: number; minute: number; weight: number; category: string; note: string }[] = [];
+      const monthly = Math.round(earner.incomeSoum * window.incomeScale) * 100;
       let income = 0;
       for (let d = last; d >= first; d--) {
         const key = shiftDay(todayKey, -d);
         const dom = Number(key.slice(8, 10));
         const month = Number(key.slice(5, 7));
         if (dom === earner.day) {
-          ctx.insert({ type: 'income', occurredAt: startOfDay(key, 10, 0), amountMinor: earner.incomeSoum * 100, account: earner.account, member: earner.member, category: earner.income, note: 'oylik' });
-          income += earner.incomeSoum * 100;
+          ctx.insert({ type: 'income', occurredAt: startOfDay(key, 10, 0), amountMinor: monthly, account: earner.account, member: earner.member, category: earner.income, note: 'oylik' });
+          income += monthly;
         }
-        if (ctx.rnd() < 0.55) planned.push({ day: key, hour: 9 + Math.floor(ctx.rnd() * 11), minute: Math.floor(ctx.rnd() * 60), weight: 1 + Math.floor(ctx.rnd() * 6), category: pick(weighted), note: '' });
+        if (rnd() < 0.55) planned.push({ day: key, hour: 9 + Math.floor(rnd() * 11), minute: Math.floor(rnd() * 60), weight: 1 + Math.floor(rnd() * 6), category: pick(weighted), note: '' });
         if (dom === 10) planned.push({ day: key, hour: 11, minute: 15, weight: month <= 3 || month >= 11 ? 6 : 3, category: 'Gaz', note: 'Hududgaz' });
         // Seasonal: a wedding in the family in June, school things in late August.
         if (month === 6 && dom === 14) planned.push({ day: key, hour: 16, minute: 0, weight: 40, category: 'Toʻy va marosimlar', note: 'toʻyona' });
@@ -729,7 +928,14 @@ export function createPlanningMock(deps: PlanningMockDeps) {
     const h = ctx.household;
     const hid = h.id;
     const st = stateOf(hid);
-    seedHistory(ctx);
+    seedHistory(ctx, { first: ctx.openingDaysAgo + 1, last: 335, rnd: ctx.rnd, incomeScale: 1 });
+    if (ctx.yearSeed && ctx.yearRnd) {
+      // Back to 1 January of last year: the whole previous year, whatever today is.
+      const todayKey = today(h.timezone);
+      const p = parseDayKey(todayKey)!;
+      const daysBack = Math.round((Date.UTC(p.year, p.month - 1, p.day) - Date.UTC(p.year - 1, 0, 1)) / 864e5);
+      if (daysBack > 335) seedHistory(ctx, { first: 336, last: daysBack, rnd: ctx.yearRnd, incomeScale: 0.9 });
+    }
 
     const month = today(h.timezone).slice(0, 7);
     const categories = deps.categories(hid);

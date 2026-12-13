@@ -205,6 +205,7 @@ func (b *Bot) setup(ctx context.Context) {
 	if b.money != nil && b.money.Planning != nil {
 		group := []models.BotCommand{
 			{Command: "hisobot", Description: T(defaultLocale, msgCommandReport)},
+			{Command: "yil", Description: T(defaultLocale, msgCommandYear)},
 			{Command: "byudjet", Description: T(defaultLocale, msgCommandBudget)},
 			{Command: "ulash", Description: T(defaultLocale, msgCommandLink)},
 			{Command: "uzish", Description: T(defaultLocale, msgCommandUnlink)},
@@ -240,6 +241,9 @@ func (b *Bot) commandList(locale string) []models.BotCommand {
 	}
 	commands = append(commands, cmd("hamyon", msgCommandWallet), cmd("balans", msgCommandBalance),
 		cmd("bugun", msgCommandToday), cmd("oy", msgCommandMonth))
+	if b.money.Planning != nil {
+		commands = append(commands, cmd("yil", msgCommandYear))
+	}
 	if b.money.Drafts != nil {
 		commands = append(commands, cmd("sirli", msgCommandSecret))
 	}

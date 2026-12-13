@@ -197,6 +197,7 @@ var planningCatalog = map[string]map[string]string{
 			"Xarajatlar guruhda emas, men bilan shaxsiy chatda yoziladi.",
 		msgGroupHelp: "<b>Roʻzgʻor guruhda</b>\n\n" + // HTML
 			"/hisobot — shu oy xarajat va daromadi\n" +
+			"/yil — yil yakuni (/yil 2025 — oʻsha yil)\n" +
 			"/byudjet — shu oy byudjetlari\n" +
 			"/ulash — guruhni xonadonga ulash (boshliq)\n" +
 			"/uzish — guruhni xonadondan uzish (boshliq)\n\n" +
@@ -210,8 +211,9 @@ var planningCatalog = map[string]map[string]string{
 			"Endi bu yerga keladi:\n" +
 			"• haftalik xulosa — yakshanba kechqurun;\n" +
 			"• oylik hisobot — har oyning 1-kuni;\n" +
+			"• yil yakuni — 1-yanvarda;\n" +
 			"• byudjet ogohlantirishlari.\n\n" +
-			"Xonadon aʼzolari bu yerda /hisobot va /byudjet buyruqlarini ishlata oladi. " +
+			"Xonadon aʼzolari bu yerda /hisobot, /yil va /byudjet buyruqlarini ishlata oladi. " +
 			"Nimalar kelishini ilovadagi xonadon sozlamalarida oʻzgartirasiz; guruhni uzish — /uzish.",
 		msgGroupLinkToast:     "Guruh ulandi",
 		msgGroupAlreadyLinked: "Bu guruh allaqachon «%s» xonadoniga ulangan.",                                        // HTML

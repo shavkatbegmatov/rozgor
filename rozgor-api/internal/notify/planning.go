@@ -25,10 +25,10 @@ import (
 // (Notification.ChatID) or for one owner (Notification.UserID). Each is
 // re-checked at delivery (planningCurrent): the group must still be linked
 // (and, for the reports, the setting still on), an owner must still be an
-// owner of the active household. A budget alert or a monthly report the
-// group can no longer receive (unlinked, moved, re-linked, the bot removed:
-// a reason about the group, not the message) goes to the owners instead
-// (groupFallback), under the same key.
+// owner of the active household. A budget alert, a monthly or a year report
+// the group can no longer receive (unlinked, moved, re-linked, the bot
+// removed: a reason about the group, not the message) goes to the owners
+// instead (groupFallback), under the same key.
 const (
 	// KindBudgetAlert: a budget's spending in the current month reached its
 	// alert percentage (LevelAlert) or 100 % (LevelLimit)
@@ -51,6 +51,13 @@ const (
 	// after it got the report sends the owners no copy). Not sent for a
 	// month without transactions.
 	KindMonthlyReport = "monthly_report"
+	// KindYearReport: «Yil yakuni» of the year that ended (YearReportPayload;
+	// planning.Service.Year), on 1 January at YearReportHour local time. It
+	// goes where the monthly report goes, under the same setting: to the
+	// linked group with monthly reports on, otherwise to every owner privately
+	// (also when the group cannot get it). Once per household and year,
+	// whatever happens to the link. Not sent for a year without transactions.
+	KindYearReport = "year_report"
 	// KindHouseholdBackup asks the bot to send one owner the household's JSON
 	// export as a document (HouseholdBackupPayload; planning.Service.
 	// ExportHouseholdJSON as that owner), on the first day of the month at
@@ -79,11 +86,12 @@ const (
 
 // Planning schedule (household local time) and defaults.
 const (
-	DigestHour  = 20 // Sunday evening
-	ReportHour  = 9  // first day of the month
-	BackupHour  = 10 // first day of the month
-	digestDay   = time.Sunday
-	reportLabel = "2006-01"
+	DigestHour     = 20 // Sunday evening
+	ReportHour     = 9  // first day of the month
+	BackupHour     = 10 // first day of the month
+	YearReportHour = 12 // 1 January, after that day's monthly report and backup
+	digestDay      = time.Sunday
+	reportLabel    = "2006-01"
 	// DefaultPlanningEvery: how often budget alerts and the timed planning
 	// notifications are evaluated.
 	DefaultPlanningEvery = 5 * time.Minute
@@ -126,6 +134,16 @@ type MonthlyReportPayload struct {
 	To          time.Time `json:"to"`
 }
 
+// YearReportPayload: the year Year = [From, To) (1 January 00:00 local time
+// to the next 1 January; RFC 3339, UTC) that ended. Render with
+// planning.Service.Year.
+type YearReportPayload struct {
+	HouseholdID int64     `json:"householdId"`
+	Year        int       `json:"year"`
+	From        time.Time `json:"from"`
+	To          time.Time `json:"to"`
+}
+
 // HouseholdBackupPayload: send the household's JSON export to the
 // recipient (an owner) as a document. On is the first day of the month the
 // backup is for (YYYY-MM-DD). Requested: the owner asked for it (/nusxa)
@@ -157,11 +175,11 @@ type Window struct {
 	Kind     string
 	At       time.Time // when it fires
 	From, To time.Time // the period it is about
-	Label    string    // weekStart (YYYY-MM-DD), month (YYYY-MM) or backup day (YYYY-MM-DD)
+	Label    string    // weekStart (YYYY-MM-DD), month (YYYY-MM), backup day (YYYY-MM-DD) or year (YYYY)
 }
 
-// PlanningWindows returns the digest, report and backup of a household whose
-// firing time lies in (now−lookback, now], in loc.
+// PlanningWindows returns the digest, the reports and the backup of a
+// household whose firing time lies in (now−lookback, now], in loc.
 func PlanningWindows(loc *time.Location, now time.Time, lookback time.Duration) []Window {
 	local := now.In(loc)
 	y, m, d := local.Date()
@@ -185,6 +203,11 @@ func PlanningWindows(loc *time.Location, now time.Time, lookback time.Duration) 
 	all = append(all,
 		Window{Kind: KindMonthlyReport, At: time.Date(y, m, 1, ReportHour, 0, 0, 0, loc), From: prev, To: first, Label: prev.Format(reportLabel)},
 		Window{Kind: KindHouseholdBackup, At: time.Date(y, m, 1, BackupHour, 0, 0, 0, loc), From: prev, To: first, Label: first.Format(time.DateOnly)},
+		Window{
+			Kind: KindYearReport, At: time.Date(y, time.January, 1, YearReportHour, 0, 0, 0, loc),
+			From: time.Date(y-1, time.January, 1, 0, 0, 0, 0, loc), To: time.Date(y, time.January, 1, 0, 0, 0, 0, loc),
+			Label: strconv.Itoa(y - 1),
+		},
 	)
 	out := all[:0]
 	for _, w := range all {
@@ -206,8 +229,8 @@ func BudgetAlertKey(budgetID int64, month, level string) string {
 }
 
 // EnqueuePlanning enqueues the 4-bosqich notifications due now: budget
-// alerts (for all households in one query), weekly digests, monthly reports
-// and monthly backups. Repeated runs insert nothing new. It returns how many
+// alerts (for all households in one query), weekly digests, monthly and
+// year reports and monthly backups. Repeated runs insert nothing new. It returns how many
 // rows were inserted.
 func (s *Scheduler) EnqueuePlanning(ctx context.Context) (int, error) {
 	now := s.now()
@@ -340,7 +363,7 @@ func enqueueWindows(ctx context.Context, tx *store.Tx, h db.ListPlanningHousehol
 				continue // the digest is for the group only
 			}
 			chat = h.ChatID
-		case KindMonthlyReport:
+		case KindMonthlyReport, KindYearReport: // the year report follows the monthly one's setting
 			if h.ChatID != nil && h.MonthlyReport {
 				chat = h.ChatID
 			}
@@ -374,6 +397,8 @@ func enqueueWindows(ctx context.Context, tx *store.Tx, h db.ListPlanningHousehol
 			payload = WeeklyDigestPayload{HouseholdID: h.ID, WeekStart: w.Label, From: w.From.UTC(), To: w.To.UTC()}
 		case KindMonthlyReport:
 			payload = MonthlyReportPayload{HouseholdID: h.ID, Month: w.Label, From: w.From.UTC(), To: w.To.UTC()}
+		case KindYearReport:
+			payload = YearReportPayload{HouseholdID: h.ID, Year: w.From.Year(), From: w.From.UTC(), To: w.To.UTC()}
 		case KindHouseholdBackup:
 			payload = HouseholdBackupPayload{HouseholdID: h.ID, On: w.Label}
 		}
@@ -396,11 +421,12 @@ func enqueueWindows(ctx context.Context, tx *store.Tx, h db.ListPlanningHousehol
 //
 // A group row the group can no longer receive (unlinked, re-linked to
 // another group, moved to a supergroup, the bot removed, the monthly report
-// switched off) is dropped; a budget alert or a monthly report then goes to
-// the household's owners instead (groupFallback), under the same key.
+// switched off — the year report too) is dropped; a budget alert, a monthly
+// or a year report then goes to the household's owners instead
+// (groupFallback), under the same key.
 func planningCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsRow, now time.Time, retention time.Duration) (current, handled bool, err error) {
 	switch r.Kind {
-	case KindBudgetAlert, KindWeeklyDigest, KindMonthlyReport, KindHouseholdBackup:
+	case KindBudgetAlert, KindWeeklyDigest, KindMonthlyReport, KindYearReport, KindHouseholdBackup:
 	default:
 		return false, false, nil
 	}
@@ -466,14 +492,14 @@ func alertCurrent(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsR
 
 // groupFallback queues a group row that the group could not receive — for a
 // reason about the group, not the notification — for every owner of the
-// household instead, with the same payload and key: a budget alert or a
-// monthly report still reaches someone, exactly once per household and key
+// household instead, with the same payload and key: a budget alert, a
+// monthly or a year report still reaches someone, exactly once per household and key
 // (the key is taken household-wide, so the scheduler never queues it again;
 // each owner's row is unique per key). Other kinds have no fallback (the
 // weekly digest is for the group only). Each owner's row is re-checked at
 // its own delivery.
 func groupFallback(ctx context.Context, tx *store.Tx, r db.ClaimDueNotificationsRow, now time.Time) error {
-	if r.ChatID == nil || (r.Kind != KindBudgetAlert && r.Kind != KindMonthlyReport) {
+	if r.ChatID == nil || (r.Kind != KindBudgetAlert && r.Kind != KindMonthlyReport && r.Kind != KindYearReport) {
 		return nil
 	}
 	_, err := toOwners(ctx, tx, r.HouseholdID, r.Kind, json.RawMessage(r.Payload), r.DedupeKey, now)

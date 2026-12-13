@@ -2,7 +2,17 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { iconButton } from '../../app/navigation';
 import { formatMonth } from '../../lib/dateLabels';
 import { compareMonth, type YearMonth } from '../../lib/dates';
+import { CategoryIcon } from '../../ui/CategoryIcon';
 import type { PT } from './i18n';
+
+/** A category's icon in a round chip, as in every category list of the analytics screens. */
+export function CategoryChip({ icon }: { icon: string | null | undefined }) {
+  return (
+    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-muted text-ink-muted">
+      <CategoryIcon icon={icon} size={18} />
+    </span>
+  );
+}
 
 /** "‹ Noyabr ›" between `oldest` and `newest` (both inclusive); the arrows disable at the ends. */
 export function MonthSwitcher({

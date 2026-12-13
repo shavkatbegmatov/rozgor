@@ -21,6 +21,7 @@ export const planKeys = {
   monthly: (hid: number, from: string, to: string) => [...ledgerKeys.all(hid), 'plan', 'monthly', from, to] as const,
   breakdown: (hid: number, by: string, from: string, to: string) => [...ledgerKeys.all(hid), 'plan', 'breakdown', by, from, to] as const,
   unusual: (hid: number, month: string) => [...ledgerKeys.all(hid), 'plan', 'unusual', month] as const,
+  year: (hid: number, year: number) => [...ledgerKeys.all(hid), 'plan', 'year', year] as const,
   chat: (hid: number) => ['chat', hid] as const,
   rates: ['rates'] as const,
 };

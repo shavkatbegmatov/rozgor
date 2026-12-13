@@ -52,6 +52,7 @@ async function boot() {
       secondHousehold: query.get('mock-second') === 'adult',
       smartSeed: true,
       secretSeed: true,
+      yearSeed: true,
     });
   }
 

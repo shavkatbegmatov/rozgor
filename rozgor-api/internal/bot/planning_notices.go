@@ -20,7 +20,7 @@ import (
 // isPlanningKind reports the 4-bosqich kinds.
 func isPlanningKind(kind string) bool {
 	switch kind {
-	case notify.KindBudgetAlert, notify.KindWeeklyDigest, notify.KindMonthlyReport,
+	case notify.KindBudgetAlert, notify.KindWeeklyDigest, notify.KindMonthlyReport, notify.KindYearReport,
 		notify.KindHouseholdBackup, notify.KindExportCSV:
 		return true
 	}
@@ -30,7 +30,7 @@ func isPlanningKind(kind string) bool {
 // groupKind reports the kinds a household's group may receive.
 func groupKind(kind string) bool {
 	switch kind {
-	case notify.KindBudgetAlert, notify.KindWeeklyDigest, notify.KindMonthlyReport:
+	case notify.KindBudgetAlert, notify.KindWeeklyDigest, notify.KindMonthlyReport, notify.KindYearReport:
 		return true
 	}
 	return false
@@ -76,6 +76,12 @@ func (c *Money) planningNotice(ctx context.Context, n notify.Notification, userI
 			return reply{}, bad(err)
 		}
 		rep, err = c.monthlyReport(ctx, userID, m, p, locale)
+	case notify.KindYearReport:
+		var p notify.YearReportPayload
+		if err := json.Unmarshal(n.Payload, &p); err != nil || p.Year < 2000 || !p.From.Before(p.To) {
+			return reply{}, bad(err)
+		}
+		rep, err = c.yearReport(ctx, userID, m, p, group, locale)
 	case notify.KindHouseholdBackup:
 		var p notify.HouseholdBackupPayload
 		if err := json.Unmarshal(n.Payload, &p); err != nil {

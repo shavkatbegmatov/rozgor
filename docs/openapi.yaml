@@ -3018,6 +3018,50 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
 
+  /api/v1/households/{householdId}/analytics/year:
+    get:
+      tags: [planning]
+      operationId: getYearSummary
+      summary: Yil yakuni
+      description: |
+        Kalendar yilining (`year`, xonadon vaqt mintaqasida) jamlanmasi: oyma-oy xarajat va daromad,
+        jamgʻarilgani, eng katta toifalar va xarajatlar, kim qancha, oʻtgan yil bilan solishtirish.
+        Hammasi yozuvlardan (`postings`, toifa yozuvi — tahlil kabi) hisoblanadi, valyutalar alohida
+        (hech qachon qoʻshilmaydi); hech narsa yozilmaydi. Bot 1-yanvardagi yil hisobotini va `/yil`
+        buyrugʻini shu qoidadan chizadi.
+        - Davr: 1-yanvar 00:00 dan `throughDate` kunining oxirigacha. Oʻtgan yil — 31-dekabrgacha
+          (butun yil); joriy yil — bugungacha (ertangi kun va undan keyingi sanali amallar kirmaydi).
+          Kelajakdagi yil yoki 2000 dan oldingi yil — `422`, `year: out_of_range`; son boʻlmagan
+          yoki yoʻq `year` — `422`, `year: invalid`.
+        - Oʻtgan yil bilan solishtirish (`prev…` maydonlari) — oldingi yilning xuddi shu kunlari:
+          1-yanvardan `throughDate`ning oʻsha yildagi kunigacha (29-fevral — 28-fevral). Shu tufayli
+          tugamagan yil ham toʻliq yil bilan emas, teng davr bilan solishtiriladi.
+        - Valyuta faqat davrda shu valyutada toifa yozuvi boʻlsa qaytadi. Tartib: valyuta (alifbo).
+        - `categories` — yuqori darajadagi xarajat toifalari: ichki toifaning sarfi ota toifasiga
+          qoʻshiladi (arxivlanganlari ham). Yigʻindisi musbatlari, kattasidan (teng boʻlsa —
+          kichik `categoryId`), valyutada koʻpi bilan 10 ta. "Sirli xarajat" tizim toifasi hech
+          qachon roʻyxatga chiqmaydi (umumiy xarajatga kiradi).
+        - `biggest` — davrning eng katta xarajat amallari (amalning shu valyutadagi xarajat toifa
+          yozuvlari yigʻindisi), valyutada koʻpi bilan 5 ta; teng boʻlsa — avval yozilgani (vaqti, keyin
+          id). Muhrlangan sirli xarajat (toifasi "Sirli xarajat") hech qachon chiqmaydi.
+        - `members` — davrdagi har aʼzoning (amalning `memberId`si) xarajat va daromadi; ikkalasi nol
+          boʻlgan aʼzo qaytmaydi. Tartib: xarajat kattasidan, keyin `memberId`.
+        - Foizlar — butun son, nolga qarab kesilgan (`percent`, `savedPercent`).
+        Ruxsat — tahlil kabi: owner, adult, proxy, viewer; bola — `403`.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - {name: year, in: query, required: true, schema: {type: integer, minimum: 2000, maximum: 9999}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/YearSummary'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
   /api/v1/households/{householdId}/export/transactions.csv:
     get:
       tags: [planning]
@@ -6014,6 +6058,108 @@ components:
         percent:
           type: integer
           description: '(amountMinor − usualMinor) × 100 / usualMinor, pastga yaxlitlangan (kamida 30)'
+
+    YearSummary:
+      type: object
+      required: [year, throughDate, complete, prevThroughDate, days, entryDays, transactionCount, currencies]
+      properties:
+        year: {type: integer}
+        throughDate:
+          type: string
+          format: date
+          description: 'Davrning oxirgi kuni (kiradi): oʻtgan yil — 31-dekabr, joriy yil — bugun (xonadon vaqtida)'
+        complete:
+          type: boolean
+          description: 'Yil tugagan (`throughDate` — 31-dekabr)'
+        prevThroughDate:
+          type: string
+          format: date
+          description: 'Solishtiriladigan oldingi yil davrining oxirgi kuni (kiradi)'
+        days:
+          type: integer
+          description: 'Davrdagi kunlar soni (1-yanvardan `throughDate`gacha, ikkalasi ham)'
+        entryDays:
+          type: integer
+          description: 'Davrning nechta kunida (xonadon vaqtida) toifa yozuvi bor amal boʻlgan'
+        transactionCount:
+          type: integer
+          description: 'Davrdagi toifa yozuvi bor amallar soni (barcha valyutalarda)'
+        currencies:
+          type: array
+          items: {$ref: '#/components/schemas/YearCurrency'}
+    YearCurrency:
+      type: object
+      required: [currency, expenseMinor, incomeMinor, savedMinor, savedPercent, prevExpenseMinor, prevIncomeMinor, months, categories, biggest, members]
+      properties:
+        currency: {type: string}
+        expenseMinor: {type: integer, format: int64}
+        incomeMinor: {type: integer, format: int64}
+        savedMinor:
+          type: integer
+          format: int64
+          description: 'incomeMinor − expenseMinor (manfiy boʻlishi mumkin)'
+        savedPercent:
+          type: [integer, 'null']
+          description: 'savedMinor × 100 / incomeMinor; daromad nol yoki manfiy boʻlsa `null`'
+        prevExpenseMinor:
+          type: integer
+          format: int64
+          description: 'Oldingi yilning shu davridagi xarajat (yozuv boʻlmasa 0)'
+        prevIncomeMinor: {type: integer, format: int64}
+        months:
+          type: array
+          minItems: 12
+          maxItems: 12
+          description: 'Yanvardan dekabrgacha, har doim 12 ta; `throughDate`dan keyingi oylar — nol'
+          items:
+            type: object
+            required: [month, expenseMinor, incomeMinor]
+            properties:
+              month: {type: string, description: 'YYYY-MM'}
+              expenseMinor: {type: integer, format: int64}
+              incomeMinor: {type: integer, format: int64}
+        categories:
+          type: array
+          items: {$ref: '#/components/schemas/YearCategory'}
+        biggest:
+          type: array
+          items: {$ref: '#/components/schemas/YearExpense'}
+        members:
+          type: array
+          items:
+            type: object
+            required: [memberId, expenseMinor, incomeMinor]
+            properties:
+              memberId: {type: integer, format: int64}
+              expenseMinor: {type: integer, format: int64}
+              incomeMinor: {type: integer, format: int64}
+    YearCategory:
+      type: object
+      required: [categoryId, amountMinor, percent, prevAmountMinor, count]
+      properties:
+        categoryId: {type: integer, format: int64, description: Yuqori darajadagi xarajat toifasi}
+        amountMinor: {type: integer, format: int64, description: 'Toifa va ichki toifalaridagi sarf (> 0)'}
+        percent:
+          type: integer
+          description: 'amountMinor × 100 / valyutaning expenseMinor (expenseMinor ≤ 0 boʻlsa 0); kichik ulush 0 boʻlishi mumkin'
+        prevAmountMinor:
+          type: integer
+          format: int64
+          description: 'Oldingi yilning shu davridagi sarf (manfiy boʻlsa yoki yozuv boʻlmasa 0)'
+        count: {type: integer, description: Toifa yozuvi shu toifada (yoki ichki toifasida) boʻlgan amallar soni}
+    YearExpense:
+      type: object
+      required: [transactionId, occurredAt, amountMinor, categoryId, memberId, note]
+      properties:
+        transactionId: {type: integer, format: int64}
+        occurredAt: {type: string, format: date-time}
+        amountMinor: {type: integer, format: int64}
+        categoryId:
+          type: integer
+          format: int64
+          description: 'Amalning xarajat toifasi (bir nechta boʻlsa — eng kattasi, teng boʻlsa kichik id)'
+        memberId: {type: integer, format: int64}
+        note: {type: [string, 'null'], description: 'Amal izohi; boʻsh boʻlsa `null`'}
     Goal:
       type: object
       required:

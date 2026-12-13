@@ -138,6 +138,103 @@ GROUP BY 1, 2
 ORDER BY 1, 2
 LIMIT @lim;
 
+-- ── Year summary (internal/planning/year.go) ────────────────────────────────
+
+-- name: YearMonths :many
+-- Expense and income per month (in tz) and currency over the year's period
+-- [from_at, to_at) (current) and the previous year's same days
+-- [prev_from, prev_to) (not current); prev_to <= from_at. Months without
+-- category postings are absent.
+SELECT (t.occurred_at >= @from_at::timestamptz)::bool AS current,
+       to_char(t.occurred_at AT TIME ZONE @tz::text, 'YYYY-MM')::text AS month, p.currency,
+       COALESCE(SUM(p.amount_minor) FILTER (WHERE c.kind = 'expense'), 0)::bigint AS expense_minor,
+       COALESCE(-SUM(p.amount_minor) FILTER (WHERE c.kind = 'income'), 0)::bigint AS income_minor
+FROM transactions t
+JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id
+WHERE t.household_id = @household_id
+  AND ((t.occurred_at >= @from_at::timestamptz AND t.occurred_at < @to_at::timestamptz)
+    OR (t.occurred_at >= @prev_from::timestamptz AND t.occurred_at < @prev_to::timestamptz))
+GROUP BY 1, 2, 3
+ORDER BY 1, 2, 3;
+
+-- name: YearCategories :many
+-- Expense per top-level expense category (a child category's spending goes to
+-- its parent, archived ones too) and currency: amount_minor over the period
+-- [from_at, to_at), prev_minor over the previous year's [prev_from, prev_to),
+-- tx_count = the period's transactions with a category leg in it. The secret
+-- system category (secret_key) is left out.
+SELECT top.id AS category_id, p.currency,
+       COALESCE(SUM(p.amount_minor) FILTER (WHERE t.occurred_at >= @from_at::timestamptz), 0)::bigint AS amount_minor,
+       COALESCE(SUM(p.amount_minor) FILTER (WHERE t.occurred_at < @from_at::timestamptz), 0)::bigint AS prev_minor,
+       (COUNT(DISTINCT t.id) FILTER (WHERE t.occurred_at >= @from_at::timestamptz))::int AS tx_count
+FROM transactions t
+JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id AND c.kind = 'expense'
+JOIN categories top ON top.id = COALESCE(c.parent_id, c.id) AND top.household_id = c.household_id
+WHERE t.household_id = @household_id
+  AND ((t.occurred_at >= @from_at::timestamptz AND t.occurred_at < @to_at::timestamptz)
+    OR (t.occurred_at >= @prev_from::timestamptz AND t.occurred_at < @prev_to::timestamptz))
+  AND c.system_key IS DISTINCT FROM @secret_key::text
+  AND top.system_key IS DISTINCT FROM @secret_key::text
+GROUP BY top.id, p.currency
+ORDER BY p.currency, top.id;
+
+-- name: YearBiggest :many
+-- The lim biggest expenses per currency over [from_at, to_at): a
+-- transaction's amount is the sum of its expense category legs in the
+-- currency (only positive ones), its category the biggest of those legs'
+-- categories (tie: smaller id). Ties: earlier occurred_at, then smaller id.
+-- A transaction with a leg in the secret system category (a sealed secret
+-- expense) is never one.
+WITH legs AS (
+  SELECT t.id, t.occurred_at, t.member_id, t.note, p.currency, p.category_id,
+         SUM(p.amount_minor) AS amount_minor,
+         bool_or(c.system_key IS NOT DISTINCT FROM @secret_key::text) AS secret
+  FROM transactions t
+  JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+  JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id AND c.kind = 'expense'
+  WHERE t.household_id = @household_id AND t.occurred_at >= @from_at::timestamptz AND t.occurred_at < @to_at::timestamptz
+  GROUP BY t.id, t.occurred_at, t.member_id, t.note, p.currency, p.category_id
+), txs AS (
+  SELECT id, occurred_at, member_id, note, currency, SUM(amount_minor) AS amount_minor,
+         (array_agg(category_id ORDER BY amount_minor DESC, category_id))[1] AS category_id
+  FROM legs
+  GROUP BY id, occurred_at, member_id, note, currency
+  HAVING NOT bool_or(secret)
+), ranked AS (
+  SELECT txs.*, row_number() OVER (PARTITION BY currency ORDER BY amount_minor DESC, occurred_at, id) AS rn
+  FROM txs
+  WHERE amount_minor > 0
+)
+SELECT id::bigint AS transaction_id, occurred_at::timestamptz AS occurred_at, member_id::bigint AS member_id,
+       note::text AS note, currency::text AS currency, amount_minor::bigint AS amount_minor,
+       category_id::bigint AS category_id
+FROM ranked
+WHERE rn <= @lim::int
+ORDER BY currency, rn;
+
+-- name: YearMembers :many
+-- Expense and income per member (the transaction's member_id) and currency
+-- over [from_at, to_at); every row also carries the period's counts:
+-- tx_count = transactions with a category leg, entry_days = the days (in tz)
+-- with such a transaction. No row: no category postings at all.
+WITH cur AS (
+  SELECT t.id, t.member_id, t.occurred_at, p.currency, c.kind, p.amount_minor
+  FROM transactions t
+  JOIN postings p ON p.transaction_id = t.id AND p.household_id = t.household_id AND p.leg = 'category'
+  JOIN categories c ON c.id = p.category_id AND c.household_id = p.household_id
+  WHERE t.household_id = @household_id AND t.occurred_at >= @from_at::timestamptz AND t.occurred_at < @to_at::timestamptz
+)
+SELECT member_id::bigint AS member_id, currency::text AS currency,
+       COALESCE(SUM(amount_minor) FILTER (WHERE kind = 'expense'), 0)::bigint AS expense_minor,
+       COALESCE(-SUM(amount_minor) FILTER (WHERE kind = 'income'), 0)::bigint AS income_minor,
+       (SELECT COUNT(DISTINCT id) FROM cur)::int AS tx_count,
+       (SELECT COUNT(DISTINCT (occurred_at AT TIME ZONE @tz::text)::date) FROM cur)::int AS entry_days
+FROM cur
+GROUP BY member_id, currency
+ORDER BY member_id, currency;
+
 -- ── Export ──────────────────────────────────────────────────────────────────
 
 -- name: ExportTransactionsPage :many

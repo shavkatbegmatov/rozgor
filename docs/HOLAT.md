@@ -986,7 +986,9 @@ chegarasiga uriladi:
   Egasi koʻrib chiqadigan qarorlar: viewer faqat koʻradi, bola roʻyxatni umuman koʻrmaydi; narsada miqdor va narx
   maydoni yoʻq (nomga yoziladi: «sut 2 l»); tugagan narsalar 90 kun saqlanadi; xarajat oʻchirilsa narsalar roʻyxatga
   qaytmaydi; roʻyxat oʻzgarishi haqida xabarnoma yoʻq; xarajat botda faqat shaxsiy chatda yoziladi.
-- #70 (2026-12-14, ochiq, tarmoq `sqlc-drift`): sqlc kodi soʻrovlarga moslandi — `rozgor-api/`
+- #70 (2026-12-14, birlashtirilgan, prod `ac2edc8`, deploydan keyin tashqaridan tekshirildi; CI — PR'da
+  API toʻliq yurib yashil, Web kirishlari oʻzgarmagani uchun qayta yurmadi, `master`da shu kirishlar
+  bilan oʻtgani uchun testlar qayta yurmadi): sqlc kodi soʻrovlarga moslandi — `rozgor-api/`
   ichida `sqlc generate` (v1.31.1) endi `git status`ni toza qoldiradi. Avval `store/db/models.go` da
   0008–0019 migratsiyalaridagi jadvallarning modellari (`AccountCheckpoint`, `BackupLog`, `CircleGap*`,
   `CircleSharedService`, `CircleUtilityPayment`, `PocketMoney*`, `ReceiptItem`, `ReconciledEntry`,

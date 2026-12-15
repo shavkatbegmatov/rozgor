@@ -557,6 +557,11 @@ npm run typecheck && npm run lint && npm test && npm run build
   oʻzgartirmaydi — shu bois `owner`/`adult` boshqa aʼzoning muhrlangan sirli xarajati balansini ham
   sir maydonlarini ochmasdan tekshirilgan qila oladi. `child` roli bu jadvalga va maydonlarga kira
   olmaydi (RLS va API'da ajratilgan).
+- **Qarzga ishlamaydigan hisoblar (`Account.allowNegative`, migratsiya `0023`):** sukut boʻyicha `false`
+  (bank koʻchirmasiz yoki yozuv yetishmaganda xatoni koʻrsatish uchun). `!allowNegative` hisobda
+  `balanceAfterMinor < 0` boʻlsa, saqlash bloklanmaydi, lekin `/expert` (qizil katakcha, Inspektor
+  eslatmasi va `negativeOnly` filtri), amal qatorlari va `/tx/new`/`/tx/:id` formalarida qizil
+  ogohlantirish koʻrsatiladi.
 - Avtomatik yigʻish: bank SMS (`BankEntryScreen`, Telegram bot `smart.go`/`bank_lists.go`) hamda
   ekspert rejimdagi CSV/XLSX koʻchirma importi (`tools/statement/plan.ts`) mavjud qoldiqni
   `statedBalanceSource: 'bank'` bilan saqlaydi. UI'da «Tekshirilgan» atamasi ishlatiladi («Tasdiq»

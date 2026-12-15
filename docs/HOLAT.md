@@ -239,6 +239,17 @@ tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" 
   2018 ta test, boshlangʻich JS 144.7 KB gzip ≤ 150 KB) hamda yorugʻ va qorongʻi mavzularda brauzerda
   (`desktop` va `mobile`) koʻzdan kechirish oʻtgan. Real muhitda egasi hali sinamagan. Qoidalar —
   CLAUDE.md, "Amaldan keyingi qoldiq va uning holati".
+- **Qarzga ishlamaydigan hisoblarda manfiy qoldiq ogohlantirishi (`Account.allowNegative`) — prod'da**
+  (2026-12-16, PR #74, versiya `dbb71e0`). Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi
+  `dbb71e0cdec61f545f1f413e427ec80ed5841f32` (`HTTP 200`, migratsiya `0023_account_allow_negative.sql`
+  bilan). `accounts.allow_negative` (standart `false` — «Qarzga ishlashi mumkin» / «Overdraft» belgisi
+  `AccountCreate`/`AccountUpdate`/`Account` da). `!allowNegative` hisoblarda operatsiyadan keyingi qoldiq
+  `< 0` boʻlsa saqlash bloklanmaydi, lekin qizil ogohlantirish chiqadi: `/expert` jadvalining «Qoldiq»
+  ustunida va Inspektorda, tarix/bosh sahifadagi amal qatorlarida, hamda `/tx/new` va `/tx/:id`
+  formalarida jonli overdraft ogohlantirishi. Ekspert rejimiga «Faqat manfiy qoldiq» (`negativeOnly`)
+  filtri va faset sanogʻi qoʻshildi. Mahalliy tekshiruvlar: `rozgor-api` (`go vet`, `go test -p 1 ./...`,
+  jumladan `TestAccountAllowNegativeLifecycle`), `rozgor-web` (`typecheck`, `lint`, 2021 ta test,
+  `build` + `check-bundle` ≤ 150 KB gzip). Qoidalar — CLAUDE.md, "Amaldan keyingi qoldiq va uning holati".
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -293,9 +304,9 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
-**Hozirgi nuqta** (2026-12-16). `master` kodi = prod `7b6278a` (PR #73, «Amaldan keyingi qoldiq va uning
-holati»; undan oldin #68 «Oy oxiri prognozi», #66 «Yil yakuni»). Ochiq PR — #69 (`xarid-royxati`) va
-#43 (qoralama, `bank-namunalar`). Egasining koʻrsatmasi (2026-12-16): tayyor ishlar mahalliy
+**Hozirgi nuqta** (2026-12-16). `master` kodi = prod `dbb71e0` (PR #74, «Account.allowNegative va manfiy
+qoldiq ogohlantirishlari»; undan oldin #73 «Amaldan keyingi qoldiq va uning holati», #68 «Oy oxiri prognozi»,
+#66 «Yil yakuni»). Ochiq PR — #69 (`xarid-royxati`) va #43 (qoralama, `bank-namunalar`). Egasining koʻrsatmasi (2026-12-16): tayyor ishlar mahalliy
 tekshiruvlardan keyin alohida soʻramasdan ham avtomatik commit, push, PR va `master`ga deploy
 qilinadi (`CLAUDE.md`, "Deploy" va "Ish tartibi").
 Navbat egasida —

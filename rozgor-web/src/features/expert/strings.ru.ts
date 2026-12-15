@@ -1150,4 +1150,7 @@ export const ruExpert: Record<keyof typeof uzExpert, string> = {
   'expert.bal.tipStated': '{source}: {value}',
   'expert.bal.tipDiff': 'Разница: {diff}',
   'expert.fill.statedBalance': 'Введите корректный остаток.',
+  'expert.filter.negativeOnly': 'Только отрицательный остаток',
+  'expert.bal.negativeTip': 'Отрицательный остаток: счёт не работает в долг',
+  'expert.bal.negativeHint': 'Этот счёт не работает в долг, но остаток ниже 0 — пропущено пополнение или неверен начальный остаток.',
 };

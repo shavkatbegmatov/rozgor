@@ -20,6 +20,7 @@ type Account struct {
 	OwnerMemberID *int64
 	CardLast4     *string
 	SortOrder     int32
+	AllowNegative bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	ArchivedAt    *time.Time

@@ -464,10 +464,20 @@ function BalanceCard({
       </div>
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-xs text-ink-muted">{t('expert.bal.ledger')}</span>
-        <span className={cx('font-semibold tabular', item.projected && 'text-ink-muted italic')} title={item.projected ? t('expert.bal.projected') : undefined}>
+        <span className={cx('font-semibold tabular', item.value < 0n && !fmt.account(item.accountId)?.allowNegative ? 'text-danger' : item.projected && 'text-ink-muted italic')} title={item.projected ? t('expert.bal.projected') : undefined}>
           {item.projected ? `≈ ${formatMoney(item.value, currency)}` : formatMoney(item.value, currency)}
         </span>
       </div>
+      {item.value < 0n && !fmt.account(item.accountId)?.allowNegative ? (
+        <div className="flex flex-col gap-1 rounded-lg bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
+          <span>{t('expert.bal.negativeHint')}</span>
+          {onReconcile ? (
+            <button type="button" onClick={onReconcile} className="self-start font-medium underline">
+              {t('expert.bal.reconcileLink')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {editableStated ? (
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">

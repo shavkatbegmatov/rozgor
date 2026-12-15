@@ -70,6 +70,7 @@ export function makeAccount(partial: Partial<Account> & Pick<Account, 'id'>): Ac
     cardLast4: null,
     balanceMinor: 0,
     sortOrder: 0,
+    allowNegative: false,
     archived: false,
     createdAt: '2026-11-01T10:00:00Z',
     reconciledUntil: null,

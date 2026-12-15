@@ -12,7 +12,7 @@ WHERE m.household_id = @household_id AND m.user_id = @user_id
 
 -- name: ListAccounts :many
 SELECT a.id, a.name, a.type, a.currency, a.owner_member_id, a.card_last4, a.sort_order,
-       a.archived_at, a.created_at,
+       a.allow_negative, a.archived_at, a.created_at,
        COALESCE((SELECT SUM(p.amount_minor) FROM postings p WHERE p.account_id = a.id), 0)::bigint AS balance_minor
 FROM accounts a
 WHERE a.household_id = @household_id AND (@include_archived::bool OR a.archived_at IS NULL)
@@ -20,7 +20,7 @@ ORDER BY a.sort_order, a.id;
 
 -- name: GetAccount :one
 SELECT a.id, a.name, a.type, a.currency, a.owner_member_id, a.card_last4, a.sort_order,
-       a.archived_at, a.created_at,
+       a.allow_negative, a.archived_at, a.created_at,
        COALESCE((SELECT SUM(p.amount_minor) FROM postings p WHERE p.account_id = a.id), 0)::bigint AS balance_minor
 FROM accounts a
 WHERE a.id = @id AND a.household_id = @household_id;
@@ -36,8 +36,8 @@ SELECT id, currency, archived_at, owner_member_id FROM accounts
 WHERE id = @id AND household_id = @household_id;
 
 -- name: CreateAccount :one
-INSERT INTO accounts (household_id, name, type, currency, owner_member_id, card_last4)
-VALUES (@household_id, @name, @type, @currency, sqlc.narg(owner_member_id), sqlc.narg(card_last4))
+INSERT INTO accounts (household_id, name, type, currency, owner_member_id, card_last4, allow_negative)
+VALUES (@household_id, @name, @type, @currency, sqlc.narg(owner_member_id), sqlc.narg(card_last4), @allow_negative)
 RETURNING id;
 
 -- name: UpdateAccount :execrows
@@ -46,6 +46,7 @@ UPDATE accounts SET
   owner_member_id = sqlc.narg(owner_member_id),
   card_last4      = sqlc.narg(card_last4),
   sort_order      = @sort_order,
+  allow_negative  = @allow_negative,
   archived_at     = CASE WHEN @archived::bool THEN COALESCE(archived_at, now()) ELSE NULL END
 WHERE id = @id AND household_id = @household_id;
 

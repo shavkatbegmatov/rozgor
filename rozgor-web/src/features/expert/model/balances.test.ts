@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeTx } from '../../../test/fixtures';
 import { apply, gridRows, loaded, rulesContext, tx } from './testkit';
-import { balanceFacet, pickRowBalance, projectGridBalances } from './balances';
+import { balanceFacet, hasNegativeDebitBalance, pickRowBalance, projectGridBalances } from './balances';
 import { buildSet } from './draft';
 import { serverKey } from './types';
 
@@ -109,5 +109,19 @@ describe('expert balance model', () => {
     expect(proj.get(serverKey(11))?.projected).toBe(true);
     expect(proj.get(serverKey(11))?.status).toBe('mismatch');
     expect(proj.get(serverKey(11))?.diffMinor).toBe(20_000n);
+  });
+
+  it('flags negative post-tx balances only when allowNegative is false', () => {
+    const neg = makeTx({
+      id: 12,
+      type: 'expense',
+      accountId: 1,
+      balances: [
+        { accountId: 1, currency: 'UZS', balanceAfterMinor: -10_000, status: 'auto', statedBalanceMinor: null, statedSource: null, diffMinor: null, verifiedAt: null, verifiedBy: null, verifiedBalanceMinor: null, verifiedVia: null },
+      ],
+    });
+    const [row] = gridRows(loaded([neg]));
+    expect(hasNegativeDebitBalance(row!, () => ({ allowNegative: false }))).toBe(true);
+    expect(hasNegativeDebitBalance(row!, () => ({ allowNegative: true }))).toBe(false);
   });
 });

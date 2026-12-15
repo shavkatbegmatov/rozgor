@@ -26,6 +26,7 @@ type AccountCreate struct {
 	OwnerMemberID       *int64 // nil: shared account
 	CardLast4           *string
 	OpeningBalanceMinor int64 // non-zero: an `opening` transaction is recorded
+	AllowNegative       bool
 }
 
 // AccountPatch changes an account; type and currency never change.
@@ -34,6 +35,7 @@ type AccountPatch struct {
 	OwnerMemberID httpx.Optional[int64]
 	CardLast4     httpx.Optional[string]
 	SortOrder     *int64
+	AllowNegative *bool
 	Archived      *bool
 }
 
@@ -57,7 +59,7 @@ func getAccount(ctx context.Context, tx *store.Tx, householdID, id int64) (Accou
 	if err != nil {
 		return Account{}, err
 	}
-	out := []Account{accountFrom(a.ID, a.Name, a.Type, a.Currency, a.OwnerMemberID, a.CardLast4, a.SortOrder, a.ArchivedAt, a.CreatedAt, a.BalanceMinor)}
+	out := []Account{accountFrom(a.ID, a.Name, a.Type, a.Currency, a.OwnerMemberID, a.CardLast4, a.SortOrder, a.AllowNegative, a.ArchivedAt, a.CreatedAt, a.BalanceMinor)}
 	if err := fillReconciledUntil(ctx, tx, householdID, out); err != nil {
 		return Account{}, err
 	}
@@ -81,7 +83,7 @@ func (s *Service) ListAccounts(ctx context.Context, userID, householdID int64, i
 			if m.IsChild() && (a.OwnerMemberID == nil || *a.OwnerMemberID != m.ID) {
 				continue // RLS hides them too
 			}
-			out = append(out, accountFrom(a.ID, a.Name, a.Type, a.Currency, a.OwnerMemberID, a.CardLast4, a.SortOrder, a.ArchivedAt, a.CreatedAt, a.BalanceMinor))
+			out = append(out, accountFrom(a.ID, a.Name, a.Type, a.Currency, a.OwnerMemberID, a.CardLast4, a.SortOrder, a.AllowNegative, a.ArchivedAt, a.CreatedAt, a.BalanceMinor))
 		}
 		return fillReconciledUntil(ctx, tx, householdID, out)
 	})
@@ -169,7 +171,7 @@ func (s *Service) CreateAccountTx(ctx context.Context, tx *store.Tx, m access.Me
 		}
 		id, err := tx.CreateAccount(ctx, db.CreateAccountParams{
 			HouseholdID: householdID, Name: name, Type: in.Type, Currency: currency,
-			OwnerMemberID: in.OwnerMemberID, CardLast4: in.CardLast4,
+			OwnerMemberID: in.OwnerMemberID, CardLast4: in.CardLast4, AllowNegative: in.AllowNegative,
 		})
 		if err != nil {
 			return err
@@ -219,7 +221,7 @@ func (s *Service) UpdateAccount(ctx context.Context, userID, householdID, id int
 		}
 		next := db.UpdateAccountParams{
 			Name: before.Name, OwnerMemberID: before.OwnerMemberID, CardLast4: before.CardLast4,
-			SortOrder: before.SortOrder, Archived: before.Archived, ID: id, HouseholdID: householdID,
+			SortOrder: before.SortOrder, AllowNegative: before.AllowNegative, Archived: before.Archived, ID: id, HouseholdID: householdID,
 		}
 		f := access.Fields{}
 		if p.Name != nil {
@@ -248,6 +250,9 @@ func (s *Service) UpdateAccount(ctx context.Context, userID, householdID, id int
 		}
 		if p.Archived != nil {
 			next.Archived = *p.Archived
+		}
+		if p.AllowNegative != nil {
+			next.AllowNegative = *p.AllowNegative
 		}
 		if err := f.Err(); err != nil {
 			return err

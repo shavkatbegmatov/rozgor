@@ -20,6 +20,7 @@ describe('account form', () => {
       ownerMemberId: 7,
       cardLast4: '4417',
       openingBalanceMinor: 480_000_000,
+      allowNegative: false,
     });
   });
 
@@ -37,6 +38,7 @@ describe('account form', () => {
       currency: 'UZS',
       ownerMemberId: 7,
       openingBalanceMinor: 0,
+      allowNegative: false,
     });
   });
 
@@ -57,12 +59,22 @@ describe('account form', () => {
       cardLast4: '4417',
       balanceMinor: 0,
       sortOrder: 0,
+      allowNegative: false,
       archived: false,
       createdAt: '2026-01-01T00:00:00Z',
       reconciledUntil: null,
     };
     expect(buildAccountUpdate(account, form).body).toEqual({});
-    expect(buildAccountUpdate(account, { ...form, ownerMemberId: null, cardLast4: '' }).body).toEqual({ ownerMemberId: null, cardLast4: null });
+    expect(buildAccountUpdate(account, { ...form, ownerMemberId: null, cardLast4: '', allowNegative: true }).body).toEqual({
+      ownerMemberId: null,
+      cardLast4: null,
+      allowNegative: true,
+    });
+  });
+
+  it('includes allowNegative when true on create', () => {
+    expect(buildAccountCreate({ ...form, allowNegative: true }).body).toMatchObject({ allowNegative: true });
+    expect(buildAccountCreate({ ...form, allowNegative: false }).body).toMatchObject({ allowNegative: false });
   });
 
   it('parses the real balance for an adjustment', () => {

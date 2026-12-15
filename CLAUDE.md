@@ -1036,9 +1036,10 @@ GitHub Actions (test + image) → `ghcr.io/shavkatbegmatov/rozgor` → Coolify w
 
 2026-11-16 dan prod ishlayapti: https://rozgor.noesis.uz, bot @rozgor_oila_bot, Coolify —
 https://coolify.noesis.uz. **`master`ga har birlashtirish CI yashil boʻlsa avtomatik prod'ga deploy
-qiladi** (har deployda ~20–40 soniya uzilish), shuning uchun birlashtirish faqat egasi aytganda va CI
-yashil boʻlgandan keyin. Istisno: faqat `.md` fayllar oʻzgargan PR'da CI umuman yurmaydi
-(`paths-ignore`, Actions daqiqalarini tejash uchun) — u egasi aytganda CI'siz birlashtiriladi va hech
+qiladi** (har deployda ~20–40 soniya uzilish). Istisno (egasi 2026-12-16 da aytgan): endi tayyor
+funksiyalar mahalliy tekshiruvlar va brauzer koʻrigi oʻtgach avtomatik commit, push, PR ochish,
+CI kutish va `master`ga squash-merge bilan deploy qilinadi (`/healthz` bilan tekshirib). Boshqa istisno: faqat `.md` fayllar oʻzgargan PR'da CI umuman yurmaydi
+(`paths-ignore`, Actions daqiqalarini tejash uchun) — u CI'siz birlashtiriladi va hech
 narsa deploy qilmaydi (PR'da filtr butun PR farqiga qaraladi: kodli PR'ga keyin qoʻshilgan hujjat
 commit'i CI'ni oʻchirmaydi). Prod holati va oʻlchovlar — `docs/HOLAT.md`, "Prod".
 
@@ -1057,12 +1058,13 @@ birlashtirilgan lokal tarmoq esa `git branch -D` bilan oʻchiriladi (`-d` uni "b
 ## Ish tartibi
 
 - Loyiha bosqichma-bosqich yuradi (docs/PLAN.md); keyingi bosqichga egasi tasdiqlagandan keyin oʻtiladi.
-  Istisno (egasi 2026-11-15 da aytgan): 2-bosqichdan keyingi bosqichlar tasdiq kutmasdan ketma-ket
-  bajariladi — har biri oʻz tarmogʻida commit qilinadi, push qilinadi va PR ochiladi. `master`ga
-  birlashtirish va deploy esa faqat egasining oʻzi aytganda.
+  Istisnolar: 2-bosqichdan keyingi bosqichlar tasdiq kutmasdan ketma-ket bajariladi (2026-11-15);
+  tugallangan va barcha mahalliy tekshiruvlardan oʻtgan ish esa kutmasdan avtomatik commit, push, PR,
+  yashil CI dan keyin `master`ga squash-merge va prod deploy bilan yakunlanadi (egasi 2026-12-16 da aytgan).
 - Orkestrator poydevor va shartnomani yozadi; ijro Opus 5.5 agentlariga boʻlinadi, har agent
   faqat oʻz papkasida ishlaydi (`rozgor-api`, `rozgor-web`, infra fayllari).
-- Har bosqich alohida tarmoqda (`bosqich-N-...`). Commit va push faqat egasi soʻraganda.
+- Har yangi ish alohida tarmoqda (`feat/...` yoki `bosqich-N-...`) bajariladi; mahalliy barcha
+  tekshiruvlar yashil boʻlgach PR ochilib, CI oʻtgandan soʻng `master`ga birlashtirilib deploy qilinadi.
 - Bajarilgan deb aytishdan oldin: `go vet`, `go test`, `npm run typecheck/lint/test/build` oʻtgan boʻlsin.
 - Web testlarida soxta serverning namunaviy xonadoni (`rozgor-web/src/api/mock.ts`) joriy sanaga
   nisbatan quriladi. Unga tayanadigan test soatni qotiradi

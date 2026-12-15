@@ -12,8 +12,9 @@ ikkalasi toʻliq oʻqiladi:
 Qoidalar manbai — `CLAUDE.md`; bu yerga qoida yozilmaydi. Quyidagi uchtasi faqat eslatma, chunki xatosi
 qimmat:
 
-- `master` = prod: `master`ga har birlashtirish CI yashil boʻlsa darhol deploy qiladi. Commit, push va
-  birlashtirish — faqat egasi aytganda.
+- `master` = prod: `master`ga har birlashtirish CI yashil boʻlsa darhol deploy qiladi. Egasining
+  koʻrsatmasi (2026-12-16): ish tayyor boʻlib, barcha mahalliy tekshiruvlar oʻtgach avtomatik commit,
+  push, PR, yashil CI dan keyin `master`ga birlashtirib prod'ga deploy qilinadi (`CLAUDE.md`).
 - 5432-portdagi (ishxonada 5433 ham) PostgreSQL boshqa loyihalarniki — tegilmaydi. Loyiha bazasi: 5439.
 - Haqiqiy bank fayllari va xabarlari repozitoriyga tushmaydi; testlardagi hamma namuna oʻylab topilgan.
 

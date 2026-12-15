@@ -1347,6 +1347,10 @@ paths:
           oʻtkazmada ishlatib boʻlmaydi.
         - `feeMinor` (faqat `transfer`): komissiya alohida xarajat amali boʻlib yoziladi (toifa
           `fees`, oʻsha hisob), `relatedId` orqali oʻtkazmaga bogʻlanadi va u bilan birga oʻchadi.
+        - `cashbackMinor` (faqat `expense`): keshbek alohida daromad amali boʻlib yoziladi (toifa
+          `cashback`, hisob — `cashbackAccountId` yoki berilmasa `accountId`; xarajat bilan bir
+          valyutada va arxivlanmagan boʻlishi kerak), `relatedId` orqali xarajatga bogʻlanadi va u
+          bilan birga oʻchadi. Bola (`child`) uchun `403`, sirli xarajatda (`secretUntil`) `422`.
         - `purpose` (faqat `transfer`): `household` — roʻzgʻorga, `allowance` — choʻntak puli,
           `gift` — sovgʻa, `other`.
         - Tasdiqlash: oʻtkazmaning qabul qiluvchi hisobi boshqa haqiqiy (virtual boʻlmagan)
@@ -4528,6 +4532,44 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
 
+  /api/v1/households/{householdId}/bank-messages/parse-pdf:
+    post:
+      tags: [smart]
+      operationId: parseBankPdf
+      summary: Bank yoki toʻlov tizimi PDF chekidan amal qoralamasi
+      description: |
+        PDF chekdan (`pdfBase64`, ochilgan PDF hajmi ≤ 2 MiB) matnni ajratib, bank xabari kabi
+        qoralama (`BankDraft`) tuzadi. Hech narsa yozilmaydi va fayl saqlanmaydi.
+        - Dublikat tekshiruvi ikki xil: `existingTransactionId` (chek raqami / mazmuni boʻyicha
+          aynan shu yozuvchi kiritgan amal) va `possibleDuplicateId` (boshqa manbadan, masalan
+          bank SMS'idan shu sum va vaqt ±5 daqiqada tushgan oʻxshash amal).
+        - Keshbek boʻlsa `cashbackMinor` (bola uchun `null`), komissiya boʻlsa `feeMinor` toʻladi.
+        - PDF shikastlangan, parollangan yoki matnsiz (skaner rasm) boʻlsa — `422 validation_failed`
+          (`file: unrecognized`), hajmi oshsa — `422` (`file: too_large` / `pdfBase64: too_long`).
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pdfBase64]
+              properties:
+                pdfBase64: {type: string, minLength: 1, maxLength: 3145728}
+      responses:
+        '200':
+          description: Qoralama
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BankDraft'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+
   /api/v1/households/{householdId}/receipts/parse:
     post:
       tags: [smart]
@@ -5260,6 +5302,17 @@ components:
           format: int64
           minimum: 1
           description: Faqat `transfer` — komissiya
+        cashbackMinor:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 10000000000000
+          description: Faqat `expense` — bogʻlangan keshbek daromadi (`cashback` toifasi); bola uchun `403`
+        cashbackAccountId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Faqat `cashbackMinor` bilan — keshbek tushadigan hisob (berilmasa `accountId`)
         purpose:
           type: string
           enum: [household, allowance, gift, other]
@@ -7516,7 +7569,8 @@ components:
     BankDraft:
       type: object
       required: [type, amountMinor, currency, occurredAt, cardLast4, accountId, merchant, categoryId,
-                 balanceAfterMinor, balanceDiffMinor, clientId, existingTransactionId]
+                 balanceAfterMinor, balanceDiffMinor, cashbackMinor, feeMinor, clientId,
+                 existingTransactionId, possibleDuplicateId]
       properties:
         type: {type: string, enum: [expense, income]}
         amountMinor: {type: integer, format: int64, minimum: 1}
@@ -7534,8 +7588,11 @@ components:
         categoryId: {type: [integer, 'null'], format: int64}
         balanceAfterMinor: {type: [integer, 'null'], format: int64}
         balanceDiffMinor: {type: [integer, 'null'], format: int64}
+        cashbackMinor: {type: [integer, 'null'], format: int64}
+        feeMinor: {type: [integer, 'null'], format: int64}
         clientId: {type: string, format: uuid}
         existingTransactionId: {type: [integer, 'null'], format: int64}
+        possibleDuplicateId: {type: [integer, 'null'], format: int64}
 
     ReceiptDraft:
       type: object

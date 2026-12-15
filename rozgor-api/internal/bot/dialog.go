@@ -237,8 +237,11 @@ type smartDraft struct {
 	categoryID   int64 // 0: the catch-all of the kind when saved
 	learned      bool  // the category came from the merchant's learned phrase
 	picked       bool  // the user chose the category: the merchant is remembered
-	balanceAfter *int64
-	clientID     string // bank: the content-derived idempotency key
+	balanceAfter      *int64
+	cashback          int64
+	cashbackAccountID int64 // 0: skip cashback income on save
+	possibleDupID     int64
+	clientID          string // bank: the content-derived idempotency key
 	receiptRef   string // receipt: transactions.receipt_ref
 	url          string // receipt: the link rebuilt from its parts
 	// Receipt fetched from the tax system on the user's request: the shop

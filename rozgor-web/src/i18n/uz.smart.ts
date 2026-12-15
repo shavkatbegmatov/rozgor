@@ -22,6 +22,13 @@ export const uzSmart = {
   'smart.bank.openAccount': 'Hisobni ochish',
   'smart.bank.conflictRecorded': 'Bu xabar boʻyicha amal avval boshqa maʼlumot bilan yozilgan. Uni oching va kerak boʻlsa oʻsha yerda tuzating.',
   'smart.bank.conflictNew': 'Bu xabar avval boshqacha yozilgan edi. Endi saqlasangiz, u yangi amal boʻlib yoziladi.',
+  'smart.bank.uploadPdf': 'PDF chek yuklash',
+  'smart.bank.pdfPrivacy': 'PDF fayl faqat oʻqish uchun yuboriladi va serverda saqlanmaydi (2 MB gacha).',
+  'smart.bank.pdfTooLarge': 'PDF fayl juda katta (2 MB dan oshmasin).',
+  'smart.bank.pdfUnrecognized':
+    'Bu PDF chekni oʻqib boʻlmadi (parollangan, skaner rasm yoki notanish shakl). Summani pastdagi shaklga qoʻlda kiriting.',
+  'smart.bank.possibleDuplicate':
+    'Diqqat: bu vaqt va summa boʻyicha tizimda oʻxshash amal bor. Dublikat boʻlmasligi uchun saqlashdan oldin tekshiring.',
 
   'smart.receipt.title': 'Chekni skanerlash',
   'smart.receipt.scan': 'QR kodni skanerlash',

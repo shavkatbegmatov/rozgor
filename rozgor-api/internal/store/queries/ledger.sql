@@ -120,6 +120,21 @@ SELECT * FROM transactions WHERE id = @id AND household_id = @household_id FOR U
 SELECT * FROM transactions
 WHERE household_id = @household_id AND created_by = @created_by AND client_id = @client_id;
 
+-- name: FindPossibleDuplicate :one
+SELECT id
+FROM transactions
+WHERE household_id = @household_id
+  AND type = @type
+  AND amount_minor = @amount_minor
+  AND currency = @currency
+  AND occurred_at BETWEEN @window_from AND @window_to
+  AND related_id IS NULL
+ORDER BY
+  CASE WHEN sqlc.narg('account_id')::bigint IS NOT NULL AND account_id = sqlc.narg('account_id')::bigint THEN 0 ELSE 1 END,
+  ABS(EXTRACT(EPOCH FROM (occurred_at - @target_at::timestamptz))),
+  id
+LIMIT 1;
+
 -- name: InsertTransaction :one
 -- A repeated client_id of the same author inserts nothing (no row returned);
 -- a concurrent insert of the same key waits for the other transaction and

@@ -1,8 +1,8 @@
 import '../../i18n/more';
 import '../../i18n/smart';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { CheckCheck, ClipboardPaste, CreditCard, Info, MessageSquareText, Scale, ShieldCheck } from 'lucide-react';
+import { CheckCheck, ClipboardPaste, CreditCard, FileUp, Info, MessageSquareText, Scale, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { ScreenHeader } from '../../app/layout';
 import { useT } from '../../i18n/context';
 import { errorKey } from '../../lib/errorMessage';
@@ -20,9 +20,14 @@ import { TransactionForm } from '../transactions/TransactionFormScreen';
 import { defaultAccountId } from '../transactions/accountMemory';
 import { useParsers, type BankDraft } from './api';
 import { NoAccountInCurrency } from './NoAccountInCurrency';
-import { BANK_TEXT_MAX, accountsInCurrency, balanceHint, bankToForm, isUnrecognized, rememberOffer } from './model';
+import { BANK_TEXT_MAX, PDF_MAX_BYTES, accountsInCurrency, balanceHint, bankToForm, fileToBase64, isUnrecognized, pdfErrorKind, rememberOffer } from './model';
 
-type Phase = { kind: 'input' } | { kind: 'parsing' } | { kind: 'draft'; draft: BankDraft } | { kind: 'unrecognized' } | { kind: 'error'; error: unknown };
+type Phase =
+  | { kind: 'input' }
+  | { kind: 'parsing' }
+  | { kind: 'draft'; draft: BankDraft }
+  | { kind: 'unrecognized'; fromPdf?: boolean }
+  | { kind: 'error'; error?: unknown; messageKey?: 'smart.bank.pdfTooLarge' };
 
 /**
  * "Bank xabaridan": the text of a bank SMS or notification → a draft → the normal form, prefilled.
@@ -49,20 +54,22 @@ function BankEntry() {
   const { t } = useT();
   const { haptic } = useShell();
   const current = useCurrentHousehold();
-  const { parseBank } = useParsers(current.household.id);
+  const { parseBank, parseBankPdf } = useParsers(current.household.id);
   const [params, setParams] = useSearchParams();
   const [text, setText] = useState('');
   const [phase, setPhase] = useState<Phase>(() => (params.has(SHARED_FLAG) ? { kind: 'parsing' } : { kind: 'input' }));
-  // The message, in memory only while this screen is open: a save that meets 409 asks again.
-  const lastText = useRef('');
+  // The message or PDF base64, in memory only while this screen is open: a save that meets 409 asks again.
+  const lastSource = useRef<{ kind: 'text'; value: string } | { kind: 'pdf'; value: string } | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
 
   const parse = useCallback(
     (value: string) => {
       const trimmed = value.trim();
       if (!trimmed) return haptic('error');
       setPhase({ kind: 'parsing' });
-      lastText.current = trimmed.slice(0, BANK_TEXT_MAX);
-      parseBank(lastText.current).then(
+      const capped = trimmed.slice(0, BANK_TEXT_MAX);
+      lastSource.current = { kind: 'text', value: capped };
+      parseBank(capped).then(
         (draft) => {
           haptic('success');
           setText('');
@@ -76,6 +83,37 @@ function BankEntry() {
     },
     [haptic, parseBank],
   );
+
+  const onPdfSelect = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > PDF_MAX_BYTES) {
+      haptic('error');
+      setPhase({ kind: 'error', messageKey: 'smart.bank.pdfTooLarge' });
+      return;
+    }
+    setPhase({ kind: 'parsing' });
+    void fileToBase64(file)
+      .then((b64) => {
+        lastSource.current = { kind: 'pdf', value: b64 };
+        return parseBankPdf(b64);
+      })
+      .then(
+        (draft) => {
+          haptic('success');
+          setText('');
+          setPhase({ kind: 'draft', draft });
+        },
+        (error: unknown) => {
+          haptic('error');
+          const kind = pdfErrorKind(error);
+          if (kind === 'too_large') setPhase({ kind: 'error', messageKey: 'smart.bank.pdfTooLarge' });
+          else if (kind === 'unrecognized') setPhase({ kind: 'unrecognized', fromPdf: true });
+          else setPhase({ kind: 'error', error });
+        },
+      );
+  };
 
   // Arrived from the share sheet: ask the service worker for the text, once.
   const shared = params.has(SHARED_FLAG);
@@ -103,13 +141,15 @@ function BankEntry() {
 
   /** After a 409 on the message's key: the transaction this user already saved for it, if any. */
   const findRecorded = useCallback(async () => {
-    if (!lastText.current) return null;
+    const src = lastSource.current;
+    if (!src) return null;
     try {
-      return (await parseBank(lastText.current)).existingTransactionId;
+      const draft = src.kind === 'pdf' ? await parseBankPdf(src.value) : await parseBank(src.value);
+      return draft.existingTransactionId;
     } catch {
       return null;
     }
-  }, [parseBank]);
+  }, [parseBank, parseBankPdf]);
 
   if (phase.kind === 'draft') {
     return phase.draft.existingTransactionId !== null ? (
@@ -123,16 +163,20 @@ function BankEntry() {
     return (
       <ManualForm
         notices={
-          <>
-            <Notice icon={<Info size={18} aria-hidden="true" />}>{t('smart.bank.unrecognized')}</Notice>
-            <details className="rounded-xl bg-surface px-4 py-3 text-[14px]">
-              <summary className="cursor-pointer text-link">{t('smart.bank.showText')}</summary>
-              <p className="mt-2 break-words whitespace-pre-wrap text-ink-muted">{text}</p>
-              <Button variant="secondary" className="mt-2" onClick={() => setPhase({ kind: 'input' })}>
-                {t('smart.bank.editText')}
-              </Button>
-            </details>
-          </>
+          phase.fromPdf ? (
+            <Notice icon={<Info size={18} aria-hidden="true" />}>{t('smart.bank.pdfUnrecognized')}</Notice>
+          ) : (
+            <>
+              <Notice icon={<Info size={18} aria-hidden="true" />}>{t('smart.bank.unrecognized')}</Notice>
+              <details className="rounded-xl bg-surface px-4 py-3 text-[14px]">
+                <summary className="cursor-pointer text-link">{t('smart.bank.showText')}</summary>
+                <p className="mt-2 break-words whitespace-pre-wrap text-ink-muted">{text}</p>
+                <Button variant="secondary" className="mt-2" onClick={() => setPhase({ kind: 'input' })}>
+                  {t('smart.bank.editText')}
+                </Button>
+              </details>
+            </>
+          )
         }
       />
     );
@@ -170,7 +214,7 @@ function BankEntry() {
         </div>
         {phase.kind === 'error' ? (
           <p role="alert" className="rounded-xl bg-surface px-4 py-3 text-[14px] text-danger">
-            {t(errorKey(phase.error))}
+            {phase.messageKey ? t(phase.messageKey) : t(errorKey(phase.error))}
           </p>
         ) : null}
         <div className="flex gap-2">
@@ -191,6 +235,19 @@ function BankEntry() {
           <Button type="submit" className="flex-1" loading={phase.kind === 'parsing'} icon={<MessageSquareText size={18} aria-hidden="true" />}>
             {t('smart.bank.parse')}
           </Button>
+        </div>
+        <div className="flex flex-col gap-1.5 border-t border-line pt-4">
+          <input ref={pdfInputRef} type="file" accept=".pdf,application/pdf" className="hidden" onChange={onPdfSelect} />
+          <Button
+            variant="secondary"
+            block
+            disabled={phase.kind === 'parsing'}
+            icon={<FileUp size={18} aria-hidden="true" />}
+            onClick={() => pdfInputRef.current?.click()}
+          >
+            {t('smart.bank.uploadPdf')}
+          </Button>
+          <p className="text-[13px] text-ink-muted">{t('smart.bank.pdfPrivacy')}</p>
         </div>
       </form>
     </>
@@ -230,6 +287,16 @@ function DraftForm({ draft, findRecorded }: { draft: BankDraft; findRecorded: ()
   const initial = bankToForm(draft, { accounts: candidates, categories: lookups.categories, timezone, myMemberId: household.myMemberId });
   const hint = balanceHint(draft);
   const notices: ReactNode[] = [];
+  if (draft.possibleDuplicateId !== null) {
+    notices.push(
+      <Notice key="possibleDup" icon={<TriangleAlert size={18} aria-hidden="true" />} tone="danger">
+        {t('smart.bank.possibleDuplicate')}{' '}
+        <Link to={`/tx/${draft.possibleDuplicateId}`} className="font-medium text-link">
+          {t('smart.openExisting')}
+        </Link>
+      </Notice>,
+    );
+  }
   if (initial.accountId === null && draft.cardLast4) {
     notices.push(
       <Notice key="card" icon={<CreditCard size={18} aria-hidden="true" />}>
@@ -292,7 +359,23 @@ function ManualForm({ notices }: { notices: ReactNode }) {
   if (lookups.isPending) return <LoadingState />;
   const initial = {
     ...bankToForm(
-      { type: 'expense', amountMinor: 1, currency: household.baseCurrency, occurredAt: null, cardLast4: null, accountId: null, merchant: null, categoryId: null, balanceAfterMinor: null, balanceDiffMinor: null, clientId: '', existingTransactionId: null },
+      {
+        type: 'expense',
+        amountMinor: 1,
+        currency: household.baseCurrency,
+        occurredAt: null,
+        cardLast4: null,
+        accountId: null,
+        merchant: null,
+        categoryId: null,
+        cashbackMinor: null,
+        feeMinor: null,
+        balanceAfterMinor: null,
+        balanceDiffMinor: null,
+        clientId: '',
+        existingTransactionId: null,
+        possibleDuplicateId: null,
+      },
       { accounts: lookups.accounts, categories: lookups.categories, timezone, myMemberId: household.myMemberId },
     ),
     amount: '',

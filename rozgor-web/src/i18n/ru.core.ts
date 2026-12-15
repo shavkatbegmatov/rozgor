@@ -144,6 +144,7 @@ export const ruCore: Record<keyof typeof uzCore, string> = {
   'tx.badge.rejected': 'Отклонено',
   'tx.badge.loan': 'долг',
   'tx.badge.fee': 'комиссия',
+  'tx.badge.cashback': 'кешбэк',
   'secret.title': 'Секретный расход',
   'secret.badge': 'секрет',
   'secret.badgeUntil': 'секрет · до {date}',

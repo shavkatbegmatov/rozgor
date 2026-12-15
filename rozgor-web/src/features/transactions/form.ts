@@ -66,6 +66,10 @@ export interface TxFormState {
   purpose?: TransferChoice | null;
   /** New transfer: optional commission, in the source account's currency. */
   fee?: string;
+  /** New expense: optional linked cashback amount in the source account's currency. */
+  cashback?: string;
+  /** New expense with cashback: destination account in the same currency. */
+  cashbackAccountId?: number | null;
   /** New expense paid for another member than the account's owner: "they owe me". */
   expenseLoan?: boolean;
   /** Expense: the utility service it pays for (phase 3), or null. */
@@ -102,7 +106,20 @@ export type TxErrorCode =
   | 'currency'
   | 'secret_range';
 
-export type TxField = 'amount' | 'toAmount' | 'category' | 'account' | 'toAccount' | 'day' | 'note' | 'fee' | 'secretUntil' | 'statedBalance' | 'toStatedBalance';
+export type TxField =
+  | 'amount'
+  | 'toAmount'
+  | 'category'
+  | 'account'
+  | 'toAccount'
+  | 'day'
+  | 'note'
+  | 'fee'
+  | 'cashback'
+  | 'cashbackAccount'
+  | 'secretUntil'
+  | 'statedBalance'
+  | 'toStatedBalance';
 export type TxErrors = Partial<Record<TxField, TxErrorCode>>;
 
 export interface TxContext {
@@ -182,6 +199,18 @@ export function effectivePeriod(state: TxFormState, ctx: Pick<TxContext, 'now' |
   return state.utilityPeriod ?? currentPeriod(ctx);
 }
 
+/** Suggests a cashback destination account in `currency`, preferring an e-wallet with "keshbek"/"cashback". */
+export function suggestCashbackAccount(accounts: readonly Account[], currency: string): number | null {
+  let fallback: number | null = null;
+  for (const a of accounts) {
+    if (a.archived || a.currency !== currency) continue;
+    if (!/(keshbek|cashback|кешбэк)/i.test(a.name)) continue;
+    if (a.type === 'ewallet') return a.id;
+    if (fallback === null) fallback = a.id;
+  }
+  return fallback;
+}
+
 export function accountById(accounts: readonly Account[], id: number | null): Account | undefined {
   return id === null ? undefined : accounts.find((a) => a.id === id);
 }
@@ -247,6 +276,7 @@ interface Parsed {
   amount: bigint;
   toAmount: bigint | null;
   fee: bigint | null;
+  cashback: bigint | null;
   statedBalance: bigint | null;
   toStatedBalance: bigint | null;
 }
@@ -333,6 +363,19 @@ export function validateTxForm(
     else toStatedBalance = parsedToBal.minor;
   }
 
+  let cashback: bigint | null = null;
+  if (!original && state.type === 'expense' && !isSecret(state) && state.cashback?.trim()) {
+    const parsedCb = parseAmount(state.cashback, amountCurrency(state, ctx));
+    if (!parsedCb.ok) errors.cashback = amountError(parsedCb.error);
+    else if (parsedCb.minor <= 0n) errors.cashback = 'positive';
+    else cashback = parsedCb.minor;
+    const cbAcc = accountById(ctx.accounts, state.cashbackAccountId ?? null);
+    if (!cbAcc) errors.cashbackAccount = 'required';
+    else if (cbAcc.archived) errors.cashbackAccount = 'archived';
+    else if (account && cbAcc.currency !== account.currency) errors.cashbackAccount = 'currency';
+    else if (!account && cbAcc.currency !== ctx.fallbackCurrency) errors.cashbackAccount = 'currency';
+  }
+
   // A reveal day is checked when it is set or changed (an unchanged one stays valid until it comes).
   if (isSecret(state) && state.secretUntil !== original?.secretUntil) {
     const until = state.secretUntil as string;
@@ -342,7 +385,7 @@ export function validateTxForm(
   }
 
   if (Object.keys(errors).length > 0 || amount === null) return { errors, parsed: null };
-  return { errors, parsed: { amount, toAmount, fee, statedBalance, toStatedBalance } };
+  return { errors, parsed: { amount, toAmount, fee, cashback, statedBalance, toStatedBalance } };
 }
 
 export function buildCreateBody(state: TxFormState, ctx: TxContext, clientId: string): { errors: TxErrors; body: TransactionCreate | null } {
@@ -384,6 +427,10 @@ export function buildCreateBody(state: TxFormState, ctx: TxContext, clientId: st
     return { errors, body };
   }
   if (state.type === 'expense' && state.expenseLoan && expenseLoanOffered(state, ctx)) body.internalDebt = 'lend';
+  if (state.type === 'expense' && parsed.cashback !== null && state.cashbackAccountId != null) {
+    body.cashbackMinor = minorToNumber(parsed.cashback);
+    body.cashbackAccountId = state.cashbackAccountId;
+  }
   const serviceId = effectiveServiceId(state, ctx);
   if (serviceId !== null) {
     body.utilityServiceId = serviceId;

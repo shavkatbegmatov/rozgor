@@ -163,6 +163,13 @@ func TestParseBankRecognised(t *testing.T) {
 			want: Bank{Direction: Expense, AmountMinor: 1_000, Currency: "USD", CardLast4: "1234"},
 		},
 		{
+			name: "tabular receipt with cashback, fee, and sender name ignored",
+			text: "Отправителя 986006******4321\nИмя отправителя ANVAR ALIMOV\n№ транзакции 99aabbcc-1122-3344-5566-77889900aabb\nДата транзакции 15.09.2024 14:20:05\nКомиссия отправителя 500.00 UZS\nСумма отправителя 25,000.00 UZS\nНазвание CAFE BAXOR\nКешбэк 1,250.00 UZS",
+			want: Bank{Direction: Expense, AmountMinor: 2_500_000, Currency: "UZS", CardLast4: "4321",
+				Merchant: "CAFE BAXOR", OccurredAt: at(2024, 9, 15, 14, 20, 5),
+				CashbackMinor: i64(125_000), FeeMinor: i64(50_000), Reference: "99aabbcc-1122-3344-5566-77889900aabb"},
+		},
+		{
 			name: "card number does not become the amount",
 			text: "Xarid *1234 500 UZS",
 			want: Bank{Direction: Expense, AmountMinor: 50_000, Currency: "UZS", CardLast4: "1234"},
@@ -194,6 +201,17 @@ func TestParseBankRecognised(t *testing.T) {
 			if (got.BalanceAfterMinor == nil) != (c.want.BalanceAfterMinor == nil) ||
 				(got.BalanceAfterMinor != nil && *got.BalanceAfterMinor != *c.want.BalanceAfterMinor) {
 				t.Fatalf("balance %v, want %v", deref(got.BalanceAfterMinor), deref(c.want.BalanceAfterMinor))
+			}
+			if (got.CashbackMinor == nil) != (c.want.CashbackMinor == nil) ||
+				(got.CashbackMinor != nil && *got.CashbackMinor != *c.want.CashbackMinor) {
+				t.Fatalf("cashback %v, want %v", deref(got.CashbackMinor), deref(c.want.CashbackMinor))
+			}
+			if (got.FeeMinor == nil) != (c.want.FeeMinor == nil) ||
+				(got.FeeMinor != nil && *got.FeeMinor != *c.want.FeeMinor) {
+				t.Fatalf("fee %v, want %v", deref(got.FeeMinor), deref(c.want.FeeMinor))
+			}
+			if got.Reference != c.want.Reference {
+				t.Fatalf("reference %q, want %q", got.Reference, c.want.Reference)
 			}
 		})
 	}

@@ -34,16 +34,29 @@ type formAPI struct {
 	mu      sync.Mutex
 	calls   []apiCall
 	answers map[string]string // chat id → error body
+	files   map[string][]byte // file_id → document body for getFile + /file/bot...
 }
 
 func newFormAPI(t *testing.T) (*formAPI, string) {
-	a := &formAPI{answers: map[string]string{}}
+	a := &formAPI{answers: map[string]string{}, files: map[string][]byte{}}
 	srv := httptest.NewServer(http.HandlerFunc(a.handler))
 	t.Cleanup(srv.Close)
 	return a, srv.URL
 }
 
 func (a *formAPI) handler(w http.ResponseWriter, r *http.Request) {
+	if strings.Contains(r.URL.Path, "/file/") {
+		id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+		a.mu.Lock()
+		body, ok := a.files[id]
+		a.mu.Unlock()
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(body)
+		return
+	}
 	c := apiCall{method: r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:], fields: map[string]string{}}
 	if _, params, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err == nil && params["boundary"] != "" {
 		mr := multipart.NewReader(r.Body, params["boundary"])
@@ -82,6 +95,23 @@ func (a *formAPI) handler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(probe.Code)
 		_, _ = io.WriteString(w, answer)
 		return
+	}
+	if c.method == "getFile" {
+		id := c.fields["file_id"]
+		a.mu.Lock()
+		body, ok := a.files[id]
+		a.mu.Unlock()
+		if ok {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true,
+				"result": map[string]any{
+					"file_id":   id,
+					"file_size": len(body),
+					"file_path": "docs/" + id,
+				},
+			})
+			return
+		}
 	}
 	_, _ = io.WriteString(w, `{"ok":true,"result":{"message_id":1,"date":0,"chat":{"id":1,"type":"group"}}}`)
 }

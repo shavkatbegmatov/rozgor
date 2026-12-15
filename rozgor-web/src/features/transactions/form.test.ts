@@ -546,3 +546,24 @@ describe('transaction form — post-transaction balances', () => {
     });
   });
 });
+
+describe('transaction form — cashback', () => {
+  it('validates and sends cashbackMinor + cashbackAccountId for plain expenses only', () => {
+    expect(buildCreateBody({ ...base, cashback: '1 500', cashbackAccountId: 2 }, ctx, 'u').body).toMatchObject({
+      type: 'expense',
+      amountMinor: 15_000_000,
+      cashbackMinor: 150_000,
+      cashbackAccountId: 2,
+    });
+    expect(validateTxForm({ ...base, cashback: '1500' }, ctx).errors).toEqual({ cashbackAccount: 'required' });
+    expect(validateTxForm({ ...base, cashback: '1500', cashbackAccountId: 3 }, ctx).errors).toEqual({ cashbackAccount: 'currency' });
+    expect(validateTxForm({ ...base, cashback: '1500', cashbackAccountId: 4 }, ctx).errors).toEqual({ cashbackAccount: 'archived' });
+    expect(validateTxForm({ ...base, cashback: 'abc', cashbackAccountId: 2 }, ctx).errors).toEqual({ cashback: 'invalid' });
+    expect(validateTxForm({ ...base, cashback: '0', cashbackAccountId: 2 }, ctx).errors).toEqual({ cashback: 'positive' });
+    // Secret expense strips cashback fields and skips validation on them.
+    const secretBody = buildCreateBody({ ...base, cashback: '1500', cashbackAccountId: 2, secretUntil: '2026-11-20' }, ctx, 'u');
+    expect(secretBody.errors).toEqual({});
+    expect(secretBody.body).not.toHaveProperty('cashbackMinor');
+    expect(secretBody.body).not.toHaveProperty('cashbackAccountId');
+  });
+});

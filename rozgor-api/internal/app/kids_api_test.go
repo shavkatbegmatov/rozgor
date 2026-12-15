@@ -515,6 +515,9 @@ func TestChildEveryOperation(t *testing.T) {
 		"parseBankMessage": {want: 200, prep: func() request {
 			return request{"POST", pa + "/bank-messages/parse", map[string]any{"text": "Oplata ➖ 7 000.00 UZS\n💳 HUMOCARD *5678\n💰 1 000.00 UZS"}}
 		}},
+		"parseBankPdf": {want: 200, prep: func() request {
+			return request{"POST", pa + "/bank-messages/parse-pdf", map[string]any{"pdfBase64": simpleBankPDFBase64("Oplata 7 000.00 UZS *5678", "Cashback 350.00 UZS")}}
+		}},
 		"parseReceipt": {want: 200, prep: func() request {
 			return request{"POST", pa + "/receipts/parse", map[string]any{"text": "https://ofd.soliq.uz/check?t=UZ1&r=1&c=20261115143205&s=100"}}
 		}},
@@ -654,6 +657,7 @@ func TestChildIsolation(t *testing.T) {
 		{"GET", w.pb + "/accounts", nil},
 		{"GET", w.pb + "/goals", nil},
 		{"POST", w.pb + "/bank-messages/parse", map[string]any{"text": "Oplata 1 000 UZS karta *5678"}},
+		{"POST", w.pb + "/bank-messages/parse-pdf", map[string]any{"pdfBase64": simpleBankPDFBase64("Oplata 1 000 UZS *5678", "")}},
 	} {
 		expect(t, c.method+" "+c.path, k.do(c.method, c.path, c.body, nil), 404, httpx.CodeNotFound)
 	}

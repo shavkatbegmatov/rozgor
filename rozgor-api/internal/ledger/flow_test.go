@@ -376,7 +376,7 @@ func TestCategoryTwoLevels(t *testing.T) {
 		t.Fatalf("back to top level: %+v %v", top, err)
 	}
 	cats, _ := f.svc.ListCategories(ctx, f.user, f.hh, false)
-	if len(cats) != 27 || cats[0].Kind != "expense" || cats[len(cats)-1].Kind != "income" {
+	if len(cats) != 28 || cats[0].Kind != "expense" || cats[len(cats)-1].Kind != "income" {
 		t.Fatalf("list: %d categories", len(cats))
 	}
 }

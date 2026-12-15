@@ -123,6 +123,8 @@ func parseAction(data string) (a action, known, valid bool) {
 		return a, true, false
 	case op == cbCategories || op == cbDraftCats:
 		return a, true, a.arg <= maxPage
+	case op == cbDraftSetCashbackAcc:
+		return a, true, a.arg >= 0
 	case n == 3:
 		return a, true, a.arg > 0
 	}

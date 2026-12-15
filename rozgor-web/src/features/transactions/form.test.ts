@@ -176,6 +176,7 @@ describe('transaction form — editing', () => {
     secret: false,
     secretUntil: null,
     reconciled: [],
+    balances: [],
   };
 
   it('prefills from the transaction in the household zone', () => {
@@ -317,6 +318,7 @@ describe('transaction form — editing debt movements', () => {
     secret: false,
     secretUntil: null,
     reconciled: [],
+    balances: [],
     ...patch,
   });
 
@@ -373,6 +375,7 @@ describe('transaction form — editing what a transfer means', () => {
     secret: false,
     secretUntil: null,
     reconciled: [],
+    balances: [],
     ...patch,
   });
   const edit = (original: Transaction, loan: 'lend' | 'repay' | null, patch: Partial<TxFormState>) =>
@@ -455,5 +458,90 @@ describe('transaction form — editing what a transfer means', () => {
     const state = stateFromTransaction(opening, 'Asia/Tashkent');
     expect(validateTxForm(state, family, opening).errors).toEqual({});
     expect(buildUpdateBody(opening, { ...state, amount: '120 000' }, family).body).toEqual({ amountMinor: 12_000_000 });
+  });
+});
+
+describe('transaction form — post-transaction balances', () => {
+  it('validates and sends positive, zero, negative, bank, and verifyBalance fields on create', () => {
+    expect(validateTxForm({ ...base, statedBalance: 'abc' }, ctx).errors).toEqual({ statedBalance: 'invalid' });
+    expect(buildCreateBody({ ...base, statedBalance: '0', verifyBalance: true }, ctx, 'u').body).toMatchObject({
+      statedBalanceMinor: 0,
+      statedBalanceSource: 'manual',
+      verifyBalance: true,
+    });
+    expect(buildCreateBody({ ...base, statedBalance: '-25 000', statedBalanceSource: 'bank' }, ctx, 'u').body).toMatchObject({
+      statedBalanceMinor: -2_500_000,
+      statedBalanceSource: 'bank',
+    });
+  });
+
+  it('supports destination stated balance on transfers in destination currency', () => {
+    const t = { ...base, type: 'transfer' as const, categoryId: null, accountId: 1, toAccountId: 3, toAmount: '10', toStatedBalance: '50.25' };
+    expect(buildCreateBody(t, ctx, 'u').body).toMatchObject({
+      toStatedBalanceMinor: 5025,
+      statedBalanceSource: 'manual',
+    });
+    expect(validateTxForm({ ...t, toStatedBalance: 'nope' }, ctx).errors).toEqual({ toStatedBalance: 'invalid' });
+  });
+
+  it('prefills stated balances from transaction and clears/updates on edit (including opening)', () => {
+    const orig: Transaction = {
+      id: 60,
+      type: 'opening',
+      occurredAt: '2026-11-14T18:30:00Z',
+      amountMinor: 10_000_000,
+      currency: 'UZS',
+      accountId: 1,
+      toAccountId: null,
+      toAmountMinor: null,
+      toCurrency: null,
+      categoryId: null,
+      memberId: 1,
+      note: '',
+      source: 'app',
+      createdBy: 1,
+      createdAt: '2026-11-14T18:30:00Z',
+      updatedAt: '2026-11-14T18:30:00Z',
+      debtId: null,
+      debtDeltaMinor: null,
+      relatedId: null,
+      purpose: null,
+      confirmStatus: 'none',
+      confirmMemberId: null,
+      utilityServiceId: null,
+      utilityPeriod: null,
+      recurringRuleId: null,
+      receiptRef: null,
+      receiptUrl: null,
+      secret: false,
+      secretUntil: null,
+      reconciled: [],
+      balances: [
+        {
+          accountId: 1,
+          currency: 'UZS',
+          balanceAfterMinor: 10_000_000,
+          status: 'mismatch',
+          statedBalanceMinor: 9_000_000,
+          statedSource: 'bank',
+          diffMinor: -1_000_000,
+          verifiedAt: null,
+          verifiedBy: null,
+          verifiedBalanceMinor: null,
+          verifiedVia: null,
+        },
+      ],
+    };
+    const state = stateFromTransaction(orig, 'Asia/Tashkent');
+    expect(state.statedBalance).toBe('90 000');
+    expect(state.statedBalanceSource).toBe('bank');
+    expect(buildUpdateBody(orig, state, ctx).body).toEqual({});
+    expect(buildUpdateBody(orig, { ...state, statedBalance: '100 000', statedBalanceSource: 'manual' }, ctx).body).toEqual({
+      statedBalanceMinor: 10_000_000,
+      statedBalanceSource: 'manual',
+    });
+    expect(buildUpdateBody(orig, { ...state, statedBalance: '' }, ctx).body).toEqual({
+      statedBalanceMinor: null,
+    });
   });
 });

@@ -280,7 +280,11 @@ func (s *Service) PayPocketMoney(ctx context.Context, userID, householdID, ruleI
 			if err != nil {
 				return err
 			}
-			out = PocketPayment{Transaction: forMember(m, transactionFrom(row))}
+			tr, err := presentOne(ctx, tx, m, row)
+			if err != nil {
+				return err
+			}
+			out = PocketPayment{Transaction: tr}
 			return nil
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
@@ -349,7 +353,11 @@ func (s *Service) PayPocketMoney(ctx context.Context, userID, householdID, ruleI
 				return err
 			}
 		}
-		out = PocketPayment{Transaction: forMember(m, transactionFrom(row)), Created: true, Skipped: skipped}
+		tr, err := presentOne(ctx, tx, m, row)
+		if err != nil {
+			return err
+		}
+		out = PocketPayment{Transaction: tr, Created: true, Skipped: skipped}
 		return nil
 	})
 	if err != nil {

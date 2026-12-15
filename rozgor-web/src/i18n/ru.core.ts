@@ -243,4 +243,10 @@ export const ruCore: Record<keyof typeof uzCore, string> = {
   'sw.reload': 'Перезагрузить',
   'home.kids': 'Детские кошельки',
   'home.kidsCount': '{count} {count:ребёнок|ребёнка|детей}',
+  'tx.bal.auto': 'Авто',
+  'tx.bal.matched': 'Совпадает',
+  'tx.bal.verified': 'Проверено',
+  'tx.bal.mismatch': 'Расхождение',
+  'tx.bal.broken': 'Нарушено',
+  'tx.bal.after': 'Остаток: {amount}',
 };

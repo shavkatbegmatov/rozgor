@@ -214,6 +214,9 @@ type Transaction struct {
 	// (forMember). The audit snapshots leave it null: the marks are not part
 	// of the transaction.
 	Reconciled []ReconciledMark `json:"reconciled"`
+	// Balances: per-account post-transaction balances and stated/verified
+	// status (balances.go), filled by present; audit snapshots leave it nil.
+	Balances []TransactionAccountBalance `json:"balances"`
 }
 
 // Account returns the account id, 0 for a debt_charge or debt_opening (which have none).

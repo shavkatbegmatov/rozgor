@@ -771,6 +771,11 @@ func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64
 		at := *d.occurredAt
 		in.OccurredAt = &at
 	}
+	if d.balanceAfter != nil && m.Role != access.RoleChild {
+		bal := *d.balanceAfter
+		in.StatedBalanceMinor = &bal
+		in.StatedBalanceSource = ledger.BalanceSourceBank
+	}
 	// A category chosen by hand is learned for the merchant — or for a typed
 	// note short enough to be a phrase a quick entry looks up.
 	phrase := d.merchant

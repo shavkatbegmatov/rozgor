@@ -408,6 +408,11 @@ func (c *Money) saveBatch(ctx context.Context, u BotUser, m Membership, tg int64
 			at := *dr.occurredAt
 			in.OccurredAt = &at
 		}
+		if dr.balanceAfter != nil && m.Role != access.RoleChild {
+			bal := *dr.balanceAfter
+			in.StatedBalanceMinor = &bal
+			in.StatedBalanceSource = ledger.BalanceSourceBank
+		}
 		tx, created, err := c.createDraft(ctx, u.ID, m.HouseholdID, in)
 		var ve *access.ValidationError
 		switch {

@@ -523,6 +523,9 @@ func TestChildEveryOperation(t *testing.T) {
 			return request{"POST", pa + "/receipts/fetch", map[string]any{"receiptRef": "UZ1:1:20261115143205:100"}}
 		}},
 		"listReceiptItems": {want: 200, prep: func() request { return request{"GET", pa + "/transactions/" + id(w.txKid) + "/receipt-items", nil} }},
+		"setTransactionBalance": {want: 403, prep: func() request {
+			return request{"PUT", pa + "/transactions/" + id(w.txKid) + "/balances/" + id(w.kidCash), map[string]any{"statedBalanceMinor": 0}}
+		}},
 	}
 	contract := contractOperations(t)
 	for _, op := range contract {
@@ -611,7 +614,7 @@ func TestChildIsolation(t *testing.T) {
 	for _, f := range []string{"id", "type", "occurredAt", "amountMinor", "currency", "accountId", "toAccountId", "toAmountMinor", "toCurrency",
 		"categoryId", "memberId", "note", "source", "createdBy", "createdAt", "updatedAt", "debtId", "debtDeltaMinor", "relatedId", "purpose",
 		"confirmStatus", "confirmMemberId", "utilityServiceId", "utilityPeriod", "recurringRuleId", "receiptRef", "receiptUrl",
-		"secret", "secretUntil", "reconciled"} {
+		"secret", "secretUntil", "reconciled", "balances"} {
 		allowed[f] = true
 	}
 	for key := range r.body {
@@ -621,6 +624,15 @@ func TestChildIsolation(t *testing.T) {
 	}
 	if marks, ok := r.body["reconciled"].([]any); !ok || len(marks) != 0 {
 		t.Fatalf("the kid sees marks: %s", r.raw)
+	}
+	bals, ok := r.body["balances"].([]any)
+	if !ok || len(bals) != 1 {
+		t.Fatalf("allowance balances for kid (want 1 own wallet): %s", r.raw)
+	}
+	bal, _ := bals[0].(map[string]any)
+	if int64(bal["accountId"].(float64)) != w.kidCash || bal["status"] != "auto" ||
+		bal["statedBalanceMinor"] != nil || bal["verifiedAt"] != nil {
+		t.Fatalf("kid balance leaked parent or metadata: %s", r.raw)
 	}
 
 	// Paths with foreign ids: 404, and nothing changes.

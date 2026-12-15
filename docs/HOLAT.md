@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-12-12.
+Yangilangan: 2026-12-16.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi sessiyada (Claude Code, Gemini) davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" boshidagi «Hozirgi nuqta». Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -225,6 +225,17 @@ tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" 
   Shartnoma: `getShoppingList`, `addShoppingItems`, `updateShoppingItem`, `deleteShoppingItem`,
   `recordShopping`, `clearShoppingItems`; migratsiya 0021; yangi sozlama yoʻq. Qoidalar — CLAUDE.md,
   "Oilaviy xarid roʻyxati".
+- **Amaldan keyingi qoldiq va uning holati — mahalliy tarmoq `feat/tx-balance-after` da tayyor** (2026-12-16, commit/push hali qilinmagan).
+  Har operatsiyadan keyin hisob qoldigʻi (`Transaction.balances`), avtomatik (`postings`dan hisoblash,
+  bank SMS va CSV/XLSX koʻchirma `qoldiq` ustunidan `bank` manbasi bilan olish) yoki qoʻlda qoldiq
+  kiritish, nazorat nuqtalari bilan uygʻun 1-bosishda tekshirish (`PUT …/balances/{accountId}`) va
+  5 xil holat (`auto`, `matched`, `verified`, `mismatch`, `broken`).
+  Web: `/expert` jadvalida doimiy «Qoldiq» ustuni (katakchada tahrirlash, Inspector kartasi va «Qoldiq holati»
+  filtri), mobil `/history`, `/tx/new`, `/tx/:id` va `BankEntryScreen`; bot (`smart.go`, `bank_lists.go`);
+  migratsiya `0022_transaction_balances.sql`.
+  Mahalliy tekshiruvlar: `rozgor-api` (`go vet`, `go test -p 1 ./...`), `rozgor-web` (`typecheck`, `lint`,
+  2018 ta test, boshlangʻich JS 144.7 KB gzip ≤ 150 KB) hamda yorugʻ va qorongʻi mavzularda brauzerda
+  (`desktop` va `mobile`) koʻzdan kechirish oʻtgan. Qoidalar — CLAUDE.md, "Amaldan keyingi qoldiq va uning holati".
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -279,12 +290,11 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
-**Hozirgi nuqta** (2026-12-14, uyda). `master` kodi = prod `ff7ae2f` (PR #68, «Oy oxiri prognozi»;
-undan oldin #66, «Yil yakuni»). Ochiq kod ishi — «Oilaviy xarid roʻyxati» (PR #69, `xarid-royxati`,
-lokal tekshiruvlar oʻtgan): birlashtirish egasining soʻzi bilan va CI yashil boʻlgach. Ilgari taklif
-qilingan qulayliklarning oxirgisi shu edi; yangi taklif hali yoʻq. Boshqa ochiq PR — #43 (qoralama,
-`bank-namunalar`: boshqa banklar xabarlari, namuna kutadi). Ilgari taklif qilingan qulayliklarning
-hammasi prod'da (#56, #58, #59, #60, #61, #63, #64, #66, #68); egasi hech birini hali real sinamagan.
+**Hozirgi nuqta** (2026-12-16). `master` kodi = prod `ff7ae2f` (PR #68, «Oy oxiri prognozi»;
+undan oldin #66, «Yil yakuni»). Lokal tarmoq `feat/tx-balance-after` da «Amaldan keyingi qoldiq va
+uning holati» funksiyasi toʻliq yozilib, backend/web testlari, 144.7 KB boshlangʻich JS byudjeti hamda
+mahalliy brauzer tekshiruvidan oʻtgan (commit va push egasining ruxsati bilan qilinadi). Ochiq PR —
+#69 (`xarid-royxati`) va #43 (qoralama, `bank-namunalar`).
 Navbat egasida —
 3-banddagi real sinov: karta koʻchirmasini prod'da ochib, oʻz hisoblari
 orasidagi qatorlarni «Oʻtkazma → hisob» qilib belgilash, takrorlanadigan izohlarni «Qoida qilib

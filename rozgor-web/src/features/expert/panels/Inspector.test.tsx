@@ -51,6 +51,8 @@ function show(row: GridRow, marks: RowMarks = { kind: 'none' }, checkpointAt: (a
       onSplit={null}
       marks={marks}
       checkpointAt={checkpointAt}
+      projectedBalance={null}
+      onVerifyBalance={null}
     />,
   );
 }

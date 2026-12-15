@@ -32,6 +32,7 @@ import {
   PATCH_FIELDS,
   idOfKey,
   newKey,
+  patchValue,
   serverKey,
   type EditField,
   type FieldValue,
@@ -132,10 +133,15 @@ export const EMPTY_DRAFT: DraftState = {
 
 // ── Equality and normalisation ──────────────────────────────────────────────
 
+function savedStatedBalance(tx: Transaction): number | null {
+  const b = tx.balances.find((x) => x.accountId === tx.accountId) ?? tx.balances[0];
+  return b?.statedBalanceMinor ?? null;
+}
+
 /** Two values of a field mean the same: instants are compared as instants. */
 export function sameValue(field: PatchField, a: unknown, b: unknown): boolean {
   if (field === 'occurredAt' && typeof a === 'string' && typeof b === 'string') return Date.parse(a) === Date.parse(b);
-  return a === b;
+  return (a ?? null) === (b ?? null);
 }
 
 function patchKeys(patch: Patch): PatchField[] {
@@ -167,7 +173,9 @@ export function entryEquals(a: Entry | null, b: Entry | null): boolean {
 
 /** Fields whose saved value differs between two versions of a row. */
 function changedBetween(a: Transaction, b: Transaction): PatchField[] {
-  return PATCH_FIELDS.filter((f) => !sameValue(f, a[f], b[f]));
+  return PATCH_FIELDS.filter((f) =>
+    f === 'statedBalanceMinor' ? savedStatedBalance(a) !== savedStatedBalance(b) : !sameValue(f, a[f], b[f]),
+  );
 }
 
 /** Their change and mine touch the same field (the money fields count as one). */
@@ -184,7 +192,8 @@ export function normalize(entry: Entry | null, server: ReadonlyMap<number, Trans
   const patch: Patch = {};
   for (const f of patchKeys(entry.patch)) {
     if (f === 'toAmountMinor' && !isCrossCurrency(saved)) continue;
-    if (!sameValue(f, entry.patch[f], saved[f])) (patch as Record<PatchField, unknown>)[f] = entry.patch[f];
+    const against = f === 'statedBalanceMinor' ? savedStatedBalance(saved) : saved[f];
+    if (!sameValue(f, entry.patch[f], against)) (patch as Record<PatchField, unknown>)[f] = entry.patch[f];
   }
   let base = entry.base;
   if (base.updatedAt !== saved.updatedAt && !entry.deleted && !overlaps(changedBetween(base, saved), patchKeys(patch))) base = saved;
@@ -420,12 +429,55 @@ export function newRowTx(entry: NewEntry, ctx: NewRowContext): Transaction {
     secret: false,
     secretUntil: null,
     reconciled: [],
+    balances:
+      v.accountId && v.statedBalanceMinor !== undefined
+        ? [
+            {
+              accountId: v.accountId,
+              currency: account?.currency ?? '',
+              balanceAfterMinor: v.statedBalanceMinor,
+              status: 'matched',
+              statedBalanceMinor: v.statedBalanceMinor,
+              statedSource: v.statedBalanceSource ?? 'manual',
+              diffMinor: 0,
+              verifiedAt: null,
+              verifiedBy: null,
+              verifiedBalanceMinor: null,
+              verifiedVia: null,
+            },
+          ]
+        : [],
   };
 }
 
 /** A saved row with its patch, and what follows from it (a fee follows its transfer's account). */
 function patched(saved: Transaction, entry: ServerEntry | null, parent: Entry | null): Transaction {
   let tx = entry && patchKeys(entry.patch).length > 0 ? { ...saved, ...entry.patch } : saved;
+  if (entry?.patch.statedBalanceMinor !== undefined) {
+    const nextStated = entry.patch.statedBalanceMinor;
+    tx = {
+      ...tx,
+      balances: saved.balances.map((b, i) => {
+        if (i !== 0 && b.accountId !== tx.accountId) return b;
+        if (nextStated === null) {
+          return {
+            ...b,
+            statedBalanceMinor: null,
+            statedSource: null,
+            diffMinor: b.verifiedBalanceMinor !== null && b.verifiedBalanceMinor !== b.balanceAfterMinor ? b.verifiedBalanceMinor - b.balanceAfterMinor : null,
+            status: b.verifiedAt ? (b.verifiedBalanceMinor === b.balanceAfterMinor ? 'verified' : 'broken') : 'auto',
+          };
+        }
+        return {
+          ...b,
+          statedBalanceMinor: nextStated,
+          statedSource: 'manual',
+          diffMinor: nextStated - b.balanceAfterMinor,
+          status: b.verifiedAt && b.verifiedBalanceMinor !== b.balanceAfterMinor ? 'broken' : nextStated !== b.balanceAfterMinor ? 'mismatch' : b.verifiedAt ? 'verified' : 'matched',
+        };
+      }),
+    };
+  }
   if (tx.type === 'transfer' && !isCrossCurrency(tx) && tx.toAmountMinor !== tx.amountMinor) tx = { ...tx, toAmountMinor: tx.amountMinor };
   if (isFeeRow(saved) && parent?.kind === 'server' && parent.patch.accountId !== undefined && tx.accountId !== parent.patch.accountId) {
     tx = { ...tx, accountId: parent.patch.accountId };
@@ -483,7 +535,7 @@ export function deriveRows(state: DraftState, cache: DeriveCache, ctx: NewRowCon
       continue;
     }
     const tx = patched(saved, entry, parent);
-    const changed = new Set<PatchField>(PATCH_FIELDS.filter((f) => !sameValue(f, tx[f], saved[f])));
+    const changed = new Set<PatchField>(PATCH_FIELDS.filter((f) => !sameValue(f, patchValue(tx, f), patchValue(saved, f))));
     const cascade = isFeeRow(saved) && parent?.kind === 'server' && parent.deleted;
     const row: GridRow = {
       key,
@@ -567,6 +619,7 @@ const TO_CREATE: Record<PatchField, keyof NewValues> = {
   toAccountId: 'toAccountId',
   memberId: 'memberId',
   note: 'note',
+  statedBalanceMinor: 'statedBalanceMinor',
 };
 
 /**
@@ -578,7 +631,17 @@ export function withPatch(state: DraftState, key: RowKey, patch: Patch, bundle?:
   const tie = bundle ?? entry?.bundle;
   if (entry?.kind === 'new') {
     const values = { ...entry.values } as Record<string, unknown>;
-    for (const f of patchKeys(patch)) values[TO_CREATE[f]] = patch[f];
+    for (const f of patchKeys(patch)) {
+      if (f === 'statedBalanceMinor' && patch[f] === null) {
+        delete values.statedBalanceMinor;
+        delete values.statedBalanceSource;
+      } else {
+        values[TO_CREATE[f]] = patch[f];
+        if (f === 'statedBalanceMinor' && patch[f] !== undefined && values.statedBalanceSource === undefined) {
+          values.statedBalanceSource = 'manual';
+        }
+      }
+    }
     return { ...entry, values: values as unknown as NewValues, ...(tie ? { bundle: tie } : {}) };
   }
   const saved = savedOf(state, key);

@@ -537,6 +537,31 @@ npm run typecheck && npm run lint && npm test && npm run build
   (yetti endpoint — `403`, `Transaction.reconciled` doim boʻsh, RLS'da bola siyosati yoʻq). Arxivlangan
   hisobda faqat yangi nuqta yaratish rad etiladi.
 
+## Amaldan keyingi qoldiq va uning holati
+
+- Model `rozgor-api/migrations/0022_transaction_balances.sql` boshida, kod —
+  `internal/ledger/balances.go`. Har hisobga tegadigan amal javobda `Transaction.balances`
+  massivini qaytaradi (saralash/tartib: `(occurred_at, id)`): hisob qoldigʻi
+  (`balanceAfterMinor`, `postings` yigʻindisidan oʻqishda hisoblanadi), foydalanuvchi yoki bank
+  aytgan qoldiq (`statedBalanceMinor`, `statedSource`: `manual` | `bank`), farq (`diffMinor`) va
+  5 ta holatdan biri (`status`).
+- Aytilgan qoldiq faqat **nazorat / maʼlumot** uchun — `postings`ni hech qachon jim oʻzgartirmaydi;
+  farq chiqsa foydalanuvchi oʻzi koʻradi va hal qiladi.
+- Holat ustunligi (oʻqishda hisoblanadi): `broken` («Buzilgan» — qator tekshiruvidan keyin yoki
+  nazorat nuqtasi belgisi `changed`/`moved` boʻlganda hisob qoldigʻi siljigan) > `mismatch` («Farq bor»
+  — `statedBalanceMinor !== balanceAfterMinor`) > `verified` («Tekshirilgan» — qator tekshiruvi yoki
+  nazorat nuqtasi belgisi `ok`) > `matched` («Mos» — `statedBalanceMinor === balanceAfterMinor`) >
+  `auto` («Avtomatik» — faqat ledger qoldigʻi).
+- Alohida tekshirish endpointi: `PUT /api/v1/households/{householdId}/transactions/{transactionId}/balances/{accountId}`
+  (`setTransactionBalance`). Qatorni `FOR KEY SHARE` bilan qulflaydi va `transactions.updated_at`ni
+  oʻzgartirmaydi — shu bois `owner`/`adult` boshqa aʼzoning muhrlangan sirli xarajati balansini ham
+  sir maydonlarini ochmasdan tekshirilgan qila oladi. `child` roli bu jadvalga va maydonlarga kira
+  olmaydi (RLS va API'da ajratilgan).
+- Avtomatik yigʻish: bank SMS (`BankEntryScreen`, Telegram bot `smart.go`/`bank_lists.go`) hamda
+  ekspert rejimdagi CSV/XLSX koʻchirma importi (`tools/statement/plan.ts`) mavjud qoldiqni
+  `statedBalanceSource: 'bank'` bilan saqlaydi. UI'da «Tekshirilgan» atamasi ishlatiladi («Tasdiq»
+  `confirm_status` uchun band).
+
 ## Bank koʻchirmasi (ekspert rejimda)
 
 - «Vositalar» → «Bank koʻchirmasi»: bitta hisobning koʻchirmasi (fayl yoki joylangan jadval) oʻqiladi, oʻz

@@ -4,8 +4,9 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, FilterX, ListFilter, PanelLeftClose } from 'lucide-react';
-import type { Account, Category, Member, TransactionType } from '../../../api/types';
+import type { Account, Category, Member, TransactionBalanceStatus, TransactionType } from '../../../api/types';
 import { accountLabelIn } from '../model/arrange';
+import { BALANCE_STATUSES } from '../model/balances';
 import { categoryTree } from '../model/rules';
 import { LINK_KINDS, SOURCES, TYPES, activeFilterCount, normalizeText, type Facets, type Filters, type LinkKind, type NoteFilter, type Source } from '../model/filter';
 import { MARK_FACETS, type MarkFacet } from '../model/marks';
@@ -151,6 +152,14 @@ export function FilterRail({
             />
           </Group>
         ) : null}
+        <Group title={t('expert.filter.balanceStatus')} count={filters.balanceStatuses.length} defaultOpen={false}>
+          <CheckList
+            items={BALANCE_STATUSES.filter((s) => facets.balanceStatuses.has(s) || filters.balanceStatuses.includes(s)).map((s) => ({ id: s, label: t(`expert.bal.${s}`), count: facets.balanceStatuses.get(s) ?? 0 }))}
+            selected={filters.balanceStatuses}
+            onToggle={(id: TransactionBalanceStatus) => set('balanceStatuses', toggle(filters.balanceStatuses, id))}
+            t={t}
+          />
+        </Group>
         <Group title={t('expert.filter.source')} count={filters.sources.length} defaultOpen={false}>
           <CheckList
             items={SOURCES.filter((s) => facets.sources.has(s) || filters.sources.includes(s)).map((s) => ({ id: s, label: t(`expert.source.${s}`), count: facets.sources.get(s) ?? 0 }))}
@@ -176,6 +185,7 @@ const emptyKeepingSearch = (f: Filters): Filters => ({
   note: 'any',
   links: [],
   marks: [],
+  balanceStatuses: [],
   search: f.search,
   pinned: null,
 });

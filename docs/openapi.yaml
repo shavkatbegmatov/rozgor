@@ -2031,6 +2031,48 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
 
+  /api/v1/households/{householdId}/transactions/{transactionId}/balances/{accountId}:
+    parameters:
+      - $ref: '#/components/parameters/HouseholdId'
+      - name: transactionId
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+      - name: accountId
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    put:
+      tags: [transactions]
+      operationId: setTransactionBalance
+      summary: Amaldan keyingi nazorat qoldigʻini kiritish yoki tekshirish
+      description: |
+        Amal tegadigan hisobda (`accountId` yoki oʻtkazmada `toAccountId`) amaldan keyingi kuzatilgan
+        qoldiqni (`statedBalanceMinor`) yozadi yoki tozalaydi (`null`), hamda qator qoldigʻini
+        «Tekshirilgan» deb belgilaydi (`verified: true`) yoki tekshiruvni olib tashlaydi (`false`).
+        `postings` hech qachon oʻzgarmaydi.
+        Ruxsat: kuzatilgan qoldiq — owner, adult, proxy (`opening`/`adjustment`da — faqat owner/adult,
+        `403`); tekshirish/olib tashlash — faqat owner, adult (`403`); bola va viewer — `403`.
+        Boshqa aʼzoning sirli xarajatida ham (sir mazmunini koʻrmasdan va oʻzgartirmasdan) ishlaydi.
+        `verified: true` boʻlganda kiritilgan qoldiq ledger qoldigʻidan farq qilsa — `409 balance_mismatch`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TransactionBalanceSet'}
+      responses:
+        '200':
+          description: Yangilangan amal
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Transaction'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
   /api/v1/households/{householdId}/counterparties:
     parameters:
       - $ref: '#/components/parameters/HouseholdId'
@@ -5081,7 +5123,15 @@ components:
         - secret
         - secretUntil
         - reconciled
+        - balances
       properties:
+        balances:
+          type: array
+          items: {$ref: '#/components/schemas/TransactionAccountBalance'}
+          description: |
+            Amal tegadigan har hisob uchun amaldan keyingi qoldiq va uning holati (oʻtkazmada —
+            manba, keyin qabul qiluvchi; hisobsiz qarzda — boʻsh). Bola uchun faqat oʻz hamyoni
+            hisobi (`status: auto`, nazorat/tekshiruv maydonlari `null`).
         reconciled:
           type: array
           items: {$ref: '#/components/schemas/TransactionReconciledMark'}
@@ -5272,6 +5322,28 @@ components:
           type: string
           format: uuid
           description: Mijoz yaratgan kalit; takroriy yuborishdan himoya
+        statedBalanceMinor:
+          type: integer
+          format: int64
+          description: |
+            Asosiy hisobda (`accountId`) amaldan keyin kuzatilgan qoldiq (nazorat uchun; `postings`ni
+            oʻzgartirmaydi). Hisobsiz turlarda (`debt_charge`, `debt_opening`) taqiqlangan (`not_allowed`);
+            bola uchun `403`.
+        toStatedBalanceMinor:
+          type: integer
+          format: int64
+          description: 'Faqat `transfer`: qabul qiluvchi hisobda (`toAccountId`) amaldan keyingi qoldiq'
+        statedBalanceSource:
+          $ref: '#/components/schemas/TransactionBalanceSource'
+        verifyBalance:
+          type: boolean
+          description: |
+            Faqat owner/adult (`403`): asosiy hisob qoldigʻini amal bilan birga «Tekshirilgan» deb
+            belgilash (`statedBalanceMinor` berilgan boʻlsa va ledger qoldigʻidan farq qilsa —
+            `409 balance_mismatch`).
+        toVerifyBalance:
+          type: boolean
+          description: 'Faqat `transfer` va owner/adult (`403`): qabul qiluvchi hisob qoldigʻini tekshirish'
 
     TransactionUpdate:
       type: object
@@ -5315,6 +5387,26 @@ components:
             `null` — sirni olib tashlaydi (amal darhol hammaga ochiladi). Sirli boʻlmagan amalga
             sana berilsa — `422` (`secretUntil: not_allowed`): sir faqat yaratilganda qoʻyiladi.
             Boshqa aʼzo yuborsa — `403`.
+        statedBalanceMinor:
+          type: [integer, 'null']
+          format: int64
+          description: |
+            Asosiy hisobdagi kuzatilgan qoldiq (`null` — olib tashlash). `opening`/`adjustment`da faqat
+            owner/adult (`403`); hisobsiz turlarda — `422 not_allowed`; bola uchun — `403`.
+        toStatedBalanceMinor:
+          type: [integer, 'null']
+          format: int64
+          description: 'Faqat `transfer`: qabul qiluvchi hisobdagi kuzatilgan qoldiq (`null` — olib tashlash)'
+        statedBalanceSource:
+          $ref: '#/components/schemas/TransactionBalanceSource'
+        balanceVerified:
+          type: boolean
+          description: |
+            Faqat owner/adult (`403`): asosiy hisob qoldigʻini tekshirish (`true`) yoki tekshiruvni
+            olib tashlash (`false`). Farq boʻlsa — `409 balance_mismatch`.
+        toBalanceVerified:
+          type: boolean
+          description: 'Faqat `transfer` va owner/adult (`403`): qabul qiluvchi hisobni tekshirish / olib tashlash'
 
     TransactionPage:
       type: object
@@ -5379,6 +5471,15 @@ components:
           type: string
           format: uuid
           description: Mijoz yaratgan kalit; takroriy yuborishdan himoya
+        statedBalanceMinor:
+          type: integer
+          format: int64
+          description: Boshlangʻich qoldiq uchun kuzatilgan qoldiq (nazorat uchun)
+        statedBalanceSource:
+          $ref: '#/components/schemas/TransactionBalanceSource'
+        verifyBalance:
+          type: boolean
+          description: Boshlangʻich qoldiqni tekshirilgan deb belgilash
 
     TransactionBatchUpdate:
       type: object
@@ -5449,6 +5550,80 @@ components:
           format: int64
           description: Amalning shu hisobga taʼsiri (ishorali; musbat — kirim, manfiy — chiqim)
         balanceMinor: {type: integer, format: int64, description: Shu amaldan keyingi qoldiq}
+
+    TransactionBalanceStatus:
+      type: string
+      enum: [auto, matched, verified, mismatch, broken]
+      description: |
+        Amaldan keyingi qoldiq holati (oʻqishda hisoblanadi): broken (tekshiruvdan keyin oldingi
+        amal oʻzgargan yoki nazorat nuqtasi belgisi buzilgan) > mismatch (kiritilgan qoldiq ledger
+        qoldigʻidan farq qiladi) > verified (qator yoki nazorat nuqtasi bilan tekshirilgan) >
+        matched (kiritilgan qoldiq ledger qoldigʻiga teng) > auto (faqat ledger hisobi).
+
+    TransactionBalanceSource:
+      type: string
+      enum: [manual, bank]
+
+    TransactionBalanceVerifiedVia:
+      type: string
+      enum: [row, checkpoint, both]
+
+    TransactionAccountBalance:
+      type: object
+      required:
+        - accountId
+        - currency
+        - balanceAfterMinor
+        - status
+        - statedBalanceMinor
+        - statedSource
+        - diffMinor
+        - verifiedAt
+        - verifiedBy
+        - verifiedBalanceMinor
+        - verifiedVia
+      properties:
+        accountId: {type: integer, format: int64}
+        currency: {type: string}
+        balanceAfterMinor:
+          type: integer
+          format: int64
+          description: Ledgerdagi amallar (`postings`) boʻyicha shu amaldan keyingi hisob qoldigʻi
+        status: {$ref: '#/components/schemas/TransactionBalanceStatus'}
+        statedBalanceMinor:
+          type: [integer, 'null']
+          format: int64
+          description: Bankdan yoki qoʻlda kiritilgan nazorat qoldigʻi
+        statedSource:
+          type: [string, 'null']
+          enum: [manual, bank, null]
+        diffMinor:
+          type: [integer, 'null']
+          format: int64
+          description: |
+            `statedBalanceMinor − balanceAfterMinor`; kiritilgan qoldiq boʻlmay holat `broken` boʻlsa —
+            `verifiedBalanceMinor − balanceAfterMinor`; aks holda `null`.
+        verifiedAt: {type: [string, 'null'], format: date-time}
+        verifiedBy: {type: [integer, 'null'], format: int64}
+        verifiedBalanceMinor: {type: [integer, 'null'], format: int64}
+        verifiedVia:
+          type: [string, 'null']
+          enum: [row, checkpoint, both, null]
+
+    TransactionBalanceSet:
+      type: object
+      minProperties: 1
+      properties:
+        statedBalanceMinor:
+          type: [integer, 'null']
+          format: int64
+          description: Kiritilgan nazorat qoldigʻi (`null` — olib tashlash, yuborilmasa — oʻzgarmaydi)
+        source: {$ref: '#/components/schemas/TransactionBalanceSource'}
+        verified:
+          type: boolean
+          description: |
+            Faqat owner/adult (`403`): qator qoldigʻini tekshirilgan deb belgilash (`true`) yoki
+            olib tashlash (`false`). Farq boʻlsa — `409 balance_mismatch`.
 
     TransactionReconciledMark:
       type: object

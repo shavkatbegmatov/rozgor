@@ -53,7 +53,7 @@ describe('columns', () => {
   it('shows the secondary columns by default only on wide screens', () => {
     const standard = layoutColumns(DEFAULT_COLUMN_PREFS, 'standard').map((c) => c.def.id);
     const wide = layoutColumns(DEFAULT_COLUMN_PREFS, 'wide').map((c) => c.def.id);
-    expect(standard).toEqual(['select', 'status', 'date', 'time', 'type', 'category', 'amount', 'mark', 'account', 'toAccount', 'member', 'note', 'links']);
+    expect(standard).toEqual(['select', 'status', 'date', 'time', 'type', 'category', 'amount', 'balance', 'mark', 'account', 'toAccount', 'member', 'note', 'links']);
     expect(wide.slice(-4)).toEqual(['source', 'createdBy', 'createdAt', 'updatedAt']);
     expect(wide).not.toContain('toAmount');
   });

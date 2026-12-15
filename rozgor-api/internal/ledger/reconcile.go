@@ -1028,6 +1028,16 @@ func (s *Service) createOpening(ctx context.Context, tx *store.Tx, m access.Memb
 	notAllowed("recurringDueOn", in.RecurringDueOn != nil)
 	notAllowed("rememberPhrase", in.RememberPhrase != "")
 	notAllowed("secretUntil", in.SecretUntil != nil)
+	notAllowed("toStatedBalanceMinor", in.ToStatedBalanceMinor != nil)
+	notAllowed("toVerifyBalance", in.ToVerifyBalance)
+	if in.StatedBalanceMinor != nil && !inBalanceRange(*in.StatedBalanceMinor) {
+		f.Set("statedBalanceMinor", access.ReasonOutOfRange)
+	}
+	if !validBalanceSource(in.StatedBalanceSource) {
+		f.Set("statedBalanceSource", httpx.ReasonInvalid)
+	} else if in.StatedBalanceSource != "" && in.StatedBalanceMinor == nil {
+		f.Set("statedBalanceSource", access.ReasonNotAllowed)
+	}
 	switch {
 	case in.AmountMinor == 0:
 		f.Set("amountMinor", httpx.ReasonInvalid)
@@ -1081,5 +1091,24 @@ func (s *Service) createOpening(ctx context.Context, tx *store.Tx, m access.Memb
 		}
 		return row, err
 	}
-	return row, checkBalances(ctx, tx, m.HouseholdID, "amountMinor", acc.ID)
+	if err := checkBalances(ctx, tx, m.HouseholdID, "amountMinor", acc.ID); err != nil {
+		return db.Transaction{}, err
+	}
+	if in.StatedBalanceMinor != nil || in.VerifyBalance {
+		var stated httpx.Optional[int64]
+		if in.StatedBalanceMinor != nil {
+			stated = httpx.Optional[int64]{Set: true, Value: *in.StatedBalanceMinor}
+		}
+		var verified *bool
+		if in.VerifyBalance {
+			v := true
+			verified = &v
+		}
+		if err := s.applyBalanceMeta(ctx, tx, m, row, acc.ID, BalanceSetInput{
+			StatedBalanceMinor: stated, Source: in.StatedBalanceSource, Verified: verified,
+		}, false); err != nil {
+			return db.Transaction{}, err
+		}
+	}
+	return row, nil
 }

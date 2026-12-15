@@ -34,6 +34,7 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	route("GET "+base+"/transactions/{transactionId}", h.getTransaction)
 	route("PATCH "+base+"/transactions/{transactionId}", h.updateTransaction)
 	route("DELETE "+base+"/transactions/{transactionId}", h.deleteTransaction)
+	route("PUT "+base+"/transactions/{transactionId}/balances/{accountId}", h.setTransactionBalance)
 	route("GET "+base+"/summary", h.summary)
 	// Tez yozish
 	route("GET "+base+"/frequent-expenses", h.listFrequentExpenses)
@@ -413,6 +414,12 @@ type createBody struct {
 	RememberPhrase string             `json:"rememberPhrase"`
 	// Sirli xarajat
 	SecretUntil *jsonDate `json:"secretUntil"`
+	// Qoldiq nazorati
+	StatedBalanceMinor   *int64 `json:"statedBalanceMinor"`
+	ToStatedBalanceMinor *int64 `json:"toStatedBalanceMinor"`
+	StatedBalanceSource  string `json:"statedBalanceSource"`
+	VerifyBalance        bool   `json:"verifyBalance"`
+	ToVerifyBalance      bool   `json:"toVerifyBalance"`
 }
 
 // toNew checks what the body itself decides (the fields its type requires
@@ -446,6 +453,8 @@ func (in createBody) toNew(opening bool) (NewTransaction, error) {
 		RecurringRuleID: in.RecurringRuleID, RecurringDueOn: in.RecurringDueOn.ptr(),
 		ReceiptRef: in.ReceiptRef, ReceiptItems: in.ReceiptItems, RememberPhrase: in.RememberPhrase,
 		SecretUntil: in.SecretUntil.ptr(),
+		StatedBalanceMinor: in.StatedBalanceMinor, ToStatedBalanceMinor: in.ToStatedBalanceMinor,
+		StatedBalanceSource: in.StatedBalanceSource, VerifyBalance: in.VerifyBalance, ToVerifyBalance: in.ToVerifyBalance,
 	}, nil
 }
 
@@ -509,6 +518,12 @@ type patchBody struct {
 	UtilityPeriod    *Period               `json:"utilityPeriod"`
 	// Sirli xarajat
 	SecretUntil httpx.Optional[jsonDate] `json:"secretUntil"`
+	// Qoldiq nazorati
+	StatedBalanceMinor   httpx.Optional[int64] `json:"statedBalanceMinor"`
+	ToStatedBalanceMinor httpx.Optional[int64] `json:"toStatedBalanceMinor"`
+	StatedBalanceSource  string                `json:"statedBalanceSource"`
+	BalanceVerified      *bool                 `json:"balanceVerified"`
+	ToBalanceVerified    *bool                 `json:"toBalanceVerified"`
 }
 
 func (in patchBody) toPatch() TransactionPatch {
@@ -518,6 +533,8 @@ func (in patchBody) toPatch() TransactionPatch {
 		MemberID: in.MemberID, Note: in.Note, DebtID: in.DebtID, InternalDebt: in.InternalDebt, Purpose: in.Purpose,
 		UtilityServiceID: in.UtilityServiceID, UtilityPeriod: in.UtilityPeriod.Ptr(),
 		SecretUntil: httpx.Optional[time.Time]{Set: in.SecretUntil.Set, Null: in.SecretUntil.Null, Value: in.SecretUntil.Value.Time},
+		StatedBalanceMinor: in.StatedBalanceMinor, ToStatedBalanceMinor: in.ToStatedBalanceMinor,
+		StatedBalanceSource: in.StatedBalanceSource, BalanceVerified: in.BalanceVerified, ToBalanceVerified: in.ToBalanceVerified,
 	}
 }
 
@@ -556,6 +573,42 @@ func (h *Handlers) deleteTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handlers) setTransactionBalance(w http.ResponseWriter, r *http.Request) {
+	uid, hid, txID, err := ids(r, "transactionId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	accountID, err := access.PathID(r, "accountId")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in struct {
+		StatedBalanceMinor httpx.Optional[int64] `json:"statedBalanceMinor"`
+		Source             string                `json:"source"`
+		Verified           *bool                 `json:"verified"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	if !in.StatedBalanceMinor.Set && in.Verified == nil {
+		fail(w, r, access.Invalid("body", httpx.ReasonRequired))
+		return
+	}
+	out, err := h.Service.SetTransactionBalance(ShowOwnSecrets(r.Context()), uid, hid, txID, accountID, BalanceSetInput{
+		StatedBalanceMinor: in.StatedBalanceMinor,
+		Source:             in.Source,
+		Verified:           in.Verified,
+	})
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handlers) listFrequentExpenses(w http.ResponseWriter, r *http.Request) {

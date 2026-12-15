@@ -104,9 +104,25 @@ export function planNewRow(row: LiveRow, o: NewRowOptions): NewRowPlan {
   let values: NewValues;
   if (target?.kind === 'transfer') {
     const out = kind === 'expense';
-    values = { type: 'transfer', ...common, accountId: out ? o.account.id : target.accountId, toAccountId: out ? target.accountId : o.account.id };
+    values = {
+      type: 'transfer',
+      ...common,
+      accountId: out ? o.account.id : target.accountId,
+      toAccountId: out ? target.accountId : o.account.id,
+      ...(row.balance !== null
+        ? out
+          ? { statedBalanceMinor: Number(row.balance), statedBalanceSource: 'bank' as const }
+          : { toStatedBalanceMinor: Number(row.balance), statedBalanceSource: 'bank' as const }
+        : {}),
+    };
   } else {
-    values = { type: kind, ...common, accountId: o.account.id, ...(target ? { categoryId: target.id } : {}) };
+    values = {
+      type: kind,
+      ...common,
+      accountId: o.account.id,
+      ...(target ? { categoryId: target.id } : {}),
+      ...(row.balance !== null ? { statedBalanceMinor: Number(row.balance), statedBalanceSource: 'bank' as const } : {}),
+    };
   }
   return { source: row.source, kind, values, target, from, ...(from === 'rule' && rule ? { ruleId: rule.id } : {}) };
 }

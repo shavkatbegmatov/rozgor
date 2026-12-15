@@ -53,6 +53,12 @@ var ruSmartMessages = map[string]string{
 		"Сначала откройте счёт в приложении.",
 	msgBalanceDiff: "ℹ️ Остаток по данным банка: %s, в Roʻzgʻor: %s (разница %s). При необходимости откройте счёт в приложении → " + // HTML
 		"«Скорректировать баланс».",
+	msgLineBalanceAfter:   "💳 Остаток: <b>%s</b>",       // HTML
+	msgLineBalanceStatus:  "💳 Остаток: <b>%s</b> · %s",  // HTML
+	msgBalanceTagMatched:  "✓ совпадает",
+	msgBalanceTagVerified: "✅ проверено",
+	msgBalanceTagMismatch: "⚠️ есть расхождение",
+	msgBalanceTagBroken:   "⚠️ нарушено",
 
 	msgWalletTitle:      "👛 <b>Мои счета</b> · «%s»", // HTML
 	msgWalletTitleChild: "👛 <b>Мой кошелёк</b>",      // HTML

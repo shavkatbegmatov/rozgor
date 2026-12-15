@@ -487,10 +487,10 @@ describe('bank statement dialog', () => {
     await user.click(add());
     const added = [...probe.draft!.entries.values()].flatMap((e) => (e.kind === 'new' ? [e.values] : []));
     expect(added).toEqual([
-      { type: 'transfer', amountMinor: 10_000_000, accountId: CARD, toAccountId: 6, occurredAt: '2026-11-02T05:00:00.000Z', memberId: ME, note: P2P },
-      { type: 'expense', amountMinor: 12_000_000, accountId: CARD, categoryId: 12, occurredAt: '2026-11-03T09:30:00.000Z', memberId: ME, note: 'Taksi' },
-      { type: 'transfer', amountMinor: 20_000_000, accountId: CARD, toAccountId: 6, occurredAt: '2026-11-04T06:00:00.000Z', memberId: ME, note: P2P },
-      { type: 'expense', amountMinor: 3_000_000, accountId: CARD, categoryId: 12, occurredAt: '2026-11-05T07:00:00.000Z', memberId: ME, note: P2P },
+      { type: 'transfer', amountMinor: 10_000_000, accountId: CARD, toAccountId: 6, occurredAt: '2026-11-02T05:00:00.000Z', memberId: ME, note: P2P, statedBalanceMinor: 85_000_000, statedBalanceSource: 'bank' },
+      { type: 'expense', amountMinor: 12_000_000, accountId: CARD, categoryId: 12, occurredAt: '2026-11-03T09:30:00.000Z', memberId: ME, note: 'Taksi', statedBalanceMinor: 73_000_000, statedBalanceSource: 'bank' },
+      { type: 'transfer', amountMinor: 20_000_000, accountId: CARD, toAccountId: 6, occurredAt: '2026-11-04T06:00:00.000Z', memberId: ME, note: P2P, statedBalanceMinor: 53_000_000, statedBalanceSource: 'bank' },
+      { type: 'expense', amountMinor: 3_000_000, accountId: CARD, categoryId: 12, occurredAt: '2026-11-05T07:00:00.000Z', memberId: ME, note: P2P, statedBalanceMinor: 50_000_000, statedBalanceSource: 'bank' },
     ]);
     // In the draft they count as there: nothing is new any more, nobody is asked again from here.
     expectCounts({ matched: 5, fresh: 0, onlyApp: 0, differs: 0 });

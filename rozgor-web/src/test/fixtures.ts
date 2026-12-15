@@ -35,6 +35,7 @@ export function makeTx(partial: Partial<Transaction> & Pick<Transaction, 'type'>
     secret: false,
     secretUntil: null,
     reconciled: [],
+    balances: [],
     ...partial,
   };
 }

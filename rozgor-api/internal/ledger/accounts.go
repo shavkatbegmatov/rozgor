@@ -355,7 +355,10 @@ func (s *Service) AdjustAccountWith(ctx context.Context, userID, householdID, id
 		if err != nil {
 			return err
 		}
-		t := forMember(m, transactionFrom(row))
+		t, err := presentOne(ctx, tx, m, row)
+		if err != nil {
+			return err
+		}
 		txn = &t
 		out, err = getAccount(ctx, tx, householdID, id)
 		return err

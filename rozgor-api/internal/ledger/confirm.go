@@ -124,7 +124,9 @@ func (s *Service) ConfirmTransactionVersion(ctx context.Context, userID, househo
 		if row, err = tx.GetTransaction(ctx, db.GetTransactionParams{ID: id, HouseholdID: householdID}); err != nil {
 			return err
 		}
-		out = forMember(m, transactionFrom(row))
+		if out, err = presentOne(ctx, tx, m, row); err != nil {
+			return err
+		}
 		type decision struct {
 			ConfirmStatus string `json:"confirmStatus"`
 		}

@@ -22,8 +22,9 @@ import type { Account, Category, Member, Transaction, TransactionType } from '..
 import { dayKey, parseDayKey, timeOfDay, zonedParts, zonedToUtc } from '../../../lib/dates';
 import type { EditField, FieldValue, NewValues, Patch } from './types';
 
-/** The contract's "Chegaralar": one amount is at most 10^13 minor units. */
+/** The contract's "Chegaralar": one amount is at most 10^13 minor units, balance up to 9*10^15. */
 export const MAX_AMOUNT = 10_000_000_000_000;
+export const MAX_BALANCE = 9_000_000_000_000_000;
 export const MAX_NOTE = 500;
 /** `occurredAt` may be at most 24 hours ahead of now. */
 const FUTURE_SLACK_MS = 24 * 3600_000;
@@ -70,13 +71,13 @@ export function isCrossCurrency(tx: Pick<Transaction, 'type' | 'currency' | 'toC
 }
 
 const BY_TYPE: Record<TransactionType, readonly EditField[]> = {
-  expense: ['date', 'time', 'amount', 'category', 'account', 'member', 'note'],
-  income: ['date', 'time', 'amount', 'category', 'account', 'member', 'note'],
-  transfer: ['date', 'time', 'amount', 'account', 'toAccount', 'toAmount', 'member', 'note'],
-  opening: ['date', 'time', 'amount', 'note'],
-  adjustment: ['date', 'time', 'amount', 'note'],
-  debt_out: ['date', 'time', 'amount', 'account', 'note'],
-  debt_in: ['date', 'time', 'amount', 'account', 'note'],
+  expense: ['date', 'time', 'amount', 'statedBalance', 'category', 'account', 'member', 'note'],
+  income: ['date', 'time', 'amount', 'statedBalance', 'category', 'account', 'member', 'note'],
+  transfer: ['date', 'time', 'amount', 'statedBalance', 'account', 'toAccount', 'toAmount', 'member', 'note'],
+  opening: ['date', 'time', 'amount', 'statedBalance', 'note'],
+  adjustment: ['date', 'time', 'amount', 'statedBalance', 'note'],
+  debt_out: ['date', 'time', 'amount', 'statedBalance', 'account', 'note'],
+  debt_in: ['date', 'time', 'amount', 'statedBalance', 'account', 'note'],
   debt_charge: ['date', 'time', 'amount', 'category', 'note'],
   debt_opening: ['date', 'time', 'amount', 'note'],
 };
@@ -122,6 +123,10 @@ export function fieldValue(tx: Transaction, field: EditField, timezone: string):
       return tx.memberId;
     case 'note':
       return tx.note;
+    case 'statedBalance': {
+      const b = tx.balances.find((x) => x.accountId === tx.accountId) ?? tx.balances[0];
+      return b?.statedBalanceMinor ?? null;
+    }
   }
 }
 
@@ -213,6 +218,12 @@ export function checkValue(tx: Transaction, saved: Transaction | null, field: Ed
       if (typeof value !== 'string') return fail('invalid');
       if (value.length > MAX_NOTE) return fail('too_long');
       return { ok: true, patch: { note: value } };
+    }
+    case 'statedBalance': {
+      if (value === '') return { ok: true, patch: { statedBalanceMinor: null } };
+      if (typeof value !== 'number' || !Number.isSafeInteger(value)) return fail('invalid');
+      if (Math.abs(value) > MAX_BALANCE) return fail('too_large');
+      return { ok: true, patch: { statedBalanceMinor: value } };
     }
   }
 }

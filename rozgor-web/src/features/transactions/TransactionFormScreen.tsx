@@ -2,16 +2,16 @@ import { lazy, Suspense, useRef, useState, type FormEvent, type ReactNode } from
 
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, CircleX, Hourglass, Info, Lock, Trash } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleX, Equal, Hourglass, Info, Lock, Trash, TriangleAlert } from 'lucide-react';
 import { ApiError } from '../../api/errors';
 import { isOnline } from '../../offline/online';
 import { isNetworkError, offlineEligible, useQueueTransaction } from '../../offline/queue';
 import { receiptLinesFit, safeReceiptUrl } from '../../lib/receipt';
 import { ExternalLink } from '../../ui/ExternalLink';
 import { DuplicateReceiptLink, SmartEntryLinks } from '../smart/SmartLinks';
-import { isTransactionDeleted, useCreateTransaction, useDeleteTransaction, useRelatedTransactions, useTransaction, useUpdateTransaction } from '../../api/ledger';
+import { isTransactionDeleted, useCreateTransaction, useDeleteTransaction, useRelatedTransactions, useSetTransactionBalance, useTransaction, useUpdateTransaction } from '../../api/ledger';
 import { useProperties, useUtilityServices } from '../../api/utilities';
-import type { InternalDebtMode, Member, Property, Transaction, TransactionCreate, UtilityService } from '../../api/types';
+import type { InternalDebtMode, Member, Property, Transaction, TransactionAccountBalance, TransactionBalanceStatus, TransactionCreate, UtilityService } from '../../api/types';
 import { ScreenHeader, StickyActions } from '../../app/layout';
 import { iconButton, useGoBack } from '../../app/navigation';
 import type { MessageKey } from '../../i18n';
@@ -98,6 +98,8 @@ const REQUIRED: Record<TxField, MessageKey> = {
   note: 'tx.err.noteTooLong',
   fee: 'amount.err.invalid',
   secretUntil: 'tx.err.secretRequired',
+  statedBalance: 'amount.err.invalid',
+  toStatedBalance: 'amount.err.invalid',
 };
 
 const BY_CODE: Record<Exclude<TxErrorCode, 'required'>, MessageKey> = {
@@ -417,6 +419,10 @@ export function TransactionForm({
       utilityServiceId: null,
       utilityPeriod: null,
       secretUntil: null,
+      statedBalance: '',
+      toStatedBalance: '',
+      statedBalanceSource: undefined,
+      verifyBalance: false,
     });
   };
 
@@ -486,8 +492,9 @@ export function TransactionForm({
   const pickAccount = (accountId: number) => {
     const patch: Partial<TxFormState> = { accountId, ...(accountId === state.toAccountId ? { toAccountId: null } : {}) };
     const next = accountById(lookups.accounts, accountId);
-    if (original && next && next.currency !== amountCurrency(state, ctx)) {
-      patch.amount = next.currency === original.currency ? minorToInput(original.amountMinor, original.currency) : '';
+    if (next && next.currency !== amountCurrency(state, ctx)) {
+      patch.statedBalance = '';
+      if (original) patch.amount = next.currency === original.currency ? minorToInput(original.amountMinor, original.currency) : '';
     }
     set(patch);
   };
@@ -495,9 +502,12 @@ export function TransactionForm({
     const patch: Partial<TxFormState> = { toAccountId };
     const before = accountById(lookups.accounts, state.toAccountId);
     const next = accountById(lookups.accounts, toAccountId);
-    if (original && next && before && next.currency !== before.currency) {
-      patch.toAmount =
-        original.toCurrency === next.currency && original.toAmountMinor !== null ? minorToInput(original.toAmountMinor, next.currency) : '';
+    if (next && before && next.currency !== before.currency) {
+      patch.toStatedBalance = '';
+      if (original) {
+        patch.toAmount =
+          original.toCurrency === next.currency && original.toAmountMinor !== null ? minorToInput(original.toAmountMinor, next.currency) : '';
+      }
     }
     set(patch);
   };
@@ -722,6 +732,40 @@ export function TransactionForm({
               label={t('tx.remember')}
               hint={t('tx.rememberHint', { phrase: smart.remember.phrase, category: lookups.category(state.categoryId)?.name ?? '…' })}
             />
+          ) : null}
+
+          {household.myRole !== 'child' && !hasNoAccount(state.type) ? (
+            <div className="flex flex-col gap-3">
+              <AmountInput
+                label={t('tx.bal.stated')}
+                hint={t('tx.bal.statedHint')}
+                value={state.statedBalance ?? ''}
+                onChange={(statedBalance) => set({ statedBalance, statedBalanceSource: 'manual' })}
+                currency={currency}
+                size="normal"
+                allowNegative
+                error={err('statedBalance')}
+              />
+              {state.type === 'transfer' && toAccount ? (
+                <AmountInput
+                  label={t('tx.bal.toStated')}
+                  value={state.toStatedBalance ?? ''}
+                  onChange={(toStatedBalance) => set({ toStatedBalance, statedBalanceSource: 'manual' })}
+                  currency={toAccount.currency}
+                  size="normal"
+                  allowNegative
+                  error={err('toStatedBalance')}
+                />
+              ) : null}
+              {!original && (household.myRole === 'owner' || household.myRole === 'adult') ? (
+                <CheckRow
+                  checked={!!state.verifyBalance}
+                  onChange={(verifyBalance) => set({ verifyBalance })}
+                  label={t('tx.bal.verifyOnSave')}
+                  hint={t('tx.bal.verifyOnSaveHint')}
+                />
+              ) : null}
+            </div>
           ) : null}
         </fieldset>
 
@@ -997,8 +1041,102 @@ function TransactionContext({ tx, lookups, fee }: { tx: Transaction; lookups: Lo
       ),
     });
   }
+  if (tx.balances.length > 0 && household.myRole !== 'child') {
+    lines.push({ key: 'balances', node: <TxBalancesCard tx={tx} lookups={lookups} /> });
+  }
   if (lines.length === 0) return null;
   return <div className="mb-4 flex flex-col gap-2">{lines.map((l) => <div key={l.key}>{l.node}</div>)}</div>;
+}
+
+const TX_BAL_BADGE: Record<TransactionBalanceStatus, { tone: string; icon: typeof CircleCheck | null }> = {
+  auto: { tone: 'bg-surface-muted text-ink-muted', icon: null },
+  matched: { tone: 'bg-accent-soft text-accent', icon: Equal },
+  verified: { tone: 'bg-accent-soft text-accent', icon: CircleCheck },
+  mismatch: { tone: 'bg-warning-soft text-warning', icon: CircleAlert },
+  broken: { tone: 'bg-danger-soft text-danger', icon: TriangleAlert },
+};
+
+function TxBalancesCard({ tx, lookups }: { tx: Transaction; lookups: Lookups }) {
+  const { t } = useT();
+  const current = useCurrentHousehold();
+  const { household, timezone } = current;
+  const setBalance = useSetTransactionBalance(household.id);
+  const canVerify = household.myRole === 'owner' || household.myRole === 'adult';
+  const canManage = current.can('ledger.manage');
+  const today = dayKey(new Date(), timezone);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl bg-surface px-4 py-3">
+      <p className="text-[13px] font-medium text-ink-muted">{t('tx.bal.sectionTitle')}</p>
+      {tx.balances.map((b: TransactionAccountBalance) => {
+        const accountName = lookups.account(b.accountId)?.name ?? '…';
+        const { tone, icon: Icon } = TX_BAL_BADGE[b.status];
+        const signedDiff =
+          b.diffMinor !== null && b.diffMinor !== 0
+            ? `${b.diffMinor > 0 ? '+' : '−'}${formatMoney(Math.abs(b.diffMinor), b.currency)}`
+            : null;
+        return (
+          <div key={b.accountId} className="flex flex-col gap-1.5 border-t border-line pt-2 first:border-t-0 first:pt-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate font-medium text-ink">{accountName}</span>
+              <span className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[12px] font-medium ${tone}`}>
+                {Icon ? <Icon size={13} aria-hidden="true" /> : null}
+                {t(`tx.bal.${b.status}`)}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2 text-[14px]">
+              <span className="text-ink-muted">{t('tx.bal.ledger')}</span>
+              <span className="font-semibold text-ink tabular">{formatMoney(b.balanceAfterMinor, b.currency)}</span>
+            </div>
+            {b.statedBalanceMinor !== null ? (
+              <div className="flex items-baseline justify-between gap-2 text-[14px]">
+                <span className="text-ink-muted">{t(`tx.bal.source.${b.statedSource ?? 'manual'}`)}</span>
+                <span className="font-medium text-ink tabular">{formatMoney(b.statedBalanceMinor, b.currency)}</span>
+              </div>
+            ) : null}
+            {signedDiff ? (
+              <div className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[13px] ${b.status === 'broken' ? 'bg-danger-soft text-danger' : 'bg-warning-soft text-warning'}`}>
+                <span className="font-medium tabular">{t('tx.bal.diff', { diff: signedDiff })}</span>
+                {canManage ? (
+                  <Link to={`/accounts/${b.accountId}`} className="font-medium underline">
+                    {t('tx.bal.openAccount')}
+                  </Link>
+                ) : null}
+              </div>
+            ) : b.status === 'broken' ? (
+              <p className="text-[13px] text-danger">{t('tx.bal.brokenHint')}</p>
+            ) : null}
+            {b.verifiedAt ? (
+              <p className="text-[12px] text-ink-muted tabular">{t('tx.bal.verifiedAt', { date: formatDay(t, dayKey(b.verifiedAt, timezone), today) })}</p>
+            ) : null}
+            {canVerify && !(b.statedBalanceMinor !== null && b.statedBalanceMinor !== b.balanceAfterMinor) ? (
+              <div className="pt-0.5">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={setBalance.isPending && setBalance.variables?.accountId === b.accountId}
+                  onClick={() => {
+                    setErrMsg(null);
+                    void setBalance
+                      .mutateAsync({ txId: tx.id, accountId: b.accountId, body: { verified: b.status !== 'verified' } })
+                      .catch((e) => setErrMsg(t(errorKey(e))));
+                  }}
+                >
+                  {b.status === 'verified' ? t('tx.bal.unverify') : b.status === 'broken' ? t('tx.bal.reverify') : t('tx.bal.verify')}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+      {errMsg ? (
+        <p role="alert" className="text-[13px] text-danger">
+          {errMsg}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 /**

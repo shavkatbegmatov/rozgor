@@ -20,7 +20,16 @@ export function idOfKey(key: RowKey): number | null {
 }
 
 /** Transaction fields the workbench changes (the subset of `TransactionUpdate` it sends). */
-export type PatchField = 'occurredAt' | 'amountMinor' | 'toAmountMinor' | 'categoryId' | 'accountId' | 'toAccountId' | 'memberId' | 'note';
+export type PatchField =
+  | 'occurredAt'
+  | 'amountMinor'
+  | 'toAmountMinor'
+  | 'categoryId'
+  | 'accountId'
+  | 'toAccountId'
+  | 'memberId'
+  | 'note'
+  | 'statedBalanceMinor';
 
 export const PATCH_FIELDS: readonly PatchField[] = [
   'occurredAt',
@@ -31,9 +40,10 @@ export const PATCH_FIELDS: readonly PatchField[] = [
   'toAccountId',
   'memberId',
   'note',
+  'statedBalanceMinor',
 ];
 
-/** A row's changes over its saved version. Values are never null: the workbench only sets values. */
+/** A row's changes over its saved version. Values are never null except clearing statedBalanceMinor. */
 export interface Patch {
   occurredAt?: string;
   amountMinor?: number;
@@ -43,13 +53,14 @@ export interface Patch {
   toAccountId?: number;
   memberId?: number;
   note?: string;
+  statedBalanceMinor?: number | null;
 }
 
 /**
  * What a cell edits. Date and time are two cells over one field (`occurredAt`), in the household's
  * time zone; the received amount of a cross-currency transfer is its own cell.
  */
-export type EditField = 'date' | 'time' | 'amount' | 'toAmount' | 'category' | 'account' | 'toAccount' | 'member' | 'note';
+export type EditField = 'date' | 'time' | 'amount' | 'toAmount' | 'category' | 'account' | 'toAccount' | 'member' | 'note' | 'statedBalance';
 
 export const FIELD_PATCH: Record<EditField, PatchField> = {
   date: 'occurredAt',
@@ -61,10 +72,19 @@ export const FIELD_PATCH: Record<EditField, PatchField> = {
   toAccount: 'toAccountId',
   member: 'memberId',
   note: 'note',
+  statedBalance: 'statedBalanceMinor',
 };
 
 /** A cell value as editors produce it: a day key, "HH:MM", minor units, an id or text. */
 export type FieldValue = string | number;
+
+/** Reads a PatchField's value from a Transaction (statedBalanceMinor lives in tx.balances). */
+export function patchValue(tx: Transaction, field: PatchField): unknown {
+  if (field === 'statedBalanceMinor') {
+    return tx.balances.find((b) => b.accountId === tx.accountId)?.statedBalanceMinor ?? null;
+  }
+  return tx[field];
+}
 
 /** What a row created in the workbench can be: plain money movements only. */
 export type NewType = 'expense' | 'income' | 'transfer';
@@ -75,12 +95,28 @@ export const NEW_TYPES: readonly NewType[] = ['expense', 'income', 'transfer'];
  * receipt, a secret, a debt or a link (the batch refuses receipts; the rest belongs to the full form).
  * `amountMinor` 0 and a missing account or category mean "not filled in yet": such a row is not sent.
  */
-export type NewValues = Pick<TransactionCreate, 'amountMinor' | 'accountId' | 'toAccountId' | 'toAmountMinor' | 'categoryId' | 'occurredAt' | 'memberId' | 'note'> & {
+export type NewValues = Pick<
+  TransactionCreate,
+  'amountMinor' | 'accountId' | 'toAccountId' | 'toAmountMinor' | 'categoryId' | 'occurredAt' | 'memberId' | 'note' | 'statedBalanceMinor' | 'toStatedBalanceMinor' | 'statedBalanceSource'
+> & {
   type: NewType;
 };
 
 /** The fields a create operation carries, in a fixed order (a whitelist: nothing else is ever sent). */
-export const NEW_FIELDS = ['type', 'amountMinor', 'accountId', 'toAccountId', 'toAmountMinor', 'categoryId', 'occurredAt', 'memberId', 'note'] as const satisfies readonly (keyof NewValues)[];
+export const NEW_FIELDS = [
+  'type',
+  'amountMinor',
+  'accountId',
+  'toAccountId',
+  'toAmountMinor',
+  'categoryId',
+  'occurredAt',
+  'memberId',
+  'note',
+  'statedBalanceMinor',
+  'toStatedBalanceMinor',
+  'statedBalanceSource',
+] as const satisfies readonly (keyof NewValues)[];
 
 /** The money fields move together: a change to one of them on either side is a conflict. */
 export const MONEY_FIELDS: ReadonlySet<PatchField> = new Set(['amountMinor', 'toAmountMinor', 'accountId', 'toAccountId']);

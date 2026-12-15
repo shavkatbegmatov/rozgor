@@ -89,6 +89,11 @@ function updatePatch(entry: ServerEntry): TransactionUpdate {
     if (f === 'accountId' && isFeeRow(entry.base)) continue;
     // A saved row keeps its currencies: a same-currency transfer's received amount is its amount.
     if (f === 'toAmountMinor' && !isCrossCurrency(entry.base)) continue;
+    if (f === 'statedBalanceMinor') {
+      patch.statedBalanceMinor = entry.patch.statedBalanceMinor;
+      if (entry.patch.statedBalanceMinor !== null) patch.statedBalanceSource = 'manual';
+      continue;
+    }
     (patch as Record<string, unknown>)[f] = entry.patch[f];
   }
   return patch;
@@ -202,6 +207,7 @@ function createOp(entry: NewEntry, ctx: Pick<RulesContext, 'account'>): Planned 
   if (transaction.type !== 'transfer') {
     delete transaction.toAccountId;
     delete transaction.toAmountMinor;
+    delete transaction.toStatedBalanceMinor;
   } else {
     delete transaction.categoryId;
     // Both accounts in one currency: the received amount is the amount, never a number of its own.

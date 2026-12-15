@@ -44,6 +44,12 @@ const (
 	msgReceiptAlreadyElse = "receipt_already_else"
 	msgBankNoAccount      = "bank_no_account"
 	msgBalanceDiff        = "balance_diff"
+	msgLineBalanceAfter   = "line_balance_after"
+	msgLineBalanceStatus  = "line_balance_status"
+	msgBalanceTagMatched  = "balance_tag_matched"
+	msgBalanceTagVerified = "balance_tag_verified"
+	msgBalanceTagMismatch = "balance_tag_mismatch"
+	msgBalanceTagBroken   = "balance_tag_broken"
 	msgReceiptAskAmount   = "receipt_ask_amount"
 	msgReceiptNeedAmount  = "receipt_need_amount"
 	msgLinkNotEntry       = "link_not_entry"
@@ -144,6 +150,12 @@ var smartCatalog = map[string]map[string]string{
 			"Avval ilovada hisob oching.",
 		msgBalanceDiff: "ℹ️ Bank aytgan qoldiq: %s, Roʻzgʻorda: %s (farq %s). Kerak boʻlsa, ilovada hisobni oching → " + // HTML
 			"«Balansni toʻgʻrilash».",
+		msgLineBalanceAfter:   "💳 Qoldiq: <b>%s</b>",       // HTML
+		msgLineBalanceStatus:  "💳 Qoldiq: <b>%s</b> · %s",  // HTML
+		msgBalanceTagMatched:  "✓ mos",
+		msgBalanceTagVerified: "✅ tekshirilgan",
+		msgBalanceTagMismatch: "⚠️ farq bor",
+		msgBalanceTagBroken:   "⚠️ buzilgan",
 
 		msgWalletTitle:      "👛 <b>Mening hisoblarim</b> · «%s»", // HTML
 		msgWalletTitleChild: "👛 <b>Hamyonim</b>",                 // HTML

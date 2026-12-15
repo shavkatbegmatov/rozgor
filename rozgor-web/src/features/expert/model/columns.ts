@@ -32,6 +32,19 @@ export type ColumnId =
 
 export type Tier = 'compact' | 'standard' | 'wide';
 
+export const FIELD_COLUMN: Record<EditField, ColumnId> = {
+  date: 'date',
+  time: 'time',
+  amount: 'amount',
+  toAmount: 'toAmount',
+  category: 'category',
+  account: 'account',
+  toAccount: 'toAccount',
+  member: 'member',
+  note: 'note',
+  statedBalance: 'balance',
+};
+
 export interface ColumnDef {
   readonly id: ColumnId;
   /** Default width, unscaled px. */
@@ -57,20 +70,20 @@ export interface ColumnDef {
 export const COLUMNS: readonly ColumnDef[] = [
   { id: 'select', width: 36, min: 36, frozen: true, fixed: true, align: 'center', sortable: false },
   { id: 'status', width: 28, min: 28, frozen: true, fixed: true, align: 'center', sortable: false },
-  { id: 'date', width: 96, min: 88, frozen: true, field: 'date', sortable: true },
-  { id: 'time', width: 60, min: 52, field: 'time', sortable: true },
-  { id: 'type', width: 96, min: 72, sortable: true },
-  { id: 'category', width: 172, min: 110, field: 'category', sortable: true },
-  { id: 'amount', width: 136, min: 100, align: 'end', field: 'amount', sortable: true },
-  { id: 'balance', width: 176, min: 110, align: 'end', sortable: false, tool: true },
-  { id: 'mark', width: 34, min: 30, align: 'center', sortable: false, defaultFrom: 'standard' },
-  { id: 'account', width: 150, min: 96, field: 'account', sortable: true },
-  { id: 'toAccount', width: 150, min: 96, field: 'toAccount', sortable: true },
-  { id: 'toAmount', width: 136, min: 96, align: 'end', field: 'toAmount', sortable: true, optional: true },
-  { id: 'member', width: 100, min: 80, field: 'member', sortable: true },
+  { id: 'date', width: 92, min: 88, frozen: true, field: 'date', sortable: true },
+  { id: 'time', width: 56, min: 52, field: 'time', sortable: true },
+  { id: 'type', width: 84, min: 72, sortable: true },
+  { id: 'category', width: 146, min: 110, field: 'category', sortable: true },
+  { id: 'amount', width: 124, min: 100, align: 'end', field: 'amount', sortable: true },
+  { id: 'balance', width: 148, min: 110, align: 'end', field: 'statedBalance', sortable: false },
+  { id: 'mark', width: 30, min: 30, align: 'center', sortable: false, defaultFrom: 'standard' },
+  { id: 'account', width: 118, min: 96, field: 'account', sortable: true },
+  { id: 'toAccount', width: 118, min: 96, field: 'toAccount', sortable: true },
+  { id: 'toAmount', width: 124, min: 96, align: 'end', field: 'toAmount', sortable: true, optional: true },
+  { id: 'member', width: 84, min: 80, field: 'member', sortable: true },
   // Flex: it takes whatever is left, so its own width only decides what fits without scrolling sideways.
-  { id: 'note', width: 142, min: 140, field: 'note', sortable: true, flex: true },
-  { id: 'links', width: 88, min: 64, sortable: false, defaultFrom: 'standard' },
+  { id: 'note', width: 140, min: 140, field: 'note', sortable: true, flex: true },
+  { id: 'links', width: 72, min: 64, sortable: false, defaultFrom: 'standard' },
   { id: 'source', width: 76, min: 60, sortable: true, defaultFrom: 'wide' },
   { id: 'createdBy', width: 116, min: 80, sortable: true, defaultFrom: 'wide' },
   { id: 'createdAt', width: 132, min: 100, sortable: true, defaultFrom: 'wide' },
@@ -124,14 +137,19 @@ export interface LaidColumn {
 }
 
 /**
- * The visible columns, frozen first, with their unscaled widths (`balance`: the reconciliation's
- * column, and the marks right after it when they are turned off).
+ * The visible columns, frozen first, with their unscaled widths (`balance`: always shown while
+ * reconciling even if the user hid it, and `mark` right after it).
  */
 export function layoutColumns(prefs: ColumnPrefs, tier: Tier, balance = false): LaidColumn[] {
   const ids = [...FROZEN, ...movableOrder(prefs).filter((id) => isVisible(id, prefs, tier))];
   if (balance) {
-    const at = ids.indexOf('amount');
-    ids.splice(at < 0 ? ids.length : at + 1, 0, ...(ids.includes('mark') ? ['balance' as const] : (['balance', 'mark'] as const)));
+    const extra: ColumnId[] = [];
+    if (!ids.includes('balance')) extra.push('balance');
+    if (!ids.includes('mark')) extra.push('mark');
+    if (extra.length > 0) {
+      const at = ids.indexOf('balance') >= 0 ? ids.indexOf('balance') : ids.indexOf('amount');
+      ids.splice(at < 0 ? ids.length : at + 1, 0, ...extra);
+    }
   }
   return ids.map((id, index) => ({ def: COLUMN[id], index, width: clampWidth(id, prefs.widths[id] ?? COLUMN[id].width) }));
 }

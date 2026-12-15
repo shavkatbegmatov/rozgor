@@ -1211,6 +1211,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/transactions/{transactionId}/balances/{accountId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                transactionId: number;
+                accountId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Amaldan keyingi nazorat qoldigʻini kiritish yoki tekshirish
+         * @description Amal tegadigan hisobda (`accountId` yoki oʻtkazmada `toAccountId`) amaldan keyingi kuzatilgan
+         *     qoldiqni (`statedBalanceMinor`) yozadi yoki tozalaydi (`null`), hamda qator qoldigʻini
+         *     «Tekshirilgan» deb belgilaydi (`verified: true`) yoki tekshiruvni olib tashlaydi (`false`).
+         *     `postings` hech qachon oʻzgarmaydi.
+         *     Ruxsat: kuzatilgan qoldiq — owner, adult, proxy (`opening`/`adjustment`da — faqat owner/adult,
+         *     `403`); tekshirish/olib tashlash — faqat owner, adult (`403`); bola va viewer — `403`.
+         *     Boshqa aʼzoning sirli xarajatida ham (sir mazmunini koʻrmasdan va oʻzgartirmasdan) ishlaydi.
+         *     `verified: true` boʻlganda kiritilgan qoldiq ledger qoldigʻidan farq qilsa — `409 balance_mismatch`.
+         */
+        put: operations["setTransactionBalance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/counterparties": {
         parameters: {
             query?: never;
@@ -3160,6 +3191,12 @@ export interface components {
         TransactionType: "expense" | "income" | "transfer" | "opening" | "adjustment" | "debt_out" | "debt_in" | "debt_charge" | "debt_opening";
         Transaction: {
             /**
+             * @description Amal tegadigan har hisob uchun amaldan keyingi qoldiq va uning holati (oʻtkazmada —
+             *     manba, keyin qabul qiluvchi; hisobsiz qarzda — boʻsh). Bola uchun faqat oʻz hamyoni
+             *     hisobi (`status: auto`, nazorat/tekshiruv maydonlari `null`).
+             */
+            balances: components["schemas"]["TransactionAccountBalance"][];
+            /**
              * @description Amalning tasdiq belgilari: u tasdiqlangan har hisob uchun bittadan (oʻtkazmada — ikkala
              *     tomon, har biri oʻz hisobining nazorat nuqtasi bilan). Belgi yoʻq boʻlsa — boʻsh roʻyxat;
              *     bolaga — har doim boʻsh. `listTransactions`, `getTransaction`, `createTransaction`,
@@ -3366,6 +3403,27 @@ export interface components {
              * @description Mijoz yaratgan kalit; takroriy yuborishdan himoya
              */
             clientId?: string;
+            /**
+             * Format: int64
+             * @description Asosiy hisobda (`accountId`) amaldan keyin kuzatilgan qoldiq (nazorat uchun; `postings`ni
+             *     oʻzgartirmaydi). Hisobsiz turlarda (`debt_charge`, `debt_opening`) taqiqlangan (`not_allowed`);
+             *     bola uchun `403`.
+             */
+            statedBalanceMinor?: number;
+            /**
+             * Format: int64
+             * @description Faqat `transfer`: qabul qiluvchi hisobda (`toAccountId`) amaldan keyingi qoldiq
+             */
+            toStatedBalanceMinor?: number;
+            statedBalanceSource?: components["schemas"]["TransactionBalanceSource"];
+            /**
+             * @description Faqat owner/adult (`403`): asosiy hisob qoldigʻini amal bilan birga «Tekshirilgan» deb
+             *     belgilash (`statedBalanceMinor` berilgan boʻlsa va ledger qoldigʻidan farq qilsa —
+             *     `409 balance_mismatch`).
+             */
+            verifyBalance?: boolean;
+            /** @description Faqat `transfer` va owner/adult (`403`): qabul qiluvchi hisob qoldigʻini tekshirish */
+            toVerifyBalance?: boolean;
         };
         TransactionUpdate: {
             /** Format: int64 */
@@ -3414,6 +3472,25 @@ export interface components {
              *     Boshqa aʼzo yuborsa — `403`.
              */
             secretUntil?: string | null;
+            /**
+             * Format: int64
+             * @description Asosiy hisobdagi kuzatilgan qoldiq (`null` — olib tashlash). `opening`/`adjustment`da faqat
+             *     owner/adult (`403`); hisobsiz turlarda — `422 not_allowed`; bola uchun — `403`.
+             */
+            statedBalanceMinor?: number | null;
+            /**
+             * Format: int64
+             * @description Faqat `transfer`: qabul qiluvchi hisobdagi kuzatilgan qoldiq (`null` — olib tashlash)
+             */
+            toStatedBalanceMinor?: number | null;
+            statedBalanceSource?: components["schemas"]["TransactionBalanceSource"];
+            /**
+             * @description Faqat owner/adult (`403`): asosiy hisob qoldigʻini tekshirish (`true`) yoki tekshiruvni
+             *     olib tashlash (`false`). Farq boʻlsa — `409 balance_mismatch`.
+             */
+            balanceVerified?: boolean;
+            /** @description Faqat `transfer` va owner/adult (`403`): qabul qiluvchi hisobni tekshirish / olib tashlash */
+            toBalanceVerified?: boolean;
         };
         TransactionPage: {
             items: components["schemas"]["Transaction"][];
@@ -3456,6 +3533,14 @@ export interface components {
              * @description Mijoz yaratgan kalit; takroriy yuborishdan himoya
              */
             clientId?: string;
+            /**
+             * Format: int64
+             * @description Boshlangʻich qoldiq uchun kuzatilgan qoldiq (nazorat uchun)
+             */
+            statedBalanceMinor?: number;
+            statedBalanceSource?: components["schemas"]["TransactionBalanceSource"];
+            /** @description Boshlangʻich qoldiqni tekshirilgan deb belgilash */
+            verifyBalance?: boolean;
         };
         TransactionBatchUpdate: {
             /**
@@ -3533,6 +3618,63 @@ export interface components {
              * @description Shu amaldan keyingi qoldiq
              */
             balanceMinor: number;
+        };
+        /**
+         * @description Amaldan keyingi qoldiq holati (oʻqishda hisoblanadi): broken (tekshiruvdan keyin oldingi
+         *     amal oʻzgargan yoki nazorat nuqtasi belgisi buzilgan) > mismatch (kiritilgan qoldiq ledger
+         *     qoldigʻidan farq qiladi) > verified (qator yoki nazorat nuqtasi bilan tekshirilgan) >
+         *     matched (kiritilgan qoldiq ledger qoldigʻiga teng) > auto (faqat ledger hisobi).
+         * @enum {string}
+         */
+        TransactionBalanceStatus: "auto" | "matched" | "verified" | "mismatch" | "broken";
+        /** @enum {string} */
+        TransactionBalanceSource: "manual" | "bank";
+        /** @enum {string} */
+        TransactionBalanceVerifiedVia: "row" | "checkpoint" | "both";
+        TransactionAccountBalance: {
+            /** Format: int64 */
+            accountId: number;
+            currency: string;
+            /**
+             * Format: int64
+             * @description Ledgerdagi amallar (`postings`) boʻyicha shu amaldan keyingi hisob qoldigʻi
+             */
+            balanceAfterMinor: number;
+            status: components["schemas"]["TransactionBalanceStatus"];
+            /**
+             * Format: int64
+             * @description Bankdan yoki qoʻlda kiritilgan nazorat qoldigʻi
+             */
+            statedBalanceMinor: number | null;
+            /** @enum {string|null} */
+            statedSource: "manual" | "bank" | null;
+            /**
+             * Format: int64
+             * @description `statedBalanceMinor − balanceAfterMinor`; kiritilgan qoldiq boʻlmay holat `broken` boʻlsa —
+             *     `verifiedBalanceMinor − balanceAfterMinor`; aks holda `null`.
+             */
+            diffMinor: number | null;
+            /** Format: date-time */
+            verifiedAt: string | null;
+            /** Format: int64 */
+            verifiedBy: number | null;
+            /** Format: int64 */
+            verifiedBalanceMinor: number | null;
+            /** @enum {string|null} */
+            verifiedVia: "row" | "checkpoint" | "both" | null;
+        };
+        TransactionBalanceSet: {
+            /**
+             * Format: int64
+             * @description Kiritilgan nazorat qoldigʻi (`null` — olib tashlash, yuborilmasa — oʻzgarmaydi)
+             */
+            statedBalanceMinor?: number | null;
+            source?: components["schemas"]["TransactionBalanceSource"];
+            /**
+             * @description Faqat owner/adult (`403`): qator qoldigʻini tekshirilgan deb belgilash (`true`) yoki
+             *     olib tashlash (`false`). Farq boʻlsa — `409 balance_mismatch`.
+             */
+            verified?: boolean;
         };
         /**
          * @description Amalning bitta hisobdagi tasdiq belgisi. `amountMinor` va `occurredAt` — tasdiqlangan paytdagi
@@ -7085,6 +7227,40 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    setTransactionBalance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                transactionId: number;
+                accountId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionBalanceSet"];
+            };
+        };
+        responses: {
+            /** @description Yangilangan amal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     listCounterparties: {

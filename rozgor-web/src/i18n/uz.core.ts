@@ -244,4 +244,10 @@ export const uzCore = {
   'sw.reload': 'Qayta yuklash',
   'home.kids': 'Bolalar hamyoni',
   'home.kidsCount': '{count} ta bola',
+  'tx.bal.auto': 'Avtomatik',
+  'tx.bal.matched': 'Mos',
+  'tx.bal.verified': 'Tekshirilgan',
+  'tx.bal.mismatch': 'Farq bor',
+  'tx.bal.broken': 'Buzilgan',
+  'tx.bal.after': 'Qoldiq: {amount}',
 } as const;

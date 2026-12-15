@@ -15,6 +15,7 @@ import type {
   InviteCreated,
   Member,
   Transaction,
+  TransactionBalanceSet,
   TransactionCreate,
   TransactionListQuery,
   TransactionUpdate,
@@ -191,6 +192,24 @@ export function useUpdateTransaction(hid: number, id: number) {
         }),
       ),
     onSuccess: () => refreshLedger(queryClient, hid),
+  });
+}
+
+export function useSetTransactionBalance(hid: number) {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ txId, accountId, body }: { txId: number; accountId: number; body: TransactionBalanceSet }): Promise<Transaction> =>
+      unwrap(
+        await client.PUT('/api/v1/households/{householdId}/transactions/{transactionId}/balances/{accountId}', {
+          params: { path: { householdId: hid, transactionId: txId, accountId } },
+          body,
+        }),
+      ),
+    onSuccess: (updated, { txId }) => {
+      queryClient.setQueryData(ledgerKeys.tx(hid, txId), updated);
+      refreshLedger(queryClient, hid, ledgerKeys.tx(hid, txId));
+    },
   });
 }
 

@@ -13,7 +13,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarX2, CircleAlert, Filter, MousePointerClick, Scale, SearchX } from 'lucide-react';
 import { useApi } from '../../api/ApiContext';
 import { ApiError, unwrap } from '../../api/errors';
-import { ledgerKeys, useAdjustAccount } from '../../api/ledger';
+import { ledgerKeys, useAdjustAccount, useSetTransactionBalance } from '../../api/ledger';
 import { queryKeys } from '../../api/queries';
 import type { Transaction, TransactionBatchResult } from '../../api/types';
 import { errorKey, isOutOfRange } from '../../lib/errorMessage';
@@ -28,7 +28,8 @@ import { TooManyRowsError, MAX_ROWS, useExpertData } from './data/useExpertData'
 import { useCheckpointLists } from './data/useCheckpoints';
 import { useExpertT } from './i18n';
 import { accountLabel, amountStats, arrange, resortRows, sortRows, toggleSort, withCheckpoints, type ArrangeContext, type SortCache, type SortColumn } from './model/arrange';
-import { COLUMN, RECONCILE_DROP, fitColumns, layoutColumns, moveColumn, type ColumnId, type ColumnPrefs } from './model/columns';
+import { projectGridBalances } from './model/balances';
+import { COLUMN, FIELD_COLUMN, RECONCILE_DROP, fitColumns, layoutColumns, moveColumn, type ColumnId, type ColumnPrefs } from './model/columns';
 import {
   EMPTY_DRAFT,
   buildAdd,
@@ -381,6 +382,22 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
     };
   }, [markCtx]);
   const checkpointAtOf = (accountId: number, checkpointId: number) => checkpointLists.get(accountId)?.find((c) => c.id === checkpointId)?.at ?? null;
+  const preferredBalanceAccountId = recAccountId ?? (filters.accounts.length === 1 ? filters.accounts[0]! : null);
+  const gridBalances = useMemo(
+    () => projectGridBalances(rows, rec, preferredBalanceAccountId, (id) => accountOf(id)?.currency ?? household.baseCurrency),
+    [rows, rec, preferredBalanceAccountId, accountOf, household.baseCurrency],
+  );
+  const setBalanceMut = useSetTransactionBalance(hid);
+  const verifyRowBalance = useCallback(
+    async (txId: number, accountId: number, verified: boolean) => {
+      try {
+        await setBalanceMut.mutateAsync({ txId, accountId, body: { verified } });
+      } catch (err) {
+        show(t(errorKey(err)), 'error');
+      }
+    },
+    [setBalanceMut, show, t],
+  );
   // In a reconciliation the account's checkpoints inside the period are lines between its rows.
   const recList = recAccountId !== null ? checkpointLists.get(recAccountId) : undefined;
   const recLines = useMemo(() => (recList ? checkpointsIn(recList, bounds) : null), [recList, bounds]);
@@ -787,7 +804,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
           break;
         case 'incomplete':
           setSavedErrors(new Map([[compiled.key, { error: { key: compiled.key, field: compiled.field, message: `expert.fill.${compiled.field}` }, entry: state.entries.get(compiled.key) ?? null }]]));
-          jumpTo(compiled.key, compiled.field);
+          jumpTo(compiled.key, FIELD_COLUMN[compiled.field]);
           show(t('expert.save.incomplete', { count: compiled.count }), 'error');
           break;
         case 'too_many':
@@ -890,7 +907,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
       case 'row': {
         const { key } = failure.error;
         setSavedErrors(new Map([[key, { error: failure.error, entry: state.entries.get(key) ?? null }]]));
-        jumpTo(key, failure.error.field ?? 'amount');
+        jumpTo(key, failure.error.field ? FIELD_COLUMN[failure.error.field] : 'amount');
         openPanel('selection');
         say(t('expert.save.rowError'));
         return false;
@@ -1739,6 +1756,12 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         onSplit={splitAvailability.reason === null ? openSplit : null}
         marks={marksOf(subject)}
         checkpointAt={checkpointAtOf}
+        projectedBalance={gridBalances.get(subject.key) ?? null}
+        onVerifyBalance={subject.id !== null ? (accountId, verified) => verifyRowBalance(subject.id!, accountId, verified) : null}
+        onReconcile={(accountId) => {
+          startReconcile(accountId);
+          openPanel('tools');
+        }}
       />
     );
   };
@@ -1831,9 +1854,9 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         onMoveAfterEdit={gridOnMoveAfter}
         gridRef={setGridEl}
         onPaste={pasteText}
-        balances={rec?.balances ?? null}
+        balances={gridBalances}
         checkpoints={checkpointMarks}
-        balanceCurrency={recAccount?.currency ?? ''}
+        balanceCurrency={recAccount?.currency ?? household.baseCurrency}
         marksOf={marksOf}
         onPickCheckpoint={pickCheckpoint}
         pickedCheckpoint={pickedCheckpoint}

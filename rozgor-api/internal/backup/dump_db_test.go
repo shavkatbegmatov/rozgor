@@ -107,6 +107,10 @@ func fill(t *testing.T, st *store.Store, name string) {
 		ex(`INSERT INTO reconciled_entries (household_id, checkpoint_id, account_id, transaction_id, amount_minor, occurred_at)
 			VALUES ($1, $2, $3, $4, -1500000, '2026-11-15T10:00:00.5+05'), ($1, $2, $3, NULL, -700000, '2026-11-14T08:00:00Z')`,
 			hh, cp, acc, txid)
+		// 0022: a transaction balance record (bank stated + verified).
+		ex(`INSERT INTO transaction_balances (transaction_id, account_id, household_id, stated_balance_minor, stated_source, verified_at, verified_by, verified_balance_minor, updated_by)
+			VALUES ($1, $2, $3, -1500000, 'bank', '2026-11-16T09:05:00Z', $4, -1500000, $4)`,
+			txid, acc, hh, member)
 		ex(`INSERT INTO audit_log (household_id, actor_member_id, action, entity_id, before, after, hidden)
 			VALUES ($1, $2, 'transaction.delete', 7, NULL, $3::jsonb, $4::jsonb)`, hh, member,
 			`{"note": "a\tb\nc \\ \"q\" oʻ", "n": 1.50, "nested": {"x": [null, true, false]}}`,

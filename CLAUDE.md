@@ -562,6 +562,14 @@ npm run typecheck && npm run lint && npm test && npm run build
   `balanceAfterMinor < 0` boʻlsa, saqlash bloklanmaydi, lekin `/expert` (qizil katakcha, Inspektor
   eslatmasi va `negativeOnly` filtri), amal qatorlari va `/tx/new`/`/tx/:id` formalarida qizil
   ogohlantirish koʻrsatiladi.
+- **PDF cheklar va bogʻlangan keshbek (PR #75, migratsiya `0024`):** Telegram bot (`.pdf` hujjat) hamda
+  `POST /api/v1/households/{householdId}/bank-messages/parse-pdf` orqali sof Go PDF ajratuvchisi
+  (`internal/smartentry/pdf.go`, tashqi qaramliksiz va log/saqlashsiz) matnni oʻqib `BankDraft` tuzadi;
+  `existingTransactionId` (chek raqami / mazmuni boʻyicha aniq dublikat) va `possibleDuplicateId`
+  (bir xil tur/summa/valyuta ±5 daqiqa ichidagi yumshoq dublikat ogohlantirishi) qaytariladi. Yangi
+  xarajatda `cashbackMinor` + `cashbackAccountId` berilsa, `cashback` (27-standart tizim toifasi)
+  daromad amali `relatedId` bilan asosiy xarajatga bogʻlanadi va u bilan birga oʻchadi (`child` uchun
+  `403`, `secretUntil` bilan `422`).
 - Avtomatik yigʻish: bank SMS (`BankEntryScreen`, Telegram bot `smart.go`/`bank_lists.go`) hamda
   ekspert rejimdagi CSV/XLSX koʻchirma importi (`tools/statement/plan.ts`) mavjud qoldiqni
   `statedBalanceSource: 'bank'` bilan saqlaydi. UI'da «Tekshirilgan» atamasi ishlatiladi («Tasdiq»

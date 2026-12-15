@@ -250,6 +250,18 @@ tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" 
   filtri va faset sanogʻi qoʻshildi. Mahalliy tekshiruvlar: `rozgor-api` (`go vet`, `go test -p 1 ./...`,
   jumladan `TestAccountAllowNegativeLifecycle`), `rozgor-web` (`typecheck`, `lint`, 2021 ta test,
   `build` + `check-bundle` ≤ 150 KB gzip). Qoidalar — CLAUDE.md, "Amaldan keyingi qoldiq va uning holati".
+- **PDF cheklarni oʻqish va bogʻlangan keshbek — prod'da** (2026-12-16, PR #75, versiya `2319f22`).
+  Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi `2319f221b5803bfd8d5f940a2872647e5e9581b1`
+  (`HTTP 200`, migratsiya `0024_cashback_category.sql` bilan) va kirmasdan `POST .../bank-messages/parse-pdf`
+  → `HTTP 401`. Telegram botga `.pdf` chek yuborilganda yoki veb-ilovada «Bank xabaridan» → «PDF chek yuklash»
+  orqali sof Go PDF ajratuvchisi (`internal/smartentry/pdf.go`: `FlateDecode`, `ObjStm`, `ToUnicode`,
+  jadval koordinatalari; ≤ 2 MiB, 20 bet, 4 MiB ochilgan oqim) matnni oʻqiydi va saqlamasdan qoralama tuzadi;
+  ikki bosqichli dublikat tekshiruvi (`existingTransactionId` chek raqami boʻyicha + `possibleDuplicateId`
+  ±5 daqiqa bir xil summa boʻyicha) ishlaydi. Xarajatda `cashbackMinor` + `cashbackAccountId` berilganda
+  alohida «Keshbek» (`cashback`, 27-standart toifa) daromad amali `relatedId` bilan bogʻlanib yoziladi va
+  asosiy xarajat oʻchirilsa birga oʻchadi (`child` uchun `403`, `secretUntil` da `422`). Mahalliy tekshiruvlar:
+  `rozgor-api` (`go vet`, `go test -p 1 ./...`), `rozgor-web` (`typecheck`, `lint`, 2024 ta test, `build` +
+  `check-bundle` ≤ 150 KB gzip). Haqiqiy bank PDF fayli bilan prod sinovi egasining navbatida.
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -304,8 +316,8 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
-**Hozirgi nuqta** (2026-12-16). `master` kodi = prod `dbb71e0` (PR #74, «Account.allowNegative va manfiy
-qoldiq ogohlantirishlari»; undan oldin #73 «Amaldan keyingi qoldiq va uning holati», #68 «Oy oxiri prognozi»,
+**Hozirgi nuqta** (2026-12-16). `master` kodi = prod `2319f22` (PR #75, «PDF cheklarni oʻqish va bogʻlangan keshbek»;
+undan oldin #74 «Account.allowNegative va manfiy qoldiq ogohlantirishlari», #73 «Amaldan keyingi qoldiq va uning holati», #68 «Oy oxiri prognozi»,
 #66 «Yil yakuni»). Ochiq PR — #69 (`xarid-royxati`) va #43 (qoralama, `bank-namunalar`). Egasining koʻrsatmasi (2026-12-16): tayyor ishlar mahalliy
 tekshiruvlardan keyin alohida soʻramasdan ham avtomatik commit, push, PR va `master`ga deploy
 qilinadi (`CLAUDE.md`, "Deploy" va "Ish tartibi").

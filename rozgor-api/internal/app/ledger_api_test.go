@@ -609,7 +609,7 @@ func TestInviteNeedsBot(t *testing.T) {
 	p := fmt.Sprintf("/api/v1/households/%d", num(r, "id"))
 	expect(t, "invite without bot", o.do("POST", p+"/invites", map[string]any{"role": "adult"}, nil), 503, httpx.CodeTelegramNotConfigured)
 	// Seeded on creation.
-	if r := o.do("GET", p+"/categories", nil, nil); len(r.body["items"].([]any)) != 26 {
+	if r := o.do("GET", p+"/categories", nil, nil); len(r.body["items"].([]any)) != 27 {
 		t.Fatalf("seeded categories: %s", r.raw)
 	}
 	if r := o.do("GET", p+"/accounts", nil, nil); len(r.body["items"].([]any)) != 1 {

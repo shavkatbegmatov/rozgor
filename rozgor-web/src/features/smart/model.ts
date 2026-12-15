@@ -8,17 +8,39 @@ import type { Account, Category } from '../../api/types';
 import { minorToInput } from '../../lib/amount';
 import { dayKey } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
-import type { TxFormState } from '../transactions/form';
+import { suggestCashbackAccount, type TxFormState } from '../transactions/form';
 import type { BankDraft, ReceiptContent, ReceiptDraft, ReceiptItemInput } from './api';
 
 export const BANK_TEXT_MAX = 2000;
 export const RECEIPT_TEXT_MAX = 600;
+export const PDF_MAX_BYTES = 2 * 1024 * 1024;
 
 /** `422 validation_failed` with `text: unrecognized`: not a message (or receipt) the server knows. */
 export function isUnrecognized(error: unknown): boolean {
   if (!(error instanceof ApiError) || error.code !== 'validation_failed') return false;
   const fields = error.details?.fields;
   return !!fields && typeof fields === 'object' && (fields as Record<string, unknown>).text === 'unrecognized';
+}
+
+export function pdfErrorKind(error: unknown): 'too_large' | 'unrecognized' | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.status === 413) return 'too_large';
+  if (error.code !== 'validation_failed') return null;
+  const fields = error.details?.fields;
+  if (!fields || typeof fields !== 'object') return null;
+  const f = fields as Record<string, unknown>;
+  if (f.file === 'too_large' || f.pdfBase64 === 'too_long') return 'too_large';
+  if (f.file === 'unrecognized' || f.file === 'invalid' || f.file === 'required') return 'unrecognized';
+  return null;
+}
+
+export async function fileToBase64(file: Blob): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += 8192) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+  }
+  return btoa(parts.join(''));
 }
 
 const activeAccount = (accounts: readonly Account[], id: number | null) => (id === null ? undefined : accounts.find((a) => a.id === id && !a.archived));
@@ -34,6 +56,7 @@ function draftCategory(categories: readonly Category[], id: number | null, kind:
  * user picks — with the card digits as a hint), the merchant as the note, the message's day.
  */
 export function bankToForm(draft: BankDraft, ctx: { accounts: readonly Account[]; categories: readonly Category[]; timezone: string; myMemberId: number; now?: Date }): TxFormState {
+  const hasCashback = draft.type === 'expense' && draft.cashbackMinor !== null && draft.cashbackMinor > 0;
   return {
     type: draft.type,
     amount: minorToInput(draft.amountMinor, draft.currency),
@@ -46,6 +69,8 @@ export function bankToForm(draft: BankDraft, ctx: { accounts: readonly Account[]
     note: draft.merchant ?? '',
     purpose: null,
     fee: '',
+    cashback: hasCashback && draft.cashbackMinor !== null ? minorToInput(draft.cashbackMinor, draft.currency) : '',
+    cashbackAccountId: hasCashback ? suggestCashbackAccount(ctx.accounts, draft.currency) : null,
     expenseLoan: false,
     utilityServiceId: null,
     utilityPeriod: null,

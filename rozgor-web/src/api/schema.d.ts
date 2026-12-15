@@ -664,6 +664,10 @@ export interface paths {
          *       oʻtkazmada ishlatib boʻlmaydi.
          *     - `feeMinor` (faqat `transfer`): komissiya alohida xarajat amali boʻlib yoziladi (toifa
          *       `fees`, oʻsha hisob), `relatedId` orqali oʻtkazmaga bogʻlanadi va u bilan birga oʻchadi.
+         *     - `cashbackMinor` (faqat `expense`): keshbek alohida daromad amali boʻlib yoziladi (toifa
+         *       `cashback`, hisob — `cashbackAccountId` yoki berilmasa `accountId`; xarajat bilan bir
+         *       valyutada va arxivlanmagan boʻlishi kerak), `relatedId` orqali xarajatga bogʻlanadi va u
+         *       bilan birga oʻchadi. Bola (`child`) uchun `403`, sirli xarajatda (`secretUntil`) `422`.
          *     - `purpose` (faqat `transfer`): `household` — roʻzgʻorga, `allowance` — choʻntak puli,
          *       `gift` — sovgʻa, `other`.
          *     - Tasdiqlash: oʻtkazmaning qabul qiluvchi hisobi boshqa haqiqiy (virtual boʻlmagan)
@@ -2842,6 +2846,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/bank-messages/parse-pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bank yoki toʻlov tizimi PDF chekidan amal qoralamasi
+         * @description PDF chekdan (`pdfBase64`, ochilgan PDF hajmi ≤ 2 MiB) matnni ajratib, bank xabari kabi
+         *     qoralama (`BankDraft`) tuzadi. Hech narsa yozilmaydi va fayl saqlanmaydi.
+         *     - Dublikat tekshiruvi ikki xil: `existingTransactionId` (chek raqami / mazmuni boʻyicha
+         *       aynan shu yozuvchi kiritgan amal) va `possibleDuplicateId` (boshqa manbadan, masalan
+         *       bank SMS'idan shu sum va vaqt ±5 daqiqada tushgan oʻxshash amal).
+         *     - Keshbek boʻlsa `cashbackMinor` (bola uchun `null`), komissiya boʻlsa `feeMinor` toʻladi.
+         *     - PDF shikastlangan, parollangan yoki matnsiz (skaner rasm) boʻlsa — `422 validation_failed`
+         *       (`file: unrecognized`), hajmi oshsa — `422` (`file: too_large` / `pdfBase64: too_long`).
+         */
+        post: operations["parseBankPdf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/receipts/parse": {
         parameters: {
             query?: never;
@@ -3342,6 +3373,16 @@ export interface components {
              * @description Faqat `transfer` — komissiya
              */
             feeMinor?: number;
+            /**
+             * Format: int64
+             * @description Faqat `expense` — bogʻlangan keshbek daromadi (`cashback` toifasi); bola uchun `403`
+             */
+            cashbackMinor?: number;
+            /**
+             * Format: int64
+             * @description Faqat `cashbackMinor` bilan — keshbek tushadigan hisob (berilmasa `accountId`)
+             */
+            cashbackAccountId?: number;
             /**
              * @description Faqat `transfer`
              * @enum {string}
@@ -5459,10 +5500,16 @@ export interface components {
             balanceAfterMinor: number | null;
             /** Format: int64 */
             balanceDiffMinor: number | null;
+            /** Format: int64 */
+            cashbackMinor: number | null;
+            /** Format: int64 */
+            feeMinor: number | null;
             /** Format: uuid */
             clientId: string;
             /** Format: int64 */
             existingTransactionId: number | null;
+            /** Format: int64 */
+            possibleDuplicateId: number | null;
         };
         ReceiptDraft: {
             /** @description `<terminal>:<chek raqami>:<YYYYMMDDHHMMSS>:<fiskal belgi>`, `/epi` havolasida oxirida `:epi` */
@@ -9930,6 +9977,40 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    parseBankPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    pdfBase64: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Qoralama */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDraft"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["Error"];
         };
     };
     parseReceipt: {

@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -39,8 +41,11 @@ type BankDraft struct {
 	CategoryID            *int64     `json:"categoryId"`
 	BalanceAfterMinor     *int64     `json:"balanceAfterMinor"`
 	BalanceDiffMinor      *int64     `json:"balanceDiffMinor"`
+	CashbackMinor         *int64     `json:"cashbackMinor"`
+	FeeMinor              *int64     `json:"feeMinor"`
 	ClientID              string     `json:"clientId"`
 	ExistingTransactionID *int64     `json:"existingTransactionId"`
+	PossibleDuplicateID   *int64     `json:"possibleDuplicateId"`
 }
 
 // ReceiptDraft is the contract's ReceiptDraft schema.
@@ -58,6 +63,15 @@ type ReceiptDraft struct {
 // errUnrecognized: the text is not a notification or receipt we can read
 // (422 text: unrecognized).
 var errUnrecognized = access.Invalid("text", access.ReasonUnrecognized)
+
+const ReasonTooLarge = "too_large"
+
+// MaxPDFBodyBytes caps JSON request bodies for POST .../bank-messages/parse-pdf (2 MiB PDF as base64 ≈ 2.67 MiB).
+const MaxPDFBodyBytes = 3 << 20
+
+const maxPDFBase64Bytes = 3 << 20
+
+const softDuplicateWindow = 5 * time.Minute
 
 // BankClientID is the idempotency key of a bank message: a UUID (version 5
 // layout) of the household and the message's normalised text, so the same
@@ -114,12 +128,9 @@ func parsed() {
 func (s *Service) DraftBankMessage(ctx context.Context, userID, householdID int64, text string) (BankDraft, error) {
 	b, ok := smartentry.ParseBank(text, nil)
 	parsed()
-	clientID, distinct := "", b.When != nil || b.BalanceAfterMinor != nil
+	clientID, distinct := "", b.Reference != "" || b.When != nil || b.BalanceAfterMinor != nil
 	if ok {
-		clientID = randomClientID()
-		if distinct {
-			clientID = BankClientID(householdID, b.Direction, text)
-		}
+		clientID = bankClientKey(householdID, b, text, distinct)
 	}
 	var out BankDraft
 	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
@@ -140,9 +151,92 @@ func (s *Service) DraftBankMessage(ctx context.Context, userID, householdID int6
 	return out, err
 }
 
+func bankClientKey(householdID int64, b smartentry.Bank, text string, distinct bool) string {
+	if !distinct {
+		return randomClientID()
+	}
+	if b.Reference != "" {
+		return BankClientID(householdID, b.Direction, "ref:"+b.Reference)
+	}
+	return BankClientID(householdID, b.Direction, text)
+}
+
+// DraftBankPDF extracts text from raw PDF bytes and returns a BankDraft.
+func (s *Service) DraftBankPDF(ctx context.Context, userID, householdID int64, raw []byte) (BankDraft, error) {
+	return s.draftBankPDF(ctx, userID, householdID, raw, nil)
+}
+
+func (s *Service) draftBankPDF(ctx context.Context, userID, householdID int64, raw []byte, preErr error) (BankDraft, error) {
+	var (
+		b  smartentry.Bank
+		ok bool
+	)
+	if preErr == nil && len(raw) > 0 && len(raw) <= smartentry.MaxPDFBytes {
+		var perr error
+		b, ok, perr = smartentry.ParseBankPDF(raw, nil)
+		parsed()
+		if perr != nil {
+			preErr = access.Invalid("file", access.ReasonUnrecognized)
+		} else if !ok {
+			preErr = access.Invalid("file", access.ReasonUnrecognized)
+		}
+	} else if preErr == nil {
+		if len(raw) == 0 {
+			preErr = access.Invalid("file", httpx.ReasonRequired)
+		} else {
+			preErr = access.Invalid("file", ReasonTooLarge)
+		}
+	}
+	var out BankDraft
+	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.WriteWallet)
+		if err != nil {
+			return err
+		}
+		if preErr != nil {
+			return preErr
+		}
+		distinct := b.Reference != "" || b.When != nil || b.BalanceAfterMinor != nil
+		clientID := bankClientKey(householdID, b, fmt.Sprintf("%s:%d:%s:%s:%v", b.Direction, b.AmountMinor, b.Currency, b.CardLast4, b.When), distinct)
+		b.OccurredAt = b.OccurredIn(location(m.Timezone))
+		out, err = s.bankDraft(ctx, tx, m, b, clientID, distinct)
+		return err
+	})
+	return out, err
+}
+
+func decodePDFBase64(encoded string) ([]byte, error) {
+	if encoded == "" {
+		return nil, access.Invalid("pdfBase64", httpx.ReasonRequired)
+	}
+	if len(encoded) > maxPDFBase64Bytes {
+		return nil, access.Invalid("pdfBase64", httpx.ReasonTooLong)
+	}
+	if _, rest, ok := strings.Cut(encoded, ";base64,"); ok && strings.HasPrefix(encoded, "data:") {
+		encoded = rest
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		raw, err = base64.RawStdEncoding.DecodeString(encoded)
+	}
+	if err != nil {
+		return nil, access.Invalid("file", httpx.ReasonInvalid)
+	}
+	if len(raw) == 0 {
+		return nil, access.Invalid("file", httpx.ReasonRequired)
+	}
+	if len(raw) > smartentry.MaxPDFBytes {
+		return nil, access.Invalid("file", ReasonTooLarge)
+	}
+	return raw, nil
+}
+
 func (s *Service) bankDraft(ctx context.Context, tx *store.Tx, m access.Membership, b smartentry.Bank, clientID string, lookup bool) (BankDraft, error) {
 	out := BankDraft{Type: b.Direction, AmountMinor: b.AmountMinor, Currency: b.Currency, OccurredAt: b.OccurredAt,
-		BalanceAfterMinor: b.BalanceAfterMinor, ClientID: clientID}
+		BalanceAfterMinor: b.BalanceAfterMinor, FeeMinor: b.FeeMinor, ClientID: clientID}
+	if !m.IsChild() {
+		out.CashbackMinor = b.CashbackMinor
+	}
 	if b.CardLast4 != "" {
 		out.CardLast4 = &b.CardLast4
 	}
@@ -188,6 +282,24 @@ func (s *Service) bankDraft(ctx context.Context, tx *store.Tx, m access.Membersh
 		switch {
 		case err == nil:
 			out.ExistingTransactionID = &row.ID
+		case !errors.Is(err, pgx.ErrNoRows):
+			return out, err
+		}
+	}
+	if out.ExistingTransactionID == nil && b.OccurredAt != nil {
+		dupID, err := tx.FindPossibleDuplicate(ctx, db.FindPossibleDuplicateParams{
+			HouseholdID: m.HouseholdID,
+			Type:        b.Direction,
+			AmountMinor: b.AmountMinor,
+			Currency:    b.Currency,
+			WindowFrom:  b.OccurredAt.Add(-softDuplicateWindow),
+			WindowTo:    b.OccurredAt.Add(softDuplicateWindow),
+			AccountID:   out.AccountID,
+			TargetAt:    *b.OccurredAt,
+		})
+		switch {
+		case err == nil:
+			out.PossibleDuplicateID = &dupID
 		case !errors.Is(err, pgx.ErrNoRows):
 			return out, err
 		}
@@ -273,6 +385,34 @@ func (h *Handlers) parseBankMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := h.Service.DraftBankMessage(r.Context(), uid, hid, text)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, d)
+}
+
+func (h *Handlers) parseBankPdf(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var in struct {
+		PDFBase64 *string `json:"pdfBase64"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, httpx.BadRequest())
+		return
+	}
+	var raw []byte
+	var preErr error
+	if in.PDFBase64 == nil {
+		preErr = access.Invalid("pdfBase64", httpx.ReasonRequired)
+	} else {
+		raw, preErr = decodePDFBase64(*in.PDFBase64)
+	}
+	d, err := h.Service.draftBankPDF(r.Context(), uid, hid, raw, preErr)
 	if err != nil {
 		fail(w, r, err)
 		return

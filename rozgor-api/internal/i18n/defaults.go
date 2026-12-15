@@ -43,6 +43,7 @@ var defaultNames = map[string]defaultName{
 	"business":      {"Biznes daromadi", "Доход от бизнеса"},
 	"pension":       {"Pensiya va nafaqa", "Пенсия и пособия"},
 	"support":       {"Sovgʻa va yordam", "Подарки и помощь"},
+	"cashback":      {"Keshbek", "Кешбэк"},
 	"other_income":  {"Boshqa daromad", "Прочие доходы"},
 	// seed_household_defaults (0003_debts.sql)
 	"debt_writeoff": {"Qarzdan kechish", "Прощение долга"},

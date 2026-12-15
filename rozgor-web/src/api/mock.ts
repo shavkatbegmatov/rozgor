@@ -70,7 +70,7 @@ import { createUtilitiesMock, periodOf } from './mockUtilities';
 import { createSharedUtilitiesMock } from './mockSharedUtilities';
 import type { components } from './schema';
 import { receiptLinesFit } from '../lib/receipt';
-import { BANK_SAMPLES, bankClientId, parseBankText, parseReceiptLink, receiptContentOf, receiptItemsOf, receiptSample, receiptUrlOf } from './mockSmart';
+import { BANK_SAMPLES, bankClientId, parseBankPdfBytes, parseBankText, parseReceiptLink, receiptContentOf, receiptItemsOf, receiptSample, receiptUrlOf, type ParsedBank } from './mockSmart';
 
 type S = components['schemas'];
 type Role = S['Role'];
@@ -287,6 +287,7 @@ const DEFAULT_INCOME: [string, string, string][] = [
   ['business', 'Biznes', 'business'],
   ['pension', 'Pensiya', 'pension'],
   ['gift_income', 'Sovgʻa', 'gift'],
+  ['cashback', 'Keshbek', 'gift'],
   ['other_income', 'Boshqa daromad', 'more'],
   ['debt_forgiven', 'Kechilgan qarz', 'credit'],
 ];
@@ -1541,39 +1542,88 @@ export function createMockFetch(options: MockOptions = {}) {
         rest === '/transactions' ||
         /^\/transactions\/\d+(\/confirm|\/receipt-items)?$/.test(rest) ||
         /^\/goals(\/\d+)?$/.test(rest) ||
-        ((rest === '/bank-messages/parse' || rest === '/receipts/parse' || rest === '/receipts/fetch') && method === 'POST');
+        ((rest === '/bank-messages/parse' || rest === '/bank-messages/parse-pdf' || rest === '/receipts/parse' || rest === '/receipts/fetch') && method === 'POST');
       if (!open) return forbidden();
     } else {
       const read = need('ledger.read');
       if (read) return read;
     }
 
-    // Smart entry: drafts only, nothing is written (contract: parseBankMessage, parseReceipt).
+    // Smart entry: drafts only, nothing is written (contract: parseBankMessage, parseBankPdf, parseReceipt).
+    const draftFromParsed = (p: ParsedBank, keySource: string | null) => {
+      const accounts = withBalance(hid, l.accounts.filter((a) => !a.archived && (!child || own.has(a.id))));
+      const matches = p.cardLast4 ? accounts.filter((a) => a.cardLast4 === p.cardLast4 && a.currency === p.currency) : [];
+      const account = matches.length === 1 ? matches[0]! : null;
+      const distinct = keySource !== null || p.occurredAt !== null || p.balanceAfterMinor !== null;
+      const clientId = distinct ? bankClientId(keySource ?? `${p.type}|${p.amountMinor}|${p.currency}|${p.occurredAt ?? ''}|${p.cardLast4 ?? ''}`) : crypto.randomUUID();
+      const knownId = distinct ? l.clientIds.get(clientId) : undefined;
+      const existing = knownId === undefined ? undefined : l.txs.find((x) => x.id === knownId && x.createdBy === h.myMemberId);
+      let possibleDuplicateId: number | null = null;
+      if (!existing && p.occurredAt !== null) {
+        const targetMs = Date.parse(p.occurredAt);
+        const candidates = l.txs.filter(
+          (x) =>
+            x.type === p.type &&
+            x.amountMinor === p.amountMinor &&
+            x.currency === p.currency &&
+            x.relatedId === null &&
+            visible(x) &&
+            Math.abs(Date.parse(x.occurredAt) - targetMs) <= 5 * 60_000,
+        );
+        const preferred = (account ? candidates.find((x) => x.accountId === account.id) : undefined) ?? candidates[0];
+        if (preferred) possibleDuplicateId = preferred.id;
+      }
+      const remembered = p.merchant ? l.phrases.get(p.merchant.toLowerCase()) : undefined;
+      const category = l.categories.find((c) => c.id === remembered && c.kind === p.type && !c.archived);
+      const after = account ? account.balanceMinor + (p.type === 'expense' ? -p.amountMinor : p.amountMinor) : 0;
+      return json(200, {
+        type: p.type,
+        amountMinor: p.amountMinor,
+        currency: p.currency,
+        occurredAt: p.occurredAt,
+        cardLast4: p.cardLast4,
+        accountId: account?.id ?? null,
+        merchant: p.merchant,
+        categoryId: category?.id ?? null,
+        cashbackMinor: child ? null : (p.cashbackMinor ?? null),
+        feeMinor: p.feeMinor ?? null,
+        balanceAfterMinor: p.balanceAfterMinor,
+        balanceDiffMinor: account && p.balanceAfterMinor !== null && !existing ? p.balanceAfterMinor - after : null,
+        clientId,
+        existingTransactionId: existing?.id ?? null,
+        possibleDuplicateId,
+      });
+    };
     if (rest === '/bank-messages/parse' && method === 'POST') {
       const denied = need('smart.entry');
       if (denied) return denied;
       if (!isStr(body.text) || body.text.length < 1 || body.text.length > 2000) return invalid('text');
       const p = parseBankText(body.text);
       if (!p) return invalid('text', 'unrecognized');
-      const accounts = withBalance(hid, l.accounts.filter((a) => !a.archived && (!child || own.has(a.id))));
-      const matches = p.cardLast4 ? accounts.filter((a) => a.cardLast4 === p.cardLast4 && a.currency === p.currency) : [];
-      const account = matches.length === 1 ? matches[0]! : null;
-      // Neither a time nor a balance: two such purchases look the same, so the key is random.
       const distinct = p.occurredAt !== null || p.balanceAfterMinor !== null;
-      const clientId = distinct ? bankClientId(body.text) : crypto.randomUUID();
-      const knownId = distinct ? l.clientIds.get(clientId) : undefined;
-      const existing = knownId === undefined ? undefined : l.txs.find((x) => x.id === knownId && x.createdBy === h.myMemberId);
-      const remembered = p.merchant ? l.phrases.get(p.merchant.toLowerCase()) : undefined;
-      const category = l.categories.find((c) => c.id === remembered && c.kind === p.type && !c.archived);
-      const after = account ? account.balanceMinor + (p.type === 'expense' ? -p.amountMinor : p.amountMinor) : 0;
-      return json(200, {
-        ...p,
-        accountId: account?.id ?? null,
-        categoryId: category?.id ?? null,
-        balanceDiffMinor: account && p.balanceAfterMinor !== null && !existing ? p.balanceAfterMinor - after : null,
-        clientId,
-        existingTransactionId: existing?.id ?? null,
-      });
+      return draftFromParsed(p, distinct ? body.text : null);
+    }
+    if (rest === '/bank-messages/parse-pdf' && method === 'POST') {
+      const denied = need('smart.entry');
+      if (denied) return denied;
+      if (!isStr(body.pdfBase64) || body.pdfBase64.length < 1) return invalid('pdfBase64', 'required');
+      if (body.pdfBase64.length > 3 * 1024 * 1024) return invalid('pdfBase64', 'too_long');
+      let b64 = body.pdfBase64.trim();
+      const idx = b64.indexOf(';base64,');
+      if (b64.startsWith('data:') && idx >= 0) b64 = b64.slice(idx + 8);
+      let rawStr: string;
+      try {
+        rawStr = atob(b64);
+      } catch {
+        return invalid('file');
+      }
+      if (rawStr.length === 0) return invalid('file', 'required');
+      if (rawStr.length > 2 * 1024 * 1024) return invalid('file', 'too_large');
+      const bytes = Uint8Array.from(rawStr, (c) => c.charCodeAt(0));
+      const p = parseBankPdfBytes(bytes);
+      if (!p) return invalid('file', 'unrecognized');
+      const key = p.reference ? `pdf:${p.reference}` : p.occurredAt !== null ? `pdf:${p.amountMinor}:${p.currency}:${p.occurredAt}:${p.cardLast4 ?? ''}` : null;
+      return draftFromParsed(p, key);
     }
     if (rest === '/receipts/parse' && method === 'POST') {
       const denied = need('smart.entry');
@@ -1843,6 +1893,13 @@ export function createMockFetch(options: MockOptions = {}) {
       if (linked instanceof Response) return linked;
       if ('existing' in linked) return json(200, linked.existing);
       if (body.type !== 'transfer' && body.feeMinor !== undefined) return invalid('feeMinor', 'transfer_only');
+      if (child && (body.cashbackMinor !== undefined || body.cashbackAccountId !== undefined)) return forbidden();
+      if (body.type !== 'expense' && (body.cashbackMinor !== undefined || body.cashbackAccountId !== undefined)) {
+        return invalid(body.cashbackMinor !== undefined ? 'cashbackMinor' : 'cashbackAccountId', 'not_allowed');
+      }
+      if (body.cashbackAccountId !== undefined && body.cashbackMinor === undefined) {
+        return invalid('cashbackAccountId', 'not_allowed');
+      }
       // Phase 6: one receipt, one transaction in the household; a remembered phrase.
       if (body.receiptRef !== undefined) {
         if (body.type !== 'expense' || !isStr(body.receiptRef) || !/^[A-Za-z0-9]{1,40}:[0-9]{1,20}:[0-9]{14}:[0-9]{1,20}(:epi)?$/.test(body.receiptRef)) return invalid('receiptRef');
@@ -1860,10 +1917,11 @@ export function createMockFetch(options: MockOptions = {}) {
         if ((body.type !== 'expense' && body.type !== 'income') || !isStr(body.rememberPhrase) || !body.rememberPhrase.trim() || body.rememberPhrase.length > 60) return invalid('rememberPhrase');
       }
       if (body.feeMinor !== undefined && (!isInt(body.feeMinor) || body.feeMinor < 1 || body.feeMinor > LIMITS.txAmount)) return invalid('feeMinor');
+      if (body.cashbackMinor !== undefined && (!isInt(body.cashbackMinor) || body.cashbackMinor < 1 || body.cashbackMinor > LIMITS.txAmount)) return invalid('cashbackMinor');
       // A secret expense: nothing linked that could tell what it was.
       const secretUntil = body.secretUntil;
       if (secretUntil !== undefined) {
-        if (body.type !== 'expense' || ['receiptRef', 'internalDebt', 'utilityServiceId', 'utilityPeriod', 'recurringRuleId'].some((k) => body[k] !== undefined)) {
+        if (body.type !== 'expense' || ['receiptRef', 'internalDebt', 'utilityServiceId', 'utilityPeriod', 'recurringRuleId', 'cashbackMinor', 'cashbackAccountId'].some((k) => body[k] !== undefined)) {
           return invalid('secretUntil', 'not_allowed');
         }
         if (!isDate(secretUntil)) return invalid('secretUntil');
@@ -1882,8 +1940,22 @@ export function createMockFetch(options: MockOptions = {}) {
       const checked = checkTx(h, body as TxDraft, null);
       if (checked instanceof Response) return checked;
       const { confirmCandidate, internalMode, ...fields } = checked;
+      let cashback: Effective & { categoryId: number } | null = null;
+      if (isInt(body.cashbackMinor)) {
+        const cbAccountId = body.cashbackAccountId !== undefined ? body.cashbackAccountId : fields.accountId;
+        if (!isInt(cbAccountId)) return invalid('cashbackAccountId');
+        const cbAcc = l.accounts.find((a) => a.id === cbAccountId);
+        if (!cbAcc) return invalid('cashbackAccountId', 'not_found');
+        if (cbAcc.archived) return invalid('cashbackAccountId', 'archived');
+        if (cbAcc.currency !== fields.currency) return invalid('cashbackAccountId', 'currency_mismatch');
+        const cbCat = l.categories.find((c) => c.systemKey === 'cashback') ?? l.categories.find((c) => c.kind === 'income' && !c.archived)!;
+        cashback = { type: 'income', amountMinor: body.cashbackMinor, accountId: cbAcc.id, toAccountId: null, toAmountMinor: null, categoryId: cbCat.id };
+      }
       const fee = isInt(body.feeMinor) ? { type: 'expense' as const, amountMinor: body.feeMinor, accountId: fields.accountId, toAccountId: null, toAmountMinor: null } : null;
-      const balanceError = checkBalances(hid, fields, null, fee ? [fee] : []);
+      const extraEffects: Effective[] = [];
+      if (fee) extraEffects.push(fee);
+      if (cashback) extraEffects.push(cashback);
+      const balanceError = checkBalances(hid, fields, null, extraEffects);
       if (balanceError) return balanceError;
       const tx = insertTx(hid, {
         ...fields,
@@ -1904,6 +1976,24 @@ export function createMockFetch(options: MockOptions = {}) {
       if (fee) {
         const feeCategory = l.categories.find((c) => c.systemKey === 'fees') ?? l.categories.find((c) => c.kind === 'expense')!;
         insertTx(hid, { ...fee, occurredAt: tx.occurredAt, currency: tx.currency, toCurrency: null, categoryId: feeCategory.id, memberId: tx.memberId, note: '', source: 'app', createdBy: h.myMemberId, relatedId: tx.id });
+      }
+      if (cashback) {
+        insertTx(hid, {
+          type: 'income',
+          amountMinor: cashback.amountMinor,
+          accountId: cashback.accountId,
+          toAccountId: null,
+          toAmountMinor: null,
+          occurredAt: tx.occurredAt,
+          currency: tx.currency,
+          toCurrency: null,
+          categoryId: cashback.categoryId,
+          memberId: tx.memberId,
+          note: tx.note,
+          source: 'app',
+          createdBy: h.myMemberId,
+          relatedId: tx.id,
+        });
       }
       if (clientId !== null) l.clientIds.set(clientId, tx.id);
       if (tx.accountId !== null && (body.statedBalanceMinor !== undefined || body.verifyBalance === true)) {

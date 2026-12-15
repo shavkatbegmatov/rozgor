@@ -202,7 +202,7 @@ export function TransactionRow({
           {balanceEntry ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.systemBadge')}</span> : null}
           {tx.type === 'debt_opening' ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.noAccount')}</span> : null}
           {internalLoan ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.loan')}</span> : null}
-          {tx.relatedId !== null ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.fee')}</span> : null}
+          {tx.relatedId !== null ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t(tx.type === 'income' ? 'tx.badge.cashback' : 'tx.badge.fee')}</span> : null}
           <SecretBadge tx={tx} timezone={timezone} />
           <ConfirmBadge status={tx.confirmStatus} />
         </span>

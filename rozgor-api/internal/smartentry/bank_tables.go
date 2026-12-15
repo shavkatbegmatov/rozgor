@@ -46,6 +46,10 @@ var directionKeys = []dirKey{
 	{words: []string{"debited"}, dir: Expense, prio: 1},
 	{words: []string{"spent"}, dir: Expense, prio: 1},
 	{words: []string{"transfer"}, dir: Expense, prio: 1},
+	{words: []string{"summa", "otpravitel"}, dir: Expense, prio: 1}, // Сумма отправителя
+	{words: []string{"summa", "platej"}, dir: Expense, prio: 1},     // Сумма платежа
+	{words: []string{"summa", "platyoj"}, dir: Expense, prio: 1},    // Сумма платёжа
+	{words: []string{"k", "oplate"}, dir: Expense, prio: 1},         // К оплате
 
 	// Top-ups and incoming transfers.
 	{words: []string{"popolnen"}, dir: Income, prio: 1},  // Пополнение
@@ -94,6 +98,12 @@ var feeKeys = [][]string{
 	{"komiss"}, {"commission"}, {"fee"}, {"fees"}, {"xizmat", "haq"},
 }
 
+// cashbackKeys label a cashback amount ("Кешбэк 340.00 UZS", "Cashback").
+// Such an amount is extracted separately and is never the main amount.
+var cashbackKeys = [][]string{
+	{"keshbek"}, {"keshbak"}, {"cashback"},
+}
+
 // rejectKeys mark a message that moves no money and is never a draft: a
 // declined, failed or rejected operation (a refund with such a marker too:
 // "bekor qilindi … rad etildi"), a confirmation code or password, a
@@ -137,12 +147,23 @@ var rejectKeys = [][]string{
 	{"reklama"},  // Reklama, Реклама
 }
 
-// merchantLabels are the labels (text before ":") of the merchant or the
-// counterpart of a transfer.
-var merchantLabels = [][]string{
+// merchantLabels are the labels of the merchant / payee / service, and
+// senderLabels name the sender (only treated as counterpart on income).
+var payeeLabels = [][]string{
 	{"savdo", "nuqta"}, {"merchant"}, {"mesto"}, {"torgov"}, {"tochka"}, {"magazin"}, {"dokon"},
-	{"poluchatel"}, {"otpravitel"}, {"qabul", "qiluvchi"}, {"jonatuvchi"}, {"kimdan"}, {"kimga"},
-	{"payee"}, {"sender"}, {"recipient"}, {"shop"}, {"store"},
+	{"poluchatel"}, {"qabul", "qiluvchi"}, {"kimga"}, {"payee"}, {"recipient"}, {"shop"}, {"store"},
+	{"nazvan"}, {"nomi"}, {"servis"}, {"uslug"}, {"postavsh"}, {"xizmat"}, {"tashkilot"},
+}
+
+var senderLabels = [][]string{
+	{"imy", "otpravitel"}, {"imya", "otpravitel"}, {"otpravitel"},
+	{"jonatuvchi"}, {"kimdan"}, {"sender"},
+}
+
+// refLabels mark a unique transaction or receipt identifier in PDF receipts.
+var refLabels = [][]string{
+	{"tranzakts"}, {"tranzaks"}, {"transaction", "id"}, {"id", "tranzakts"}, {"id", "tranzaks"},
+	{"nomer", "tranzakts"}, {"nomer", "tranzaks"}, {"chek"}, {"rrn"},
 }
 
 // cardLabels are the labels of a card ("Karta: 1234" without a mask).

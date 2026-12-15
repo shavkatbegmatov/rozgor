@@ -31,6 +31,7 @@ import (
 // as the user (a child: its own wallet), like Ledger.
 type Smart interface {
 	DraftBankMessage(ctx context.Context, userID, householdID int64, text string) (ledger.BankDraft, error)
+	DraftBankPDF(ctx context.Context, userID, householdID int64, pdf []byte) (ledger.BankDraft, error)
 	DraftReceipt(ctx context.Context, userID, householdID int64, text string) (ledger.ReceiptDraft, error)
 	// Chekdagi mahsulotlar: the receipt's total and lines from the tax
 	// system, only when the user presses the button (ReceiptFetchEnabled).
@@ -61,21 +62,23 @@ var _ Smart = (*ledger.Service)(nil)
 // their own and the shared ones in the draft's currency — a child's only to
 // its own wallet); the ledger checks the same again when saving.
 const (
-	cbDraftSave    = "ss"
-	cbDraftView    = "sv"
-	cbDraftCats    = "sc"
-	cbDraftSetCat  = "sk"
-	cbDraftAccs    = "sa"
-	cbDraftSetAcc  = "sb"
-	cbDraftCancel  = "sx"
-	cbDraftFetch   = "sf"
-	draftMaxAccBtn = 10
+	cbDraftSave           = "ss"
+	cbDraftView           = "sv"
+	cbDraftCats           = "sc"
+	cbDraftSetCat         = "sk"
+	cbDraftAccs           = "sa"
+	cbDraftSetAcc         = "sb"
+	cbDraftCashbackAccs   = "sq"
+	cbDraftSetCashbackAcc = "sr"
+	cbDraftCancel         = "sx"
+	cbDraftFetch          = "sf"
+	draftMaxAccBtn        = 10
 )
 
 func init() {
 	for op, n := range map[string]int{
-		cbDraftSave: 2, cbDraftView: 2, cbDraftCats: 3, cbDraftSetCat: 3, cbDraftAccs: 2, cbDraftSetAcc: 3, cbDraftCancel: 2,
-		cbDraftFetch: 2,
+		cbDraftSave: 2, cbDraftView: 2, cbDraftCats: 3, cbDraftSetCat: 3, cbDraftAccs: 2, cbDraftSetAcc: 3,
+		cbDraftCashbackAccs: 2, cbDraftSetCashbackAcc: 3, cbDraftCancel: 2, cbDraftFetch: 2,
 	} {
 		fieldCount[op] = n
 	}
@@ -83,7 +86,8 @@ func init() {
 
 func isDraftOp(op string) bool {
 	switch op {
-	case cbDraftSave, cbDraftView, cbDraftCats, cbDraftSetCat, cbDraftAccs, cbDraftSetAcc, cbDraftCancel, cbDraftFetch:
+	case cbDraftSave, cbDraftView, cbDraftCats, cbDraftSetCat, cbDraftAccs, cbDraftSetAcc,
+		cbDraftCashbackAccs, cbDraftSetCashbackAcc, cbDraftCancel, cbDraftFetch:
 		return true
 	}
 	return false
@@ -259,19 +263,63 @@ type bankLists struct {
 	cats []ledger.Category
 }
 
+// smartPDF reads a PDF bank receipt into a draft or duplicate view.
+func (c *Money) smartPDF(ctx context.Context, in Incoming, locale string) (reply, bool, error) {
+	if c.Smart == nil {
+		return reply{}, false, nil
+	}
+	if !c.Limit.Allow(in.From.ID) {
+		return reply{Text: T(locale, msgRateLimited), ReplyTo: in.MessageID}, true, nil
+	}
+	u, rep, ok, err := c.user(ctx, in.From.ID, locale)
+	if !ok {
+		return rep, true, err
+	}
+	m, rep, ok, err := c.household(ctx, u, locale, in.MessageID)
+	if !ok {
+		return rep, true, err
+	}
+	if !(access.Membership{Role: m.Role}).Can(access.WriteWallet) {
+		return roleRefusal(locale, m, msgForbiddenWrite), true, nil
+	}
+	d, derr := c.Smart.DraftBankPDF(ctx, u.ID, m.HouseholdID, in.PDF)
+	it, lists, rep, ok, err := c.buildBankDraft(ctx, u, m, d, derr, msgPDFUnreadable, locale)
+	if !ok {
+		if rep.ReplyTo == 0 {
+			rep.ReplyTo = in.MessageID
+		}
+		return rep, true, err
+	}
+	rep, err = c.showItem(ctx, u, m, in.From.ID, it, lists, locale)
+	if rep.ReplyTo == 0 {
+		rep.ReplyTo = in.MessageID
+	}
+	return rep, true, err
+}
+
 // readBank reads a bank message into a list item: its draft with the
 // account and category guessed, or, when the message was recorded already,
 // that transaction (tx; nothing is guessed then). ok false: rep says why it
 // cannot become a draft.
 func (c *Money) readBank(ctx context.Context, u BotUser, m Membership, text, locale string) (it batchItem, l bankLists, rep reply, ok bool, err error) {
 	d, err := c.Smart.DraftBankMessage(ctx, u.ID, m.HouseholdID, text)
-	if err != nil {
-		rep, err = smartError(locale, err, msgBankUnreadable)
+	return c.buildBankDraft(ctx, u, m, d, err, msgBankUnreadable, locale)
+}
+
+func (c *Money) buildBankDraft(ctx context.Context, u BotUser, m Membership, d ledger.BankDraft, parseErr error, unreadableKey, locale string) (it batchItem, l bankLists, rep reply, ok bool, err error) {
+	if parseErr != nil {
+		rep, err = smartError(locale, parseErr, unreadableKey)
 		return it, l, rep, false, err
 	}
 	draft := smartDraft{
 		kind: draftBank, hh: m.HouseholdID, typ: d.Type, amount: d.AmountMinor, currency: d.Currency,
 		occurredAt: d.OccurredAt, balanceAfter: d.BalanceAfterMinor, clientID: d.ClientID,
+	}
+	if d.CashbackMinor != nil && *d.CashbackMinor > 0 && d.Type == ledger.TypeExpense && m.Role != access.RoleChild {
+		draft.cashback = *d.CashbackMinor
+	}
+	if d.PossibleDuplicateID != nil {
+		draft.possibleDupID = *d.PossibleDuplicateID
 	}
 	if d.CardLast4 != nil {
 		draft.card = *d.CardLast4
@@ -300,6 +348,9 @@ func (c *Money) readBank(ctx context.Context, u BotUser, m Membership, text, loc
 	case len(options) == 1:
 		draft.accountID = options[0].ID
 	}
+	if draft.cashback > 0 {
+		draft.cashbackAccountID = suggestCashbackAccount(options)
+	}
 	if d.CategoryID != nil && m.Role != access.RoleChild {
 		if cc := categoryByID(l.cats, *d.CategoryID); cc != nil && cc.Kind == d.Type && !cc.Archived {
 			draft.categoryID, draft.learned = cc.ID, true
@@ -309,6 +360,23 @@ func (c *Money) readBank(ctx context.Context, u BotUser, m Membership, text, loc
 		draft.categoryID = guessCategory(l.cats, d.Type, draft.merchant)
 	}
 	return batchItem{draft: draft}, l, reply{}, true, nil
+}
+
+func suggestCashbackAccount(options []ledger.Account) int64 {
+	var fallback int64
+	for _, a := range options {
+		low := strings.ToLower(a.Name)
+		if !strings.Contains(low, "keshbek") && !strings.Contains(low, "cashback") && !strings.Contains(low, "кешбэк") {
+			continue
+		}
+		if a.Type == "ewallet" {
+			return a.ID
+		}
+		if fallback == 0 {
+			fallback = a.ID
+		}
+	}
+	return fallback
 }
 
 // showItem answers one bank message or one typed line of a list: the
@@ -536,6 +604,16 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 		t := d.occurredAt.In(loc)
 		lines = append(lines, T(locale, msgDraftTime, dayLabel(locale, t, now)+", "+t.Format("15:04")))
 	}
+	if d.cashback > 0 && d.typ == ledger.TypeExpense {
+		dest := T(locale, msgDraftCashbackSkip)
+		if cbAcc := accountByID(accs, d.cashbackAccountID); cbAcc != nil {
+			dest = accountName(*cbAcc)
+		}
+		lines = append(lines, T(locale, msgDraftCashback, esc(money(locale, d.cashback, d.currency)), esc(dest)))
+	}
+	if d.possibleDupID != 0 {
+		lines = append(lines, T(locale, msgDraftPossibleDup, d.possibleDupID))
+	}
 	lines = append(lines, "")
 	var rows [][]models.InlineKeyboardButton
 	switch {
@@ -556,6 +634,9 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 		lines = append(lines, T(locale, msgDraftHintAccount))
 		rows = append(rows, draftAccountRows(d, usableAccounts(accs, m.MemberID, d.currency))...)
 		rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnDraftCategory), CallbackData: cbData(cbDraftCats, d.hh, d.token, 0)}})
+	}
+	if d.cashback > 0 && d.typ == ledger.TypeExpense && m.Role != access.RoleChild {
+		rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnDraftCashback), CallbackData: cbData(cbDraftCashbackAccs, d.hh, d.token)}})
 	}
 	last := []models.InlineKeyboardButton{{Text: T(locale, msgBtnDraftCancel), CallbackData: cbData(cbDraftCancel, d.hh, d.token)}}
 	if d.url != "" {
@@ -689,6 +770,52 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		v := c.draftView(locale, m, d, accs, cats)
 		return callbackResult{Toast: T(locale, msgAccountChanged, accountName(*acc)), Edit: &v}, nil
 
+	case cbDraftCashbackAccs:
+		if d.cashback <= 0 || d.typ != ledger.TypeExpense || m.Role == access.RoleChild {
+			return callbackResult{Toast: T(locale, msgStaleButton)}, nil
+		}
+		var rows [][]models.InlineKeyboardButton
+		for i, acc := range options {
+			if i == draftMaxAccBtn {
+				break
+			}
+			label := accountName(acc)
+			if acc.ID == d.cashbackAccountID {
+				label = "✅ " + label
+			}
+			rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: cbData(cbDraftSetCashbackAcc, d.hh, d.token, acc.ID)}})
+		}
+		skipLabel := T(locale, msgDraftCashbackSkip)
+		if d.cashbackAccountID == 0 {
+			skipLabel = "✅ " + skipLabel
+		}
+		rows = append(rows, []models.InlineKeyboardButton{{Text: skipLabel, CallbackData: cbData(cbDraftSetCashbackAcc, d.hh, d.token, 0)}})
+		rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnBack), CallbackData: cbData(cbDraftView, d.hh, d.token)}})
+		v := reply{Text: T(locale, msgPickCashbackAcc, money(locale, d.cashback, d.currency)), Markup: &models.InlineKeyboardMarkup{InlineKeyboard: rows}}
+		return callbackResult{Edit: &v}, nil
+
+	case cbDraftSetCashbackAcc:
+		if d.cashback <= 0 || d.typ != ledger.TypeExpense || m.Role == access.RoleChild {
+			return callbackResult{Toast: T(locale, msgStaleButton)}, nil
+		}
+		var toast string
+		if a.arg == 0 {
+			d.cashbackAccountID = 0
+			toast = T(locale, msgCashbackSkipped)
+		} else {
+			acc := accountByID(options, a.arg)
+			if acc == nil {
+				return callbackResult{Toast: T(locale, msgStaleButton)}, nil
+			}
+			d.cashbackAccountID = acc.ID
+			toast = T(locale, msgCashbackAccChanged, accountName(*acc))
+		}
+		if !c.Drafts.Put(cb.From.ID, d) {
+			return gone, nil
+		}
+		v := c.draftView(locale, m, d, accs, cats)
+		return callbackResult{Toast: toast, Edit: &v}, nil
+
 	case cbDraftFetch:
 		if d.kind != draftReceipt || d.fetched {
 			return callbackResult{Toast: T(locale, msgStaleButton)}, nil
@@ -775,6 +902,10 @@ func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64
 		bal := *d.balanceAfter
 		in.StatedBalanceMinor = &bal
 		in.StatedBalanceSource = ledger.BalanceSourceBank
+	}
+	if d.cashback > 0 && d.cashbackAccountID != 0 && d.typ == ledger.TypeExpense && m.Role != access.RoleChild {
+		in.CashbackMinor = d.cashback
+		in.CashbackAccountID = d.cashbackAccountID
 	}
 	// A category chosen by hand is learned for the merchant — or for a typed
 	// note short enough to be a phrase a quick entry looks up.

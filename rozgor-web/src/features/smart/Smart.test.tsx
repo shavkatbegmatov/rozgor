@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../../app/App';
-import { BANK_SAMPLES, bankClientId, parseBankText, receiptSample } from '../../api/mockSmart';
+import { BANK_SAMPLES, bankClientId, buildSyntheticPdf, parseBankText, receiptSample } from '../../api/mockSmart';
 import { uz } from '../../i18n/uz';
 import { takeSharedText } from '../../offline/share';
 import { stripSensitiveQuery } from '../../offline/strip';
@@ -406,5 +406,85 @@ describe('smart entry: a receipt QR code', () => {
     expect(link).toHaveAttribute('href', receiptSample(1));
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+});
+
+describe('smart entry: PDF receipt and cashback', () => {
+  it('uploads a synthetic PDF, pre-fills cashback wallet, detects exact & soft duplicates, and handles oversized/unreadable files', async () => {
+    const user = userEvent.setup();
+    const mock = recordingMock({ smartSeed: true });
+    const me = (await (await mock.fetch(new Request('http://app.test/api/v1/me'))).json()) as { households: { id: number }[] };
+    const hid = me.households[0]!.id;
+    const cbRes = await mock.fetch(
+      new Request(`http://app.test/api/v1/households/${hid}/accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Keshbek hamyoni', type: 'ewallet', currency: 'UZS', openingBalanceMinor: 0 }),
+      }),
+    );
+    const cbWallet = (await cbRes.json()) as { id: number };
+
+    // 1. Oversized PDF (> 2 MiB) is refused locally without calling parse-pdf.
+    const { unmount } = renderWithApp(<App />, mock.fetch, undefined, '/tx/bank');
+    const fileInput1 = (await screen.findByRole('button', { name: uz['smart.bank.uploadPdf'] })).previousElementSibling as HTMLInputElement;
+    const hugeFile = new File([new ArrayBuffer(2 * 1024 * 1024 + 1)], 'huge.pdf', { type: 'application/pdf' });
+    await user.upload(fileInput1, hugeFile);
+    expect(await screen.findByText(uz['smart.bank.pdfTooLarge'])).toBeInTheDocument();
+    expect(mock.find('POST', /bank-messages\/parse-pdf$/)).toHaveLength(0);
+
+    // 2. Valid synthetic PDF parses amount, cashback, and auto-selects cashback wallet.
+    const pdf1 = buildSyntheticPdf([
+      'Karta: *4417',
+      'Sotuvchi: Synth Shop',
+      "To'lov summasi: 75 000.00 UZS",
+      'Keshbek: 1 500.00 UZS',
+      'Sana: 14.11.2026 15:20',
+      'Tranzaktsiya: synth-web-pdf-1',
+    ]);
+    await user.upload(fileInput1, new File([pdf1.slice()], 'chek1.pdf', { type: 'application/pdf' }));
+    expect(await screen.findByLabelText(uz['tx.amount'])).toHaveValue('75 000');
+    expect(screen.getByLabelText(uz['tx.cashback'])).toHaveValue('1 500');
+    const cbGroup = screen.getByRole('radiogroup', { name: uz['tx.cashbackAccount'] });
+    expect(within(cbGroup).getByRole('radio', { checked: true })).toHaveTextContent('Keshbek hamyoni');
+    await user.click(screen.getByRole('radio', { name: 'Oziq-ovqat' }));
+    await user.click(screen.getByRole('button', { name: uz['common.save'] }));
+    await waitFor(() => expect(posts(mock)[0]?.status).toBe(201));
+    expect(posts(mock)[0]!.body).toMatchObject({
+      type: 'expense',
+      amountMinor: 7_500_000,
+      cashbackMinor: 150_000,
+      cashbackAccountId: cbWallet.id,
+    });
+    const createdTxId = (posts(mock)[0]!.response as { id: number }).id;
+    unmount();
+
+    // 3. Same PDF again shows AlreadyRecorded.
+    const r3 = renderWithApp(<App />, mock.fetch, undefined, '/tx/bank');
+    const fileInput2 = (await screen.findByRole('button', { name: uz['smart.bank.uploadPdf'] })).previousElementSibling as HTMLInputElement;
+    await user.upload(fileInput2, new File([pdf1.slice()], 'chek1.pdf', { type: 'application/pdf' }));
+    expect(await screen.findByText(uz['smart.bank.already'])).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: uz['smart.openExisting'] })).toHaveAttribute('href', `/tx/${createdTxId}`);
+
+    // 4. Different reference, same amount & close time => shows soft duplicate warning.
+    await user.click(screen.getByRole('button', { name: uz['smart.bank.another'] }));
+    const fileInput3 = (await screen.findByRole('button', { name: uz['smart.bank.uploadPdf'] })).previousElementSibling as HTMLInputElement;
+    const pdf2 = buildSyntheticPdf([
+      'Karta: *4417',
+      'Sotuvchi: Synth Shop',
+      "To'lov summasi: 75 000.00 UZS",
+      'Sana: 14.11.2026 15:23',
+      'Tranzaktsiya: synth-web-pdf-2',
+    ]);
+    await user.upload(fileInput3, new File([pdf2.slice()], 'chek2.pdf', { type: 'application/pdf' }));
+    expect(await screen.findByText(uz['smart.bank.possibleDuplicate'])).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: uz['smart.openExisting'] })).toHaveAttribute('href', `/tx/${createdTxId}`);
+    r3.unmount();
+
+    // 5. Unreadable file triggers manual fallback notice.
+    const r4 = renderWithApp(<App />, mock.fetch, undefined, '/tx/bank');
+    const fileInput4 = (await screen.findByRole('button', { name: uz['smart.bank.uploadPdf'] })).previousElementSibling as HTMLInputElement;
+    await user.upload(fileInput4, new File([new TextEncoder().encode('bad-pdf')], 'bad.pdf', { type: 'application/pdf' }));
+    expect(await screen.findByText(uz['smart.bank.pdfUnrecognized'])).toBeInTheDocument();
+    r4.unmount();
   });
 });

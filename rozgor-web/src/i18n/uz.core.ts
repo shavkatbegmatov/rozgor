@@ -145,6 +145,7 @@ export const uzCore = {
   'tx.badge.rejected': 'Rad etildi',
   'tx.badge.loan': 'qarz',
   'tx.badge.fee': 'komissiya',
+  'tx.badge.cashback': 'keshbek',
   'secret.title': 'Sirli xarajat',
   'secret.badge': 'sirli',
   'secret.badgeUntil': 'sirli · {date}gacha',

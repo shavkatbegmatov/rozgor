@@ -208,4 +208,47 @@ describe('transaction form', () => {
     await user.click(within(to).getByRole('radio', { name: /^Roʻzgʻor uchun/ }));
     expect(screen.queryByLabelText(uz['tx.toAmount'])).not.toBeInTheDocument();
   });
+
+  it('adds linked cashback on a new expense and cross-links parent & cashback in view/delete', async () => {
+    const mock = recordingMock();
+    const { user, amount } = await openForm(mock.fetch);
+    await user.type(amount, '80000');
+    await user.click(screen.getByRole('radio', { name: 'Oziq-ovqat' }));
+    const accs = screen.getByRole('radiogroup', { name: uz['tx.account'] });
+    await user.click(within(accs).getByRole('radio', { name: /^Humo karta/ }));
+    await user.click(screen.getByRole('button', { name: uz['tx.cashbackAdd'] }));
+    await user.type(screen.getByLabelText(uz['tx.cashback']), '4000');
+    const cbAccs = screen.getByRole('radiogroup', { name: uz['tx.cashbackAccount'] });
+    await user.click(within(cbAccs).getByRole('radio', { name: /^Uzcard/ }));
+    await user.click(screen.getByRole('button', { name: uz['common.save'] }));
+
+    await waitFor(() => expect(mock.find('POST', /\/transactions$/)).toHaveLength(1));
+    const post = mock.find('POST', /\/transactions$/)[0]!;
+    expect(post.body).toMatchObject({ type: 'expense', amountMinor: 8_000_000, cashbackMinor: 400_000 });
+    const expenseId = (post.response as { id: number }).id;
+
+    // Fetch created transactions to find the linked cashback income row.
+    const me = (await (await mock.fetch(new Request('http://app.test/api/v1/me'))).json()) as { households: { id: number }[] };
+    const hid = me.households[0]!.id;
+    const relRes = (await (await mock.fetch(new Request(`http://app.test/api/v1/households/${hid}/transactions?relatedId=${expenseId}`))).json()) as {
+      items: { id: number; relatedId: number | null; amountMinor: number }[];
+    };
+    const cashbackTx = relRes.items[0]!;
+    expect(cashbackTx.relatedId).toBe(expenseId);
+    expect(cashbackTx.amountMinor).toBe(400_000);
+
+    // Parent expense shows linked cashback and delete warning mentions cashback.
+    const { unmount } = renderWithApp(<App />, mock.fetch, undefined, `/tx/${expenseId}`);
+    const cbLink = await screen.findByRole('link', { name: /Keshbek: \+4\s?000/ });
+    expect(cbLink).toHaveAttribute('href', `/tx/${cashbackTx.id}`);
+    await user.click(screen.getByRole('button', { name: uz['tx.delete'] }));
+    const dialog = await screen.findByRole('alertdialog', { name: uz['tx.deleteConfirmTitle'] });
+    expect(within(dialog).getByText(/keshbegi ham oʻchadi/)).toBeInTheDocument();
+    unmount();
+
+    // Cashback row shows link back to parent expense.
+    renderWithApp(<App />, mock.fetch, undefined, `/tx/${cashbackTx.id}`);
+    const parentLink = await screen.findByRole('link', { name: new RegExp(uz['tx.cashbackIncomeInfo']) });
+    expect(parentLink).toHaveAttribute('href', `/tx/${expenseId}`);
+  });
 });

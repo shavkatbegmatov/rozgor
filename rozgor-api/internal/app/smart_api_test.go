@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"encoding/base64"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -21,6 +23,36 @@ import (
 // humoMsg is an invented Humo-bot notification for card last4.
 func humoMsg(last4 string, amount, balance string) string {
 	return "💸 Oplata ➖ " + amount + " UZS\n📍 KORZINKA CHILONZOR\n💳 HUMOCARD *" + last4 + "\n🕓 14:32 15.11.2026\n💰 " + balance + " UZS"
+}
+
+func simpleBankPDFBase64(lines ...string) string {
+	var stream strings.Builder
+	stream.WriteString("BT\n/F1 10 Tf\n")
+	y := 740
+	for _, line := range lines {
+		if line == "" {
+			continue
+		}
+		esc := strings.NewReplacer("\\", "\\\\", "(", "\\(", ")", "\\)").Replace(line)
+		fmt.Fprintf(&stream, "1 0 0 1 50 %d Tm\n(%s) Tj\n", y, esc)
+		y -= 20
+	}
+	stream.WriteString("ET\n")
+	rawStream := stream.String()
+
+	var pdf bytes.Buffer
+	pdf.WriteString("%PDF-1.4\n")
+	objs := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents 4 0 R >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(rawStream), rawStream),
+	}
+	for i, o := range objs {
+		fmt.Fprintf(&pdf, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	pdf.WriteString("trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n")
+	return base64.StdEncoding.EncodeToString(pdf.Bytes())
 }
 
 func fieldReason(r resp, field string) string {
@@ -149,6 +181,75 @@ func TestParseBankMessageAPI(t *testing.T) {
 	}
 	if n := sqlID(t, w.st, "SELECT hits FROM entry_aliases WHERE household_id = $1 AND phrase = 'korzinka chilonzor'", w.a); n != 1 {
 		t.Fatalf("parsing counted the phrase: %d", n)
+	}
+}
+
+func TestParseBankPDFAPI(t *testing.T) {
+	w := newKidsWorld(t)
+	o := w.owner
+	p := w.pa + "/bank-messages/parse-pdf"
+
+	// Synthetic receipt PDF with cashback, fee, reference, and card *1234.
+	b64 := simpleBankPDFBase64(
+		"Card *1234",
+		"Transaction ID pdf-tx-00112233",
+		"Summa otpravitel: 17,000.00 UZS",
+		"Merchant: CITY BUS",
+		"Date: 11.09.2024 18:43:03",
+		"Fee: 100.00 UZS",
+		"Cashback: 340.00 UZS",
+	)
+	r := o.do("POST", p, map[string]any{"pdfBase64": b64}, nil)
+	expect(t, "parse pdf", r, 200, "")
+	if r.body["type"] != "expense" || num(r, "amountMinor") != 1_700_000 || r.body["cardLast4"] != "1234" ||
+		num(r, "accountId") != w.parentCard || r.body["merchant"] != "CITY BUS" ||
+		num(r, "cashbackMinor") != 34_000 || num(r, "feeMinor") != 10_000 ||
+		r.body["existingTransactionId"] != nil || r.body["possibleDuplicateId"] != nil {
+		t.Fatalf("pdf draft: %s", r.raw)
+	}
+
+	// Recording a similar SMS transaction triggers soft possibleDuplicateId before the PDF reference is saved.
+	smsTx := o.do("POST", w.pa+"/transactions", map[string]any{
+		"type": "expense", "amountMinor": 1_700_000, "accountId": w.parentCard,
+		"categoryId": w.foodA, "occurredAt": "2024-09-11T13:45:00Z", "note": "BUS SMS",
+	}, nil)
+	expect(t, "sms tx", smsTx, 201, "")
+	smsID := num(smsTx, "id")
+	r = o.do("POST", p, map[string]any{"pdfBase64": b64}, nil)
+	expect(t, "soft dup", r, 200, "")
+	if r.body["existingTransactionId"] != nil || num(r, "possibleDuplicateId") != smsID {
+		t.Fatalf("expected possibleDuplicateId=%d, got %s", smsID, r.raw)
+	}
+
+	// Recording with PDF's clientId sets exact existingTransactionId (and takes precedence over possibleDuplicateId).
+	pdfCreated := o.do("POST", w.pa+"/transactions", map[string]any{
+		"type": "expense", "amountMinor": 1_700_000, "accountId": w.parentCard,
+		"categoryId": w.foodA, "occurredAt": "2024-09-11T13:43:03Z", "note": "CITY BUS",
+		"clientId": r.body["clientId"], "cashbackMinor": 34_000, "cashbackAccountId": w.parentCash,
+	}, nil)
+	expect(t, "pdf tx", pdfCreated, 201, "")
+	r = o.do("POST", p, map[string]any{"pdfBase64": b64}, nil)
+	expect(t, "exact dup", r, 200, "")
+	if num(r, "existingTransactionId") != num(pdfCreated, "id") || r.body["possibleDuplicateId"] != nil {
+		t.Fatalf("expected exact duplicate, got %s", r.raw)
+	}
+
+	// Child sees draft (200), cashbackMinor stays null.
+	kr := w.kid.do("POST", p, map[string]any{"pdfBase64": simpleBankPDFBase64("Oplata 5 000 UZS *5678", "Cashback 250 UZS")}, nil)
+	expect(t, "kid parse pdf", kr, 200, "")
+	if kr.body["cashbackMinor"] != nil {
+		t.Fatalf("kid cashbackMinor leaked: %s", kr.raw)
+	}
+
+	// Role / error checks.
+	expect(t, "viewer", w.roles["viewer"].do("POST", p, map[string]any{"pdfBase64": b64}, nil), 403, httpx.CodeForbidden)
+	expect(t, "outsider", w.outsider.do("POST", p, map[string]any{"pdfBase64": b64}, nil), 404, httpx.CodeNotFound)
+	expect(t, "bad base64 foreign is 404", w.outsider.do("POST", p, map[string]any{"pdfBase64": "%%%"}, nil), 404, httpx.CodeNotFound)
+	if br := o.do("POST", p, map[string]any{"pdfBase64": "not-pdf"}, nil); br.status != 422 || fieldReason(br, "file") != "invalid" {
+		t.Fatalf("invalid base64: %s", br.raw)
+	}
+	if ur := o.do("POST", p, map[string]any{"pdfBase64": base64.StdEncoding.EncodeToString([]byte("%PDF-1.4\n%MAXFIY"))}, nil); ur.status != 422 || fieldReason(ur, "file") != "unrecognized" || strings.Contains(ur.raw, "MAXFIY") {
+		t.Fatalf("unrecognized pdf: %s", ur.raw)
 	}
 }
 
@@ -341,6 +442,7 @@ func TestSmartEntryNotLogged(t *testing.T) {
 		{pa + "/bank-messages/parse", `{"text": "MAXFIYMATN"}`},
 		{pa + "/bank-messages/parse", `{"text": "MAXFIYMATN", "extra": "MAXFIY2"}`},
 		{pa + "/bank-messages/parse", `{"text": MAXFIY3}`},
+		{pa + "/bank-messages/parse-pdf", `{"pdfBase64": "` + base64.StdEncoding.EncodeToString([]byte("%PDF-1.4\nMAXFIYPDF")) + `"}`},
 		{pa + "/receipts/parse", `{"text": "https://ofd.soliq.uz/check?t=MAXFIYT&r=1&c=20261115143205&s=1"}`},
 		{pa + "/receipts/parse", `{"text": "https://evil.example/MAXFIYURL"}`},
 		{"/api/v1/households/999999/receipts/parse", `{"text": "MAXFIY4"}`},

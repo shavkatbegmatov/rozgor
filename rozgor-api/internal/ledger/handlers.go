@@ -49,6 +49,7 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	route("PATCH "+base+"/debts/{debtId}", h.updateDebt)
 	// 6-bosqich
 	route("POST "+base+"/bank-messages/parse", h.parseBankMessage)
+	route("POST "+base+"/bank-messages/parse-pdf", httpx.LargeBody(MaxPDFBodyBytes, h.parseBankPdf))
 	route("POST "+base+"/receipts/parse", h.parseReceipt)
 	// Chekdagi mahsulotlar
 	route("POST "+base+"/receipts/fetch", h.fetchReceipt)
@@ -400,6 +401,8 @@ type createBody struct {
 	DebtID        int64      `json:"debtId"`
 	InternalDebt  string     `json:"internalDebt"`
 	FeeMinor      int64      `json:"feeMinor"`
+	CashbackMinor     int64  `json:"cashbackMinor"`
+	CashbackAccountID int64  `json:"cashbackAccountId"`
 	Purpose       string     `json:"purpose"`
 	OccurredAt    *time.Time `json:"occurredAt"`
 	MemberID      *int64     `json:"memberId"`
@@ -449,7 +452,9 @@ func (in createBody) toNew(opening bool) (NewTransaction, error) {
 	return NewTransaction{
 		Type: *in.Type, AmountMinor: *in.AmountMinor, AccountID: deref(in.AccountID), CategoryID: in.CategoryID,
 		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, DebtID: in.DebtID,
-		InternalDebt: in.InternalDebt, FeeMinor: in.FeeMinor, Purpose: in.Purpose, OccurredAt: in.OccurredAt,
+		InternalDebt: in.InternalDebt, FeeMinor: in.FeeMinor,
+		CashbackMinor: in.CashbackMinor, CashbackAccountID: in.CashbackAccountID,
+		Purpose: in.Purpose, OccurredAt: in.OccurredAt,
 		MemberID: in.MemberID, Note: in.Note, ClientID: in.ClientID, Source: SourceApp,
 		UtilityServiceID: in.UtilityServiceID, UtilityPeriod: in.UtilityPeriod.Ptr(),
 		RecurringRuleID: in.RecurringRuleID, RecurringDueOn: in.RecurringDueOn.ptr(),

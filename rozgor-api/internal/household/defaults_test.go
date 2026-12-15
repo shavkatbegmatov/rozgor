@@ -52,7 +52,7 @@ func walletName(t *testing.T, st *store.Store, memberID int64) string {
 func TestDefaultNamesCoverSeeds(t *testing.T) {
 	h := newHome(t)
 	names := categoryNames(t, h.st, h.id)
-	if len(names) != 26 {
+	if len(names) != 27 {
 		t.Fatalf("seeded %d categories", len(names))
 	}
 	for k, n := range names {
@@ -78,7 +78,7 @@ func TestDefaultsInCreatorLanguage(t *testing.T) {
 			t.Fatal(err)
 		}
 		names := categoryNames(t, st, d.ID)
-		if len(names) != 26 {
+		if len(names) != 27 {
 			t.Fatalf("%s: %d categories", l, len(names))
 		}
 		for k, n := range names {

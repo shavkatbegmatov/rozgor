@@ -16,7 +16,7 @@ import (
 // MaxBankText bounds the text ParseBank reads (the contract's maxLength).
 const MaxBankText = 2000
 
-// Bank is what ParseBank reads from a bank notification.
+// Bank is what ParseBank reads from a bank notification or receipt PDF.
 type Bank struct {
 	Direction   string // Expense or Income
 	AmountMinor int64  // > 0, at most MaxAmountMinor
@@ -32,6 +32,12 @@ type Bank struct {
 	// BalanceAfterMinor is the balance the message reports after the
 	// operation (in Currency); nil when there is none.
 	BalanceAfterMinor *int64
+	// CashbackMinor and FeeMinor are optional auxiliary amounts (in Currency)
+	// reported alongside the main amount on a bank receipt.
+	CashbackMinor *int64
+	FeeMinor      *int64
+	// Reference is a receipt / transaction reference number when present.
+	Reference string
 }
 
 // Civil is a date and time as written in a message, without a zone.
@@ -60,7 +66,24 @@ func (b Bank) OccurredIn(loc *time.Location) *time.Time {
 // ParseBank is linear in the length of the text: the words are normalised
 // once, and every amount finds its label by a binary search.
 func ParseBank(text string, loc *time.Location) (Bank, bool) {
-	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > MaxBankText {
+	return parseBankWithLimit(text, loc, MaxBankText)
+}
+
+// ParseBankPDF extracts text from a bank or payment PDF receipt and parses it
+// as a Bank draft. Returns ErrPDFInvalid / ErrPDFEncrypted / ErrPDFEmpty when
+// the PDF itself cannot be read, or false ok (nil error) when the text does not
+// contain a recognisable transaction.
+func ParseBankPDF(raw []byte, loc *time.Location) (Bank, bool, error) {
+	text, err := ExtractPDFText(raw)
+	if err != nil {
+		return Bank{}, false, err
+	}
+	b, ok := parseBankWithLimit(text, loc, MaxPDFTextRunes)
+	return b, ok, nil
+}
+
+func parseBankWithLimit(text string, loc *time.Location, maxRunes int) (Bank, bool) {
+	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > maxRunes {
 		return Bank{}, false
 	}
 	d := newDoc(prepare(text))
@@ -70,6 +93,8 @@ func ParseBank(text string, loc *time.Location) (Bank, bool) {
 	amounts := scanAmounts(d.rs)
 
 	var balance *money
+	var fee *money
+	var cashback *money
 	var candidates []*money
 	for i := range amounts {
 		a := &amounts[i]
@@ -80,6 +105,13 @@ func ParseBank(text string, loc *time.Location) (Bank, bool) {
 			}
 		case labelFee:
 			// A commission is never the operation's amount.
+			if fee == nil && a.minor > 0 {
+				fee = a
+			}
+		case labelCashback:
+			if cashback == nil && a.minor > 0 {
+				cashback = a
+			}
 		default:
 			candidates = append(candidates, a)
 		}
@@ -103,8 +135,17 @@ func ParseBank(text string, loc *time.Location) (Bank, bool) {
 			out.BalanceAfterMinor = &v
 		}
 	}
+	if cashback != nil && cashback.currency == main.currency && cashback.minor <= MaxAmountMinor {
+		v := cashback.minor
+		out.CashbackMinor = &v
+	}
+	if fee != nil && fee.currency == main.currency && fee.minor <= MaxAmountMinor {
+		v := fee.minor
+		out.FeeMinor = &v
+	}
 	out.CardLast4 = findCard(rs, segs)
-	out.Merchant = findMerchant(d, amounts)
+	out.Merchant = findMerchant(d, amounts, dir)
+	out.Reference = findReference(rs, segs)
 	out.When = findTime(string(rs))
 	out.OccurredAt = out.OccurredIn(loc)
 	return out, true
@@ -122,10 +163,11 @@ type word struct {
 type label uint8
 
 const (
-	labelNone    label = iota
-	labelBalance       // "Balans", "Остаток", 💰: the balance after the operation
-	labelFee           // "Komissiya", "Fee": a fee, never the main amount
-	labelOther         // the operation's own label ("Summa", "Pokupka", …)
+	labelNone     label = iota
+	labelBalance        // "Balans", "Остаток", 💰: the balance after the operation
+	labelFee            // "Komissiya", "Fee": a fee, never the main amount
+	labelCashback       // "Keshbek", "Cashback": cashback bonus, never the main amount
+	labelOther          // the operation's own label ("Summa", "Pokupka", …)
 )
 
 type event struct {
@@ -221,6 +263,11 @@ func (d *doc) labelAt(i int) label {
 	for _, k := range feeKeys {
 		if matchAt(d.ws, i, k) {
 			return labelFee
+		}
+	}
+	for _, k := range cashbackKeys {
+		if matchAt(d.ws, i, k) {
+			return labelCashback
 		}
 	}
 	for _, k := range amountKeys {
@@ -754,15 +801,16 @@ func cardSegment(rs []rune, s segment) bool {
 
 // ── Merchant ────────────────────────────────────────────────────────────────
 
-// findMerchant returns the merchant (or the counterpart of a transfer): a
-// line marked 📍, a labelled field ("Savdo nuqtasi: …", "Место: …"), or the
+// findMerchant returns the merchant (or, on income, the sender): a line
+// marked 📍, a labelled field ("Savdo nuqtasi: …", "Название …"), or the
 // text after "Pokupka:" when it is not an amount.
-func findMerchant(d *doc, amounts []money) string {
+func findMerchant(d *doc, amounts []money, dir string) string {
 	rs := d.rs
 	withAmount := make([]bool, len(d.segs))
 	for _, a := range amounts {
 		withAmount[d.segIndex(a.start)] = true
 	}
+	var bySender string
 	var byKeyword string
 	for si, s := range d.segs {
 		t := strings.TrimSpace(string(rs[s.start:s.end]))
@@ -775,25 +823,120 @@ func findMerchant(d *doc, amounts []money) string {
 			}
 			continue
 		}
-		label, value, ok := strings.Cut(t, ":")
-		if !ok {
+		if label, value, ok := strings.Cut(t, ":"); ok {
+			ws := strings.Fields(quickentry.Normalize(label))
+			if len(ws) > 0 && len(ws) <= 3 {
+				if hasKeyAt0(ws, payeeLabels) {
+					if m := cleanMerchant(value); m != "" {
+						return m
+					}
+					continue
+				}
+				if hasKeyAt0(ws, senderLabels) {
+					if dir == Income && bySender == "" {
+						bySender = cleanMerchant(value)
+					}
+					continue
+				}
+				if byKeyword == "" && isDirectionLabel(ws) && !withAmount[si] {
+					byKeyword = cleanMerchant(value)
+				}
+				continue
+			}
+		}
+		// Tabular PDF receipt lines often separate label and value with spaces ("Название ATTO ...").
+		ws := strings.Fields(quickentry.Normalize(t))
+		if len(ws) < 2 {
 			continue
 		}
-		ws := strings.Fields(quickentry.Normalize(label))
-		if len(ws) == 0 || len(ws) > 3 {
-			continue
-		}
-		if hasKeyAt0(ws, merchantLabels) {
-			if m := cleanMerchant(value); m != "" {
-				return m
+		if kLen := matchKeyLenAt0(ws, payeeLabels); kLen > 0 {
+			if rest := stripLeadingWords(t, kLen); rest != "" {
+				if m := cleanMerchant(rest); m != "" {
+					return m
+				}
 			}
 			continue
 		}
-		if byKeyword == "" && isDirectionLabel(ws) && !withAmount[si] {
-			byKeyword = cleanMerchant(value)
+		if kLen := matchKeyLenAt0(ws, senderLabels); kLen > 0 {
+			if dir == Income && bySender == "" {
+				if rest := stripLeadingWords(t, kLen); rest != "" {
+					bySender = cleanMerchant(rest)
+				}
+			}
 		}
 	}
+	if bySender != "" {
+		return bySender
+	}
 	return byKeyword
+}
+
+func matchKeyLenAt0(ws []string, keys [][]string) int {
+	for _, k := range keys {
+		if matchAt(ws, 0, k) {
+			return len(k)
+		}
+	}
+	return 0
+}
+
+func stripLeadingWords(s string, count int) string {
+	n := len(s)
+	i := 0
+	for w := 0; w < count && i < n; w++ {
+		for i < n {
+			r, sz := utf8.DecodeRuneInString(s[i:])
+			if isWordRune(r) {
+				break
+			}
+			i += sz
+		}
+		for i < n {
+			r, sz := utf8.DecodeRuneInString(s[i:])
+			if !isWordRune(r) {
+				break
+			}
+			i += sz
+		}
+	}
+	return strings.TrimSpace(strings.TrimLeft(s[i:], " :-\t"))
+}
+
+func findReference(rs []rune, segs []segment) string {
+	for _, s := range segs {
+		t := strings.TrimSpace(string(rs[s.start:s.end]))
+		if t == "" {
+			continue
+		}
+		ws := strings.Fields(quickentry.Normalize(t))
+		if len(ws) < 2 || !hasKey(ws[:min(len(ws), 3)], refLabels) {
+			continue
+		}
+		for _, tok := range strings.Fields(t) {
+			tok = strings.Trim(tok, ".,;:()[]\"'№#")
+			if len(tok) < 6 || len(tok) > 64 {
+				continue
+			}
+			hasDigit, valid := false, true
+			for _, r := range tok {
+				if r >= '0' && r <= '9' {
+					hasDigit = true
+				}
+				if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_') {
+					valid = false
+					break
+				}
+			}
+			if !valid || !hasDigit || strings.Contains(tok, "*") {
+				continue
+			}
+			if len(tok) == 10 && (tok[2] == '.' || tok[4] == '-' || tok[2] == '-') {
+				continue
+			}
+			return tok
+		}
+	}
+	return ""
 }
 
 func hasKeyAt0(ws []string, keys [][]string) bool {
@@ -837,7 +980,16 @@ func cleanMerchant(s string) string {
 			b.WriteRune(r)
 		}
 	}
-	out := strings.Trim(b.String(), " .,;:-–—_*\"«»()")
+	out := strings.Trim(b.String(), " .,;:-–—_*\"«»")
+	if strings.HasPrefix(out, "(") && strings.HasSuffix(out, ")") && strings.Count(out, "(") == 1 && strings.Count(out, ")") == 1 {
+		out = strings.TrimSpace(out[1 : len(out)-1])
+	} else if !strings.Contains(out, "(") {
+		out = strings.TrimRight(out, ")")
+	}
+	if !strings.HasSuffix(out, ")") {
+		out = strings.TrimLeft(out, "(")
+	}
+	out = strings.TrimSpace(out)
 	if !strings.ContainsFunc(out, unicode.IsLetter) {
 		return ""
 	}

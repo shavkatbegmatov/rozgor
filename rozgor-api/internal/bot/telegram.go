@@ -4,6 +4,9 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	mrand "math/rand/v2"
 	"net/http"
@@ -20,6 +23,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/household"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/smartentry"
 )
 
 // Config is what the bot needs from the process configuration.
@@ -449,14 +453,32 @@ func (b *Bot) onMessage(ctx context.Context, m *models.Message) {
 	case isStart || b.money == nil:
 		rep = startReply(locale, m.From.FirstName, b.cfg.PublicBaseURL)
 	default:
-		var ok bool
-		var err error
-		rep, ok, err = b.money.Message(ctx, incoming(m))
-		if err != nil {
-			b.log.Error("bot ledger message failed", "error", err)
+		in := incoming(m)
+		var downloaded bool
+		if isPDFDocument(m.Document) {
+			if int64(m.Document.FileSize) > int64(smartentry.MaxPDFBytes) {
+				in.PDFTooLarge = true
+			} else {
+				pdf, tooLarge, derr := b.downloadDocument(ctx, m.Document.FileID, smartentry.MaxPDFBytes)
+				if derr != nil {
+					b.log.Error("bot pdf download failed", "error", derr)
+					rep = reply{Text: T(locale, msgPDFUnreadable), HTML: true, ReplyTo: m.ID}
+					downloaded = true
+				} else {
+					in.PDF, in.PDFTooLarge = pdf, tooLarge
+				}
+			}
 		}
-		if !ok {
-			return
+		if !downloaded {
+			var ok bool
+			var err error
+			rep, ok, err = b.money.Message(ctx, in)
+			if err != nil {
+				b.log.Error("bot ledger message failed", "error", err)
+			}
+			if !ok {
+				return
+			}
 		}
 	}
 	// Documents are never sent inline (an update's time is short): /nusxa
@@ -533,6 +555,65 @@ func (b *Bot) send(ctx context.Context, chatID int64, rep reply) {
 	if _, err := b.api.SendMessage(ctx, params); err != nil {
 		b.log.Warn("telegram sendMessage failed", "error", err)
 	}
+}
+
+func isPDFDocument(doc *models.Document) bool {
+	if doc == nil {
+		return false
+	}
+	return strings.EqualFold(doc.MimeType, "application/pdf") ||
+		strings.HasSuffix(strings.ToLower(strings.TrimSpace(doc.FileName)), ".pdf")
+}
+
+// downloadDocument fetches a Telegram document up to maxBytes, returning
+// tooLarge=true when the file exceeds the limit without buffering all of it.
+func (b *Bot) downloadDocument(ctx context.Context, fileID string, maxBytes int) ([]byte, bool, error) {
+	f, err := b.api.GetFile(ctx, &tgbot.GetFileParams{FileID: fileID})
+	if err != nil {
+		return nil, false, err
+	}
+	if int64(f.FileSize) > int64(maxBytes) {
+		return nil, true, nil
+	}
+	base := b.cfg.APIServerURL
+	if base == "" {
+		base = defaultAPIServer
+	}
+	path := strings.TrimLeft(f.FilePath, "/")
+	if path == "" {
+		return nil, false, errors.New("telegram file path missing")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/file/bot"+b.cfg.Token+"/"+path, nil)
+	if err != nil {
+		return nil, false, redactBotToken(err, b.cfg.Token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, false, redactBotToken(err, b.cfg.Token)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, false, fmt.Errorf("telegram file download status %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxBytes)+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if len(data) > maxBytes {
+		return nil, true, nil
+	}
+	return data, false, nil
+}
+
+func redactBotToken(err error, token string) error {
+	if err == nil || token == "" {
+		return err
+	}
+	s := err.Error()
+	if !strings.Contains(s, token) {
+		return err
+	}
+	return errors.New(strings.ReplaceAll(s, token, "[bot-token]"))
 }
 
 func (b *Bot) onCallback(ctx context.Context, cq *models.CallbackQuery) {

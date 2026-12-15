@@ -335,6 +335,49 @@ func (q *Queries) GetMyMembership(ctx context.Context, arg GetMyMembershipParams
 	return i, err
 }
 
+const findPossibleDuplicate = `-- name: FindPossibleDuplicate :one
+SELECT id
+FROM transactions
+WHERE household_id = $1
+  AND type = $2
+  AND amount_minor = $3
+  AND currency = $4
+  AND occurred_at BETWEEN $5 AND $6
+  AND related_id IS NULL
+ORDER BY
+  CASE WHEN $7::bigint IS NOT NULL AND account_id = $7::bigint THEN 0 ELSE 1 END,
+  ABS(EXTRACT(EPOCH FROM (occurred_at - $8::timestamptz))),
+  id
+LIMIT 1
+`
+
+type FindPossibleDuplicateParams struct {
+	HouseholdID int64
+	Type        string
+	AmountMinor int64
+	Currency    string
+	WindowFrom  time.Time
+	WindowTo    time.Time
+	AccountID   *int64
+	TargetAt    time.Time
+}
+
+func (q *Queries) FindPossibleDuplicate(ctx context.Context, arg FindPossibleDuplicateParams) (int64, error) {
+	row := q.db.QueryRow(ctx, findPossibleDuplicate,
+		arg.HouseholdID,
+		arg.Type,
+		arg.AmountMinor,
+		arg.Currency,
+		arg.WindowFrom,
+		arg.WindowTo,
+		arg.AccountID,
+		arg.TargetAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getSystemCategory = `-- name: GetSystemCategory :one
 SELECT id, household_id, kind, parent_id, name, icon, system_key, sort_order, created_at, updated_at, archived_at FROM categories WHERE household_id = $1 AND system_key = $2
 `

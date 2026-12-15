@@ -33,11 +33,11 @@ var systemKeys = []string{
 	"food", "cafe", "transport", "car", "utilities", "telecom", "household",
 	"clothes", "health", "kids", "education", "celebration", "gifts", "charity",
 	"leisure", "beauty", "loan_payment", "fees", "other_expense",
-	"salary", "business", "pension", "support", "other_income",
+	"salary", "business", "pension", "support", "cashback", "other_income",
 }
 
 var incomeKeys = map[string]bool{
-	"salary": true, "business": true, "pension": true, "support": true, "other_income": true,
+	"salary": true, "business": true, "pension": true, "support": true, "cashback": true, "other_income": true,
 }
 
 // categoryWords is the keyword table. Words are written as people type them
@@ -227,10 +227,12 @@ var categoryWords = []struct {
 	{"support", []string{
 		"moddiy yordam", "моддий ёрдам", "материальная помощь", "yordam puli",
 	}},
+	{"cashback", []string{
+		"keshbek", "кешбэк", "кэшбэк", "cashback", "keshbak",
+	}},
 	{"other_income", []string{
 		"daromad", "даромад", "доход", "doxod", "dohod", "kirim", "кирим",
-		"keshbek", "кешбэк", "кэшбэк", "cashback", "keshbak", "dividend", "дивиденд",
-		"vozvrat", "возврат", "yutuq", "ютуқ",
+		"dividend", "дивиденд", "vozvrat", "возврат", "yutuq", "ютуқ",
 	}},
 }
 

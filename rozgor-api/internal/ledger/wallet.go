@@ -94,6 +94,7 @@ func childCreate(m access.Membership, in NewTransaction) error {
 	case in.Type != TypeExpense && in.Type != TypeIncome && in.Type != TypeTransfer:
 		return access.ErrForbidden
 	case in.DebtID != 0, in.InternalDebt != "", in.FeeMinor != 0,
+		in.CashbackMinor != 0, in.CashbackAccountID != 0,
 		in.UtilityServiceID != 0, in.UtilityPeriod != nil, in.UtilityOnce,
 		in.RecurringRuleID != 0, in.RecurringDueOn != nil,
 		in.SecretUntil != nil, // parents keep seeing what a child spends on

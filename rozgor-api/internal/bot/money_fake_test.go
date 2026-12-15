@@ -66,7 +66,7 @@ func (w *world) household(name string) int64 {
 		{"expense", "Sovgʻalar", "gifts"},
 		{"expense", "Boshqa xarajatlar", "other_expense"},
 		{"income", "Maosh", "salary"}, {"income", "Sovgʻa va yordam", "support"},
-		{"income", "Boshqa daromad", "other_income"},
+		{"income", "Keshbek", "cashback"}, {"income", "Boshqa daromad", "other_income"},
 	} {
 		key := c.key
 		w.cats[hh] = append(w.cats[hh], ledger.Category{ID: w.id(), Kind: c.kind, Name: c.name, SystemKey: &key, SortOrder: int32(10 * (i + 1))})

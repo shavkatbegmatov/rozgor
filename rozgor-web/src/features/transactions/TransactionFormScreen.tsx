@@ -2,7 +2,7 @@ import { lazy, Suspense, useRef, useState, type FormEvent, type ReactNode } from
 
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleX, Equal, Hourglass, Info, Lock, Trash, TriangleAlert } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleX, Equal, Hourglass, Info, Lock, Plus, Trash, TriangleAlert } from 'lucide-react';
 import { ApiError } from '../../api/errors';
 import { isOnline } from '../../offline/online';
 import { isNetworkError, offlineEligible, useQueueTransaction } from '../../offline/queue';
@@ -62,6 +62,7 @@ import {
   secretOffered,
   serviceOptions,
   stateFromTransactionWithMeaning,
+  suggestCashbackAccount,
   toCurrencyMoved,
   validateTxForm,
   type EntryType,
@@ -97,6 +98,8 @@ const REQUIRED: Record<TxField, MessageKey> = {
   day: 'tx.err.dayRequired',
   note: 'tx.err.noteTooLong',
   fee: 'amount.err.invalid',
+  cashback: 'amount.err.invalid',
+  cashbackAccount: 'tx.err.cashbackAccountRequired',
   secretUntil: 'tx.err.secretRequired',
   statedBalance: 'amount.err.invalid',
   toStatedBalance: 'amount.err.invalid',
@@ -190,6 +193,8 @@ export function NewTransactionScreen() {
     note: '',
     purpose: loan ?? purpose,
     fee: '',
+    cashback: '',
+    cashbackAccountId: null,
     expenseLoan: false,
     utilityServiceId: linkedService?.id ?? null,
     utilityPeriod: duePeriod,
@@ -333,6 +338,7 @@ export function TransactionForm({
     if (p) setState((s) => ({ ...s, amount: p.amount, note: s.note.trim() ? s.note : p.note }));
   }
   const [submitted, setSubmitted] = useState(false);
+  const [cashbackOpen, setCashbackOpen] = useState(() => !!initial.cashback?.trim());
   const [remember, setRemember] = useState(smart?.remember?.on ?? false);
   // No connection on save: a plain expense or income can wait in the outbox (offered after a failure).
   const [queueable, setQueueable] = useState<TransactionCreate | null>(null);
@@ -348,6 +354,8 @@ export function TransactionForm({
     state.amount !== initial.amount ||
     state.accountId !== initial.accountId ||
     state.categoryId !== initial.categoryId ||
+    (state.cashback ?? '') !== (initial.cashback ?? '') ||
+    (state.cashbackAccountId ?? null) !== (initial.cashbackAccountId ?? null) ||
     (state.secretUntil ?? null) !== (initial.secretUntil ?? null);
   const bankKey = smart?.clientId && !bankKeyDropped && !(failedOnce && changedFromDraft) ? smart.clientId : null;
   // Idempotency keys per exact form content: an identical retry (the response was lost) reuses its
@@ -359,10 +367,11 @@ export function TransactionForm({
   const create = useCreateTransaction(hid);
   const update = useUpdateTransaction(hid, original?.id ?? 0);
   const remove = useDeleteTransaction(hid);
-  // A transfer's fee is a separate expense linked by relatedId: loaded here so it shows with the
-  // transfer even when it is nowhere in the loaded history.
-  const related = useRelatedTransactions(hid, original?.id ?? 0, original?.type === 'transfer');
+  // A transfer's fee or an expense's cashback is a separate transaction linked by relatedId:
+  // loaded here so it shows with the parent even when it is nowhere in the loaded history.
+  const related = useRelatedTransactions(hid, original?.id ?? 0, original?.type === 'transfer' || original?.type === 'expense');
   const fee = related.data?.find((x) => x.type === 'expense' && x.relatedId === original?.id);
+  const cashbackTx = related.data?.find((x) => x.type === 'income' && x.relatedId === original?.id);
   // A proxy records transactions but does not edit or delete opening / adjustment rows; another
   // member's secret expense is changed only by its author until it opens.
   const readOnly = !canEditTransaction(household.myRole, original?.type ?? state.type) || (original !== null && sealedForMe(original));
@@ -415,6 +424,8 @@ export function TransactionForm({
       toAmount: '',
       purpose: null,
       fee: '',
+      cashback: '',
+      cashbackAccountId: null,
       expenseLoan: false,
       utilityServiceId: null,
       utilityPeriod: null,
@@ -494,6 +505,10 @@ export function TransactionForm({
     const next = accountById(lookups.accounts, accountId);
     if (next && next.currency !== amountCurrency(state, ctx)) {
       patch.statedBalance = '';
+      if (state.cashbackAccountId != null) {
+        const cbAcc = accountById(lookups.accounts, state.cashbackAccountId);
+        if (cbAcc && cbAcc.currency !== next.currency) patch.cashbackAccountId = null;
+      }
       if (original) patch.amount = next.currency === original.currency ? minorToInput(original.amountMinor, original.currency) : '';
     }
     set(patch);
@@ -579,7 +594,7 @@ export function TransactionForm({
           ) : null
         }
       />
-      {original ? <TransactionContext tx={original} lookups={lookups} fee={fee} /> : null}
+      {original ? <TransactionContext tx={original} lookups={lookups} fee={fee} cashbackTx={cashbackTx} /> : null}
       {!original && !smart && current.can('smart.entry') ? <SmartEntryLinks /> : null}
       {smart?.notices ? <div className="mb-4 flex flex-col gap-2">{smart.notices}</div> : null}
       <form onSubmit={onSubmit} noValidate aria-label={title}>
@@ -714,6 +729,49 @@ export function TransactionForm({
               size="normal"
               error={err('fee')}
             />
+          ) : null}
+
+          {!original && state.type === 'expense' && !secret && household.myRole !== 'child' ? (
+            cashbackOpen || !!state.cashback?.trim() || !!errors.cashback || !!errors.cashbackAccount ? (
+              <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface/50 p-3.5">
+                <AmountInput
+                  label={t('tx.cashback')}
+                  hint={t('tx.cashbackHint')}
+                  value={state.cashback ?? ''}
+                  onChange={(cashback) => set({ cashback })}
+                  currency={currency}
+                  size="normal"
+                  error={err('cashback')}
+                />
+                <div className="flex flex-col gap-1">
+                  <ChipGroup
+                    label={t('tx.cashbackAccount')}
+                    value={state.cashbackAccountId ?? null}
+                    options={activeAccounts(null)
+                      .filter((a) => a.currency === currency)
+                      .map((a) => ({ value: a.id, label: a.name, hint: formatMoney(a.balanceMinor, a.currency) }))}
+                    onChange={(cashbackAccountId) => set({ cashbackAccountId })}
+                  />
+                  <FieldError text={err('cashbackAccount')} />
+                </div>
+              </div>
+            ) : (
+              <div>
+                <Button
+                  variant="secondary"
+                  icon={<Plus size={18} aria-hidden="true" />}
+                  onClick={() => {
+                    setCashbackOpen(true);
+                    if (state.cashbackAccountId == null) {
+                      const suggested = suggestCashbackAccount(activeAccounts(null), currency);
+                      if (suggested !== null) set({ cashbackAccountId: suggested });
+                    }
+                  }}
+                >
+                  {t('tx.cashbackAdd')}
+                </Button>
+              </div>
+            )
           ) : null}
 
           <DayPicker value={state.day} onChange={(day) => set({ day })} today={dayKey(ctx.now, timezone)} error={err('day')} />
@@ -855,7 +913,13 @@ export function TransactionForm({
         <ConfirmDialog
           open={confirmDelete}
           title={t('tx.deleteConfirmTitle')}
-          body={fee ? `${t('tx.deleteConfirmBody')} ${t('tx.deleteWithFee', { amount: formatMoney(fee.amountMinor, fee.currency) })}` : t('tx.deleteConfirmBody')}
+          body={
+            fee
+              ? `${t('tx.deleteConfirmBody')} ${t('tx.deleteWithFee', { amount: formatMoney(fee.amountMinor, fee.currency) })}`
+              : cashbackTx
+                ? `${t('tx.deleteConfirmBody')} ${t('tx.deleteWithCashback', { amount: formatMoney(cashbackTx.amountMinor, cashbackTx.currency) })}`
+                : t('tx.deleteConfirmBody')
+          }
           confirmLabel={t('tx.delete')}
           loading={remove.isPending}
           error={remove.isError ? t(errorKey(remove.error)) : null}
@@ -973,7 +1037,7 @@ function PurposePicker({
  * Above the edit form: the confirmation state in words (and the buttons when it waits for me), the
  * debt a movement belongs to, the transfer a fee belongs to, a transfer's purpose.
  */
-function TransactionContext({ tx, lookups, fee }: { tx: Transaction; lookups: Lookups; fee?: Transaction }) {
+function TransactionContext({ tx, lookups, fee, cashbackTx }: { tx: Transaction; lookups: Lookups; fee?: Transaction; cashbackTx?: Transaction }) {
   const { t } = useT();
   const { household, timezone } = useCurrentHousehold();
   const nameOf = (memberId: number | null | undefined) => lookups.member(memberId)?.displayName ?? '…';
@@ -1045,6 +1109,17 @@ function TransactionContext({ tx, lookups, fee }: { tx: Transaction; lookups: Lo
       ),
     });
   }
+  if (cashbackTx) {
+    lines.push({
+      key: 'expenseCashback',
+      node: (
+        <Link to={`/tx/${cashbackTx.id}`} className="flex min-h-12 items-center gap-2 rounded-xl bg-surface px-4 py-2.5">
+          <span className="flex-1 text-[14px] text-ink-muted tabular">{t('tx.cashbackInfo', { amount: formatMoney(cashbackTx.amountMinor, cashbackTx.currency) })}</span>
+          <span className="text-link">{t('tx.feeOpen')}</span>
+        </Link>
+      ),
+    });
+  }
   const receipt = safeReceiptUrl(tx.receiptUrl);
   if (receipt) lines.push({ key: 'receipt', node: <ExternalLink href={receipt}>{t('tx.openReceipt')}</ExternalLink> });
   if (tx.receiptRef && tx.hasReceiptItems) {
@@ -1059,12 +1134,13 @@ function TransactionContext({ tx, lookups, fee }: { tx: Transaction; lookups: Lo
     });
   }
   if (tx.relatedId !== null) {
+    const isCashback = tx.type === 'income';
     lines.push({
-      key: 'fee',
+      key: isCashback ? 'cashback' : 'fee',
       node: (
         <Link to={`/tx/${tx.relatedId}`} className="flex min-h-12 items-center gap-2 rounded-xl bg-surface px-4 py-2.5">
-          <span className="flex-1 text-[14px] text-ink-muted">{t('tx.feeExpenseInfo')}</span>
-          <span className="text-link">{t('tx.openTransfer')}</span>
+          <span className="flex-1 text-[14px] text-ink-muted">{t(isCashback ? 'tx.cashbackIncomeInfo' : 'tx.feeExpenseInfo')}</span>
+          <span className="text-link">{t(isCashback ? 'tx.openExpense' : 'tx.openTransfer')}</span>
         </Link>
       ),
     });

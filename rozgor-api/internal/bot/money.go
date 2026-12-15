@@ -147,6 +147,10 @@ type Incoming struct {
 	Text      string
 	// PhotoID is the file_id of the largest size of a photo message ("" for text).
 	PhotoID string
+	// PDF is the raw bytes of an attached .pdf document (nil when none).
+	PDF []byte
+	// PDFTooLarge is true when an attached .pdf exceeded smartentry.MaxPDFBytes.
+	PDFTooLarge bool
 	// ReplyText is the text of the bot's message this one replies to ("" when
 	// it replies to nothing or to a user's message).
 	ReplyText string
@@ -180,6 +184,12 @@ func (c *Money) Message(ctx context.Context, in Incoming) (rep reply, ok bool, e
 	ctx, locale := c.sender(ctx, in.From)
 	if in.PhotoID != "" {
 		return c.photo(ctx, in, locale)
+	}
+	if in.PDFTooLarge {
+		return reply{Text: T(locale, msgPDFTooLarge), ReplyTo: in.MessageID}, true, nil
+	}
+	if len(in.PDF) > 0 {
+		return c.smartPDF(ctx, in, locale)
 	}
 	text := strings.TrimSpace(in.Text)
 	if text == "" {

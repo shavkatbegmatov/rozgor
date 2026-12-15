@@ -141,6 +141,7 @@ type Account struct {
 	CardLast4     *string   `json:"cardLast4"`
 	BalanceMinor  int64     `json:"balanceMinor"`
 	SortOrder     int32     `json:"sortOrder"`
+	AllowNegative bool      `json:"allowNegative"`
 	Archived      bool      `json:"archived"`
 	CreatedAt     time.Time `json:"createdAt"`
 	// ReconciledUntil is the latest instant of the account's reconciled
@@ -237,10 +238,10 @@ type Posting struct {
 	DebtID      *int64 `json:"debtId,omitempty"`
 }
 
-func accountFrom(id int64, name, typ, currency string, owner *int64, last4 *string, sort int32, archived *time.Time, created time.Time, balance int64) Account {
+func accountFrom(id int64, name, typ, currency string, owner *int64, last4 *string, sort int32, allowNeg bool, archived *time.Time, created time.Time, balance int64) Account {
 	return Account{
 		ID: id, Name: name, Type: typ, Currency: currency, OwnerMemberID: owner, CardLast4: last4,
-		BalanceMinor: balance, SortOrder: sort, Archived: archived != nil, CreatedAt: created.UTC(),
+		BalanceMinor: balance, SortOrder: sort, AllowNegative: allowNeg, Archived: archived != nil, CreatedAt: created.UTC(),
 	}
 }
 

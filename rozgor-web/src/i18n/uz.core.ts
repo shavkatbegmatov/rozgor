@@ -250,4 +250,5 @@ export const uzCore = {
   'tx.bal.mismatch': 'Farq bor',
   'tx.bal.broken': 'Buzilgan',
   'tx.bal.after': 'Qoldiq: {amount}',
+  'tx.bal.negative': 'Manfiy qoldiq',
 } as const;

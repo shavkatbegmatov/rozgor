@@ -245,12 +245,15 @@ export function BalanceCellView({
   const text = formatMoney(balance.value, cur);
   const cpDiff = checkpoint?.diff ?? null;
   const statusLabel = fmt.t(`expert.bal.${balance.status}`);
+  const isNegDebit = balance.value < 0n && !fmt.account(balance.accountId)?.allowNegative;
   const statusMark = BAL_STATUS_ICON[balance.status];
-  const StatusBadgeIcon = statusMark?.icon ?? null;
+  const StatusBadgeIcon = isNegDebit ? TriangleAlert : (statusMark?.icon ?? null);
+  const badgeTone = isNegDebit ? 'text-danger' : statusMark?.tone;
   const signedShort = (n: bigint) => `${n > 0n ? '+' : ''}${formatMoney(n, cur).replace(/\u00a0[^\u00a0]+$/, '')}`;
   const signedFull = (n: bigint) => (n > 0n ? `+${formatMoney(n, cur)}` : `−${formatMoney(-n, cur)}`);
 
   const title = [
+    isNegDebit ? fmt.t('expert.bal.negativeTip') : null,
     fmt.t('expert.bal.tipStatus', { status: statusLabel }),
     balance.projected ? fmt.t('expert.rec.cellProjected') : null,
     balance.statedBalanceMinor !== null
@@ -275,8 +278,8 @@ export function BalanceCellView({
           {cpDiff === 0n ? '=' : cpDiff === null ? '?' : signedShort(cpDiff)}
         </span>
       ) : null}
-      {StatusBadgeIcon ? <StatusBadgeIcon className={cx('size-3.5 shrink-0', statusMark!.tone)} aria-hidden="true" /> : null}
-      <span className={cx('text-right tabular', checkpoint ? 'shrink-0' : 'truncate', balance.projected && 'text-ink-muted italic')}>{balance.projected ? `≈ ${text}` : text}</span>
+      {StatusBadgeIcon ? <StatusBadgeIcon className={cx('size-3.5 shrink-0', badgeTone)} aria-hidden="true" /> : null}
+      <span className={cx('text-right tabular', checkpoint ? 'shrink-0' : 'truncate', isNegDebit && 'font-medium text-danger', balance.projected && !isNegDebit && 'text-ink-muted italic')}>{balance.projected ? `≈ ${text}` : text}</span>
       {balance.extraAccounts > 0 ? <span className="shrink-0 text-[0.6875rem] text-ink-muted tabular">{fmt.t('expert.bal.extraAccounts', { count: balance.extraAccounts })}</span> : null}
       {title ? <span className="sr-only">{title}</span> : null}
     </span>

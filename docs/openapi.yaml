@@ -4974,7 +4974,7 @@ components:
 
     Account:
       type: object
-      required: [id, name, type, currency, ownerMemberId, cardLast4, balanceMinor, sortOrder, archived, createdAt, reconciledUntil]
+      required: [id, name, type, currency, ownerMemberId, cardLast4, balanceMinor, sortOrder, allowNegative, archived, createdAt, reconciledUntil]
       properties:
         reconciledUntil:
           type: [string, 'null']
@@ -4998,6 +4998,9 @@ components:
           format: int64
           description: Joriy balans (yozuvlardan hisoblangan)
         sortOrder: {type: integer}
+        allowNegative:
+          type: boolean
+          description: Qarzga (manfiy balansga) ishlashi mumkinmi (kredit karta, overdraft); standart — false
         archived: {type: boolean}
         createdAt: {type: string, format: date-time}
 
@@ -5020,6 +5023,7 @@ components:
           pattern: '^[0-9]{4}$'
           description: Faqat `card` turida
         openingBalanceMinor: {type: integer, format: int64, default: 0}
+        allowNegative: {type: boolean, default: false}
 
     AccountUpdate:
       type: object
@@ -5029,6 +5033,7 @@ components:
         ownerMemberId: {type: [integer, 'null'], format: int64}
         cardLast4: {type: [string, 'null'], pattern: '^[0-9]{4}$'}
         sortOrder: {type: integer}
+        allowNegative: {type: boolean}
         archived: {type: boolean}
 
     CategoryKind:

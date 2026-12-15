@@ -3111,6 +3111,8 @@ export interface components {
              */
             balanceMinor: number;
             sortOrder: number;
+            /** @description Qarzga (manfiy balansga) ishlashi mumkinmi (kredit karta, overdraft); standart — false */
+            allowNegative: boolean;
             archived: boolean;
             /** Format: date-time */
             createdAt: string;
@@ -3132,6 +3134,8 @@ export interface components {
              * @default 0
              */
             openingBalanceMinor: number;
+            /** @default false */
+            allowNegative: boolean;
         };
         AccountUpdate: {
             name?: string;
@@ -3139,6 +3143,7 @@ export interface components {
             ownerMemberId?: number | null;
             cardLast4?: string | null;
             sortOrder?: number;
+            allowNegative?: boolean;
             archived?: boolean;
         };
         /** @enum {string} */

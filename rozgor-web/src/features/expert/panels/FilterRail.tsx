@@ -118,12 +118,19 @@ export function FilterRail({
             />
           </div>
         </Group>
-        <Group title={t('expert.filter.state')} count={filters.changedOnly ? 1 : 0}>
+        <Group title={t('expert.filter.state')} count={(filters.changedOnly ? 1 : 0) + (filters.negativeOnly ? 1 : 0)}>
           <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-hover">
             <Checkbox checked={filters.changedOnly} onChange={() => set('changedOnly', !filters.changedOnly)} />
             <span className="min-w-0 flex-1">{t('expert.filter.changedOnly')}</span>
             <span className="text-xs text-ink-muted tabular">{facets.touched}</span>
           </label>
+          {facets.negativeBalance > 0 || filters.negativeOnly ? (
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-hover">
+              <Checkbox checked={filters.negativeOnly} onChange={() => set('negativeOnly', !filters.negativeOnly)} />
+              <span className="min-w-0 flex-1">{t('expert.filter.negativeOnly')}</span>
+              <span className="text-xs text-ink-muted tabular">{facets.negativeBalance}</span>
+            </label>
+          ) : null}
         </Group>
         <Group title={t('expert.filter.note')} count={filters.note !== 'any' ? 1 : 0}>
           <Choice<NoteFilter>
@@ -182,6 +189,7 @@ const emptyKeepingSearch = (f: Filters): Filters => ({
   amountMax: '',
   sources: [],
   changedOnly: false,
+  negativeOnly: false,
   note: 'any',
   links: [],
   marks: [],

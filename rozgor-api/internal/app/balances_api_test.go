@@ -102,3 +102,38 @@ func TestSealedSecretBalanceByOtherAdult(t *testing.T) {
 		t.Fatalf("sealed secret verified balance: %v", b)
 	}
 }
+
+func TestAccountAllowNegativeLifecycle(t *testing.T) {
+	w := newWorld(t)
+
+	// Default account has allowNegative = false.
+	r := w.owner.do("POST", w.pa+"/accounts", map[string]any{
+		"name": "Debet", "type": "card", "cardLast4": "1234",
+	}, nil)
+	expect(t, "create default debit card", r, 201, "")
+	if got, ok := r.body["allowNegative"].(bool); !ok || got {
+		t.Fatalf("expected allowNegative=false, got %v", r.body["allowNegative"])
+	}
+	debetID := strconv.FormatInt(num(r, "id"), 10)
+
+	// Credit card created with allowNegative = true.
+	r = w.owner.do("POST", w.pa+"/accounts", map[string]any{
+		"name": "Kredit", "type": "card", "cardLast4": "5678", "allowNegative": true,
+	}, nil)
+	expect(t, "create credit card", r, 201, "")
+	if got, ok := r.body["allowNegative"].(bool); !ok || !got {
+		t.Fatalf("expected allowNegative=true, got %v", r.body["allowNegative"])
+	}
+
+	// PATCH updates allowNegative back and forth under rozgor_app RLS.
+	r = w.owner.do("PATCH", w.pa+"/accounts/"+debetID, map[string]any{"allowNegative": true}, nil)
+	expect(t, "enable allowNegative", r, 200, "")
+	if got, ok := r.body["allowNegative"].(bool); !ok || !got {
+		t.Fatalf("expected allowNegative=true after patch, got %v", r.body["allowNegative"])
+	}
+	r = w.owner.do("PATCH", w.pa+"/accounts/"+debetID, map[string]any{"allowNegative": false}, nil)
+	expect(t, "disable allowNegative", r, 200, "")
+	if got, ok := r.body["allowNegative"].(bool); !ok || got {
+		t.Fatalf("expected allowNegative=false after patch, got %v", r.body["allowNegative"])
+	}
+}

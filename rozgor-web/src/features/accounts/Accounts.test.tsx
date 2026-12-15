@@ -40,6 +40,7 @@ describe('accounts', () => {
       ownerMemberId: null,
       cardLast4: '5555',
       openingBalanceMinor: 250_000_000,
+      allowNegative: false,
     });
     const row = await screen.findByRole('link', { name: /Kapitalbank/ });
     expect(row).toHaveTextContent('2 500 000 soʻm');

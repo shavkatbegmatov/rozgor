@@ -300,7 +300,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const deferredFilters = useDeferredValue(filters);
   const searchIndex = useMemo(() => createSearchIndex(lookups), [lookups]);
-  const predicate = useMemo(() => compileFilters(deferredFilters, lookups.categories, searchIndex), [deferredFilters, lookups.categories, searchIndex]);
+  const predicate = useMemo(() => compileFilters(deferredFilters, lookups.categories, searchIndex, lookups.accounts), [deferredFilters, lookups.categories, searchIndex, lookups.accounts]);
 
   // ── Reconciliation: the account's statement over the period ───────────────
   const statementQuery = useQuery({
@@ -408,7 +408,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
     [recKeys, recLines, recDesc, sorted, groupBy, collapsed, prefs.sort, arrangeCtx],
   );
   const itemIndex = useMemo(() => indexItems(items), [items]);
-  const facets = useMemo(() => facetCounts(rows), [rows]);
+  const facets = useMemo(() => facetCounts(rows, lookups.accounts), [rows, lookups.accounts]);
   const touched = useMemo(() => sortRows(rows.filter(isTouched), prefs.sort, arrangeCtx), [rows, prefs.sort, arrangeCtx]);
   const counts = useMemo(() => draftCounts(draft), [draft]);
   // Both walk the undo stacks (up to 200 commands): once per draft, not once per render.

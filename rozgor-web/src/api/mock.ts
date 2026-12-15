@@ -642,7 +642,7 @@ export function createMockFetch(options: MockOptions = {}) {
     return day > today && day <= last;
   }
 
-  function addAccount(hid: number, a: Omit<S['Account'], 'id' | 'balanceMinor' | 'sortOrder' | 'archived' | 'createdAt' | 'reconciledUntil'> & { archived?: boolean }) {
+  function addAccount(hid: number, a: Omit<S['Account'], 'id' | 'balanceMinor' | 'sortOrder' | 'allowNegative' | 'archived' | 'createdAt' | 'reconciledUntil'> & { allowNegative?: boolean; archived?: boolean }) {
     const l = ledgerOf(hid);
     const account: S['Account'] = {
       ...a,
@@ -651,6 +651,7 @@ export function createMockFetch(options: MockOptions = {}) {
       // Derived on every read (withBalance).
       reconciledUntil: null,
       sortOrder: l.accounts.length,
+      allowNegative: a.allowNegative ?? false,
       archived: a.archived ?? false,
       createdAt: nowIso(),
     };
@@ -1641,6 +1642,7 @@ export function createMockFetch(options: MockOptions = {}) {
         currency,
         ownerMemberId: owner as number | null,
         cardLast4: isStr(body.cardLast4) ? body.cardLast4 : null,
+        allowNegative: typeof body.allowNegative === 'boolean' ? body.allowNegative : false,
       });
       if (opening !== 0) {
         insertTx(hid, { type: 'opening', occurredAt: nowIso(), amountMinor: opening, currency, accountId: account.id, toAccountId: null, toAmountMinor: null, toCurrency: null, categoryId: null, memberId: (owner as number | null) ?? h.myMemberId, note: '', source: 'system', createdBy: h.myMemberId });
@@ -1671,10 +1673,12 @@ export function createMockFetch(options: MockOptions = {}) {
         if (body.ownerMemberId !== undefined && body.ownerMemberId !== null && !h.members.some((x) => x.id === body.ownerMemberId)) return invalid('ownerMemberId');
         if (body.cardLast4 !== undefined && body.cardLast4 !== null && (account.type !== 'card' || !isStr(body.cardLast4) || !/^\d{4}$/.test(body.cardLast4))) return invalid('cardLast4');
         if (body.archived !== undefined && typeof body.archived !== 'boolean') return invalid('archived');
+        if (body.allowNegative !== undefined && typeof body.allowNegative !== 'boolean') return invalid('allowNegative');
         if (isStr(body.name)) account.name = body.name.trim();
         if (body.ownerMemberId !== undefined) account.ownerMemberId = body.ownerMemberId as number | null;
         if (body.cardLast4 !== undefined) account.cardLast4 = body.cardLast4;
         if (isInt(body.sortOrder)) account.sortOrder = body.sortOrder;
+        if (typeof body.allowNegative === 'boolean') account.allowNegative = body.allowNegative;
         if (typeof body.archived === 'boolean') account.archived = body.archived;
         return json(200, withBalance(hid, [account])[0]);
       }

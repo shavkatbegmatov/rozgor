@@ -557,4 +557,8 @@ export const uzMore = {
   'tx.bal.openAccount': 'Hisobni ochish',
   'tx.bal.verifiedAt': 'Tekshirilgan: {date}',
   'tx.bal.brokenHint': 'Bu amaldan keyingi qoldiq tekshirilgandan keyin oʻzgargan.',
+  'account.allowNegative': 'Qarzga ishlashi mumkin',
+  'account.allowNegativeHint': 'Kredit karta yoki overdraft uchun. Oʻchiq boʻlsa, qoldiq 0 dan tushganda ogohlantirish koʻrinadi.',
+  'tx.bal.negativeWarn': 'Bu hisob qarzga ishlamaydi, lekin qoldiq manfiy chiqdi — oldingi kirim yetishmayotgan yoki boshlangʻich qoldiq notoʻgʻri.',
+  'tx.bal.overdraftWarn': 'Hisobda yetarli mablagʻ yoʻq: bu amaldan keyin qoldiq {amount} boʻladi. Oldingi kirim kiritilmagan boʻlishi mumkin.',
 } as const;

@@ -249,4 +249,5 @@ export const ruCore: Record<keyof typeof uzCore, string> = {
   'tx.bal.mismatch': 'Расхождение',
   'tx.bal.broken': 'Нарушено',
   'tx.bal.after': 'Остаток: {amount}',
+  'tx.bal.negative': 'Отрицательный остаток',
 };

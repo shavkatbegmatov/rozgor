@@ -6,7 +6,7 @@
  * in regular grid mode we preserve server values for untouched accounts and project (`≈`) running
  * balances on any account whose draft alters money, account, or timestamp.
  */
-import type { Transaction, TransactionAccountBalance, TransactionBalanceSource, TransactionBalanceStatus, TransactionBalanceVerifiedVia } from '../../../api/types';
+import type { Account, Transaction, TransactionAccountBalance, TransactionBalanceSource, TransactionBalanceStatus, TransactionBalanceVerifiedVia } from '../../../api/types';
 import type { Reconciliation } from '../tools/reconcile';
 import type { GridRow } from './draft';
 import { accountDelta } from './marks';
@@ -88,6 +88,10 @@ export function pickRowBalance(tx: Pick<Transaction, 'balances'>, preferredAccou
   return tx.balances[0] ?? null;
 }
 
+/** True when the row leaves any non-overdraft (`!allowNegative`) account below zero. */
+export function hasNegativeDebitBalance(row: GridRow, accountOf: (id: number) => Pick<Account, 'allowNegative'> | undefined): boolean {
+  return row.tx.balances.some((b) => b.balanceAfterMinor < 0 && !accountOf(b.accountId)?.allowNegative);
+}
 /** Worst balance status across the row's accounts, for filtering and facets. */
 export function balanceFacet(row: GridRow): TransactionBalanceStatus {
   const list = row.tx.balances;

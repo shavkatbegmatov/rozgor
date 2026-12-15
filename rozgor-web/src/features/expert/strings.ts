@@ -1152,5 +1152,8 @@ export const uzExpert = {
   'expert.bal.tipStated': '{source}: {value}',
   'expert.bal.tipDiff': 'Farq: {diff}',
   'expert.fill.statedBalance': 'Qoldiqni toʻgʻri kiriting.',
+  'expert.filter.negativeOnly': 'Faqat manfiy qoldiq',
+  'expert.bal.negativeTip': 'Manfiy qoldiq: bu hisob qarzga ishlamaydi',
+  'expert.bal.negativeHint': 'Bu hisob qarzga ishlamaydi, lekin qoldiq 0 dan kichik — oldingi kirim yetishmayapti yoki boshlangʻich qoldiq notoʻgʻri.',
 } as const;
 

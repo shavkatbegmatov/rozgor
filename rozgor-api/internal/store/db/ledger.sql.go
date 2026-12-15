@@ -73,8 +73,8 @@ func (q *Queries) CategoryHasChildren(ctx context.Context, arg CategoryHasChildr
 }
 
 const createAccount = `-- name: CreateAccount :one
-INSERT INTO accounts (household_id, name, type, currency, owner_member_id, card_last4)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO accounts (household_id, name, type, currency, owner_member_id, card_last4, allow_negative)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING id
 `
 
@@ -85,6 +85,7 @@ type CreateAccountParams struct {
 	Currency      string
 	OwnerMemberID *int64
 	CardLast4     *string
+	AllowNegative bool
 }
 
 func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (int64, error) {
@@ -95,6 +96,7 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (i
 		arg.Currency,
 		arg.OwnerMemberID,
 		arg.CardLast4,
+		arg.AllowNegative,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -175,7 +177,7 @@ func (q *Queries) DeleteTransaction(ctx context.Context, arg DeleteTransactionPa
 
 const getAccount = `-- name: GetAccount :one
 SELECT a.id, a.name, a.type, a.currency, a.owner_member_id, a.card_last4, a.sort_order,
-       a.archived_at, a.created_at,
+       a.allow_negative, a.archived_at, a.created_at,
        COALESCE((SELECT SUM(p.amount_minor) FROM postings p WHERE p.account_id = a.id), 0)::bigint AS balance_minor
 FROM accounts a
 WHERE a.id = $1 AND a.household_id = $2
@@ -194,6 +196,7 @@ type GetAccountRow struct {
 	OwnerMemberID *int64
 	CardLast4     *string
 	SortOrder     int32
+	AllowNegative bool
 	ArchivedAt    *time.Time
 	CreatedAt     time.Time
 	BalanceMinor  int64
@@ -210,6 +213,7 @@ func (q *Queries) GetAccount(ctx context.Context, arg GetAccountParams) (GetAcco
 		&i.OwnerMemberID,
 		&i.CardLast4,
 		&i.SortOrder,
+		&i.AllowNegative,
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.BalanceMinor,
@@ -622,7 +626,7 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 const listAccounts = `-- name: ListAccounts :many
 
 SELECT a.id, a.name, a.type, a.currency, a.owner_member_id, a.card_last4, a.sort_order,
-       a.archived_at, a.created_at,
+       a.allow_negative, a.archived_at, a.created_at,
        COALESCE((SELECT SUM(p.amount_minor) FROM postings p WHERE p.account_id = a.id), 0)::bigint AS balance_minor
 FROM accounts a
 WHERE a.household_id = $1 AND ($2::bool OR a.archived_at IS NULL)
@@ -642,6 +646,7 @@ type ListAccountsRow struct {
 	OwnerMemberID *int64
 	CardLast4     *string
 	SortOrder     int32
+	AllowNegative bool
 	ArchivedAt    *time.Time
 	CreatedAt     time.Time
 	BalanceMinor  int64
@@ -665,6 +670,7 @@ func (q *Queries) ListAccounts(ctx context.Context, arg ListAccountsParams) ([]L
 			&i.OwnerMemberID,
 			&i.CardLast4,
 			&i.SortOrder,
+			&i.AllowNegative,
 			&i.ArchivedAt,
 			&i.CreatedAt,
 			&i.BalanceMinor,
@@ -1263,8 +1269,9 @@ UPDATE accounts SET
   owner_member_id = $2,
   card_last4      = $3,
   sort_order      = $4,
-  archived_at     = CASE WHEN $5::bool THEN COALESCE(archived_at, now()) ELSE NULL END
-WHERE id = $6 AND household_id = $7
+  archived_at     = CASE WHEN $5::bool THEN COALESCE(archived_at, now()) ELSE NULL END,
+  allow_negative  = $6
+WHERE id = $7 AND household_id = $8
 `
 
 type UpdateAccountParams struct {
@@ -1273,6 +1280,7 @@ type UpdateAccountParams struct {
 	CardLast4     *string
 	SortOrder     int32
 	Archived      bool
+	AllowNegative bool
 	ID            int64
 	HouseholdID   int64
 }
@@ -1284,6 +1292,7 @@ func (q *Queries) UpdateAccount(ctx context.Context, arg UpdateAccountParams) (i
 		arg.CardLast4,
 		arg.SortOrder,
 		arg.Archived,
+		arg.AllowNegative,
 		arg.ID,
 		arg.HouseholdID,
 	)

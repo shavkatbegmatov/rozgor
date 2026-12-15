@@ -116,20 +116,22 @@ function TxIcon({ tx, lookups }: { tx: Transaction; lookups: Lookups }) {
   return <IconBadge icon={lookups.category(tx.categoryId)?.icon} tone={txDirection(tx, lookups) === 'in' ? 'accent' : 'muted'} />;
 }
 
-function RowBalance({ bal }: { bal: TransactionAccountBalance }) {
+function RowBalance({ bal, negative }: { bal: TransactionAccountBalance; negative: boolean }) {
   const { t } = useT();
   const amount = formatMoney(bal.balanceAfterMinor, bal.currency);
   const status: TransactionBalanceStatus = bal.status;
-  const tone =
-    status === 'verified' || status === 'matched'
+  const tone = negative
+    ? 'font-medium text-danger'
+    : status === 'verified' || status === 'matched'
       ? 'text-accent'
       : status === 'mismatch'
         ? 'text-warning'
         : status === 'broken'
           ? 'text-danger'
           : 'text-ink-muted';
-  const Icon =
-    status === 'verified'
+  const Icon = negative
+    ? TriangleAlert
+    : status === 'verified'
       ? CircleCheck
       : status === 'matched'
         ? Equal
@@ -143,6 +145,7 @@ function RowBalance({ bal }: { bal: TransactionAccountBalance }) {
       {Icon ? <Icon size={12} aria-hidden="true" /> : null}
       <span aria-hidden="true">{amount}</span>
       <span className="sr-only">
+        {negative ? `${t('tx.bal.negative')} · ` : ''}
         {t('tx.bal.after', { amount })} · {t(`tx.bal.${status}`)}
       </span>
     </span>
@@ -209,7 +212,7 @@ export function TransactionRow({
       </span>
       <span className="flex shrink-0 flex-col items-end">
         <TransactionAmount tx={tx} lookups={lookups} fee={fee} />
-        {bal ? <RowBalance bal={bal} /> : null}
+        {bal ? <RowBalance bal={bal} negative={bal.balanceAfterMinor < 0 && !lookups.account(bal.accountId)?.allowNegative} /> : null}
       </span>
     </Link>
   );

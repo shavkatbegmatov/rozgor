@@ -106,7 +106,7 @@ describe('secret expense — another member', () => {
 
 describe('secret expense — form rules', () => {
   const ctx: TxContext = {
-    accounts: [{ id: 1, name: 'Naqd', type: 'cash', currency: 'UZS', ownerMemberId: 7, cardLast4: null, balanceMinor: 0, sortOrder: 0, archived: false, createdAt: '2026-01-01T00:00:00Z', reconciledUntil: null }],
+    accounts: [{ id: 1, name: 'Naqd', type: 'cash', currency: 'UZS', ownerMemberId: 7, cardLast4: null, balanceMinor: 0, sortOrder: 0, allowNegative: false, archived: false, createdAt: '2026-01-01T00:00:00Z', reconciledUntil: null }],
     categories: [{ id: 5, kind: 'expense', parentId: null, name: 'Sovgʻalar', icon: 'gift', systemKey: 'gifts', sortOrder: 0, archived: false }],
     fallbackCurrency: 'UZS',
     timezone: 'Asia/Tashkent',

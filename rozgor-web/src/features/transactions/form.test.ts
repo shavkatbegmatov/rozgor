@@ -27,6 +27,7 @@ const account = (id: number, currency: string, extra: Partial<Account> = {}): Ac
   cardLast4: null,
   balanceMinor: 0,
   sortOrder: id,
+  allowNegative: false,
   archived: false,
   createdAt: '2026-01-01T00:00:00Z',
   reconciledUntil: null,

@@ -18,7 +18,7 @@ import type { MessageKey } from '../../i18n';
 import { useT } from '../../i18n/context';
 import { formatDay, monthName } from '../../lib/dateLabels';
 import { dayKey, monthKey, parseMonthKey, shiftDay, shiftMonth } from '../../lib/dates';
-import { minorToInput } from '../../lib/amount';
+import { minorToInput, parseAmount } from '../../lib/amount';
 import { errorKey, transactionErrorKey } from '../../lib/errorMessage';
 import { formatMoney } from '../../lib/money';
 import { uuid } from '../../lib/uuid';
@@ -540,6 +540,28 @@ export function TransactionForm({
       .map((a) => ({ value: a.id, label: a.name, hint: formatMoney(a.balanceMinor, a.currency) }));
   const toAccount = accountById(lookups.accounts, state.toAccountId);
   const fromAccount = accountById(lookups.accounts, state.accountId);
+  const projectedOverdraft = (() => {
+    if (!fromAccount || fromAccount.allowNegative) return null;
+    if (state.type !== 'expense' && state.type !== 'transfer' && state.type !== 'debt_out') return null;
+    const parsedAmt = parseAmount(state.amount, currency);
+    if (!parsedAmt.ok || parsedAmt.minor <= 0n) return null;
+    let feeMinor = 0n;
+    if (state.type === 'transfer' && !original && state.fee?.trim()) {
+      const parsedFee = parseAmount(state.fee, currency);
+      if (parsedFee.ok && parsedFee.minor > 0n) feeMinor = parsedFee.minor;
+    }
+    let balBefore = BigInt(fromAccount.balanceMinor);
+    if (original) {
+      if (original.accountId === fromAccount.id) {
+        if (original.type === 'expense' || original.type === 'transfer' || original.type === 'debt_out') balBefore += BigInt(original.amountMinor);
+        else if (original.type === 'income' || original.type === 'debt_in' || original.type === 'opening' || original.type === 'adjustment') balBefore -= BigInt(original.amountMinor);
+      } else if (original.toAccountId === fromAccount.id && original.type === 'transfer') {
+        balBefore -= BigInt(original.toAmountMinor ?? original.amountMinor);
+      }
+    }
+    const next = balBefore - parsedAmt.minor - feeMinor;
+    return next < 0n ? next : null;
+  })();
   const categoryKind = categoryKindFor(state, ctx, original);
   const nameOf = (memberId: number | null | undefined) => lookups.member(memberId)?.displayName ?? '…';
   const title = !original ? t('tx.new.title') : readOnly ? t(`tx.type.${original.type}`) : t(EDIT_TITLE[original.type]);
@@ -634,6 +656,12 @@ export function TransactionForm({
               <FieldError text={err('account')} />
             </div>
           )}
+
+          {projectedOverdraft !== null && fromAccount ? (
+            <Notice icon={<TriangleAlert size={18} aria-hidden="true" />} tone="danger">
+              {t('tx.bal.overdraftWarn', { amount: formatMoney(projectedOverdraft, fromAccount.currency) })}
+            </Notice>
+          ) : null}
 
           {state.type === 'transfer' ? (
             <div className="flex flex-col gap-1">
@@ -1087,8 +1115,20 @@ function TxBalancesCard({ tx, lookups }: { tx: Transaction; lookups: Lookups }) 
             </div>
             <div className="flex items-baseline justify-between gap-2 text-[14px]">
               <span className="text-ink-muted">{t('tx.bal.ledger')}</span>
-              <span className="font-semibold text-ink tabular">{formatMoney(b.balanceAfterMinor, b.currency)}</span>
+              <span className={`font-semibold tabular ${b.balanceAfterMinor < 0 && !lookups.account(b.accountId)?.allowNegative ? 'text-danger' : 'text-ink'}`}>
+                {formatMoney(b.balanceAfterMinor, b.currency)}
+              </span>
             </div>
+            {b.balanceAfterMinor < 0 && !lookups.account(b.accountId)?.allowNegative ? (
+              <div className="flex flex-col gap-1 rounded-lg bg-danger-soft px-2.5 py-1.5 text-[13px] text-danger">
+                <span>{t('tx.bal.negativeWarn')}</span>
+                {canManage ? (
+                  <Link to={`/accounts/${b.accountId}`} className="self-start font-medium underline">
+                    {t('tx.bal.openAccount')}
+                  </Link>
+                ) : null}
+              </div>
+            ) : null}
             {b.statedBalanceMinor !== null ? (
               <div className="flex items-baseline justify-between gap-2 text-[14px]">
                 <span className="text-ink-muted">{t(`tx.bal.source.${b.statedSource ?? 'manual'}`)}</span>

@@ -155,6 +155,7 @@ func (h *Handlers) createAccount(w http.ResponseWriter, r *http.Request) {
 		OwnerMemberID       *int64  `json:"ownerMemberId"`
 		CardLast4           *string `json:"cardLast4"`
 		OpeningBalanceMinor int64   `json:"openingBalanceMinor"`
+		AllowNegative       bool    `json:"allowNegative"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
@@ -174,7 +175,7 @@ func (h *Handlers) createAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	ac := AccountCreate{Name: *in.Name, Type: *in.Type, OwnerMemberID: in.OwnerMemberID, CardLast4: in.CardLast4, OpeningBalanceMinor: in.OpeningBalanceMinor}
+	ac := AccountCreate{Name: *in.Name, Type: *in.Type, OwnerMemberID: in.OwnerMemberID, CardLast4: in.CardLast4, OpeningBalanceMinor: in.OpeningBalanceMinor, AllowNegative: in.AllowNegative}
 	if in.Currency != nil {
 		ac.Currency = *in.Currency
 	}
@@ -197,18 +198,19 @@ func (h *Handlers) updateAccount(w http.ResponseWriter, r *http.Request) {
 		OwnerMemberID httpx.Optional[int64]  `json:"ownerMemberId"`
 		CardLast4     httpx.Optional[string] `json:"cardLast4"`
 		SortOrder     *int64                 `json:"sortOrder"`
+		AllowNegative *bool                  `json:"allowNegative"`
 		Archived      *bool                  `json:"archived"`
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	if in.Name == nil && !in.OwnerMemberID.Set && !in.CardLast4.Set && in.SortOrder == nil && in.Archived == nil {
+	if in.Name == nil && !in.OwnerMemberID.Set && !in.CardLast4.Set && in.SortOrder == nil && in.AllowNegative == nil && in.Archived == nil {
 		fail(w, r, access.Invalid("body", httpx.ReasonRequired))
 		return
 	}
 	a, err := h.Service.UpdateAccount(r.Context(), uid, hid, id, AccountPatch{
-		Name: in.Name, OwnerMemberID: in.OwnerMemberID, CardLast4: in.CardLast4, SortOrder: in.SortOrder, Archived: in.Archived,
+		Name: in.Name, OwnerMemberID: in.OwnerMemberID, CardLast4: in.CardLast4, SortOrder: in.SortOrder, AllowNegative: in.AllowNegative, Archived: in.Archived,
 	})
 	if err != nil {
 		fail(w, r, err)

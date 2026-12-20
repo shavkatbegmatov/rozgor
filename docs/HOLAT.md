@@ -320,8 +320,8 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 
 **Hozirgi nuqta** (2026-12-16). `master` kodi = prod `2319f22` (PR #75, «PDF cheklarni oʻqish va bogʻlangan keshbek»;
 undan oldin #74 «Account.allowNegative va manfiy qoldiq ogohlantirishlari», #73 «Amaldan keyingi qoldiq va uning holati», #70 «sqlc kodi
-soʻrovlarga moslandi», #69 «Oilaviy xarid roʻyxati», #68 «Oy oxiri prognozi», #66 «Yil yakuni»). Ochiq PR — #43 (qoralama,
-`bank-namunalar`). Ilgari taklif qilingan qulayliklarning hammasi prod'da (#56, #58, #59, #60, #61, #63, #64, #66, #68, #69);
+soʻrovlarga moslandi», #69 «Oilaviy xarid roʻyxati», #68 «Oy oxiri prognozi», #66 «Yil yakuni»). Ochiq PR yoʻq (#43 —
+boshqa banklar rejasi — 2026-12-21 da yopildi, reja — shu boʻlimning 8-bandida). Ilgari taklif qilingan qulayliklarning hammasi prod'da (#56, #58, #59, #60, #61, #63, #64, #66, #68, #69);
 egasi hech birini hali real sinamagan. Egasining koʻrsatmasi (2026-12-16): tayyor ishlar mahalliy
 tekshiruvlardan keyin alohida soʻramasdan ham avtomatik commit, push, PR va `master`ga deploy
 qilinadi (`CLAUDE.md`, "Deploy" va "Ish tartibi").
@@ -413,7 +413,20 @@ kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan
 8. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich). HUMO Card boti shakllari #42 da
    qoʻshildi; endi uni haqiqiy Telegram'da sinash: bir nechta xabarni birdaniga forward qilish
    (bitta roʻyxat kelishi kerak) va bank botining balans javobini 15 daqiqa ichida yuborish. Boshqa
-   banklar (Uzcard, Click, Payme …) va soliq cheki namunalari hali yoʻq.
+   banklar (Uzcard, Click, Payme …) va soliq cheki namunalari hali yoʻq. Boshqa banklar ishi
+   (egasining tanlovi, 2026-12-07; avval qoralama PR #43 da turgan reja) namunalar kelganda yangi
+   `master`dan ochiladigan tarmoqda:
+   - Egasi Uzcard, Click, Payme va bank SMS'larining haqiqiy matnlarini yuboradi (ilovadan nusxa yoki
+     skrinshot): xarid, tushum, oʻtkazma, bankomatdan yechish, rad etilgan amal, balans — har birining
+     yonida qaysi bank yoki botdan ekani.
+   - Har namuna `smartentry.ParseBank` (balans roʻyxati — `ParseBalances`) dan oʻtkaziladi va
+     `bank_test.go` (`balances_test.go`) ga haqiqiy shakl sifatida qoʻshiladi, HUMO namunalari kabi.
+     **Karta raqami, summa, ism, doʻkon va boshqa shaxsiy maʼlumot commit'dan oldin oʻzgartiriladi**;
+     xom matn repoga ham, logga ham tushmaydi.
+   - Oʻqilmagan shakl uchun qoidalar kengaytiriladi (`bank.go`, `bank_tables.go`); rad etilgan yoki
+     bajarilmagan amal xabari — "amal emas" testlariga.
+   - Keyin shu band, "Haqiqiy muhitda sinalmagan" jadvalidagi bank qatori va PLAN.md 6-qatori
+     yangilanadi; toʻliq `go vet` va `go test`, PR.
 9. Ixtiyoriy: Coolify'dagi server "Attention required" sababini koʻrish; eski `http://170.168.6.82:8000`
    manzilini yopish (avval boshqa loyihalarning GitHub App webhook'i va CI secret'larini
    `https://coolify.noesis.uz` ga oʻtkazib).
@@ -774,7 +787,7 @@ chegarasiga uriladi:
   (`circle_gap_accounts`, RLS — faqat oʻz xonadoni). Bot yozmaydi. Lokal brauzerda soxta server bilan
   (toʻlov → gap hisobi → hisob sahifasi) koʻrildi; haqiqiy backend bilan brauzerda va telefonda
   sinalmagan ("Rejada bor"dan olib tashlandi).
-- #42 (2026-12-07): HUMO Card boti xabarlari (egasining tanlovi: uchalasi — "Balans xabari bilan
+- #42 (2026-12-07, birlashtirilgan, prod `43bbd25`, deploydan keyin `/healthz` tekshirildi): HUMO Card boti xabarlari (egasining tanlovi: uchalasi — "Balans xabari bilan
   solishtirish", "Koʻp xabar birdaniga", "Faqat haqiqiy namunalar"). Bot @HUMOcardbot chatini oʻzi
   oʻqiy olmaydi (Telegram bunga yoʻl qoʻymaydi, userbot tavsiya etilmaydi) — xabarlar forward
   qilinadi. Birga forward qilingan xabarlar bitta roʻyxat boʻlib keladi: «Hammasini yozish» tayyorlarini

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ChevronRight, Download, RotateCw, Sparkles } from 'lucide-react';
+import { ChevronRight, Download, RotateCw, Scale, Sparkles } from 'lucide-react';
 import type { AccountType, BreakdownBy } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
 import { formatDay, formatMonth, monthName } from '../../lib/dateLabels';
@@ -82,19 +82,28 @@ export function AnalyticsScreen() {
     <>
       <ScreenHeader title={t('an.title')} back />
 
-      <Link
-        to={`/analytics/year?year=${summaryYear}`}
-        className="mb-4 flex min-h-14 items-center gap-3 rounded-2xl bg-surface px-4 py-2.5 hover:bg-surface-muted"
-      >
-        <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
-          <Sparkles size={18} aria-hidden="true" />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="font-medium">{t('year.open', { year: summaryYear })}</span>
-          <span className="truncate text-[13px] text-ink-muted">{t('year.openHint')}</span>
-        </span>
-        <ChevronRight size={18} className="shrink-0 text-ink-muted" aria-hidden="true" />
-      </Link>
+      <div className="mb-4 overflow-hidden rounded-2xl bg-surface">
+        <Link to={`/analytics/year?year=${summaryYear}`} className="flex min-h-14 items-center gap-3 px-4 py-2.5 hover:bg-surface-muted">
+          <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
+            <Sparkles size={18} aria-hidden="true" />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="font-medium">{t('year.open', { year: summaryYear })}</span>
+            <span className="truncate text-[13px] text-ink-muted">{t('year.openHint')}</span>
+          </span>
+          <ChevronRight size={18} className="shrink-0 text-ink-muted" aria-hidden="true" />
+        </Link>
+        <Link to="/analytics/net-worth" className="flex min-h-14 items-center gap-3 border-t border-line px-4 py-2.5 hover:bg-surface-muted">
+          <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
+            <Scale size={18} aria-hidden="true" />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="font-medium">{t('nw.open')}</span>
+            <span className="truncate text-[13px] text-ink-muted">{t('nw.openHint')}</span>
+          </span>
+          <ChevronRight size={18} className="shrink-0 text-ink-muted" aria-hidden="true" />
+        </Link>
+      </div>
 
       <Segmented
         label={t('an.range')}

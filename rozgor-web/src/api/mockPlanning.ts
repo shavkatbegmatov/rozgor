@@ -2,7 +2,8 @@
  * Phase 4 part of the in-memory API fake (see mock.ts): Central Bank rates, budgets with their
  * spending, the suggestions from history (`budgetSuggestions`) and the month-end forecast
  * (`spendingForecast`), savings goals, analytics (monthly, breakdowns, "odatdagidan koʻp" —
- * `unusualSpending`, «Yil yakuni» — `yearSummary`), exports and the household's Telegram group.
+ * `unusualSpending`, «Yil yakuni» — `yearSummary`, «Oila boyligi» — `netWorth` in mockNetWorth.ts),
+ * exports and the household's Telegram group.
  * Loaded only with mock.ts, so it never reaches a production bundle.
  *
  * Rules followed: role table (budgets, their suggestions and goals for owner / adult, the forecast, exports
@@ -31,6 +32,7 @@ import { daysBetween } from '../features/utilities/due';
 import { nextDueAfter } from '../features/utilities/recurring';
 import { can, type Capability } from '../features/households/permissions';
 import { dayKey, parseDayKey, shiftDay, shiftMonth, zonedToUtc } from '../lib/dates';
+import { netWorth, parseNetWorthMonths, type NetWorthRow } from './mockNetWorth';
 import type { components } from './schema';
 
 type S = components['schemas'];
@@ -45,6 +47,10 @@ export interface PlanningMockDeps {
   categories: (hid: number) => S['Category'][];
   accounts: (hid: number) => S['Account'][];
   balance: (hid: number, accountId: number) => number;
+  /** A transaction's effect on each account it touches (the ledger's own rule in mock.ts). */
+  effects: (tx: S['Transaction']) => [number, number][];
+  /** The household's debts, external and internal (for «Oila boyligi»: external ones only). */
+  debts: (hid: number) => readonly Pick<S['Debt'], 'id' | 'kind' | 'direction' | 'currency'>[];
   addAccount: (hid: number, a: Pick<S['Account'], 'name' | 'type' | 'currency' | 'ownerMemberId' | 'cardLast4'>) => S['Account'];
   rates: 'seeded' | 'none';
   /** The month-end forecast's other inputs (utilities mock): the recurring rules and the services, `period` — the current month. */
@@ -58,6 +64,8 @@ interface PlanState {
 }
 
 const LIMITS = { budgets: 100, goals: 50, accounts: 100 };
+/** The seeded Central Bank rates (soʻm per unit). */
+const RATES = { USD: '12734.5600', EUR: '13802.1200', RUB: '131.4500' } as const;
 const MAX_DAYS = 400;
 
 function json(status: number, body: unknown, type = 'application/json'): Response {
@@ -690,12 +698,20 @@ export function createPlanningMock(deps: PlanningMockDeps) {
 
   // ── Rates ────────────────────────────────────────────────────────────────
 
-  function rates(url: URL): Response {
-    if (deps.rates === 'none') return json(200, { date: null, base: 'UZS', rates: {} });
-    const asked = url.searchParams.get('date');
+  /**
+   * The Central Bank rates published on or before `day`: the same rates every day up to yesterday
+   * (Tashkent), the latest day for anything later; none at all with `rates: 'none'`.
+   */
+  function ratesOn(day: string): { date: string; rates: Record<string, string> } | null {
+    if (deps.rates === 'none') return null;
     const latest = shiftDay(dayKey(deps.clock(), 'Asia/Tashkent'), -1);
-    const date = asked && isDate(asked) && asked < latest ? asked : latest;
-    return json(200, { date, base: 'UZS', rates: { USD: '12734.5600', EUR: '13802.1200', RUB: '131.4500' } });
+    return { date: day < latest ? day : latest, rates: { ...RATES } };
+  }
+
+  function rates(url: URL): Response {
+    const asked = url.searchParams.get('date');
+    const found = ratesOn(asked && isDate(asked) ? asked : '9999-12-31');
+    return json(200, found ? { date: found.date, base: 'UZS', rates: found.rates } : { date: null, base: 'UZS', rates: {} });
   }
 
   // ── Routes ───────────────────────────────────────────────────────────────
@@ -988,6 +1004,24 @@ export function createPlanningMock(deps: PlanningMockDeps) {
         });
       }
       return json(200, yearSummary(rows, year, year < thisYear ? `${year}-12-31` : todayKey));
+    }
+    if (rest === '/analytics/net-worth' && method === 'GET') {
+      const months = parseNetWorthMonths(url.searchParams.get('months'));
+      if (typeof months === 'string') return invalid('months', months);
+      const accounts = new Map(deps.accounts(hid).map((a) => [a.id, a]));
+      // Debts with a counterparty only: an internal one moves no money of the household.
+      const external = new Map(deps.debts(hid).filter((d) => d.kind === 'external').map((d) => [d.id, d]));
+      const rows: NetWorthRow[] = [];
+      for (const tx of deps.txs(hid)) {
+        const day = dayKey(tx.occurredAt, h.timezone);
+        for (const [accountId, amountMinor] of deps.effects(tx)) {
+          const account = accounts.get(accountId);
+          if (account) rows.push({ day, currency: account.currency, part: account.type, amountMinor });
+        }
+        const debt = tx.debtId === null ? undefined : external.get(tx.debtId);
+        if (debt && tx.debtDeltaMinor) rows.push({ day, currency: debt.currency, part: debt.direction === 'borrowed' ? 'payable' : 'receivable', amountMinor: tx.debtDeltaMinor });
+      }
+      return json(200, netWorth({ rows, today: today(h.timezone), months, ratesOn }));
     }
 
     // Exports

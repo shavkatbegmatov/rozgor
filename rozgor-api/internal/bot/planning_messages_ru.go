@@ -84,6 +84,8 @@ var ruPlanningMessages = map[string]string{
 	msgReportDebts:      "🤝 <b>Открытые долги:</b> %s",                      // HTML
 	msgDebtsOwedPart:    "нам должны %s",                                    // HTML
 	msgDebtsOwePart:     "мы должны %s",                                     // HTML
+	msgReportNetWorth:   "💼 <b>Капитал семьи:</b> %s",                       // HTML
+	msgNetWorthPart:     "%s (за месяц %s)",                                 // HTML
 	msgUnusualTitle:     "<b>Больше обычного</b>",                           // HTML
 	msgUnusualLine:      "%d. %s — %s, обычно %s (+%d%%)",                   // HTML
 	msgMoreUnusual:      "… и ещё %d {{1:категория|категории|категорий}}",

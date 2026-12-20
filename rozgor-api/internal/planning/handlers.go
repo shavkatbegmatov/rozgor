@@ -53,6 +53,7 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	route("GET "+base+"/analytics/breakdown", h.breakdown)
 	route("GET "+base+"/analytics/unusual", h.unusual)
 	route("GET "+base+"/analytics/year", h.year)
+	route("GET "+base+"/analytics/net-worth", h.netWorth)
 	route("GET "+base+"/export/transactions.csv", h.exportCSV)
 	route("GET "+base+"/export/transactions.xlsx", h.exportXLSX)
 	route("POST "+base+"/export/transactions/send", h.sendCSV)
@@ -383,6 +384,30 @@ func (h *Handlers) year(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.Service.Year(r.Context(), uid, hid, year)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// netWorth: months is optional (NetWorthDefaultMonths); one given that is not
+// an integer — empty too — is 422 months: invalid (contract); the range is the
+// service's.
+func (h *Handlers) netWorth(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	months := NetWorthDefaultMonths
+	if q := r.URL.Query(); q.Has("months") {
+		if months, err = strconv.Atoi(q.Get("months")); err != nil {
+			fail(w, r, access.Invalid("months", httpx.ReasonInvalid))
+			return
+		}
+	}
+	out, err := h.Service.NetWorth(r.Context(), uid, hid, months)
 	if err != nil {
 		fail(w, r, err)
 		return

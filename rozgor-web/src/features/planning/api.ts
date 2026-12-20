@@ -85,6 +85,23 @@ export function useYearSummary(hid: number, year: number) {
 }
 
 /**
+ * «Oila boyligi»: the household's accounts and external debts at the end of each of the last `months`
+ * months (the current one up to today). Under planKeys, so a transaction, debt or account write
+ * refreshes it (all three invalidate the ledger prefix). Another window keeps the previous one on
+ * screen (marked as a placeholder) until it arrives; never across households.
+ */
+export function useNetWorth(hid: number, months: number) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: planKeys.netWorth(hid, months),
+    queryFn: async () =>
+      unwrap(await client.GET('/api/v1/households/{householdId}/analytics/net-worth', { params: { ...hidPath(hid), query: { months } } })),
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === hid ? previous : undefined),
+    staleTime: 30_000,
+  });
+}
+
+/**
  * Budget suggestions from the three whole months before `month` — the current month (household zone);
  * the server reads the month itself, `month` only keys the cache so a new month asks afresh. Under
  * planKeys, so any ledger write refreshes it. A helper: the screen shows nothing while it loads or fails.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -524,6 +525,7 @@ func reportFixture(e *env) {
 	e.w.debt(e.hh, ledger.Debt{Kind: ledger.DebtExternal, Direction: &borrowed, CounterpartyID: &cp, Currency: "USD", BalanceMinor: 300_00})
 	e.w.debt(e.hh, ledger.Debt{Kind: ledger.DebtInternal, Currency: "UZS", BalanceMinor: 50_000_00})
 	pw.rates = &rates.Snapshot{Date: time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC), Rates: map[string]rates.Decimal{"USD": 12_734_5600}}
+	pw.worth[e.hh] = netWorthFixture()
 	// Above usual, in the service's order (currency, then excess): four in
 	// soʻm (the report shows three), a child category, one the bot cannot name.
 	// Two usual amounts carry an average's cents: shown rounded to whole units.
@@ -537,6 +539,31 @@ func reportFixture(e *env) {
 		{CategoryID: transport, Currency: "UZS", AmountMinor: 240_000_00, UsualMinor: 180_000_00, Percent: 33},
 	}
 }
+
+// netWorthFixture is a household's net worth from August to November 2026
+// (the fake clock's month), in the service's currency order: soʻm grew over
+// October, EUR is zero at both ends of October (only November has it), GBP
+// first appears in October (no change shown), RUB fell and USD is a fifth
+// currency the line has no room for.
+func netWorthFixture() planning.NetWorth {
+	pos := func(cur string, net int64) planning.NetWorthPosition {
+		return planning.NetWorthPosition{Currency: cur, NetMinor: net, AccountsMinor: net, ByType: planning.NetWorthByType{Cash: net}}
+	}
+	month := func(label string, uzs, eur, gbp, rub, usd int64) planning.NetWorthMonth {
+		return planning.NetWorthMonth{Month: label, Rates: map[string]string{}, Positions: []planning.NetWorthPosition{
+			pos("UZS", uzs), pos("EUR", eur), pos("GBP", gbp), pos("RUB", rub), pos("USD", usd),
+		}}
+	}
+	return planning.NetWorth{AsOf: "2026-11-15", Currencies: []string{"UZS", "EUR", "GBP", "RUB", "USD"}, Months: []planning.NetWorthMonth{
+		month("2026-08", 9_000_000_00, 0, 0, 0, 0),
+		month("2026-09", 11_300_000_00, 0, 0, 5_000_00, 100_00),
+		month("2026-10", 12_500_000_00, 0, 75_00, 4_250_50, 300_00),
+		month("2026-11", 13_000_000_00, 10_00, 75_00, 4_000_00, 300_00),
+	}}
+}
+
+// netWorthLine is netWorthFixture's line in the October report.
+const netWorthLine = "💼 <b>Oila boyligi:</b> 12 500 000 soʻm (oyda +1 200 000) · 75 GBP · 4 250,50 RUB (oyda −749,50)"
 
 // unusualSection is reportFixture's «Odatdagidan koʻp», between the top
 // categories and the members: soʻm first, three of the four.
@@ -569,7 +596,7 @@ func TestMonthlyReportNotice(t *testing.T) {
 			"🛑 Transport: 900 000 / 600 000 soʻm — 300 000 soʻm oshdi",
 			"🎯 Mashina: 12 000 000 / 80 000 000 soʻm (15%) · oyiga 5 700 000 soʻm kerak (muddat 1-dekabr 2027)",
 			"🎯 Taʼtil: 1 000 / 1 000 USD (100%) · ✅ yetildi",
-			"🤝 <b>Ochiq qarzlar:</b> bizga qarzdor 1 500 000 soʻm · biz qarzdormiz 300 USD",
+			netWorthLine+"\n🤝 <b>Ochiq qarzlar:</b> bizga qarzdor 1 500 000 soʻm · biz qarzdormiz 300 USD",
 			unusualSection)
 		if strings.Contains(r.Text, "Maxfiy") || strings.Contains(r.Text, "Bola") {
 			t.Fatalf("counterparty or a member without spending shown:\n%s", r.Text)
@@ -594,7 +621,8 @@ func TestMonthlyReportNotice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, ru.Text, "<b>Больше обычного</b>\n1. Oziq-ovqat — 1 300 000 сум, обычно 1 000 000 сум (+30%)")
+	mustContain(t, ru.Text, "<b>Больше обычного</b>\n1. Oziq-ovqat — 1 300 000 сум, обычно 1 000 000 сум (+30%)",
+		"💼 <b>Капитал семьи:</b> 12 500 000 сум (за месяц +1 200 000) · 75 GBP · 4 250,50 RUB (за месяц −749,50)\n🤝 <b>Открытые долги:</b>")
 	// Nothing above usual: no section.
 	e.w.plan().unusual[e.hh] = nil
 	if r, _ := e.notice(notify.KindMonthlyReport, p, true); strings.Contains(r.Text, "Odatdagidan") {
@@ -641,7 +669,7 @@ func TestMonthlyReportFitsOneMessage(t *testing.T) {
 	e.w.plan().digests[e.hh] = d
 	p := notify.MonthlyReportPayload{Month: "2026-10", From: time.Date(2026, 9, 30, 19, 0, 0, 0, time.UTC), To: time.Date(2026, 10, 31, 19, 0, 0, 0, time.UTC)}
 	r, err := e.notice(notify.KindMonthlyReport, p, true)
-	if err != nil || utf16Len(r.Text) > maxMessageUnits || !strings.Contains(r.Text, "… va yana") || !strings.Contains(r.Text, "Ochiq qarzlar") {
+	if err != nil || utf16Len(r.Text) > maxMessageUnits || !strings.Contains(r.Text, "… va yana") || !strings.Contains(r.Text, netWorthLine+"\n🤝 <b>Ochiq qarzlar") {
 		t.Fatalf("%v: %d units", err, utf16Len(r.Text))
 	}
 	// The long lists give way first: «Odatdagidan koʻp» is whole.
@@ -670,6 +698,78 @@ func TestMonthlyReportFitsOneMessage(t *testing.T) {
 	showText(t, "monthly_report (cut)", r.Text)
 }
 
+// The «Oila boyligi» line: the reported month's end against the month
+// before, asked for exactly the months from that one to the current one;
+// left out when nothing is there or the month has left the window.
+func TestMonthlyReportNetWorth(t *testing.T) {
+	e := planEnv(t)
+	reportFixture(e)
+	pw := e.w.plan()
+	oct := notify.MonthlyReportPayload{HouseholdID: e.hh, Month: "2026-10",
+		From: time.Date(2026, 9, 30, 19, 0, 0, 0, time.UTC), To: time.Date(2026, 10, 31, 19, 0, 0, 0, time.UTC)}
+	for _, group := range []bool{true, false} {
+		r, err := e.notice(notify.KindMonthlyReport, oct, group)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustContain(t, r.Text, "\n\n"+netWorthLine+"\n🤝 ")
+		if strings.Contains(r.Text, "USD (oyda") || strings.Contains(r.Text, "EUR") {
+			t.Fatalf("a currency beyond three, or one zero at both ends:\n%s", r.Text)
+		}
+	}
+	if got := pw.worthMonths; got[len(got)-1] != 3 { // September … November
+		t.Fatalf("months asked: %v", got)
+	}
+
+	// No change over the month: ±0. September against August: RUB and USD
+	// are new then (no change shown); EUR and GBP are zero at both ends.
+	nw := netWorthFixture()
+	nw.Months[2].Positions[0].NetMinor = 11_300_000_00
+	pw.worth[e.hh] = nw
+	r, _ := e.notice(notify.KindMonthlyReport, oct, true)
+	mustContain(t, r.Text, "💼 <b>Oila boyligi:</b> 11 300 000 soʻm (oyda ±0) · ")
+	sep := notify.MonthlyReportPayload{HouseholdID: e.hh, Month: "2026-09",
+		From: time.Date(2026, 8, 31, 19, 0, 0, 0, time.UTC), To: time.Date(2026, 9, 30, 19, 0, 0, 0, time.UTC)}
+	r, _ = e.notice(notify.KindMonthlyReport, sep, true)
+	mustContain(t, r.Text, "💼 <b>Oila boyligi:</b> 11 300 000 soʻm (oyda +2 300 000) · 5 000 RUB · 100 USD\n")
+	if got := pw.worthMonths; got[len(got)-1] != 4 {
+		t.Fatalf("months asked: %v", got)
+	}
+
+	// A household without currencies (or all zero at both ends): no line,
+	// the debts follow the goals as before.
+	delete(pw.worth, e.hh)
+	r, _ = e.notice(notify.KindMonthlyReport, oct, true)
+	if strings.Contains(r.Text, "Oila boyligi") || !strings.Contains(r.Text, "\n\n🤝 <b>Ochiq qarzlar:</b>") {
+		t.Fatalf("an empty net worth line:\n%s", r.Text)
+	}
+	pw.worth[e.hh] = planning.NetWorth{Currencies: []string{"UZS"}, Months: []planning.NetWorthMonth{
+		{Month: "2026-09", Positions: []planning.NetWorthPosition{{Currency: "UZS"}}},
+		{Month: "2026-10", Positions: []planning.NetWorthPosition{{Currency: "UZS"}}},
+		{Month: "2026-11", Positions: []planning.NetWorthPosition{{Currency: "UZS", NetMinor: 1, AccountsMinor: 1}}},
+	}}
+	if r, _ = e.notice(notify.KindMonthlyReport, oct, true); strings.Contains(r.Text, "Oila boyligi") {
+		t.Fatalf("a currency zero at both ends:\n%s", r.Text)
+	}
+
+	// A report delayed past the window (24 months) has no line and asks nothing.
+	pw.worth[e.hh] = netWorthFixture()
+	calls := len(pw.worthMonths)
+	old := notify.MonthlyReportPayload{HouseholdID: e.hh, Month: "2024-10",
+		From: time.Date(2024, 9, 30, 19, 0, 0, 0, time.UTC), To: time.Date(2024, 10, 31, 19, 0, 0, 0, time.UTC)}
+	if r, _ = e.notice(notify.KindMonthlyReport, old, true); strings.Contains(r.Text, "Oila boyligi") || len(pw.worthMonths) != calls {
+		t.Fatalf("a report out of the window (%v):\n%s", pw.worthMonths, r.Text)
+	}
+}
+
+func TestSignedAmount(t *testing.T) {
+	for minor, want := range map[int64]string{1_200_000_00: "+1 200 000", -50: "−0,50", -749_50: "−749,50", 0: "±0", math.MinInt64: "−92 233 720 368 547 758,08"} {
+		if got := signedAmount(minor); got != want {
+			t.Errorf("%d: %q, want %q", minor, got, want)
+		}
+	}
+}
+
 func TestWeeklyDigestNotice(t *testing.T) {
 	e := planEnv(t)
 	reportFixture(e)
@@ -696,6 +796,9 @@ func TestWeeklyDigestNotice(t *testing.T) {
 	}
 	if strings.Contains(r.Text, "Odatdagidan") || len(e.w.plan().unusualMonths) != 0 {
 		t.Fatalf("the weekly digest compares with usual:\n%s", r.Text)
+	}
+	if strings.Contains(r.Text, "Oila boyligi") || len(e.w.plan().worthMonths) != 0 {
+		t.Fatalf("the weekly digest shows the net worth:\n%s", r.Text)
 	}
 	showText(t, "weekly_digest", r.Text)
 	// Fewer than the previous week, and the same.

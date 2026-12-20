@@ -893,6 +893,30 @@ npm run typecheck && npm run lint && npm test && npm run build
 - Soxta server (`src/api/mockPlanning.ts`, `spendingForecast`) qoidani takrorlaydi: qoida oʻzgarsa, u ham
   shu PR'da oʻzgaradi.
 
+## Oila boyligi
+
+- `getNetWorth` (`GET …/analytics/net-worth?months=`, 1–24, standart 12): oxirgi `months` kalendar oyining
+  (xonadon vaqtida) har birining oxiridagi holat, har valyutada alohida — hisoblar qoldigʻi + bergan qarzlar −
+  olgan qarzlar. Qoida va chegaralar bitta joyda — `rozgor-api/internal/planning/networth.go` boshida: hammasi
+  yozuvlardan (`postings`, `leg` — `account` va `debt`), ikki SQL soʻrov (`NetWorthMovements`,
+  `NetWorthRates`), natijani sof funksiya (`buildNetWorth`) yigʻadi. Hech narsa yozmaydi; valyutalar
+  qoʻshilmaydi.
+- Oʻtgan oy nuqtasi — oyning oxirgi kuni oxiri, joriy oy — bugun oxiri; ertangi sanali amal hech bir nuqtaga
+  kirmaydi. Oy chegaralari Go'da (xonadon mintaqasi) hisoblanadi va soʻrovga beriladi.
+- Hisoblar — hammasi: arxivlangan, bola hamyoni, gap va maqsad hisoblari ham (`byType` — hisobning hozirgi
+  turi boʻyicha). Qarzlar — faqat tashqi; qarz berish va qaytarib olish `netMinor`ni oʻzgartirmaydi (pul
+  hisobdan talabga oʻtadi), nasiyaga xarid va eski qarzni kiritish oʻzgartiradi. Sirli xarajat — oddiy hisob
+  yozuvi (summa hammaga koʻrinadi); toifa va `secret_expenses` oʻqilmaydi.
+- «≈ soʻmda» — faqat koʻrsatish: har nuqtaga oʻsha kundan kech boʻlmagan oxirgi kurs kuni (`getRates`
+  qoidasi), faqat shu nuqtada nol boʻlmagan, `UZS` dan boshqa valyutalar. Yigʻindini mijoz aniq arifmetika
+  bilan chiqaradi (web `approxInSoum`).
+- Ruxsat — tahlil kabi (bola — `403`). Bot: oylik hisobotda «Oila boyligi» qatori (oy oxiridagi holat va oy
+  davomidagi oʻzgarish, koʻpi bilan 3 valyuta) — ochiq qarzlar qatori koʻrinadigan joyda (guruhda ham:
+  faqat xonadon darajasi). Haftalik xulosada va yil hisobotida yoʻq.
+- Web: «Tahlil» → «Oila boyligi» (`features/planning/NetWorthScreen.tsx`, alohida lazy chunk; mantiq —
+  `netWorthModel.ts`, sof). Ekran faqat server raqamlarini joylaydi; davr faqat URL'da (`?months=`).
+- Soxta server (`src/api/mockNetWorth.ts`) qoidani takrorlaydi: qoida oʻzgarsa, u ham shu PR'da oʻzgaradi.
+
 ## Oilaviy xarid roʻyxati
 
 - Model `rozgor-api/migrations/0021_shopping.sql` boshida, kod — `internal/shopping`. Xonadonning bitta

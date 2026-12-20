@@ -23,6 +23,8 @@ export const planKeys = {
   breakdown: (hid: number, by: string, from: string, to: string) => [...ledgerKeys.all(hid), 'plan', 'breakdown', by, from, to] as const,
   unusual: (hid: number, month: string) => [...ledgerKeys.all(hid), 'plan', 'unusual', month] as const,
   year: (hid: number, year: number) => [...ledgerKeys.all(hid), 'plan', 'year', year] as const,
+  /** «Oila boyligi»: the last `months` month-ends (balances and debts — both under the ledger prefix). */
+  netWorth: (hid: number, months: number) => [...ledgerKeys.all(hid), 'plan', 'netWorth', months] as const,
   /** The current month's forecast (the server's "today"; no parameters). */
   forecast: (hid: number) => [...ledgerKeys.all(hid), 'plan', 'forecast'] as const,
   chat: (hid: number) => ['chat', hid] as const,

@@ -2097,6 +2097,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/analytics/net-worth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Oila boyligi
+         * @description Oxirgi `months` kalendar oyining (xonadon vaqt mintaqasida) har birining oxiridagi umumiy holat,
+         *     har valyutada alohida: hisoblar qoldigʻi + bergan qarzlar (bizga qaytarilishi kerak) − olgan
+         *     qarzlar (biz qaytarishimiz kerak). Hammasi yozuvlardan (`postings`) hisoblanadi, valyutalar hech
+         *     qachon qoʻshilmaydi; hech narsa yozilmaydi. Bot oylik hisobotidagi «Oila boyligi» qatori shu
+         *     qoidadan.
+         *     - Nuqtalar: eskisidan yangisiga, oxirgisi — joriy oy. Oʻtgan oy nuqtasi — oyning oxirgi kuni
+         *       oxirigacha; joriy oy nuqtasi — bugun oxirigacha (`complete: false`). Ertangi kun va undan
+         *       keyingi sanali amallar hech bir nuqtaga kirmaydi (shuning uchun joriy nuqta hisoblar
+         *       roʻyxatidagi qoldiqdan farq qilishi mumkin — u kelgusi sanali amallarni ham sanaydi).
+         *     - `accountsMinor` — xonadonning hamma hisoblari yozuvlari (`leg = account`) yigʻindisi:
+         *       arxivlangan hisoblar, bolalar hamyoni, gap hisoblari va maqsad hisoblari ham kiradi (ular
+         *       ham xonadon puli yoki xonadonga tegishli talab). `byType` — shuning hisob turlari boʻyicha
+         *       boʻlinishi (hisobning hozirgi turi), yigʻindisi `accountsMinor`ga teng.
+         *     - Qarzlar — faqat tashqi qarzlar (kontragent bilan; ichki qarz xonadon pulini oʻzgartirmaydi
+         *       va kirmaydi). `receivableMinor` — bergan qarzlar (`direction = lent`) yozuvlari (`leg = debt`)
+         *       yigʻindisi; `payableMinor` — olgan qarzlar (`borrowed`) yozuvlari yigʻindisining teskarisi.
+         *       Ikkalasi odatda musbat; ortiqcha qaytarilgan qarzda manfiy boʻlishi mumkin — yashirilmaydi.
+         *       `netMinor = accountsMinor + receivableMinor − payableMinor`.
+         *       Qarz berish yoki qaytarib olish `netMinor`ni oʻzgartirmaydi (pul hisobdan talabga oʻtadi),
+         *       nasiyaga xarid (`debt_charge`) va eski qarzni kiritish (`debt_opening`) oʻzgartiradi.
+         *     - `currencies` — oynaning birorta nuqtasida nol boʻlmagan komponenti bor valyutalar; tartib:
+         *       `UZS` birinchi, qolgani alifbo boʻyicha. Har oyning `positions`i aynan shu valyutalar, shu
+         *       tartibda (nol boʻlsa ham). Valyuta yoʻq boʻlsa — boʻsh roʻyxatlar.
+         *     - `rates` — faqat taxminiy «≈ soʻmda» koʻrsatish uchun: shu nuqtadagi `UZS`dan boshqa valyutalar
+         *       uchun 1 birlik necha soʻm (oʻnlik kasr satr, `Rates.rates` kabi), `ratesDate` — nuqta kunidan
+         *       kech boʻlmagan eng oxirgi kurs kuni (`getRates` qoidasi). Kurs yoʻq valyuta `rates`da yoʻq;
+         *       kurs umuman yoʻq boʻlsa `ratesDate: null`, `rates: {}`. Ledger summalari qayta
+         *       hisoblanmaydi; yigʻindini mijoz oʻzi, aniq arifmetika bilan chiqaradi.
+         *     - `months`: 1–24, standart 12. Oraliqdan tashqari — `422`, `months: out_of_range`; son emas —
+         *       `422`, `months: invalid`.
+         *     Ruxsat — tahlil kabi: owner, adult, proxy, viewer; bola — `403`.
+         */
+        get: operations["getNetWorth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/export/transactions.csv": {
         parameters: {
             query?: never;
@@ -4797,6 +4847,75 @@ export interface components {
             memberId: number;
             /** @description Amal izohi; boʻsh boʻlsa `null` */
             note: string | null;
+        };
+        NetWorth: {
+            /**
+             * Format: date
+             * @description Bugun (xonadon vaqtida) — joriy oy nuqtasining kuni
+             */
+            asOf: string;
+            /** @description Oynada nol boʻlmagan komponenti bor valyutalar: `UZS` birinchi, qolgani alifbo boʻyicha */
+            currencies: string[];
+            /** @description Eskisidan yangisiga, aynan `months` ta; oxirgisi — joriy oy */
+            months: components["schemas"]["NetWorthMonth"][];
+        };
+        NetWorthMonth: {
+            /** @description Kalendar oy, `YYYY-MM` */
+            month: string;
+            /**
+             * Format: date
+             * @description Nuqta kuni (kiradi): oʻtgan oy — oyning oxirgi kuni, joriy oy — bugun
+             */
+            date: string;
+            /** @description Oy tugagan (joriy oyda `false`) */
+            complete: boolean;
+            /**
+             * Format: date
+             * @description `rates` qaysi kunning kursi (`date`dan kech emas); kurs yoʻq boʻlsa `null`
+             */
+            ratesDate: string | null;
+            /** @description Valyuta kodi → 1 birlik uchun soʻm (oʻnlik kasr satr); faqat shu nuqtada nol boʻlmagan, `UZS` emas, kursi bor valyutalar */
+            rates: {
+                [key: string]: string;
+            };
+            /** @description Har valyuta uchun bittadan, `NetWorth.currencies` tartibida */
+            positions: components["schemas"]["NetWorthPosition"][];
+        };
+        NetWorthPosition: {
+            currency: string;
+            /**
+             * Format: int64
+             * @description `accountsMinor + receivableMinor − payableMinor`
+             */
+            netMinor: number;
+            /**
+             * Format: int64
+             * @description Hamma hisoblar qoldigʻi shu nuqtada (arxivlangan, bola, gap va maqsad hisoblari ham)
+             */
+            accountsMinor: number;
+            /**
+             * Format: int64
+             * @description Bergan tashqi qarzlar qoldigʻi (bizga qaytarilishi kerak)
+             */
+            receivableMinor: number;
+            /**
+             * Format: int64
+             * @description Olgan tashqi qarzlar qoldigʻi (biz qaytarishimiz kerak), musbat son
+             */
+            payableMinor: number;
+            /** @description Hisoblar qoldigʻi hisob turi boʻyicha (hisobning hozirgi turi); yigʻindisi `accountsMinor` */
+            byType: {
+                /** Format: int64 */
+                cash: number;
+                /** Format: int64 */
+                card: number;
+                /** Format: int64 */
+                deposit: number;
+                /** Format: int64 */
+                ewallet: number;
+                /** Format: int64 */
+                other: number;
+            };
         };
         Goal: {
             /** Format: int64 */
@@ -8676,6 +8795,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["YearSummary"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getNetWorth: {
+        parameters: {
+            query?: {
+                months?: number;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetWorth"];
                 };
             };
             401: components["responses"]["Error"];

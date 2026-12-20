@@ -287,6 +287,78 @@ SELECT currency, amount_minor FROM budgets
 WHERE household_id = @household_id AND category_id IS NULL AND archived_at IS NULL
 ORDER BY currency;
 
+-- ── Family net worth (internal/planning/networth.go) ────────────────────────
+
+-- name: NetWorthMovements :many
+-- The household's account and debt postings per currency, account type
+-- (accounts; empty for a debt), debt direction (debts; empty for an account)
+-- and bucket. bounds are ascending instants: the window's months' starts and,
+-- last, the end of today (all in the household's time zone, from Go);
+-- bucket k (1 … cardinality − 1) is [bounds[k], bounds[k+1]), bucket 0 is
+-- everything before bounds[1]. Postings at or after the last bound (future
+-- dated) are in no bucket.
+--
+-- Only the window's transactions are read row by row (recent:
+-- transactions_history_idx, then each one's postings on
+-- postings_transaction_idx — OFFSET 0 keeps that lateral from being flattened
+-- into a hash join over the whole postings table, every household's). Bucket 0
+-- is each account's and each external debt's whole sum (one probe per account
+-- on postings_account_idx and per debt on postings_debt_idx, as ListAccounts
+-- sums a balance; a join there let the planner walk the whole index) minus
+-- its recent postings, future-dated ones included. One statement, so both
+-- come from one snapshot. A zero sum is left out.
+WITH recent AS MATERIALIZED (
+  SELECT p.account_id, p.debt_id, width_bucket(t.occurred_at, @bounds::timestamptz[]) AS bucket,
+         SUM(p.amount_minor) AS amount_minor
+  FROM transactions t
+  CROSS JOIN LATERAL (
+    SELECT p.account_id, p.debt_id, p.amount_minor FROM postings p
+    WHERE p.transaction_id = t.id AND p.leg IN ('account', 'debt')
+    OFFSET 0
+  ) p
+  WHERE t.household_id = @household_id AND t.occurred_at >= (@bounds::timestamptz[])[1]
+  GROUP BY 1, 2, 3
+), moves AS (
+  SELECT a.id AS account_id, NULL::bigint AS debt_id, 0 AS bucket,
+         (SELECT SUM(p.amount_minor) FROM postings p WHERE p.account_id = a.id) AS amount_minor
+  FROM accounts a
+  WHERE a.household_id = @household_id
+  UNION ALL
+  SELECT NULL::bigint, d.id, 0, (SELECT SUM(p.amount_minor) FROM postings p WHERE p.debt_id = d.id)
+  FROM debts d
+  WHERE d.household_id = @household_id AND d.kind = 'external'
+  UNION ALL
+  SELECT account_id, debt_id, 0, -amount_minor FROM recent
+  UNION ALL
+  SELECT account_id, debt_id, bucket, amount_minor FROM recent WHERE bucket < cardinality(@bounds::timestamptz[])
+)
+SELECT COALESCE(a.currency, d.currency)::text AS currency,
+       COALESCE(a.type, '')::text AS account_type,
+       COALESCE(d.direction, '')::text AS direction,
+       m.bucket::int AS bucket,
+       SUM(m.amount_minor)::bigint AS amount_minor
+FROM moves m
+LEFT JOIN accounts a ON a.id = m.account_id AND a.household_id = @household_id
+LEFT JOIN debts d ON d.id = m.debt_id AND d.household_id = @household_id
+GROUP BY 1, 2, 3, 4
+HAVING SUM(m.amount_minor) <> 0
+ORDER BY 1, 2, 3, 4;
+
+-- name: NetWorthRates :many
+-- For each of days: the latest day on or before it with any rates
+-- (LatestRateDate's rule) and that day's rates of currencies (uzs_per_unit as
+-- ListRatesOn formats it) — one row per rate, or one row with an empty
+-- currency when that day has none of them. A day before every stored rate
+-- has no row.
+SELECT d.day::date AS day, r.rate_on::date AS rate_on,
+       COALESCE(x.currency, '')::text AS currency, COALESCE(x.uzs_per_unit::text, '')::text AS uzs_per_unit
+FROM unnest(@days::date[]) AS d(day)
+CROSS JOIN LATERAL (
+  SELECT e.rate_on FROM exchange_rates e WHERE e.rate_on <= d.day ORDER BY e.rate_on DESC LIMIT 1
+) r
+LEFT JOIN exchange_rates x ON x.rate_on = r.rate_on AND x.currency = ANY(@currencies::text[])
+ORDER BY 1, 3;
+
 -- ── Export ──────────────────────────────────────────────────────────────────
 
 -- name: ExportTransactionsPage :many

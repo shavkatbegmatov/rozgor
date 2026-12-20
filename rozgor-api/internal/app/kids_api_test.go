@@ -400,6 +400,7 @@ func TestChildEveryOperation(t *testing.T) {
 		}},
 		"getUnusualSpending": {want: 403, prep: func() request { return request{"GET", pa + "/analytics/unusual?month=2026-02", nil} }},
 		"getYearSummary":     {want: 403, prep: func() request { return request{"GET", pa + "/analytics/year?year=2025", nil} }},
+		"getNetWorth":        {want: 403, prep: func() request { return request{"GET", pa + "/analytics/net-worth?months=3", nil} }},
 		"exportTransactionsCsv": {want: 403, prep: func() request {
 			return request{"GET", pa + "/export/transactions.csv?from=" + febFrom + "&to=" + febTo, nil}
 		}},

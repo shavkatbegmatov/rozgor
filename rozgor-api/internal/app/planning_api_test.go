@@ -79,6 +79,7 @@ func TestPlanningRolesAndIsolation(t *testing.T) {
 		}},
 		{"unusual spending", permRead, 200, func() request { return request{"GET", w.pa + "/analytics/unusual?month=2026-02", nil} }},
 		{"year summary", permRead, 200, func() request { return request{"GET", w.pa + "/analytics/year?year=2025", nil} }},
+		{"net worth", permRead, 200, func() request { return request{"GET", w.pa + "/analytics/net-worth", nil} }},
 		{"csv export", permRead, 200, func() request {
 			return request{"GET", w.pa + "/export/transactions.csv?from=" + febFrom + "&to=" + febTo, nil}
 		}},
@@ -329,6 +330,33 @@ func TestPlanningAPIContract(t *testing.T) {
 	if after := time.Now().In(tashkentZone); after.Format(time.DateOnly) == before.Format(time.DateOnly) {
 		if r.status != 200 || r.body["throughDate"] != before.Format(time.DateOnly) || r.body["days"] != float64(before.YearDay()) {
 			t.Fatalf("current year: %d %s", r.status, r.raw)
+		}
+	}
+
+	// Oila boyligi: months is an optional integer from 1 to 24 (12 by default).
+	for _, q := range []string{"?months=", "?months=abc", "?months=3.0", "?months=1e1", "?months=99999999999999999999"} {
+		r = o.do("GET", w.pa+"/analytics/net-worth"+q, nil, nil)
+		expect(t, "net worth "+q, r, 422, httpx.CodeValidationFailed)
+		if !strings.Contains(r.raw, `"fields":{"months":"invalid"}`) {
+			t.Fatalf("net worth %q details: %s", q, r.raw)
+		}
+	}
+	for _, q := range []string{"0", "25", "-1"} {
+		r = o.do("GET", w.pa+"/analytics/net-worth?months="+q, nil, nil)
+		expect(t, "net worth "+q, r, 422, httpx.CodeValidationFailed)
+		if !strings.Contains(r.raw, `"fields":{"months":"out_of_range"}`) {
+			t.Fatalf("net worth %s details: %s", q, r.raw)
+		}
+	}
+	for q, n := range map[string]int{"": 12, "?months=1": 1, "?months=24": 24} {
+		r = o.do("GET", w.pa+"/analytics/net-worth"+q, nil, nil)
+		months, _ := r.body["months"].([]any)
+		if r.status != 200 || len(months) != n {
+			t.Fatalf("net worth %q: %d %s", q, r.status, r.raw)
+		}
+		last, _ := months[n-1].(map[string]any)
+		if last["complete"] != false || last["rates"] == nil || last["positions"] == nil {
+			t.Fatalf("net worth %q, the current month: %s", q, r.raw)
 		}
 	}
 

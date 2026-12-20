@@ -30,9 +30,10 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import type { AccountCheckpointStatus, TransactionType } from '../../../api/types';
+import type { AccountCheckpointStatus, TransactionBalanceStatus, TransactionType } from '../../../api/types';
 import { formatMoney } from '../../../lib/money';
 import { accountOwner, direction } from '../model/arrange';
+import type { ProjectedBalance } from '../model/balances';
 import type { ColumnId } from '../model/columns';
 import type { GridRow } from '../model/draft';
 import { linkKinds, type LinkKind } from '../model/filter';
@@ -216,46 +217,70 @@ export const CellContent = memo(function CellContent({ col, row, fmt, myMemberId
   }
 });
 
+const BAL_STATUS_ICON: Record<TransactionBalanceStatus, { icon: LucideIcon; tone: string } | null> = {
+  auto: null,
+  matched: { icon: Equal, tone: 'text-positive' },
+  verified: { icon: CircleCheck, tone: 'text-positive' },
+  mismatch: { icon: CircleAlert, tone: 'text-warning' },
+  broken: { icon: TriangleAlert, tone: 'text-danger' },
+};
+
 /**
- * The reconciliation's "Qoldiq": the balance after the row — the server's, or projected from the draft
- * ("≈", muted italic) — and, at a checkpoint, the difference from the bank's balance.
+ * The "Qoldiq" cell: post-transaction balance (from server or draft projection "≈"), status icon,
+ * mismatch or Reconcile checkpoint delta badge, and full tooltip/sr-only explanation.
  */
 export function BalanceCellView({
-  value,
-  projected,
+  balance,
   currency,
   checkpoint,
   fmt,
 }: {
-  value: bigint | null;
-  projected: boolean;
+  balance: ProjectedBalance | null;
   currency: string;
   checkpoint: { bank: bigint; diff: bigint | null } | null;
   fmt: FormatContext;
 }) {
-  if (value === null) return null;
-  const text = formatMoney(value, currency);
-  const diff = checkpoint?.diff ?? null;
+  if (!balance) return null;
+  const cur = balance.currency || currency;
+  const text = formatMoney(balance.value, cur);
+  const cpDiff = checkpoint?.diff ?? null;
+  const statusLabel = fmt.t(`expert.bal.${balance.status}`);
+  const isNegDebit = balance.value < 0n && !fmt.account(balance.accountId)?.allowNegative;
+  const statusMark = BAL_STATUS_ICON[balance.status];
+  const StatusBadgeIcon = isNegDebit ? TriangleAlert : (statusMark?.icon ?? null);
+  const badgeTone = isNegDebit ? 'text-danger' : statusMark?.tone;
+  const signedShort = (n: bigint) => `${n > 0n ? '+' : ''}${formatMoney(n, cur).replace(/\u00a0[^\u00a0]+$/, '')}`;
+  const signedFull = (n: bigint) => (n > 0n ? `+${formatMoney(n, cur)}` : `−${formatMoney(-n, cur)}`);
+
   const title = [
-    projected ? fmt.t('expert.rec.cellProjected') : null,
-    checkpoint ? fmt.t('expert.rec.cellCheckpoint', { bank: formatMoney(checkpoint.bank, currency), diff: diff === null ? '—' : formatMoney(diff, currency) }) : null,
+    isNegDebit ? fmt.t('expert.bal.negativeTip') : null,
+    fmt.t('expert.bal.tipStatus', { status: statusLabel }),
+    balance.projected ? fmt.t('expert.rec.cellProjected') : null,
+    balance.statedBalanceMinor !== null
+      ? fmt.t('expert.bal.tipStated', { source: fmt.t(`expert.bal.source.${balance.statedSource ?? 'manual'}`), value: formatMoney(balance.statedBalanceMinor, cur) })
+      : null,
+    balance.diffMinor !== null && balance.diffMinor !== 0n ? fmt.t('expert.bal.tipDiff', { diff: signedFull(balance.diffMinor) }) : null,
+    checkpoint ? fmt.t('expert.rec.cellCheckpoint', { bank: formatMoney(checkpoint.bank, cur), diff: cpDiff === null ? '—' : formatMoney(cpDiff, cur) }) : null,
   ]
     .filter(Boolean)
     .join(' · ');
+
   return (
-    <span className="flex min-w-0 flex-1 items-center justify-end gap-1.5" title={title || undefined}>
+    <span className="flex min-w-0 flex-1 items-center justify-end gap-1" title={title || undefined}>
       {checkpoint ? (
         // The badge gives way before the balance does: the full difference is in the tooltip and the panel.
         <span
           className={cx(
             'h-4 min-w-0 truncate rounded px-1 text-[0.6875rem] leading-4 font-semibold tabular',
-            diff === 0n ? 'bg-kind-income-soft text-positive' : 'bg-danger-soft text-danger',
+            cpDiff === 0n ? 'bg-kind-income-soft text-positive' : 'bg-danger-soft text-danger',
           )}
         >
-          {diff === 0n ? '=' : diff === null ? '?' : `${diff > 0n ? '+' : ''}${formatMoney(diff, currency).replace(/\u00a0[^\u00a0]+$/, '')}`}
+          {cpDiff === 0n ? '=' : cpDiff === null ? '?' : signedShort(cpDiff)}
         </span>
       ) : null}
-      <span className={cx('text-right tabular', checkpoint ? 'shrink-0' : 'truncate', projected && 'text-ink-muted italic')}>{projected ? `≈ ${text}` : text}</span>
+      {StatusBadgeIcon ? <StatusBadgeIcon className={cx('size-3.5 shrink-0', badgeTone)} aria-hidden="true" /> : null}
+      <span className={cx('text-right tabular', checkpoint ? 'shrink-0' : 'truncate', isNegDebit && 'font-medium text-danger', balance.projected && !isNegDebit && 'text-ink-muted italic')}>{balance.projected ? `≈ ${text}` : text}</span>
+      {balance.extraAccounts > 0 ? <span className="shrink-0 text-[0.6875rem] text-ink-muted tabular">{fmt.t('expert.bal.extraAccounts', { count: balance.extraAccounts })}</span> : null}
       {title ? <span className="sr-only">{title}</span> : null}
     </span>
   );

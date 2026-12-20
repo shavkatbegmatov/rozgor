@@ -25,9 +25,12 @@ export function cellText(col: ColumnId, tx: Transaction, ctx: FormatContext, isN
   switch (col) {
     case 'select':
     case 'status':
-    case 'balance': // the reconciliation's own cell
     case 'mark': // an icon (the marks are in the inspector)
       return '';
+    case 'balance': {
+      const b = tx.balances.find((x) => x.accountId === tx.accountId) ?? tx.balances[0];
+      return b ? formatMoney(b.balanceAfterMinor, b.currency) : '';
+    }
     case 'date':
       return formatDayInput(dayKey(tx.occurredAt, ctx.timezone));
     case 'time':
@@ -63,6 +66,12 @@ export function cellText(col: ColumnId, tx: Transaction, ctx: FormatContext, isN
   }
 }
 
+/** Primary account's stated balance formatted as text, or '' if unset. */
+export function statedBalanceText(tx: Transaction): string {
+  const b = tx.balances.find((x) => x.accountId === tx.accountId) ?? tx.balances[0];
+  return b && b.statedBalanceMinor !== null ? formatMoney(b.statedBalanceMinor, b.currency) : '';
+}
+
 /** A cell for Ctrl+C: dates as YYYY-MM-DD, amounts as plain signed numbers, the rest as shown. */
 export function cellTsv(col: ColumnId, tx: Transaction, ctx: FormatContext, isNew = false): TsvCell {
   switch (col) {
@@ -72,6 +81,10 @@ export function cellTsv(col: ColumnId, tx: Transaction, ctx: FormatContext, isNe
       return tsvAmount(signedAmount(tx, ctx), tx.currency);
     case 'toAmount':
       return isCrossCurrency(tx) && tx.toAmountMinor !== null && tx.toCurrency ? tsvAmount(tx.toAmountMinor, tx.toCurrency) : tsvText('');
+    case 'balance': {
+      const b = tx.balances.find((x) => x.accountId === tx.accountId) ?? tx.balances[0];
+      return b ? tsvAmount(b.balanceAfterMinor, b.currency) : tsvText('');
+    }
     default:
       return tsvText(cellText(col, tx, ctx, isNew));
   }

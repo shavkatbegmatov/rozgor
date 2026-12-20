@@ -20,6 +20,9 @@ export interface ParsedBank {
   cardLast4: string | null;
   merchant: string | null;
   balanceAfterMinor: number | null;
+  cashbackMinor?: number | null;
+  feeMinor?: number | null;
+  reference?: string | null;
 }
 
 export const BANK_SAMPLES = {
@@ -96,7 +99,89 @@ export function parseBankText(raw: string): ParsedBank | null {
     cardLast4: card ? (card[1] ?? card[2] ?? null) : null,
     merchant,
     balanceAfterMinor,
+    cashbackMinor: null,
+    feeMinor: null,
+    reference: null,
   };
+}
+
+/** Extracts text literals from a synthetic PDF binary and parses bank receipt fields. */
+export function parseBankPdfBytes(raw: Uint8Array): ParsedBank | null {
+  if (raw.length < 5) return null;
+  const head = String.fromCharCode(raw[0]!, raw[1]!, raw[2]!, raw[3]!, raw[4]!);
+  if (!head.startsWith('%PDF')) return null;
+  const decoded = new TextDecoder('utf-8').decode(raw);
+  if (decoded.includes('/Encrypt')) return null;
+  const lines: string[] = [];
+  for (const m of decoded.matchAll(/\(([^()]*)\)\s*T[jJ]/g)) {
+    const line = m[1]!.replace(/\\([()\\])/g, '$1').trim();
+    if (line) lines.push(line);
+  }
+  const text = (lines.length > 0 ? lines.join('\n') : decoded).split(String.fromCharCode(0xa0)).join(' ');
+  const textLines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  let cashbackMinor: number | null = null;
+  let feeMinor: number | null = null;
+  let amountMinor: number | null = null;
+  let currency = 'UZS';
+  let merchant: string | null = null;
+  let reference: string | null = null;
+  let balanceAfterMinor: number | null = null;
+  for (const line of textLines) {
+    const low = line.toLowerCase();
+    const am = [...line.matchAll(AMOUNT)];
+    const refM = /^(?:tranzakts\w*|tranzaks\w*|chek\w*|rrn|№)[:\s#]+([A-Za-z0-9._-]{3,80})$/i.exec(line);
+    if (refM) reference = refM[1]!;
+    const mM = /^(?:sotuvchi|do['ʻ]?kon|nazvanie|получатель|merchant|название)[:\s]+(.{2,80})$/i.exec(line);
+    if (mM && !merchant) merchant = mM[1]!.trim();
+    if (/(keshbek|кешбэк|cashback)/i.test(low) && am.length > 0) {
+      cashbackMinor = minorOf(am[0]![1]!, am[0]![2]);
+      continue;
+    }
+    if (/(komissiya|комиссия|fee)/i.test(low) && am.length > 0) {
+      feeMinor = minorOf(am[0]![1]!, am[0]![2]);
+      continue;
+    }
+    if (BALANCE.test(low) && am.length > 0) {
+      balanceAfterMinor = minorOf(am[0]![1]!, am[0]![2]);
+      continue;
+    }
+    if (am.length > 0 && amountMinor === null) {
+      amountMinor = minorOf(am[0]![1]!, am[0]![2]);
+      currency = currencyOf(am[0]![3]!);
+    }
+  }
+  if (amountMinor === null || amountMinor < 1) return null;
+  if (!merchant) {
+    merchant =
+      textLines.find((s) => /^[A-Z][A-Z0-9 .&'-]{2,79}$/.test(s) && (s.match(/[A-Z]/g)?.length ?? 0) >= 3 && !NOT_MERCHANT.test(s)) ?? null;
+  }
+  const card = CARD.exec(text);
+  const date = DATE.exec(text);
+  let occurredAt: string | null = null;
+  if (date) {
+    const year = date[3]!.length === 2 ? 2000 + Number(date[3]) : Number(date[3]);
+    occurredAt = new Date(Date.UTC(year, Number(date[2]) - 1, Number(date[1]), Number(date[4]), Number(date[5])) - TASHKENT_OFFSET_MS).toISOString();
+  }
+  return {
+    type: INCOME.test(text) ? 'income' : 'expense',
+    amountMinor,
+    currency,
+    occurredAt,
+    cardLast4: card ? (card[1] ?? card[2] ?? null) : null,
+    merchant,
+    balanceAfterMinor,
+    cashbackMinor,
+    feeMinor,
+    reference,
+  };
+}
+
+/** Builds a minimal synthetic PDF binary for unit/integration tests and mock dev mode. */
+export function buildSyntheticPdf(lines: string[]): Uint8Array {
+  const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  const st = `BT\n/F1 12 Tf\n${lines.map((l, i) => `1 0 0 1 40 ${750 - i * 20} Tm (${esc(l)}) Tj`).join('\n')}\nET\n`;
+  const pdf = `%PDF-1.4\n1 0 obj << /Length ${st.length} >>\nstream\n${st}endstream\nendobj\n%%EOF\n`;
+  return new TextEncoder().encode(pdf);
 }
 
 /** A stable uuid from the message (whitespace-insensitive), like the server's content-derived key. */

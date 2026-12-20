@@ -40,6 +40,18 @@ export function useParsers(hid: number) {
       ),
     [client, guard, hid],
   );
+  const parseBankPdf = useCallback(
+    (pdfBase64: string) =>
+      guard(async () =>
+        unwrap(
+          await client.POST('/api/v1/households/{householdId}/bank-messages/parse-pdf', {
+            params: { path: { householdId: hid } },
+            body: { pdfBase64 },
+          }),
+        ),
+      ),
+    [client, guard, hid],
+  );
   const parseReceipt = useCallback(
     (text: string) =>
       guard(async () => unwrap(await client.POST('/api/v1/households/{householdId}/receipts/parse', { params: { path: { householdId: hid } }, body: { text } }))),
@@ -52,7 +64,7 @@ export function useParsers(hid: number) {
       ),
     [client, guard, hid],
   );
-  return { parseBank, parseReceipt, fetchReceipt };
+  return { parseBank, parseBankPdf, parseReceipt, fetchReceipt };
 }
 
 /** The receipt lines stored with a transaction (contract: listReceiptItems), under the ledger's keys. */

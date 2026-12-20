@@ -20,9 +20,23 @@ type Account struct {
 	OwnerMemberID *int64
 	CardLast4     *string
 	SortOrder     int32
+	AllowNegative bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	ArchivedAt    *time.Time
+}
+
+type AccountCheckpoint struct {
+	ID           int64
+	HouseholdID  int64
+	AccountID    int64
+	At           time.Time
+	BalanceMinor int64
+	Note         string
+	CreatedBy    int64
+	CreatedAt    time.Time
+	ReconciledAt *time.Time
+	ReconciledBy *int64
 }
 
 type AuditLog struct {
@@ -34,6 +48,16 @@ type AuditLog struct {
 	Before        []byte
 	After         []byte
 	CreatedAt     time.Time
+	Hidden        []byte
+}
+
+type BackupLog struct {
+	ID         int64
+	TakenAt    time.Time
+	SentAt     time.Time
+	SizeBytes  int64
+	TableCount int32
+	RowCount   int64
 }
 
 type Budget struct {
@@ -70,6 +94,30 @@ type Circle struct {
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	ArchivedAt *time.Time
+}
+
+type CircleGap struct {
+	PotID             int64
+	CircleID          int64
+	ContributionMinor int64
+	Period            string
+	RemindDaysBefore  int32
+}
+
+type CircleGapAccount struct {
+	HouseholdID int64
+	PotID       int64
+	AccountID   int64
+	CreatedBy   int64
+	CreatedAt   time.Time
+}
+
+type CircleGapRound struct {
+	PotID       int64
+	CircleID    int64
+	RoundNo     int32
+	HouseholdID int64
+	DueOn       time.Time
 }
 
 type CircleHousehold struct {
@@ -127,6 +175,7 @@ type CirclePotEntry struct {
 	CreatedBy        int64
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	GapRound         *int32
 }
 
 type CirclePotMember struct {
@@ -134,6 +183,41 @@ type CirclePotMember struct {
 	CircleID    int64
 	HouseholdID int64
 	Weight      int32
+}
+
+type CircleSharedService struct {
+	ID          int64
+	CircleID    int64
+	HouseholdID int64
+	ServiceID   int64
+	ShowAmount  bool
+	SharedBy    int64
+	SharedAt    time.Time
+	UnsharedAt  *time.Time
+}
+
+type CircleUtilityPayment struct {
+	ID                 int64
+	ShareID            int64
+	CircleID           int64
+	ServiceHouseholdID int64
+	ServiceID          int64
+	ServiceKind        string
+	ServiceName        string
+	PropertyName       string
+	PayerHouseholdID   int64
+	Period             time.Time
+	PaidOn             time.Time
+	AmountMinor        int64
+	Currency           string
+	Note               string
+	TransactionID      int64
+	ConfirmStatus      string
+	ConfirmDecidedAt   *time.Time
+	ClientID           pgtype.UUID
+	CreatedBy          int64
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 type Counterparty struct {
@@ -309,6 +393,36 @@ type Notification struct {
 	ChatID      *int64
 }
 
+type PocketMoneyPayment struct {
+	HouseholdID   int64
+	RuleID        int64
+	DueOn         time.Time
+	TransactionID *int64
+	CreatedBy     int64
+	CreatedAt     time.Time
+}
+
+type PocketMoneyRule struct {
+	ID          int64
+	HouseholdID int64
+	AccountID   int64
+	ToAccountID int64
+	AmountMinor int64
+	Currency    string
+	Frequency   string
+	Weekday     *int32
+	DayOfMonth  *int32
+	StartsOn    time.Time
+	EndsOn      *time.Time
+	NextDueOn   time.Time
+	Note        string
+	PausedAt    *time.Time
+	CreatedBy   int64
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ArchivedAt  *time.Time
+}
+
 type Posting struct {
 	ID            int64
 	HouseholdID   int64
@@ -330,6 +444,35 @@ type Property struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	ArchivedAt  *time.Time
+}
+
+type ReceiptItem struct {
+	ID             int64
+	HouseholdID    int64
+	TransactionID  int64
+	Position       int16
+	Name           string
+	Quantity       pgtype.Numeric
+	Unit           *string
+	UnitPriceMinor int64
+	TotalMinor     int64
+	DiscountMinor  int64
+	VatMinor       *int64
+	VatPercent     *int16
+	Currency       string
+	ProductCode    *string
+	Barcode        *string
+}
+
+type ReconciledEntry struct {
+	ID            int64
+	HouseholdID   int64
+	CheckpointID  int64
+	AccountID     int64
+	TransactionID *int64
+	AmountMinor   int64
+	OccurredAt    time.Time
+	CreatedAt     time.Time
 }
 
 type RecurringRule struct {
@@ -354,6 +497,17 @@ type RecurringRule struct {
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	ArchivedAt       *time.Time
+}
+
+type SecretExpense struct {
+	TransactionID  int64
+	HouseholdID    int64
+	AuthorMemberID int64
+	SecretUntil    time.Time
+	CategoryID     int64
+	Note           string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 type Session struct {
@@ -381,6 +535,21 @@ type ShoppingItem struct {
 	DoneBy        *int64
 	DoneAt        *time.Time
 	TransactionID *int64
+}
+
+type StatementRule struct {
+	ID                int64
+	HouseholdID       int64
+	AccountID         *int64
+	Kind              string
+	Match             string
+	Text              string
+	TextKey           string
+	CategoryID        *int64
+	TransferAccountID *int64
+	CreatedBy         int64
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 type Transaction struct {

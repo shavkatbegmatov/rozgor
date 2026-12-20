@@ -70,7 +70,7 @@ import { createUtilitiesMock, periodOf } from './mockUtilities';
 import { createSharedUtilitiesMock } from './mockSharedUtilities';
 import type { components } from './schema';
 import { receiptLinesFit } from '../lib/receipt';
-import { BANK_SAMPLES, bankClientId, parseBankText, parseReceiptLink, receiptContentOf, receiptItemsOf, receiptSample, receiptUrlOf } from './mockSmart';
+import { BANK_SAMPLES, bankClientId, parseBankPdfBytes, parseBankText, parseReceiptLink, receiptContentOf, receiptItemsOf, receiptSample, receiptUrlOf, type ParsedBank } from './mockSmart';
 
 type S = components['schemas'];
 type Role = S['Role'];
@@ -122,6 +122,14 @@ export interface MockOptions {
 
 type DebtRow = Omit<S['Debt'], 'balanceMinor'>;
 
+interface MockTxBalance {
+  statedBalanceMinor: number | null;
+  statedSource: S['TransactionBalanceSource'] | null;
+  verifiedAt: string | null;
+  verifiedBy: number | null;
+  verifiedBalanceMinor: number | null;
+}
+
 interface Ledger {
   accounts: S['Account'][];
   categories: S['Category'][];
@@ -146,6 +154,8 @@ interface Ledger {
   /** Account checkpoints and the reconciliation marks they placed (mockCheckpoints.ts). */
   checkpoints: CheckpointRow[];
   marks: MarkRow[];
+  /** Post-transaction stated/verified balances keyed by `${txId}:${accountId}`. */
+  txBalances: Map<string, MockTxBalance>;
   /** The bank statement's note rules (mockExpert.ts), in id order. */
   statementRules: S['StatementRule'][];
 }
@@ -166,7 +176,8 @@ type TxExtra =
   | 'receiptUrl'
   | 'secret'
   | 'secretUntil'
-  | 'reconciled';
+  | 'reconciled'
+  | 'balances';
 type TxInsert = Omit<S['Transaction'], 'id' | 'createdAt' | 'updatedAt' | TxExtra> & Partial<Pick<S['Transaction'], TxExtra>>;
 const TX_DEFAULTS: Pick<S['Transaction'], TxExtra> = {
   debtId: null,
@@ -182,8 +193,9 @@ const TX_DEFAULTS: Pick<S['Transaction'], TxExtra> = {
   receiptUrl: null,
   secret: false,
   secretUntil: null,
-  // Stored rows carry none: the marks are read with the row (mockCheckpoints.ts).
+  // Stored rows carry none: the marks and balances are derived on read.
   reconciled: [],
+  balances: [],
 };
 
 /** Account effects of one transaction (what its account postings do to balances). */
@@ -275,6 +287,7 @@ const DEFAULT_INCOME: [string, string, string][] = [
   ['business', 'Biznes', 'business'],
   ['pension', 'Pensiya', 'pension'],
   ['gift_income', 'Sovgʻa', 'gift'],
+  ['cashback', 'Keshbek', 'gift'],
   ['other_income', 'Boshqa daromad', 'more'],
   ['debt_forgiven', 'Kechilgan qarz', 'credit'],
 ];
@@ -318,7 +331,7 @@ export function createMockFetch(options: MockOptions = {}) {
   function ledgerOf(hid: number): Ledger {
     let l = state.ledgers.get(hid);
     if (!l) {
-      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map(), secrets: new Map(), receiptItems: new Map(), checkpoints: [], marks: [], statementRules: [] };
+      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map(), secrets: new Map(), receiptItems: new Map(), checkpoints: [], marks: [], txBalances: new Map(), statementRules: [] };
       state.ledgers.set(hid, l);
     }
     return l;
@@ -384,17 +397,111 @@ export function createMockFetch(options: MockOptions = {}) {
     effects: accountEffects,
   });
 
+  function runningLedgerBalances(hid: number): Map<string, number> {
+    const l = ledgerOf(hid);
+    const ordered = [...l.txs].sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt) || a.id - b.id);
+    const accBal = new Map<number, number>();
+    const out = new Map<string, number>();
+    for (const tx of ordered) {
+      for (const [accId, delta] of accountEffects(tx)) {
+        const next = (accBal.get(accId) ?? 0) + delta;
+        accBal.set(accId, next);
+        out.set(`${tx.id}:${accId}`, next);
+      }
+    }
+    return out;
+  }
+
+  function deriveBalanceView(
+    l: Ledger,
+    tx: S['Transaction'],
+    h: S['HouseholdDetail'],
+    running: Map<string, number>,
+    marks: readonly S['TransactionReconciledMark'][],
+  ): S['TransactionAccountBalance'][] {
+    const child = h.myRole === 'child';
+    const own = new Set(l.accounts.filter((a) => a.ownerMemberId === h.myMemberId).map((a) => a.id));
+    const legs: { accountId: number; currency: string }[] = [];
+    if (tx.accountId !== null && (!child || own.has(tx.accountId))) {
+      legs.push({ accountId: tx.accountId, currency: tx.currency });
+    }
+    if (tx.type === 'transfer' && tx.toAccountId !== null && tx.toAccountId !== tx.accountId && (!child || own.has(tx.toAccountId))) {
+      legs.push({ accountId: tx.toAccountId, currency: tx.toCurrency ?? tx.currency });
+    }
+    return legs.map(({ accountId, currency }) => {
+      const ledgerBal = running.get(`${tx.id}:${accountId}`) ?? 0;
+      if (child) {
+        return {
+          accountId,
+          currency,
+          balanceAfterMinor: ledgerBal,
+          status: 'auto',
+          statedBalanceMinor: null,
+          statedSource: null,
+          diffMinor: null,
+          verifiedAt: null,
+          verifiedBy: null,
+          verifiedBalanceMinor: null,
+          verifiedVia: null,
+        };
+      }
+      const stored = l.txBalances.get(`${tx.id}:${accountId}`);
+      const cpMark = marks.find((m) => m.accountId === accountId);
+      const hasStated = !!stored && stored.statedBalanceMinor !== null;
+      const hasRowVer = !!stored && stored.verifiedAt !== null && stored.verifiedBalanceMinor !== null;
+      const rowOK = hasRowVer && stored.verifiedBalanceMinor === ledgerBal;
+      const rowBroken = hasRowVer && stored.verifiedBalanceMinor !== ledgerBal;
+      const cpOK = !!cpMark && cpMark.state === 'ok';
+      const cpBroken = !!cpMark && cpMark.state !== 'ok';
+      const verifiedVia: S['TransactionBalanceVerifiedVia'] | null =
+        (rowOK || rowBroken) && (cpOK || cpBroken) ? 'both' : rowOK || rowBroken ? 'row' : cpOK || cpBroken ? 'checkpoint' : null;
+      const status: S['TransactionBalanceStatus'] =
+        rowBroken || cpBroken
+          ? 'broken'
+          : hasStated && stored.statedBalanceMinor !== ledgerBal
+            ? 'mismatch'
+            : rowOK || cpOK
+              ? 'verified'
+              : hasStated
+                ? 'matched'
+                : 'auto';
+      const diffMinor = hasStated
+        ? stored.statedBalanceMinor! - ledgerBal
+        : rowBroken
+          ? stored.verifiedBalanceMinor! - ledgerBal
+          : null;
+      return {
+        accountId,
+        currency,
+        balanceAfterMinor: ledgerBal,
+        status,
+        statedBalanceMinor: hasStated ? stored.statedBalanceMinor : null,
+        statedSource: hasStated ? stored.statedSource : null,
+        diffMinor,
+        verifiedAt: hasRowVer ? stored.verifiedAt : null,
+        verifiedBy: hasRowVer ? stored.verifiedBy : null,
+        verifiedBalanceMinor: hasRowVer ? stored.verifiedBalanceMinor : null,
+        verifiedVia,
+      };
+    });
+  }
+
   /**
    * A transaction as the API returns it to this member: the real category, note and day of their own
-   * secret expense, and the reconciliation marks (row-level security hides them from a child).
+   * secret expense, and the reconciliation marks + balances (row-level security hides marks/metadata from a child).
    */
   function presentFor(h: S['HouseholdDetail']) {
     const l = ledgerOf(h.id);
     const child = h.myRole === 'child';
+    let running: Map<string, number> | null = null;
     return (tx: S['Transaction']): S['Transaction'] => {
+      running ??= runningLedgerBalances(h.id);
       const d = l.secrets.get(tx.id);
       const reconciled = child ? [] : checkpoints.marksOf(h.id, tx);
-      return d && d.author === h.myMemberId ? { ...tx, categoryId: d.categoryId, note: d.note, secretUntil: d.until, reconciled } : { ...tx, reconciled };
+      const balancesView = deriveBalanceView(l, tx, h, running, reconciled);
+      return d && d.author === h.myMemberId
+        ? { ...tx, categoryId: d.categoryId, note: d.note, secretUntil: d.until, reconciled, balances: balancesView }
+        : { ...tx, reconciled, balances: balancesView };
     };
   }
 
@@ -536,7 +643,7 @@ export function createMockFetch(options: MockOptions = {}) {
     return day > today && day <= last;
   }
 
-  function addAccount(hid: number, a: Omit<S['Account'], 'id' | 'balanceMinor' | 'sortOrder' | 'archived' | 'createdAt' | 'reconciledUntil'> & { archived?: boolean }) {
+  function addAccount(hid: number, a: Omit<S['Account'], 'id' | 'balanceMinor' | 'sortOrder' | 'allowNegative' | 'archived' | 'createdAt' | 'reconciledUntil'> & { allowNegative?: boolean; archived?: boolean }) {
     const l = ledgerOf(hid);
     const account: S['Account'] = {
       ...a,
@@ -545,6 +652,7 @@ export function createMockFetch(options: MockOptions = {}) {
       // Derived on every read (withBalance).
       reconciledUntil: null,
       sortOrder: l.accounts.length,
+      allowNegative: a.allowNegative ?? false,
       archived: a.archived ?? false,
       createdAt: nowIso(),
     };
@@ -603,6 +711,66 @@ export function createMockFetch(options: MockOptions = {}) {
    * balance entered afterwards. Checks in the server's order; the member is the account's owner (a
    * shared account: the caller). One per account.
    */
+  function applyMockBalanceMeta(
+    h: S['HouseholdDetail'],
+    tx: S['Transaction'],
+    accountId: number,
+    opts: {
+      statedSet: boolean;
+      statedValue: number | null;
+      source?: unknown;
+      verified?: boolean;
+    },
+  ): Response | null {
+    const hid = h.id;
+    const l = ledgerOf(hid);
+    if (h.myRole === 'child') return forbidden();
+    if (opts.verified !== undefined && !can(h.myRole, 'ledger.manage')) return forbidden();
+    if (opts.statedSet && opts.statedValue !== null && (!isInt(opts.statedValue) || Math.abs(opts.statedValue) > LIMITS.balance)) {
+      return outOfRange('statedBalanceMinor');
+    }
+    if (opts.source !== undefined && opts.source !== 'manual' && opts.source !== 'bank') return invalid('source');
+    if (opts.source !== undefined && (!opts.statedSet || opts.statedValue === null)) return invalid('source', 'not_allowed');
+
+    const key = `${tx.id}:${accountId}`;
+    const old = l.txBalances.get(key);
+    const next: MockTxBalance = old
+      ? { ...old }
+      : { statedBalanceMinor: null, statedSource: null, verifiedAt: null, verifiedBy: null, verifiedBalanceMinor: null };
+
+    if (opts.statedSet) {
+      if (opts.statedValue === null) {
+        next.statedBalanceMinor = null;
+        next.statedSource = null;
+      } else {
+        next.statedBalanceMinor = opts.statedValue;
+        next.statedSource = opts.source === 'bank' ? 'bank' : 'manual';
+      }
+    }
+    if (opts.verified !== undefined) {
+      if (opts.verified) {
+        const ledgerBal = runningLedgerBalances(hid).get(key) ?? 0;
+        if (next.statedBalanceMinor !== null && next.statedBalanceMinor !== ledgerBal) {
+          return error(409, 'balance_mismatch', 'Qoldiq mos kelmaydi', {
+            ledgerDeltaMinor: ledgerBal,
+            statedDeltaMinor: next.statedBalanceMinor,
+            diffMinor: next.statedBalanceMinor - ledgerBal,
+          });
+        }
+        next.verifiedAt = nowIso();
+        next.verifiedBy = h.myMemberId;
+        next.verifiedBalanceMinor = ledgerBal;
+      } else {
+        next.verifiedAt = null;
+        next.verifiedBy = null;
+        next.verifiedBalanceMinor = null;
+      }
+    }
+    if (next.statedBalanceMinor === null && next.verifiedAt === null) l.txBalances.delete(key);
+    else l.txBalances.set(key, next);
+    return null;
+  }
+
   function createOpening(h: S['HouseholdDetail'], body: Body): Response {
     const hid = h.id;
     const l = ledgerOf(hid);
@@ -616,8 +784,8 @@ export function createMockFetch(options: MockOptions = {}) {
       const same = prior.type === 'opening' && prior.accountId === body.accountId && prior.amountMinor === body.amountMinor;
       return same ? json(200, presentFor(h)(prior)) : error(409, 'conflict', 'clientId boshqa amalga tegishli');
     }
-    const refused = ['categoryId', 'toAccountId', 'toAmountMinor', 'debtId', 'internalDebt', 'feeMinor', 'purpose', 'memberId', 'utilityServiceId', 'utilityPeriod', 'recurringRuleId', 'recurringDueOn', 'rememberPhrase', 'secretUntil'].find(
-      (k) => body[k] !== undefined && body[k] !== null,
+    const refused = ['categoryId', 'toAccountId', 'toAmountMinor', 'debtId', 'internalDebt', 'feeMinor', 'purpose', 'memberId', 'utilityServiceId', 'utilityPeriod', 'recurringRuleId', 'recurringDueOn', 'rememberPhrase', 'secretUntil', 'toStatedBalanceMinor', 'toVerifyBalance'].find(
+      (k) => body[k] !== undefined && body[k] !== null && body[k] !== false,
     );
     if (refused) return invalid(refused, 'not_allowed');
     if (!isInt(body.amountMinor) || body.amountMinor === 0) return invalid('amountMinor');
@@ -650,6 +818,18 @@ export function createMockFetch(options: MockOptions = {}) {
       createdBy: h.myMemberId,
     });
     if (clientId !== null) l.clientIds.set(clientId, tx.id);
+    if (body.statedBalanceMinor !== undefined || body.verifyBalance === true) {
+      const err = applyMockBalanceMeta(h, tx, account.id, {
+        statedSet: body.statedBalanceMinor !== undefined,
+        statedValue: body.statedBalanceMinor !== undefined ? (body.statedBalanceMinor as number) : null,
+        source: body.statedBalanceSource,
+        verified: body.verifyBalance === true ? true : undefined,
+      });
+      if (err) {
+        l.txs = l.txs.filter((x) => x.id !== tx.id);
+        return err;
+      }
+    }
     return json(201, presentFor(h)(tx));
   }
 
@@ -1070,6 +1250,7 @@ export function createMockFetch(options: MockOptions = {}) {
     | 'secret'
     | 'secretUntil'
     | 'reconciled'
+    | 'balances'
   > & {
     /** Who would have to confirm a transaction like this one (null: nobody). */
     confirmCandidate: number | null;
@@ -1361,39 +1542,88 @@ export function createMockFetch(options: MockOptions = {}) {
         rest === '/transactions' ||
         /^\/transactions\/\d+(\/confirm|\/receipt-items)?$/.test(rest) ||
         /^\/goals(\/\d+)?$/.test(rest) ||
-        ((rest === '/bank-messages/parse' || rest === '/receipts/parse' || rest === '/receipts/fetch') && method === 'POST');
+        ((rest === '/bank-messages/parse' || rest === '/bank-messages/parse-pdf' || rest === '/receipts/parse' || rest === '/receipts/fetch') && method === 'POST');
       if (!open) return forbidden();
     } else {
       const read = need('ledger.read');
       if (read) return read;
     }
 
-    // Smart entry: drafts only, nothing is written (contract: parseBankMessage, parseReceipt).
+    // Smart entry: drafts only, nothing is written (contract: parseBankMessage, parseBankPdf, parseReceipt).
+    const draftFromParsed = (p: ParsedBank, keySource: string | null) => {
+      const accounts = withBalance(hid, l.accounts.filter((a) => !a.archived && (!child || own.has(a.id))));
+      const matches = p.cardLast4 ? accounts.filter((a) => a.cardLast4 === p.cardLast4 && a.currency === p.currency) : [];
+      const account = matches.length === 1 ? matches[0]! : null;
+      const distinct = keySource !== null || p.occurredAt !== null || p.balanceAfterMinor !== null;
+      const clientId = distinct ? bankClientId(keySource ?? `${p.type}|${p.amountMinor}|${p.currency}|${p.occurredAt ?? ''}|${p.cardLast4 ?? ''}`) : crypto.randomUUID();
+      const knownId = distinct ? l.clientIds.get(clientId) : undefined;
+      const existing = knownId === undefined ? undefined : l.txs.find((x) => x.id === knownId && x.createdBy === h.myMemberId);
+      let possibleDuplicateId: number | null = null;
+      if (!existing && p.occurredAt !== null) {
+        const targetMs = Date.parse(p.occurredAt);
+        const candidates = l.txs.filter(
+          (x) =>
+            x.type === p.type &&
+            x.amountMinor === p.amountMinor &&
+            x.currency === p.currency &&
+            x.relatedId === null &&
+            visible(x) &&
+            Math.abs(Date.parse(x.occurredAt) - targetMs) <= 5 * 60_000,
+        );
+        const preferred = (account ? candidates.find((x) => x.accountId === account.id) : undefined) ?? candidates[0];
+        if (preferred) possibleDuplicateId = preferred.id;
+      }
+      const remembered = p.merchant ? l.phrases.get(p.merchant.toLowerCase()) : undefined;
+      const category = l.categories.find((c) => c.id === remembered && c.kind === p.type && !c.archived);
+      const after = account ? account.balanceMinor + (p.type === 'expense' ? -p.amountMinor : p.amountMinor) : 0;
+      return json(200, {
+        type: p.type,
+        amountMinor: p.amountMinor,
+        currency: p.currency,
+        occurredAt: p.occurredAt,
+        cardLast4: p.cardLast4,
+        accountId: account?.id ?? null,
+        merchant: p.merchant,
+        categoryId: category?.id ?? null,
+        cashbackMinor: child ? null : (p.cashbackMinor ?? null),
+        feeMinor: p.feeMinor ?? null,
+        balanceAfterMinor: p.balanceAfterMinor,
+        balanceDiffMinor: account && p.balanceAfterMinor !== null && !existing ? p.balanceAfterMinor - after : null,
+        clientId,
+        existingTransactionId: existing?.id ?? null,
+        possibleDuplicateId,
+      });
+    };
     if (rest === '/bank-messages/parse' && method === 'POST') {
       const denied = need('smart.entry');
       if (denied) return denied;
       if (!isStr(body.text) || body.text.length < 1 || body.text.length > 2000) return invalid('text');
       const p = parseBankText(body.text);
       if (!p) return invalid('text', 'unrecognized');
-      const accounts = withBalance(hid, l.accounts.filter((a) => !a.archived && (!child || own.has(a.id))));
-      const matches = p.cardLast4 ? accounts.filter((a) => a.cardLast4 === p.cardLast4 && a.currency === p.currency) : [];
-      const account = matches.length === 1 ? matches[0]! : null;
-      // Neither a time nor a balance: two such purchases look the same, so the key is random.
       const distinct = p.occurredAt !== null || p.balanceAfterMinor !== null;
-      const clientId = distinct ? bankClientId(body.text) : crypto.randomUUID();
-      const knownId = distinct ? l.clientIds.get(clientId) : undefined;
-      const existing = knownId === undefined ? undefined : l.txs.find((x) => x.id === knownId && x.createdBy === h.myMemberId);
-      const remembered = p.merchant ? l.phrases.get(p.merchant.toLowerCase()) : undefined;
-      const category = l.categories.find((c) => c.id === remembered && c.kind === p.type && !c.archived);
-      const after = account ? account.balanceMinor + (p.type === 'expense' ? -p.amountMinor : p.amountMinor) : 0;
-      return json(200, {
-        ...p,
-        accountId: account?.id ?? null,
-        categoryId: category?.id ?? null,
-        balanceDiffMinor: account && p.balanceAfterMinor !== null && !existing ? p.balanceAfterMinor - after : null,
-        clientId,
-        existingTransactionId: existing?.id ?? null,
-      });
+      return draftFromParsed(p, distinct ? body.text : null);
+    }
+    if (rest === '/bank-messages/parse-pdf' && method === 'POST') {
+      const denied = need('smart.entry');
+      if (denied) return denied;
+      if (!isStr(body.pdfBase64) || body.pdfBase64.length < 1) return invalid('pdfBase64', 'required');
+      if (body.pdfBase64.length > 3 * 1024 * 1024) return invalid('pdfBase64', 'too_long');
+      let b64 = body.pdfBase64.trim();
+      const idx = b64.indexOf(';base64,');
+      if (b64.startsWith('data:') && idx >= 0) b64 = b64.slice(idx + 8);
+      let rawStr: string;
+      try {
+        rawStr = atob(b64);
+      } catch {
+        return invalid('file');
+      }
+      if (rawStr.length === 0) return invalid('file', 'required');
+      if (rawStr.length > 2 * 1024 * 1024) return invalid('file', 'too_large');
+      const bytes = Uint8Array.from(rawStr, (c) => c.charCodeAt(0));
+      const p = parseBankPdfBytes(bytes);
+      if (!p) return invalid('file', 'unrecognized');
+      const key = p.reference ? `pdf:${p.reference}` : p.occurredAt !== null ? `pdf:${p.amountMinor}:${p.currency}:${p.occurredAt}:${p.cardLast4 ?? ''}` : null;
+      return draftFromParsed(p, key);
     }
     if (rest === '/receipts/parse' && method === 'POST') {
       const denied = need('smart.entry');
@@ -1462,6 +1692,7 @@ export function createMockFetch(options: MockOptions = {}) {
         currency,
         ownerMemberId: owner as number | null,
         cardLast4: isStr(body.cardLast4) ? body.cardLast4 : null,
+        allowNegative: typeof body.allowNegative === 'boolean' ? body.allowNegative : false,
       });
       if (opening !== 0) {
         insertTx(hid, { type: 'opening', occurredAt: nowIso(), amountMinor: opening, currency, accountId: account.id, toAccountId: null, toAmountMinor: null, toCurrency: null, categoryId: null, memberId: (owner as number | null) ?? h.myMemberId, note: '', source: 'system', createdBy: h.myMemberId });
@@ -1485,17 +1716,19 @@ export function createMockFetch(options: MockOptions = {}) {
           diff === 0
             ? null
             : insertTx(hid, { type: 'adjustment', occurredAt: nowIso(), amountMinor: diff, currency: account.currency, accountId: account.id, toAccountId: null, toAmountMinor: null, toCurrency: null, categoryId: null, memberId: h.myMemberId, note: isStr(body.note) ? body.note : '', source: 'app', createdBy: h.myMemberId });
-        return json(200, { account: withBalance(hid, [account])[0], transaction });
+        return json(200, { account: withBalance(hid, [account])[0], transaction: transaction ? presentFor(h)(transaction) : null });
       }
       if (!m[2] && method === 'PATCH') {
         if (body.name !== undefined && (!isStr(body.name) || !body.name.trim() || body.name.length > 60)) return invalid('name');
         if (body.ownerMemberId !== undefined && body.ownerMemberId !== null && !h.members.some((x) => x.id === body.ownerMemberId)) return invalid('ownerMemberId');
         if (body.cardLast4 !== undefined && body.cardLast4 !== null && (account.type !== 'card' || !isStr(body.cardLast4) || !/^\d{4}$/.test(body.cardLast4))) return invalid('cardLast4');
         if (body.archived !== undefined && typeof body.archived !== 'boolean') return invalid('archived');
+        if (body.allowNegative !== undefined && typeof body.allowNegative !== 'boolean') return invalid('allowNegative');
         if (isStr(body.name)) account.name = body.name.trim();
         if (body.ownerMemberId !== undefined) account.ownerMemberId = body.ownerMemberId as number | null;
         if (body.cardLast4 !== undefined) account.cardLast4 = body.cardLast4;
         if (isInt(body.sortOrder)) account.sortOrder = body.sortOrder;
+        if (typeof body.allowNegative === 'boolean') account.allowNegative = body.allowNegative;
         if (typeof body.archived === 'boolean') account.archived = body.archived;
         return json(200, withBalance(hid, [account])[0]);
       }
@@ -1625,7 +1858,7 @@ export function createMockFetch(options: MockOptions = {}) {
       if (child) {
         // Contract: a child records only plain movements of their own wallet, as themselves.
         if (body.type !== 'expense' && body.type !== 'income' && body.type !== 'transfer') return forbidden();
-        if (['debtId', 'internalDebt', 'feeMinor', 'utilityServiceId', 'recurringRuleId', 'secretUntil'].some((k) => body[k] !== undefined)) return forbidden();
+        if (['debtId', 'internalDebt', 'feeMinor', 'utilityServiceId', 'recurringRuleId', 'secretUntil', 'statedBalanceMinor', 'toStatedBalanceMinor', 'statedBalanceSource', 'verifyBalance', 'toVerifyBalance'].some((k) => body[k] !== undefined)) return forbidden();
         if (body.memberId !== undefined && body.memberId !== h.myMemberId) return forbidden();
         if (!own.has(body.accountId as number)) return invalid('accountId', 'not_found');
         if (body.type === 'transfer' && !own.has(body.toAccountId as number)) return invalid('toAccountId', 'not_found');
@@ -1660,6 +1893,13 @@ export function createMockFetch(options: MockOptions = {}) {
       if (linked instanceof Response) return linked;
       if ('existing' in linked) return json(200, linked.existing);
       if (body.type !== 'transfer' && body.feeMinor !== undefined) return invalid('feeMinor', 'transfer_only');
+      if (child && (body.cashbackMinor !== undefined || body.cashbackAccountId !== undefined)) return forbidden();
+      if (body.type !== 'expense' && (body.cashbackMinor !== undefined || body.cashbackAccountId !== undefined)) {
+        return invalid(body.cashbackMinor !== undefined ? 'cashbackMinor' : 'cashbackAccountId', 'not_allowed');
+      }
+      if (body.cashbackAccountId !== undefined && body.cashbackMinor === undefined) {
+        return invalid('cashbackAccountId', 'not_allowed');
+      }
       // Phase 6: one receipt, one transaction in the household; a remembered phrase.
       if (body.receiptRef !== undefined) {
         if (body.type !== 'expense' || !isStr(body.receiptRef) || !/^[A-Za-z0-9]{1,40}:[0-9]{1,20}:[0-9]{14}:[0-9]{1,20}(:epi)?$/.test(body.receiptRef)) return invalid('receiptRef');
@@ -1677,20 +1917,45 @@ export function createMockFetch(options: MockOptions = {}) {
         if ((body.type !== 'expense' && body.type !== 'income') || !isStr(body.rememberPhrase) || !body.rememberPhrase.trim() || body.rememberPhrase.length > 60) return invalid('rememberPhrase');
       }
       if (body.feeMinor !== undefined && (!isInt(body.feeMinor) || body.feeMinor < 1 || body.feeMinor > LIMITS.txAmount)) return invalid('feeMinor');
+      if (body.cashbackMinor !== undefined && (!isInt(body.cashbackMinor) || body.cashbackMinor < 1 || body.cashbackMinor > LIMITS.txAmount)) return invalid('cashbackMinor');
       // A secret expense: nothing linked that could tell what it was.
       const secretUntil = body.secretUntil;
       if (secretUntil !== undefined) {
-        if (body.type !== 'expense' || ['receiptRef', 'internalDebt', 'utilityServiceId', 'utilityPeriod', 'recurringRuleId'].some((k) => body[k] !== undefined)) {
+        if (body.type !== 'expense' || ['receiptRef', 'internalDebt', 'utilityServiceId', 'utilityPeriod', 'recurringRuleId', 'cashbackMinor', 'cashbackAccountId'].some((k) => body[k] !== undefined)) {
           return invalid('secretUntil', 'not_allowed');
         }
         if (!isDate(secretUntil)) return invalid('secretUntil');
         if (!secretDayOk(secretUntil)) return outOfRange('secretUntil');
       }
+      if (body.verifyBalance === true || body.toVerifyBalance === true) {
+        const denied = need('ledger.manage');
+        if (denied) return denied;
+      }
+      if (NO_ACCOUNT.includes(body.type as S['TransactionType']) && (body.statedBalanceMinor !== undefined || body.verifyBalance === true)) {
+        return invalid(body.statedBalanceMinor !== undefined ? 'statedBalanceMinor' : 'verifyBalance', 'not_allowed');
+      }
+      if (body.type !== 'transfer' && (body.toStatedBalanceMinor !== undefined || body.toVerifyBalance === true)) {
+        return invalid(body.toStatedBalanceMinor !== undefined ? 'toStatedBalanceMinor' : 'toVerifyBalance', 'not_allowed');
+      }
       const checked = checkTx(h, body as TxDraft, null);
       if (checked instanceof Response) return checked;
       const { confirmCandidate, internalMode, ...fields } = checked;
+      let cashback: Effective & { categoryId: number } | null = null;
+      if (isInt(body.cashbackMinor)) {
+        const cbAccountId = body.cashbackAccountId !== undefined ? body.cashbackAccountId : fields.accountId;
+        if (!isInt(cbAccountId)) return invalid('cashbackAccountId');
+        const cbAcc = l.accounts.find((a) => a.id === cbAccountId);
+        if (!cbAcc) return invalid('cashbackAccountId', 'not_found');
+        if (cbAcc.archived) return invalid('cashbackAccountId', 'archived');
+        if (cbAcc.currency !== fields.currency) return invalid('cashbackAccountId', 'currency_mismatch');
+        const cbCat = l.categories.find((c) => c.systemKey === 'cashback') ?? l.categories.find((c) => c.kind === 'income' && !c.archived)!;
+        cashback = { type: 'income', amountMinor: body.cashbackMinor, accountId: cbAcc.id, toAccountId: null, toAmountMinor: null, categoryId: cbCat.id };
+      }
       const fee = isInt(body.feeMinor) ? { type: 'expense' as const, amountMinor: body.feeMinor, accountId: fields.accountId, toAccountId: null, toAmountMinor: null } : null;
-      const balanceError = checkBalances(hid, fields, null, fee ? [fee] : []);
+      const extraEffects: Effective[] = [];
+      if (fee) extraEffects.push(fee);
+      if (cashback) extraEffects.push(cashback);
+      const balanceError = checkBalances(hid, fields, null, extraEffects);
       if (balanceError) return balanceError;
       const tx = insertTx(hid, {
         ...fields,
@@ -1712,13 +1977,79 @@ export function createMockFetch(options: MockOptions = {}) {
         const feeCategory = l.categories.find((c) => c.systemKey === 'fees') ?? l.categories.find((c) => c.kind === 'expense')!;
         insertTx(hid, { ...fee, occurredAt: tx.occurredAt, currency: tx.currency, toCurrency: null, categoryId: feeCategory.id, memberId: tx.memberId, note: '', source: 'app', createdBy: h.myMemberId, relatedId: tx.id });
       }
+      if (cashback) {
+        insertTx(hid, {
+          type: 'income',
+          amountMinor: cashback.amountMinor,
+          accountId: cashback.accountId,
+          toAccountId: null,
+          toAmountMinor: null,
+          occurredAt: tx.occurredAt,
+          currency: tx.currency,
+          toCurrency: null,
+          categoryId: cashback.categoryId,
+          memberId: tx.memberId,
+          note: tx.note,
+          source: 'app',
+          createdBy: h.myMemberId,
+          relatedId: tx.id,
+        });
+      }
       if (clientId !== null) l.clientIds.set(clientId, tx.id);
-      return json(201, tx.receiptRef ? { ...present(tx), hasReceiptItems: l.receiptItems.has(tx.id) } : present(tx));
+      if (tx.accountId !== null && (body.statedBalanceMinor !== undefined || body.verifyBalance === true)) {
+        const bErr = applyMockBalanceMeta(h, tx, tx.accountId, {
+          statedSet: body.statedBalanceMinor !== undefined,
+          statedValue: body.statedBalanceMinor !== undefined ? (body.statedBalanceMinor as number) : null,
+          source: body.statedBalanceSource,
+          verified: body.verifyBalance === true ? true : undefined,
+        });
+        if (bErr) {
+          l.txs = l.txs.filter((x) => x.id !== tx.id && x.relatedId !== tx.id);
+          return bErr;
+        }
+      }
+      if (tx.toAccountId !== null && (body.toStatedBalanceMinor !== undefined || body.toVerifyBalance === true)) {
+        const bErr = applyMockBalanceMeta(h, tx, tx.toAccountId, {
+          statedSet: body.toStatedBalanceMinor !== undefined,
+          statedValue: body.toStatedBalanceMinor !== undefined ? (body.toStatedBalanceMinor as number) : null,
+          source: body.statedBalanceSource,
+          verified: body.toVerifyBalance === true ? true : undefined,
+        });
+        if (bErr) {
+          l.txs = l.txs.filter((x) => x.id !== tx.id && x.relatedId !== tx.id);
+          l.txBalances.delete(`${tx.id}:${tx.accountId}`);
+          return bErr;
+        }
+      }
+      const presented = presentFor(h)(tx);
+      return json(201, tx.receiptRef ? { ...presented, hasReceiptItems: l.receiptItems.has(tx.id) } : presented);
     }
     if ((m = /^\/transactions\/(\d+)\/receipt-items$/.exec(rest)) && method === 'GET') {
       const tx = l.txs.find((x) => x.id === Number(m![1]));
       if (!tx || !visible(tx)) return notFound();
       return json(200, { transactionId: tx.id, currency: tx.currency, items: l.receiptItems.get(tx.id) ?? [] });
+    }
+    if ((m = /^\/transactions\/(\d+)\/balances\/(\d+)$/.exec(rest)) && method === 'PUT') {
+      const tx = l.txs.find((x) => x.id === Number(m![1]));
+      const accountId = Number(m[2]);
+      const acc = l.accounts.find((a) => a.id === accountId);
+      if (!tx || !visible(tx) || !acc) return notFound();
+      if (child) return forbidden();
+      const denied = need('tx.write') ?? (tx.type === 'opening' || tx.type === 'adjustment' ? need('ledger.manage') : null);
+      if (denied) return denied;
+      if (body.statedBalanceMinor === undefined && body.verified === undefined) return invalid('body', 'required');
+      if (tx.accountId !== accountId && tx.toAccountId !== accountId) return invalid('accountId');
+      if (body.statedBalanceMinor !== undefined && body.statedBalanceMinor !== null && !isInt(body.statedBalanceMinor)) return invalid('statedBalanceMinor');
+      if (body.verified !== undefined && typeof body.verified !== 'boolean') return invalid('verified');
+      const err = applyMockBalanceMeta(h, tx, accountId, {
+        statedSet: body.statedBalanceMinor !== undefined,
+        statedValue: typeof body.statedBalanceMinor === 'number' ? body.statedBalanceMinor : null,
+        source: body.source,
+        verified: typeof body.verified === 'boolean' ? body.verified : undefined,
+      });
+      if (err) return err;
+      const presented = presentFor(h)(tx);
+      return json(200, tx.receiptRef ? { ...presented, hasReceiptItems: l.receiptItems.has(tx.id) } : presented);
     }
     if ((m = /^\/transactions\/(\d+)\/confirm$/.exec(rest)) && method === 'POST') {
       const tx = l.txs.find((x) => x.id === Number(m![1]));
@@ -1728,7 +2059,7 @@ export function createMockFetch(options: MockOptions = {}) {
       if (tx.confirmStatus !== 'pending') return error(409, 'conflict', 'Allaqachon hal qilingan');
       tx.confirmStatus = body.accept ? 'confirmed' : 'rejected';
       tx.updatedAt = versionIso();
-      return json(200, tx);
+      return json(200, presentFor(h)(tx));
     }
     if ((m = /^\/transactions\/(\d+)$/.exec(rest))) {
       const tx = l.txs.find((x) => x.id === Number(m![1]));
@@ -1743,13 +2074,15 @@ export function createMockFetch(options: MockOptions = {}) {
       // Until it opens, a secret expense is changed only by its author, who alone sets its day.
       if (sealedByOther(tx) || (method === 'PATCH' && body.secretUntil !== undefined && (child || tx.createdBy !== h.myMemberId))) return forbidden();
       if (child && method === 'PATCH') {
-        if (['debtId', 'internalDebt', 'memberId'].some((k) => body[k] !== undefined && body[k] !== h.myMemberId)) return forbidden();
+        if (['debtId', 'internalDebt', 'memberId', 'statedBalanceMinor', 'toStatedBalanceMinor', 'statedBalanceSource', 'balanceVerified', 'toBalanceVerified'].some((k) => body[k] !== undefined && (k !== 'memberId' || body[k] !== h.myMemberId))) return forbidden();
         if (body.accountId !== undefined && !own.has(body.accountId as number)) return invalid('accountId', 'not_found');
         if (body.toAccountId !== undefined && !own.has(body.toAccountId as number)) return invalid('toAccountId', 'not_found');
       }
       if (method === 'DELETE') {
         // A transfer's fee goes with it.
-        l.txs = l.txs.filter((x) => x.id !== tx.id && x.relatedId !== tx.id);
+        const removed = new Set(l.txs.filter((x) => x.id === tx.id || x.relatedId === tx.id).map((x) => x.id));
+        l.txs = l.txs.filter((x) => !removed.has(x.id));
+        for (const k of [...l.txBalances.keys()]) if (removed.has(Number(k.split(':')[0]))) l.txBalances.delete(k);
         l.internalModes.delete(tx.id);
         l.secrets.delete(tx.id);
         return json(204, undefined);
@@ -1757,7 +2090,7 @@ export function createMockFetch(options: MockOptions = {}) {
       if (method === 'PATCH') {
         if (Object.keys(body).length === 0) return invalid('body', 'empty');
         if (tx.type === 'opening' || tx.type === 'adjustment') {
-          const extra = Object.keys(body).filter((k) => !['amountMinor', 'occurredAt', 'note'].includes(k));
+          const extra = Object.keys(body).filter((k) => !['amountMinor', 'occurredAt', 'note', 'statedBalanceMinor', 'statedBalanceSource', 'balanceVerified'].includes(k));
           if (extra.length > 0) return invalid(extra[0]!, 'not_editable');
         }
         if (NO_ACCOUNT.includes(tx.type) && body.accountId !== undefined) return invalid('accountId', 'not_allowed');
@@ -1827,6 +2160,20 @@ export function createMockFetch(options: MockOptions = {}) {
         }
         const linkError = util.patchLink(h, tx, body);
         if (linkError) return linkError;
+        if ((body.balanceVerified !== undefined || body.toBalanceVerified !== undefined) && !can(h.myRole, 'ledger.manage')) return forbidden();
+        if (NO_ACCOUNT.includes(tx.type) && (body.statedBalanceMinor !== undefined || body.balanceVerified !== undefined)) {
+          return invalid(body.statedBalanceMinor !== undefined ? 'statedBalanceMinor' : 'balanceVerified', 'not_allowed');
+        }
+        if (tx.type !== 'transfer' && (body.toStatedBalanceMinor !== undefined || body.toBalanceVerified !== undefined)) {
+          return invalid(body.toStatedBalanceMinor !== undefined ? 'toStatedBalanceMinor' : 'toBalanceVerified', 'not_allowed');
+        }
+        for (const [fName, val] of [['statedBalanceMinor', body.statedBalanceMinor], ['toStatedBalanceMinor', body.toStatedBalanceMinor]] as const) {
+          if (val !== undefined && val !== null && (!isInt(val) || Math.abs(val) > LIMITS.balance)) return outOfRange(fName);
+        }
+        if (body.statedBalanceSource !== undefined) {
+          if (body.statedBalanceSource !== 'manual' && body.statedBalanceSource !== 'bank') return invalid('statedBalanceSource');
+          if (body.statedBalanceMinor === undefined && body.toStatedBalanceMinor === undefined) return invalid('statedBalanceSource', 'not_allowed');
+        }
         if (internalMode) l.internalModes.set(tx.id, internalMode);
         else l.internalModes.delete(tx.id);
         Object.assign(tx, fields, { confirmStatus, confirmMemberId, updatedAt: versionIso() });
@@ -1838,7 +2185,31 @@ export function createMockFetch(options: MockOptions = {}) {
           tx.secret = false;
         }
         if (fee && fee.accountId !== tx.accountId) Object.assign(fee, { accountId: tx.accountId, updatedAt: versionIso() });
-        return json(200, present(tx));
+        // Drop stale balance metadata if an account moved, then apply requested balance metadata.
+        const keepAccs = new Set([tx.accountId, tx.toAccountId].filter((v): v is number => v !== null));
+        for (const k of [...l.txBalances.keys()]) {
+          const [idStr, accStr] = k.split(':');
+          if (Number(idStr) === tx.id && !keepAccs.has(Number(accStr))) l.txBalances.delete(k);
+        }
+        if (tx.accountId !== null && (body.statedBalanceMinor !== undefined || body.balanceVerified !== undefined)) {
+          const bErr = applyMockBalanceMeta(h, tx, tx.accountId, {
+            statedSet: body.statedBalanceMinor !== undefined,
+            statedValue: body.statedBalanceMinor === undefined ? null : (body.statedBalanceMinor as number | null),
+            source: body.statedBalanceSource,
+            verified: body.balanceVerified as boolean | undefined,
+          });
+          if (bErr) return bErr;
+        }
+        if (tx.toAccountId !== null && (body.toStatedBalanceMinor !== undefined || body.toBalanceVerified !== undefined)) {
+          const bErr = applyMockBalanceMeta(h, tx, tx.toAccountId, {
+            statedSet: body.toStatedBalanceMinor !== undefined,
+            statedValue: body.toStatedBalanceMinor === undefined ? null : (body.toStatedBalanceMinor as number | null),
+            source: body.statedBalanceSource,
+            verified: body.toBalanceVerified as boolean | undefined,
+          });
+          if (bErr) return bErr;
+        }
+        return json(200, presentFor(h)(tx));
       }
     }
 

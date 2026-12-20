@@ -9,6 +9,7 @@ export interface AccountFormState {
   ownerMemberId: number | null;
   cardLast4: string;
   openingBalance: string;
+  allowNegative?: boolean;
 }
 
 export type AccountFormErrors = Partial<{
@@ -46,8 +47,9 @@ export function buildAccountCreate(state: AccountFormState): { errors: AccountFo
     type: state.type,
     currency: state.currency,
     ownerMemberId: state.ownerMemberId,
-    // Always sent (the contract default is 0); a non-zero value records an opening transaction.
+    // Always sent (the contract defaults: 0 and false).
     openingBalanceMinor: minorToNumber(opening),
+    allowNegative: !!state.allowNegative,
   };
   if (state.type === 'card' && state.cardLast4) body.cardLast4 = state.cardLast4;
   return { errors, body };
@@ -64,6 +66,9 @@ export function buildAccountUpdate(account: Account, state: AccountFormState): {
   if (account.type === 'card') {
     const last4 = state.cardLast4 || null;
     if (last4 !== account.cardLast4) body.cardLast4 = last4;
+  }
+  if (state.allowNegative !== undefined && state.allowNegative !== account.allowNegative) {
+    body.allowNegative = state.allowNegative;
   }
   return { errors, body };
 }

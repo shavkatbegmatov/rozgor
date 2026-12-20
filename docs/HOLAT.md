@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-12-12.
+Yangilangan: 2026-12-16.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi sessiyada (Claude Code, Gemini) davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" boshidagi «Hozirgi nuqta». Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -227,6 +227,43 @@ tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" 
   Shartnoma: `getShoppingList`, `addShoppingItems`, `updateShoppingItem`, `deleteShoppingItem`,
   `recordShopping`, `clearShoppingItems`; migratsiya 0021; yangi sozlama yoʻq. Qoidalar — CLAUDE.md,
   "Oilaviy xarid roʻyxati".
+- **Amaldan keyingi qoldiq va uning holati — prod'da** (2026-12-16, PR #73, versiya `7b6278a`).
+  Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi `7b6278ae7e5a695b208242015fcafce7e8a8eda6`
+  (`HTTP 200`), `PUT …/transactions/1/balances/1` kirmasdan `401`, yoʻq yoʻl `404`, `/expert` `200`.
+  Har operatsiyadan keyin hisob qoldigʻi (`Transaction.balances`), avtomatik (`postings`dan hisoblash,
+  bank SMS va CSV/XLSX koʻchirma `qoldiq` ustunidan `bank` manbasi bilan olish) yoki qoʻlda qoldiq
+  kiritish, nazorat nuqtalari bilan uygʻun 1-bosishda tekshirish (`PUT …/balances/{accountId}`) va
+  5 xil holat (`auto`, `matched`, `verified`, `mismatch`, `broken`).
+  Web: `/expert` jadvalida doimiy «Qoldiq» ustuni (katakchada tahrirlash, Inspector kartasi va «Qoldiq holati»
+  filtri), mobil `/history`, `/tx/new`, `/tx/:id` va `BankEntryScreen`; bot (`smart.go`, `bank_lists.go`);
+  migratsiya `0022_transaction_balances.sql`.
+  Mahalliy tekshiruvlar: `rozgor-api` (`go vet`, `go test -p 1 ./...`), `rozgor-web` (`typecheck`, `lint`,
+  2018 ta test, boshlangʻich JS 144.7 KB gzip ≤ 150 KB) hamda yorugʻ va qorongʻi mavzularda brauzerda
+  (`desktop` va `mobile`) koʻzdan kechirish oʻtgan. Real muhitda egasi hali sinamagan. Qoidalar —
+  CLAUDE.md, "Amaldan keyingi qoldiq va uning holati".
+- **Qarzga ishlamaydigan hisoblarda manfiy qoldiq ogohlantirishi (`Account.allowNegative`) — prod'da**
+  (2026-12-16, PR #74, versiya `dbb71e0`). Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi
+  `dbb71e0cdec61f545f1f413e427ec80ed5841f32` (`HTTP 200`, migratsiya `0023_account_allow_negative.sql`
+  bilan). `accounts.allow_negative` (standart `false` — «Qarzga ishlashi mumkin» / «Overdraft» belgisi
+  `AccountCreate`/`AccountUpdate`/`Account` da). `!allowNegative` hisoblarda operatsiyadan keyingi qoldiq
+  `< 0` boʻlsa saqlash bloklanmaydi, lekin qizil ogohlantirish chiqadi: `/expert` jadvalining «Qoldiq»
+  ustunida va Inspektorda, tarix/bosh sahifadagi amal qatorlarida, hamda `/tx/new` va `/tx/:id`
+  formalarida jonli overdraft ogohlantirishi. Ekspert rejimiga «Faqat manfiy qoldiq» (`negativeOnly`)
+  filtri va faset sanogʻi qoʻshildi. Mahalliy tekshiruvlar: `rozgor-api` (`go vet`, `go test -p 1 ./...`,
+  jumladan `TestAccountAllowNegativeLifecycle`), `rozgor-web` (`typecheck`, `lint`, 2021 ta test,
+  `build` + `check-bundle` ≤ 150 KB gzip). Qoidalar — CLAUDE.md, "Amaldan keyingi qoldiq va uning holati".
+- **PDF cheklarni oʻqish va bogʻlangan keshbek — prod'da** (2026-12-16, PR #75, versiya `2319f22`).
+  Deploydan keyin tashqaridan tekshirildi: `/healthz` versiyasi `2319f221b5803bfd8d5f940a2872647e5e9581b1`
+  (`HTTP 200`, migratsiya `0024_cashback_category.sql` bilan) va kirmasdan `POST .../bank-messages/parse-pdf`
+  → `HTTP 401`. Telegram botga `.pdf` chek yuborilganda yoki veb-ilovada «Bank xabaridan» → «PDF chek yuklash»
+  orqali sof Go PDF ajratuvchisi (`internal/smartentry/pdf.go`: `FlateDecode`, `ObjStm`, `ToUnicode`,
+  jadval koordinatalari; ≤ 2 MiB, 20 bet, 4 MiB ochilgan oqim) matnni oʻqiydi va saqlamasdan qoralama tuzadi;
+  ikki bosqichli dublikat tekshiruvi (`existingTransactionId` chek raqami boʻyicha + `possibleDuplicateId`
+  ±5 daqiqa bir xil summa boʻyicha) ishlaydi. Xarajatda `cashbackMinor` + `cashbackAccountId` berilganda
+  alohida «Keshbek» (`cashback`, 27-standart toifa) daromad amali `relatedId` bilan bogʻlanib yoziladi va
+  asosiy xarajat oʻchirilsa birga oʻchadi (`child` uchun `403`, `secretUntil` da `422`). Mahalliy tekshiruvlar:
+  `rozgor-api` (`go vet`, `go test -p 1 ./...`), `rozgor-web` (`typecheck`, `lint`, 2024 ta test, `build` +
+  `check-bundle` ≤ 150 KB gzip). Haqiqiy bank PDF fayli bilan prod sinovi egasining navbatida.
 - Haqiqiy muhitda tekshirilgani: deploy zanjiri, cheklangan baza roli, Telegram webhook va `/start`,
   RAM va image hajmi, brauzerdan bot orqali kirish, xonadon ochish va amal kiritish, zaxira faylining
   Telegram'ga yetib borishi, uni ochish va undan tiklash. Hali sinalmagani: Mini App, guruhlar, bank
@@ -281,12 +318,13 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
-**Hozirgi nuqta** (2026-12-14, uyda). `master` kodi = prod `b428045` (PR #69, «Oilaviy xarid roʻyxati»;
-undan oldin #68, «Oy oxiri prognozi»). Ochiq kod ishi — #70 (`sqlc-drift`: sqlc kodini generator
-chiqarganiga moslash, xulq oʻzgarmaydi; CI yashil): birlashtirish egasining soʻzi bilan. Boshqa ochiq
-PR — #43 (qoralama, `bank-namunalar`: boshqa banklar xabarlari, namuna kutadi). Ilgari taklif qilingan
-qulayliklarning hammasi prod'da (#56, #58, #59, #60, #61, #63, #64, #66, #68, #69); yangi taklif hali
-yoʻq; egasi hech birini hali real sinamagan.
+**Hozirgi nuqta** (2026-12-16). `master` kodi = prod `2319f22` (PR #75, «PDF cheklarni oʻqish va bogʻlangan keshbek»;
+undan oldin #74 «Account.allowNegative va manfiy qoldiq ogohlantirishlari», #73 «Amaldan keyingi qoldiq va uning holati», #70 «sqlc kodi
+soʻrovlarga moslandi», #69 «Oilaviy xarid roʻyxati», #68 «Oy oxiri prognozi», #66 «Yil yakuni»). Ochiq PR — #43 (qoralama,
+`bank-namunalar`). Ilgari taklif qilingan qulayliklarning hammasi prod'da (#56, #58, #59, #60, #61, #63, #64, #66, #68, #69);
+egasi hech birini hali real sinamagan. Egasining koʻrsatmasi (2026-12-16): tayyor ishlar mahalliy
+tekshiruvlardan keyin alohida soʻramasdan ham avtomatik commit, push, PR va `master`ga deploy
+qilinadi (`CLAUDE.md`, "Deploy" va "Ish tartibi").
 Navbat egasida —
 3-banddagi real sinov: karta koʻchirmasini prod'da ochib, oʻz hisoblari
 orasidagi qatorlarni «Oʻtkazma → hisob» qilib belgilash, takrorlanadigan izohlarni «Qoida qilib
@@ -990,6 +1028,18 @@ chegarasiga uriladi:
   Egasi koʻrib chiqadigan qarorlar: viewer faqat koʻradi, bola roʻyxatni umuman koʻrmaydi; narsada miqdor va narx
   maydoni yoʻq (nomga yoziladi: «sut 2 l»); tugagan narsalar 90 kun saqlanadi; xarajat oʻchirilsa narsalar roʻyxatga
   qaytmaydi; roʻyxat oʻzgarishi haqida xabarnoma yoʻq; xarajat botda faqat shaxsiy chatda yoziladi.
+- #70 (2026-12-14, birlashtirilgan, prod `ac2edc8`, deploydan keyin tashqaridan tekshirildi; CI — PR'da
+  API toʻliq yurib yashil, Web kirishlari oʻzgarmagani uchun qayta yurmadi, `master`da shu kirishlar
+  bilan oʻtgani uchun testlar qayta yurmadi): sqlc kodi soʻrovlarga moslandi — `rozgor-api/`
+  ichida `sqlc generate` (v1.31.1) endi `git status`ni toza qoldiradi. Avval `store/db/models.go` da
+  0008–0019 migratsiyalaridagi jadvallarning modellari (`AccountCheckpoint`, `BackupLog`, `CircleGap*`,
+  `CircleSharedService`, `CircleUtilityPayment`, `PocketMoney*`, `ReceiptItem`, `ReconciledEntry`,
+  `SecretExpense`, `StatementRule`) va `AuditLog.Hidden`, `CirclePotEntry.GapRound` maydonlari yoʻq edi,
+  `circles.sql.go` dagi `SELECT *`/`RETURNING *` soʻrovlari esa `gap_round`ni oʻqimasdi — har yangi
+  soʻrovdan keyin bu farqni qoʻlda qaytarish kerak edi. Xulq oʻzgarmagan: yangi modellar faqat tur
+  (ularni hech bir soʻrov qaytarmaydi); `audit_log` boʻyicha yagona soʻrov hamon `INSERT` — `hidden`
+  oʻqilmaydi; pot yozuvi soʻrovlari `gap_round`ni ham oʻqiydi (jadvalga `SELECT` butun jadval boʻyicha
+  berilgan), kod uni ishlatmaydi. Endi sqlc kodi qoʻlda tuzatilmasdan qayta yasaladi.
 - #48–#50 bir-birining ustiga qurilgan tarmoqlar edi (har biri `master`ga qaratilgan). Squash commit
   boshqa xeshga ega boʻlgani uchun har birlashtirishdan keyin keyingi tarmoq `master` bilan ziddiyat
   berdi. Yechim: squash commit'ning daraxti birlashtirilgan tarmoq uchi bilan aynan bir xil ekani

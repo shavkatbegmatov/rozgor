@@ -123,6 +123,8 @@ func parseAction(data string) (a action, known, valid bool) {
 		return a, true, false
 	case op == cbCategories || op == cbDraftCats:
 		return a, true, a.arg <= maxPage
+	case op == cbDraftSetCashbackAcc:
+		return a, true, a.arg >= 0
 	case n == 3:
 		return a, true, a.arg > 0
 	}
@@ -443,11 +445,36 @@ func (c *Money) view(ctx context.Context, u BotUser, hh int64, tx ledger.Transac
 		return reply{}, err
 	}
 	var extra []string
+	if l := balanceAfterLine(tx, locale); l != "" {
+		extra = append(extra, l)
+	}
 	if l := c.linkLine(ctx, u.ID, hh, tx.UtilityServiceID, locale); l != "" {
 		extra = append(extra, l)
 	}
 	extra = append(extra, more...)
 	return recordedView(locale, hh, tx, catName, accName, now, loc, total, fallback, isSmallSom(tx), extra...), nil
+}
+
+func balanceAfterLine(tx ledger.Transaction, locale string) string {
+	for _, b := range tx.Balances {
+		if b.AccountID != tx.Account() {
+			continue
+		}
+		amt := esc(money(locale, b.BalanceAfterMinor, b.Currency))
+		switch b.Status {
+		case ledger.BalanceStatusMatched:
+			return T(locale, msgLineBalanceStatus, amt, esc(T(locale, msgBalanceTagMatched)))
+		case ledger.BalanceStatusVerified:
+			return T(locale, msgLineBalanceStatus, amt, esc(T(locale, msgBalanceTagVerified)))
+		case ledger.BalanceStatusMismatch:
+			return T(locale, msgLineBalanceStatus, amt, esc(T(locale, msgBalanceTagMismatch)))
+		case ledger.BalanceStatusBroken:
+			return T(locale, msgLineBalanceStatus, amt, esc(T(locale, msgBalanceTagBroken)))
+		default:
+			return T(locale, msgLineBalanceAfter, amt)
+		}
+	}
+	return ""
 }
 
 // categoryPicker lists the active categories of the transaction's kind, paged.

@@ -56,5 +56,15 @@ export function pastedValue(field: EditField, text: string, tx: Transaction, nam
     }
     case 'note':
       return { ok: true, value: s };
+    case 'statedBalance': {
+      if (s.trim() === '') return { ok: true, value: '' };
+      const a = parseAmountText(s);
+      if (!a.ok) return fail(a.error);
+      const m = toMinor(a, currencyInfo(tx.currency).exponent);
+      if (!m.ok) return fail(m.error === 'too_precise' ? 'invalid' : m.error);
+      const abs = m.minor < 0n ? -m.minor : m.minor;
+      if (abs > BigInt(MAX_AMOUNT)) return fail('too_large');
+      return { ok: true, value: Number(m.minor) };
+    }
   }
 }

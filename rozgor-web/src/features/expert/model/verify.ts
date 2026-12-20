@@ -9,7 +9,7 @@
  */
 import type { Transaction, TransactionBatchOperation } from '../../../api/types';
 import { sameValue } from './draft';
-import { PATCH_FIELDS, type PatchField } from './types';
+import { PATCH_FIELDS, patchValue, type PatchField } from './types';
 
 /** How a row stands now: found (in the period's list or outside it), gone (404), or not known. */
 export type RowNow = { readonly tx: Transaction; readonly listed: boolean } | 'gone' | 'unknown';
@@ -50,7 +50,7 @@ function sameSent(field: PatchField, sent: unknown, now: unknown): boolean {
 }
 
 function patchInPlace(patch: Record<string, unknown>, tx: Transaction): boolean {
-  return PATCH_FIELDS.every((f) => patch[f] === undefined || sameSent(f, patch[f], tx[f]));
+  return PATCH_FIELDS.every((f) => patch[f] === undefined || sameSent(f, patch[f], patchValue(tx, f)));
 }
 
 export function fateOf(op: Exclude<TransactionBatchOperation, { op: 'create' }>, now: RowNow): Fate {

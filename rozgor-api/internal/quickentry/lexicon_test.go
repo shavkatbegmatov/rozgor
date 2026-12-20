@@ -14,8 +14,8 @@ func TestLexiconHasNoConflicts(t *testing.T) {
 }
 
 func TestCategoryTablesCoverExactlyTheSystemKeys(t *testing.T) {
-	if len(systemKeys) != 24 {
-		t.Fatalf("want 24 system keys, have %d", len(systemKeys))
+	if len(systemKeys) != 25 {
+		t.Fatalf("want 25 system keys, have %d", len(systemKeys))
 	}
 	var tableKeys []string
 	for _, g := range categoryWords {

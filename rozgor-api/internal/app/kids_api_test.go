@@ -515,6 +515,9 @@ func TestChildEveryOperation(t *testing.T) {
 		"parseBankMessage": {want: 200, prep: func() request {
 			return request{"POST", pa + "/bank-messages/parse", map[string]any{"text": "Oplata ➖ 7 000.00 UZS\n💳 HUMOCARD *5678\n💰 1 000.00 UZS"}}
 		}},
+		"parseBankPdf": {want: 200, prep: func() request {
+			return request{"POST", pa + "/bank-messages/parse-pdf", map[string]any{"pdfBase64": simpleBankPDFBase64("Oplata 7 000.00 UZS *5678", "Cashback 350.00 UZS")}}
+		}},
 		"parseReceipt": {want: 200, prep: func() request {
 			return request{"POST", pa + "/receipts/parse", map[string]any{"text": "https://ofd.soliq.uz/check?t=UZ1&r=1&c=20261115143205&s=100"}}
 		}},
@@ -523,6 +526,9 @@ func TestChildEveryOperation(t *testing.T) {
 			return request{"POST", pa + "/receipts/fetch", map[string]any{"receiptRef": "UZ1:1:20261115143205:100"}}
 		}},
 		"listReceiptItems": {want: 200, prep: func() request { return request{"GET", pa + "/transactions/" + id(w.txKid) + "/receipt-items", nil} }},
+		"setTransactionBalance": {want: 403, prep: func() request {
+			return request{"PUT", pa + "/transactions/" + id(w.txKid) + "/balances/" + id(w.kidCash), map[string]any{"statedBalanceMinor": 0}}
+		}},
 	}
 	contract := contractOperations(t)
 	for _, op := range contract {
@@ -611,7 +617,7 @@ func TestChildIsolation(t *testing.T) {
 	for _, f := range []string{"id", "type", "occurredAt", "amountMinor", "currency", "accountId", "toAccountId", "toAmountMinor", "toCurrency",
 		"categoryId", "memberId", "note", "source", "createdBy", "createdAt", "updatedAt", "debtId", "debtDeltaMinor", "relatedId", "purpose",
 		"confirmStatus", "confirmMemberId", "utilityServiceId", "utilityPeriod", "recurringRuleId", "receiptRef", "receiptUrl",
-		"secret", "secretUntil", "reconciled"} {
+		"secret", "secretUntil", "reconciled", "balances"} {
 		allowed[f] = true
 	}
 	for key := range r.body {
@@ -621,6 +627,15 @@ func TestChildIsolation(t *testing.T) {
 	}
 	if marks, ok := r.body["reconciled"].([]any); !ok || len(marks) != 0 {
 		t.Fatalf("the kid sees marks: %s", r.raw)
+	}
+	bals, ok := r.body["balances"].([]any)
+	if !ok || len(bals) != 1 {
+		t.Fatalf("allowance balances for kid (want 1 own wallet): %s", r.raw)
+	}
+	bal, _ := bals[0].(map[string]any)
+	if int64(bal["accountId"].(float64)) != w.kidCash || bal["status"] != "auto" ||
+		bal["statedBalanceMinor"] != nil || bal["verifiedAt"] != nil {
+		t.Fatalf("kid balance leaked parent or metadata: %s", r.raw)
 	}
 
 	// Paths with foreign ids: 404, and nothing changes.
@@ -642,6 +657,7 @@ func TestChildIsolation(t *testing.T) {
 		{"GET", w.pb + "/accounts", nil},
 		{"GET", w.pb + "/goals", nil},
 		{"POST", w.pb + "/bank-messages/parse", map[string]any{"text": "Oplata 1 000 UZS karta *5678"}},
+		{"POST", w.pb + "/bank-messages/parse-pdf", map[string]any{"pdfBase64": simpleBankPDFBase64("Oplata 1 000 UZS *5678", "")}},
 	} {
 		expect(t, c.method+" "+c.path, k.do(c.method, c.path, c.body, nil), 404, httpx.CodeNotFound)
 	}

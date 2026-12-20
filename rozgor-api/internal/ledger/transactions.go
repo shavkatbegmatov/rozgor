@@ -42,10 +42,12 @@ type NewTransaction struct {
 	CategoryID    int64  // expense/income: a category of the same kind; debt_charge: any kind
 	ToAccountID   int64  // transfer: destination
 	ToAmountMinor *int64 // transfer: required when the currencies differ
-	DebtID        int64  // debt_out, debt_in, debt_charge, debt_opening: an open external debt
-	InternalDebt  string // transfer: InternalLend or InternalRepay; expense: InternalLend
-	FeeMinor      int64  // transfer: a fee recorded as a linked expense (category "fees")
-	Purpose       string // transfer: household | allowance | gift | other
+	DebtID            int64  // debt_out, debt_in, debt_charge, debt_opening: an open external debt
+	InternalDebt      string // transfer: InternalLend or InternalRepay; expense: InternalLend
+	FeeMinor          int64  // transfer: a fee recorded as a linked expense (category "fees")
+	CashbackMinor     int64  // expense: cashback bonus recorded as a linked income (category "cashback")
+	CashbackAccountID int64  // expense: optional destination account for cashback (0 = AccountID)
+	Purpose           string // transfer: household | allowance | gift | other
 	OccurredAt    *time.Time
 	MemberID      *int64 // nil: the caller's member
 	Note          string
@@ -97,6 +99,14 @@ type NewTransaction struct {
 	// Not with a receipt, utility service, recurring rule or internal debt;
 	// a child may not (403).
 	SecretUntil *time.Time
+	// Post-transaction balance control (balances.go; forbidden for a child):
+	// observed balance after this operation on AccountID / ToAccountID and
+	// optional verification mark (owner/adult only). Never alters postings.
+	StatedBalanceMinor   *int64
+	ToStatedBalanceMinor *int64
+	StatedBalanceSource  string // BalanceSourceManual (default) or BalanceSourceBank
+	VerifyBalance        bool
+	ToVerifyBalance      bool
 }
 
 // TransactionPatch changes fields of an existing transaction; nil = unchanged.
@@ -135,6 +145,12 @@ type TransactionPatch struct {
 	// expense until then (or moves the date of a sealed one), null removes
 	// the secret now.
 	SecretUntil httpx.Optional[time.Time]
+	// Post-transaction balance control (balances.go; forbidden for a child).
+	StatedBalanceMinor   httpx.Optional[int64]
+	ToStatedBalanceMinor httpx.Optional[int64]
+	StatedBalanceSource  string
+	BalanceVerified      *bool
+	ToBalanceVerified    *bool
 }
 
 // Empty reports whether the patch changes nothing.
@@ -142,7 +158,9 @@ func (p TransactionPatch) Empty() bool {
 	return p.AmountMinor == nil && p.AccountID == nil && p.CategoryID == nil && p.ToAccountID == nil &&
 		p.ToAmountMinor == nil && p.OccurredAt == nil && p.MemberID == nil && p.Note == nil &&
 		p.DebtID == nil && !p.InternalDebt.Set && !p.Purpose.Set && !p.UtilityServiceID.Set &&
-		p.UtilityPeriod == nil && !p.SecretUntil.Set
+		p.UtilityPeriod == nil && !p.SecretUntil.Set &&
+		!p.StatedBalanceMinor.Set && !p.ToStatedBalanceMinor.Set && p.StatedBalanceSource == "" &&
+		p.BalanceVerified == nil && p.ToBalanceVerified == nil
 }
 
 // snapshot is the audit form of a transaction: header plus postings.
@@ -513,6 +531,20 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 			checkPositive(f, "feeMinor", in.FeeMinor)
 		}
 	}
+	if in.CashbackMinor != 0 {
+		if in.Type != TypeExpense {
+			f.Set("cashbackMinor", access.ReasonNotAllowed)
+		} else {
+			checkPositive(f, "cashbackMinor", in.CashbackMinor)
+		}
+	}
+	if in.CashbackAccountID != 0 {
+		if in.Type != TypeExpense || in.CashbackMinor <= 0 {
+			f.Set("cashbackAccountId", access.ReasonNotAllowed)
+		} else if in.CashbackAccountID < 0 {
+			f.Set("cashbackAccountId", httpx.ReasonInvalid)
+		}
+	}
 	switch {
 	case in.UtilityServiceID == 0:
 	case in.Type != TypeExpense:
@@ -586,7 +618,8 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 		case in.Type != TypeExpense:
 			f.Set("secretUntil", access.ReasonNotAllowed)
 		case in.ReceiptRef != "", in.UtilityServiceID != 0, in.UtilityPeriod != nil, in.UtilityOnce,
-			in.RecurringRuleID != 0, in.RecurringDueOn != nil, in.InternalDebt != "":
+			in.RecurringRuleID != 0, in.RecurringDueOn != nil, in.InternalDebt != "",
+			in.CashbackMinor != 0, in.CashbackAccountID != 0:
 			f.Set("secretUntil", access.ReasonNotAllowed)
 		default:
 			checkSecretUntil(f, *in.SecretUntil, s.today(m.Timezone))
@@ -603,6 +636,26 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 		f.Set("receiptItems", access.ReasonOutOfRange)
 	default:
 		lines = receiptLines(f, in.ReceiptItems, in.AmountMinor)
+	}
+	if in.VerifyBalance || in.ToVerifyBalance {
+		if err := m.Require(access.ManageLedger); err != nil {
+			return db.Transaction{}, false, err
+		}
+	}
+	notAllowed("statedBalanceMinor", !hasAccount(in.Type) && in.StatedBalanceMinor != nil)
+	notAllowed("verifyBalance", !hasAccount(in.Type) && in.VerifyBalance)
+	notAllowed("toStatedBalanceMinor", in.Type != TypeTransfer && in.ToStatedBalanceMinor != nil)
+	notAllowed("toVerifyBalance", in.Type != TypeTransfer && in.ToVerifyBalance)
+	if in.StatedBalanceMinor != nil && !inBalanceRange(*in.StatedBalanceMinor) {
+		f.Set("statedBalanceMinor", access.ReasonOutOfRange)
+	}
+	if in.ToStatedBalanceMinor != nil && !inBalanceRange(*in.ToStatedBalanceMinor) {
+		f.Set("toStatedBalanceMinor", access.ReasonOutOfRange)
+	}
+	if !validBalanceSource(in.StatedBalanceSource) {
+		f.Set("statedBalanceSource", httpx.ReasonInvalid)
+	} else if in.StatedBalanceSource != "" && in.StatedBalanceMinor == nil && in.ToStatedBalanceMinor == nil {
+		f.Set("statedBalanceSource", access.ReasonNotAllowed)
 	}
 	var phrase string
 	switch {
@@ -622,8 +675,8 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	// References: unknown or foreign ids are 404 before any other rule (for
 	// a child, an account outside its wallet is 422 not_found).
 	var (
-		acc, toAcc db.GetAccountRefRow
-		cat        db.Category
+		acc, toAcc, cbAcc db.GetAccountRefRow
+		cat               db.Category
 	)
 	if hasAccount(in.Type) {
 		if acc, err = walletRef(ctx, tx, m, w, in.AccountID, "accountId"); err != nil {
@@ -637,6 +690,21 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 	} else if in.CategoryID != 0 {
 		if cat, err = categoryRef(ctx, tx, householdID, in.CategoryID); err != nil {
 			return db.Transaction{}, false, err
+		}
+	}
+	if in.CashbackMinor > 0 {
+		if in.CashbackAccountID == 0 || in.CashbackAccountID == acc.ID {
+			cbAcc = acc
+		} else {
+			if cbAcc, err = walletRef(ctx, tx, m, w, in.CashbackAccountID, "cashbackAccountId"); err != nil {
+				return db.Transaction{}, false, err
+			}
+			if cbAcc.ArchivedAt != nil {
+				return db.Transaction{}, false, access.Archived("cashbackAccountId")
+			}
+			if cbAcc.Currency != acc.Currency {
+				return db.Transaction{}, false, access.ErrCurrencyMismatch
+			}
 		}
 	}
 	memberID := m.ID
@@ -767,6 +835,9 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 		}
 	}
 	accounts := headerAccounts(h)
+	if cbAcc.ID != 0 && cbAcc.ID != acc.ID {
+		accounts = append(accounts, cbAcc.ID)
+	}
 	if err := lockAccounts(ctx, tx, accounts...); err != nil {
 		return db.Transaction{}, false, err
 	}
@@ -810,8 +881,52 @@ func (s *Service) create(ctx context.Context, tx *store.Tx, m access.Membership,
 			return row, false, err
 		}
 	}
+	if in.CashbackMinor > 0 {
+		cbCat, err := tx.GetSystemCategory(ctx, db.GetSystemCategoryParams{HouseholdID: householdID, SystemKey: refOf("cashback")})
+		if err != nil {
+			return row, false, err
+		}
+		ch := header{Type: TypeIncome, AmountMinor: in.CashbackMinor, Currency: acc.Currency, AccountID: cbAcc.ID, CategoryID: &cbCat.ID}
+		if _, _, err := s.record(ctx, tx, m, ch, rowMeta{
+			OccurredAt: occurredAt, MemberID: memberID, Note: note, Source: source, RelatedID: &row.ID,
+		}); err != nil {
+			return row, false, err
+		}
+	}
 	if err := checkBalances(ctx, tx, householdID, "amountMinor", accounts...); err != nil {
 		return row, false, err
+	}
+	if hasAccount(in.Type) && (in.StatedBalanceMinor != nil || in.VerifyBalance) {
+		var stated httpx.Optional[int64]
+		if in.StatedBalanceMinor != nil {
+			stated = httpx.Optional[int64]{Set: true, Value: *in.StatedBalanceMinor}
+		}
+		var verified *bool
+		if in.VerifyBalance {
+			v := true
+			verified = &v
+		}
+		if err := s.applyBalanceMeta(ctx, tx, m, row, h.AccountID, BalanceSetInput{
+			StatedBalanceMinor: stated, Source: in.StatedBalanceSource, Verified: verified,
+		}, false); err != nil {
+			return db.Transaction{}, false, err
+		}
+	}
+	if h.ToAccountID != nil && (in.ToStatedBalanceMinor != nil || in.ToVerifyBalance) {
+		var stated httpx.Optional[int64]
+		if in.ToStatedBalanceMinor != nil {
+			stated = httpx.Optional[int64]{Set: true, Value: *in.ToStatedBalanceMinor}
+		}
+		var verified *bool
+		if in.ToVerifyBalance {
+			v := true
+			verified = &v
+		}
+		if err := s.applyBalanceMeta(ctx, tx, m, row, *h.ToAccountID, BalanceSetInput{
+			StatedBalanceMinor: stated, Source: in.StatedBalanceSource, Verified: verified,
+		}, false); err != nil {
+			return db.Transaction{}, false, err
+		}
 	}
 	if h.DebtID != nil {
 		if err := checkDebt(ctx, tx, debt, "amountMinor"); err != nil {
@@ -1123,6 +1238,26 @@ func (s *Service) update(ctx context.Context, tx *store.Tx, m access.Membership,
 			f.Set("note", reason)
 		}
 	}
+	if p.BalanceVerified != nil || p.ToBalanceVerified != nil {
+		if err := m.Require(access.ManageLedger); err != nil {
+			return db.Transaction{}, err
+		}
+	}
+	notAllowed("statedBalanceMinor", !hasAccount(old.Type) && p.StatedBalanceMinor.Set)
+	notAllowed("balanceVerified", !hasAccount(old.Type) && p.BalanceVerified != nil)
+	notAllowed("toStatedBalanceMinor", old.Type != TypeTransfer && p.ToStatedBalanceMinor.Set)
+	notAllowed("toBalanceVerified", old.Type != TypeTransfer && p.ToBalanceVerified != nil)
+	if p.StatedBalanceMinor.Set && !p.StatedBalanceMinor.Null && !inBalanceRange(p.StatedBalanceMinor.Value) {
+		f.Set("statedBalanceMinor", access.ReasonOutOfRange)
+	}
+	if p.ToStatedBalanceMinor.Set && !p.ToStatedBalanceMinor.Null && !inBalanceRange(p.ToStatedBalanceMinor.Value) {
+		f.Set("toStatedBalanceMinor", access.ReasonOutOfRange)
+	}
+	if !validBalanceSource(p.StatedBalanceSource) {
+		f.Set("statedBalanceSource", httpx.ReasonInvalid)
+	} else if p.StatedBalanceSource != "" && !p.StatedBalanceMinor.Set && !p.ToStatedBalanceMinor.Set {
+		f.Set("statedBalanceSource", access.ReasonNotAllowed)
+	}
 	if err := f.Err(); err != nil {
 		return db.Transaction{}, err
 	}
@@ -1417,6 +1552,25 @@ func (s *Service) update(ctx context.Context, tx *store.Tx, m access.Membership,
 	}
 	if err := checkBalances(ctx, tx, householdID, "amountMinor", accounts...); err != nil {
 		return db.Transaction{}, err
+	}
+	if !m.IsChild() {
+		if err := deleteStaleTxBalances(ctx, tx, householdID, row.ID, h.AccountID, deref(h.ToAccountID)); err != nil {
+			return db.Transaction{}, err
+		}
+		if hasAccount(row.Type) && (p.StatedBalanceMinor.Set || p.BalanceVerified != nil) {
+			if err := s.applyBalanceMeta(ctx, tx, m, row, h.AccountID, BalanceSetInput{
+				StatedBalanceMinor: p.StatedBalanceMinor, Source: p.StatedBalanceSource, Verified: p.BalanceVerified,
+			}, true); err != nil {
+				return db.Transaction{}, err
+			}
+		}
+		if h.ToAccountID != nil && (p.ToStatedBalanceMinor.Set || p.ToBalanceVerified != nil) {
+			if err := s.applyBalanceMeta(ctx, tx, m, row, *h.ToAccountID, BalanceSetInput{
+				StatedBalanceMinor: p.ToStatedBalanceMinor, Source: p.StatedBalanceSource, Verified: p.ToBalanceVerified,
+			}, true); err != nil {
+				return db.Transaction{}, err
+			}
+		}
 	}
 	if old.DebtID != nil && debts[*old.DebtID].ID == 0 {
 		// An unlinked internal debt: only its bound is checked.

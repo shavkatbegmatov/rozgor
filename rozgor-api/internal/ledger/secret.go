@@ -229,6 +229,11 @@ func present(ctx context.Context, tx *store.Tx, m access.Membership, rows ...db.
 			return nil, err
 		}
 	}
+	if len(out) > 0 {
+		if err := fillTransactionBalances(ctx, tx, m, out); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 

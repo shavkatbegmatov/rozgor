@@ -692,7 +692,7 @@ func (q *Queries) GetPot(ctx context.Context, arg GetPotParams) (CirclePot, erro
 }
 
 const getPotEntry = `-- name: GetPotEntry :one
-SELECT id, pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency, occurred_on, note, confirm_status, confirm_decided_at, client_id, created_by, created_at, updated_at FROM circle_pot_entries WHERE id = $1 AND pot_id = $2 AND circle_id = $3
+SELECT id, pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency, occurred_on, note, confirm_status, confirm_decided_at, client_id, created_by, created_at, updated_at, gap_round FROM circle_pot_entries WHERE id = $1 AND pot_id = $2 AND circle_id = $3
 `
 
 type GetPotEntryParams struct {
@@ -721,12 +721,13 @@ func (q *Queries) GetPotEntry(ctx context.Context, arg GetPotEntryParams) (Circl
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.GapRound,
 	)
 	return i, err
 }
 
 const getPotEntryByClientID = `-- name: GetPotEntryByClientID :one
-SELECT id, pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency, occurred_on, note, confirm_status, confirm_decided_at, client_id, created_by, created_at, updated_at FROM circle_pot_entries WHERE pot_id = $1 AND created_by = $2 AND client_id = $3
+SELECT id, pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency, occurred_on, note, confirm_status, confirm_decided_at, client_id, created_by, created_at, updated_at, gap_round FROM circle_pot_entries WHERE pot_id = $1 AND created_by = $2 AND client_id = $3
 `
 
 type GetPotEntryByClientIDParams struct {
@@ -755,6 +756,7 @@ func (q *Queries) GetPotEntryByClientID(ctx context.Context, arg GetPotEntryByCl
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.GapRound,
 	)
 	return i, err
 }
@@ -933,7 +935,7 @@ INSERT INTO circle_pot_entries (pot_id, circle_id, kind, from_household_id, to_h
 VALUES ($1, $2, $3, $4, $5, $6,
         $7, $8, $9, $10, $11, $12)
 ON CONFLICT (pot_id, created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING
-RETURNING id, pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency, occurred_on, note, confirm_status, confirm_decided_at, client_id, created_by, created_at, updated_at
+RETURNING id, pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency, occurred_on, note, confirm_status, confirm_decided_at, client_id, created_by, created_at, updated_at, gap_round
 `
 
 type InsertPotEntryParams struct {
@@ -984,6 +986,7 @@ func (q *Queries) InsertPotEntry(ctx context.Context, arg InsertPotEntryParams) 
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.GapRound,
 	)
 	return i, err
 }
@@ -1384,7 +1387,7 @@ func (q *Queries) ListMyCircles(ctx context.Context) ([]ListMyCirclesRow, error)
 
 const listPotEntries = `-- name: ListPotEntries :many
 
-SELECT id, pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency, occurred_on, note, confirm_status, confirm_decided_at, client_id, created_by, created_at, updated_at FROM circle_pot_entries
+SELECT id, pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency, occurred_on, note, confirm_status, confirm_decided_at, client_id, created_by, created_at, updated_at, gap_round FROM circle_pot_entries
 WHERE pot_id = $1 AND circle_id = $2
   AND ($3::date IS NULL
        OR (occurred_on, id) < ($3::date, $4::bigint))
@@ -1434,6 +1437,7 @@ func (q *Queries) ListPotEntries(ctx context.Context, arg ListPotEntriesParams) 
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.GapRound,
 		); err != nil {
 			return nil, err
 		}
@@ -1566,7 +1570,7 @@ func (q *Queries) OpenPotsOfHousehold(ctx context.Context, arg OpenPotsOfHouseho
 
 const overviewAwaiting = `-- name: OverviewAwaiting :many
 
-SELECT e.id, e.pot_id, e.circle_id, e.kind, e.from_household_id, e.to_household_id, e.amount_minor, e.currency, e.occurred_on, e.note, e.confirm_status, e.confirm_decided_at, e.client_id, e.created_by, e.created_at, e.updated_at, p.title AS pot_title, (p.closed_at IS NOT NULL)::bool AS pot_closed, c.name AS circle_name,
+SELECT e.id, e.pot_id, e.circle_id, e.kind, e.from_household_id, e.to_household_id, e.amount_minor, e.currency, e.occurred_on, e.note, e.confirm_status, e.confirm_decided_at, e.client_id, e.created_by, e.created_at, e.updated_at, e.gap_round, p.title AS pot_title, (p.closed_at IS NOT NULL)::bool AS pot_closed, c.name AS circle_name,
        fh.label AS from_label,
        (e.from_household_id IN (SELECT app_manage_household_ids()) AND fh.left_at IS NULL)::bool AS from_mine
 FROM circle_pot_entries e
@@ -1597,6 +1601,7 @@ type OverviewAwaitingRow struct {
 	CreatedBy        int64
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	GapRound         *int32
 	PotTitle         string
 	PotClosed        bool
 	CircleName       string
@@ -1633,6 +1638,7 @@ func (q *Queries) OverviewAwaiting(ctx context.Context, lim int32) ([]OverviewAw
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.GapRound,
 			&i.PotTitle,
 			&i.PotClosed,
 			&i.CircleName,
@@ -2031,7 +2037,7 @@ UPDATE circle_pot_entries SET
   confirm_status = CASE WHEN $5::bool THEN 'pending' ELSE confirm_status END,
   confirm_decided_at = CASE WHEN $5::bool THEN NULL ELSE confirm_decided_at END
 WHERE id = $6 AND pot_id = $7
-RETURNING id, pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency, occurred_on, note, confirm_status, confirm_decided_at, client_id, created_by, created_at, updated_at
+RETURNING id, pot_id, circle_id, kind, from_household_id, to_household_id, amount_minor, currency, occurred_on, note, confirm_status, confirm_decided_at, client_id, created_by, created_at, updated_at, gap_round
 `
 
 type UpdatePotEntryParams struct {
@@ -2073,6 +2079,7 @@ func (q *Queries) UpdatePotEntry(ctx context.Context, arg UpdatePotEntryParams) 
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.GapRound,
 	)
 	return i, err
 }

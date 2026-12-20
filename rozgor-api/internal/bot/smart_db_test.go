@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/planning"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/smartentry"
 )
 
 // smartFx is a real household (owner "Ega" with a cash account and a shared
@@ -541,8 +543,10 @@ func TestDraftCallbackParse(t *testing.T) {
 	for data, valid := range map[string]bool{
 		"ss:1:5": true, "sv:1:5": true, "sx:1:999999999": true, "sc:1:5:0": true, "sc:1:5:99": true,
 		"sk:1:5:7": true, "sa:1:5": true, "sb:1:5:9223372036854775807": true,
+		"sq:1:5": true, "sr:1:5:0": true, "sr:1:5:7": true,
 		"ss:1:0": false, "ss:0:5": false, "ss:1:1000000000": false, "sc:1:1000000000:0": false,
 		"sc:1:5:100": false, "sk:1:5:0": false, "sb:1:5:-1": false, "ss:1:5:6": false, "ss:1:x": false,
+		"sq:1:5:1": false, "sr:1:5": false, "sr:1:5:-1": false,
 		"sb:1:5:" + strings.Repeat("9", 20): false,
 	} {
 		_, known, ok := parseAction(data)
@@ -584,4 +588,192 @@ func TestDraftsStore(t *testing.T) {
 	if _, ok := s.Get(1, 7, b.token); ok || s.Put(1, b) || s.Close(1, b.token) {
 		t.Fatal("expired draft still open")
 	}
+}
+
+func syntheticPDF(lines ...string) []byte {
+	var stream strings.Builder
+	stream.WriteString("BT\n/F1 12 Tf\n")
+	y := 750
+	for _, line := range lines {
+		esc := strings.NewReplacer(`\`, `\\`, `(`, `\(`, `)`, `\)`).Replace(line)
+		fmt.Fprintf(&stream, "1 0 0 1 40 %d Tm (%s) Tj\n", y, esc)
+		y -= 20
+	}
+	stream.WriteString("ET\n")
+	st := stream.String()
+	objs := []string{
+		"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+		"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+		"3 0 obj << /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n",
+		"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+		fmt.Sprintf("5 0 obj << /Length %d >>\nstream\n%sendstream\nendobj\n", len(st), st),
+	}
+	var pdf bytes.Buffer
+	pdf.WriteString("%PDF-1.4\n")
+	offs := make([]int, len(objs)+1)
+	for i, o := range objs {
+		offs[i+1] = pdf.Len()
+		pdf.WriteString(o)
+	}
+	xref := pdf.Len()
+	fmt.Fprintf(&pdf, "xref\n0 %d\n0000000000 65535 f \n", len(objs)+1)
+	for i := 1; i <= len(objs); i++ {
+		fmt.Fprintf(&pdf, "%010d 00000 n \n", offs[i])
+	}
+	fmt.Fprintf(&pdf, "trailer << /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objs)+1, xref)
+	return pdf.Bytes()
+}
+
+func (s *smartFx) sendPDF(tg int64, fileID string, size int64, body []byte) sentMsg {
+	s.t.Helper()
+	if body != nil {
+		s.api.mu.Lock()
+		s.api.files[fileID] = body
+		s.api.mu.Unlock()
+		if size == 0 {
+			size = int64(len(body))
+		}
+	}
+	s.msg++
+	s.post(map[string]any{"message": map[string]any{
+		"message_id": s.msg, "date": 1,
+		"chat": map[string]any{"id": tg, "type": "private"},
+		"from": map[string]any{"id": tg, "is_bot": false, "first_name": "U"},
+		"document": map[string]any{
+			"file_id":   fileID,
+			"file_name": "chek.pdf",
+			"mime_type": "application/pdf",
+			"file_size": size,
+		},
+	}})
+	calls := s.api.take("sendMessage")
+	if len(calls) != 1 {
+		s.t.Fatalf("pdf %s: %d messages sent", fileID, len(calls))
+	}
+	return decodeSent(s.t, calls[0])
+}
+
+// PDF receipt upload in Telegram: parses cashback, pre-selects ewallet cashback
+// account, allows switching/saving, warns on exact & soft duplicates, handles
+// oversized and unreadable PDFs without leaking content to logs.
+func TestBotPDFReceiptAndCashback(t *testing.T) {
+	s := newSmartFx(t)
+	ctx := context.Background()
+	cbAcc, err := s.svc.CreateAccount(ctx, s.user, s.hh, ledger.AccountCreate{
+		Name: "Keshbek hamyoni", Type: "ewallet", Currency: "UZS", OpeningBalanceMinor: 0,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pdf1 := syntheticPDF(
+		"Karta: ****1234",
+		"To'lovchi: Test Customer",
+		"Sotuvchi: Synth Market",
+		"To'lov summasi: 50 000.00 UZS",
+		"Keshbek: 1 000.00 UZS",
+		"Sana: 15.11.2026 14:30",
+		"Tranzaktsiya: synth-pdf-bot-1",
+	)
+	msg := s.sendPDF(s.tg, "pdf1", 0, pdf1)
+	if !strings.Contains(msg.text, "50 000") || !strings.Contains(msg.text, "Keshbek hamyoni") {
+		t.Fatalf("draft view unexpected: %q", msg.text)
+	}
+	cbBtns := msg.data(cbDraftCashbackAccs + ":")
+	if len(cbBtns) != 1 {
+		t.Fatalf("expected cashback button, got %v", msg.buttons)
+	}
+	picker := s.press(s.tg, cbBtns[0])
+	setOpts := picker.data(cbDraftSetCashbackAcc + ":")
+	if len(setOpts) < 2 {
+		t.Fatalf("expected cashback account options + skip, got %v", picker.buttons)
+	}
+	// Toggle skip ("...:0"), then restore cashback wallet.
+	skipped := s.press(s.tg, cbData(cbDraftSetCashbackAcc, s.hh, parseDraftToken(t, cbBtns[0]), 0))
+	if !strings.Contains(skipped.text, T(defaultLocale, msgDraftCashbackSkip)) {
+		t.Fatalf("expected skip label, got %q", skipped.text)
+	}
+	restored := s.press(s.tg, cbData(cbDraftSetCashbackAcc, s.hh, parseDraftToken(t, cbBtns[0]), cbAcc.ID))
+	saveBtns := restored.data(cbDraftSave + ":")
+	if len(saveBtns) != 1 {
+		t.Fatalf("expected save button, got %v", restored.buttons)
+	}
+	saved := s.press(s.tg, saveBtns[0])
+	if !saved.edited || !strings.Contains(saved.text, "50 000") {
+		t.Fatalf("unexpected save result: %+v", saved)
+	}
+
+	txs, err := s.svc.ListTransactions(ctx, s.user, s.hh, ledger.Filter{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(txs.Items) != 3 {
+		t.Fatalf("want 3 transactions (opening + expense + cashback), got %d", len(txs.Items))
+	}
+	var expID, cbRelID int64
+	for _, it := range txs.Items {
+		if it.Type == ledger.TypeExpense {
+			expID = it.ID
+		}
+		if it.Type == ledger.TypeIncome && it.RelatedID != nil {
+			cbRelID = *it.RelatedID
+		}
+	}
+	if expID == 0 || cbRelID != expID {
+		t.Fatalf("cashback relation mismatch: expID=%d cbRelID=%d", expID, cbRelID)
+	}
+	gotAcc, err := s.svc.GetAccount(ctx, s.user, s.hh, cbAcc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotAcc.BalanceMinor != 100_000 {
+		t.Fatalf("cashback balance = %d, want 100000", gotAcc.BalanceMinor)
+	}
+
+	// Same PDF uploaded again returns already recorded without opening draft.
+	dupExact := s.sendPDF(s.tg, "pdf1", 0, pdf1)
+	if !strings.Contains(dupExact.text, T(defaultLocale, msgBankAlready)) {
+		t.Fatalf("expected exact duplicate notice, got %q", dupExact.text)
+	}
+
+	// Different receipt ref, same amount & close time => draft with soft duplicate warning.
+	pdf2 := syntheticPDF(
+		"Karta: ****1234",
+		"Sotuvchi: Synth Market",
+		"To'lov summasi: 50 000.00 UZS",
+		"Sana: 15.11.2026 14:32",
+		"Tranzaktsiya: synth-pdf-bot-2",
+	)
+	softDup := s.sendPDF(s.tg, "pdf2", 0, pdf2)
+	if !strings.Contains(softDup.text, "Dublikat") && !strings.Contains(softDup.text, "oʻxshash") {
+		t.Fatalf("expected soft duplicate warning, got %q", softDup.text)
+	}
+
+	// Oversized PDF refused before download.
+	big := s.sendPDF(s.tg, "bigpdf", int64(smartentry.MaxPDFBytes)+1, nil)
+	if big.text != T(defaultLocale, msgPDFTooLarge) {
+		t.Fatalf("expected too-large message, got %q", big.text)
+	}
+
+	// Corrupt PDF returns unreadable message without logging body.
+	bad := s.sendPDF(s.tg, "badpdf", 0, []byte("not-a-pdf SynthSecretMarker"))
+	if !strings.Contains(bad.text, "PDF") {
+		t.Fatalf("expected pdf unreadable message, got %q", bad.text)
+	}
+	if strings.Contains(s.logText(), "SynthSecretMarker") {
+		t.Fatal("corrupt PDF payload leaked into logs")
+	}
+}
+
+func parseDraftToken(t *testing.T, data string) int64 {
+	t.Helper()
+	parts := strings.Split(data, ":")
+	if len(parts) < 3 {
+		t.Fatalf("bad callback %q", data)
+	}
+	v, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }

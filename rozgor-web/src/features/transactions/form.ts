@@ -66,6 +66,10 @@ export interface TxFormState {
   purpose?: TransferChoice | null;
   /** New transfer: optional commission, in the source account's currency. */
   fee?: string;
+  /** New expense: optional linked cashback amount in the source account's currency. */
+  cashback?: string;
+  /** New expense with cashback: destination account in the same currency. */
+  cashbackAccountId?: number | null;
   /** New expense paid for another member than the account's owner: "they owe me". */
   expenseLoan?: boolean;
   /** Expense: the utility service it pays for (phase 3), or null. */
@@ -77,6 +81,14 @@ export interface TxFormState {
    * undefined — the form does not offer it (not the author, a child).
    */
   secretUntil?: string | null;
+  /** Optional post-transaction account balance as stated by the bank or user. */
+  statedBalance?: string;
+  /** Optional destination post-transaction balance on a transfer. */
+  toStatedBalance?: string;
+  /** Origin of any stated balance entered in the form. */
+  statedBalanceSource?: 'manual' | 'bank';
+  /** Mark the primary account balance as verified when creating the transaction. */
+  verifyBalance?: boolean;
 }
 
 export type TxErrorCode =
@@ -94,7 +106,20 @@ export type TxErrorCode =
   | 'currency'
   | 'secret_range';
 
-export type TxField = 'amount' | 'toAmount' | 'category' | 'account' | 'toAccount' | 'day' | 'note' | 'fee' | 'secretUntil';
+export type TxField =
+  | 'amount'
+  | 'toAmount'
+  | 'category'
+  | 'account'
+  | 'toAccount'
+  | 'day'
+  | 'note'
+  | 'fee'
+  | 'cashback'
+  | 'cashbackAccount'
+  | 'secretUntil'
+  | 'statedBalance'
+  | 'toStatedBalance';
 export type TxErrors = Partial<Record<TxField, TxErrorCode>>;
 
 export interface TxContext {
@@ -174,6 +199,18 @@ export function effectivePeriod(state: TxFormState, ctx: Pick<TxContext, 'now' |
   return state.utilityPeriod ?? currentPeriod(ctx);
 }
 
+/** Suggests a cashback destination account in `currency`, preferring an e-wallet with "keshbek"/"cashback". */
+export function suggestCashbackAccount(accounts: readonly Account[], currency: string): number | null {
+  let fallback: number | null = null;
+  for (const a of accounts) {
+    if (a.archived || a.currency !== currency) continue;
+    if (!/(keshbek|cashback|кешбэк)/i.test(a.name)) continue;
+    if (a.type === 'ewallet') return a.id;
+    if (fallback === null) fallback = a.id;
+  }
+  return fallback;
+}
+
 export function accountById(accounts: readonly Account[], id: number | null): Account | undefined {
   return id === null ? undefined : accounts.find((a) => a.id === id);
 }
@@ -239,6 +276,9 @@ interface Parsed {
   amount: bigint;
   toAmount: bigint | null;
   fee: bigint | null;
+  cashback: bigint | null;
+  statedBalance: bigint | null;
+  toStatedBalance: bigint | null;
 }
 
 /**
@@ -308,6 +348,34 @@ export function validateTxForm(
 
   if (state.note.trim().length > NOTE_MAX) errors.note = 'too_long';
 
+  let statedBalance: bigint | null = null;
+  if (!hasNoAccount(state.type) && state.statedBalance?.trim()) {
+    const parsedBal = parseAmount(state.statedBalance, amountCurrency(state, ctx), { allowNegative: true });
+    if (!parsedBal.ok) errors.statedBalance = amountError(parsedBal.error);
+    else statedBalance = parsedBal.minor;
+  }
+
+  let toStatedBalance: bigint | null = null;
+  if (state.type === 'transfer' && state.toStatedBalance?.trim()) {
+    const toCur = accountById(ctx.accounts, state.toAccountId)?.currency ?? amountCurrency(state, ctx);
+    const parsedToBal = parseAmount(state.toStatedBalance, toCur, { allowNegative: true });
+    if (!parsedToBal.ok) errors.toStatedBalance = amountError(parsedToBal.error);
+    else toStatedBalance = parsedToBal.minor;
+  }
+
+  let cashback: bigint | null = null;
+  if (!original && state.type === 'expense' && !isSecret(state) && state.cashback?.trim()) {
+    const parsedCb = parseAmount(state.cashback, amountCurrency(state, ctx));
+    if (!parsedCb.ok) errors.cashback = amountError(parsedCb.error);
+    else if (parsedCb.minor <= 0n) errors.cashback = 'positive';
+    else cashback = parsedCb.minor;
+    const cbAcc = accountById(ctx.accounts, state.cashbackAccountId ?? null);
+    if (!cbAcc) errors.cashbackAccount = 'required';
+    else if (cbAcc.archived) errors.cashbackAccount = 'archived';
+    else if (account && cbAcc.currency !== account.currency) errors.cashbackAccount = 'currency';
+    else if (!account && cbAcc.currency !== ctx.fallbackCurrency) errors.cashbackAccount = 'currency';
+  }
+
   // A reveal day is checked when it is set or changed (an unchanged one stays valid until it comes).
   if (isSecret(state) && state.secretUntil !== original?.secretUntil) {
     const until = state.secretUntil as string;
@@ -317,7 +385,7 @@ export function validateTxForm(
   }
 
   if (Object.keys(errors).length > 0 || amount === null) return { errors, parsed: null };
-  return { errors, parsed: { amount, toAmount, fee } };
+  return { errors, parsed: { amount, toAmount, fee, cashback, statedBalance, toStatedBalance } };
 }
 
 export function buildCreateBody(state: TxFormState, ctx: TxContext, clientId: string): { errors: TxErrors; body: TransactionCreate | null } {
@@ -338,6 +406,15 @@ export function buildCreateBody(state: TxFormState, ctx: TxContext, clientId: st
   }
   if (state.memberId !== null) body.memberId = state.memberId;
   if (note) body.note = note;
+  if (parsed.statedBalance !== null) {
+    body.statedBalanceMinor = minorToNumber(parsed.statedBalance);
+    body.statedBalanceSource = state.statedBalanceSource ?? 'manual';
+  }
+  if (state.type === 'transfer' && parsed.toStatedBalance !== null) {
+    body.toStatedBalanceMinor = minorToNumber(parsed.toStatedBalance);
+    body.statedBalanceSource = state.statedBalanceSource ?? 'manual';
+  }
+  if (state.verifyBalance) body.verifyBalance = true;
   if (state.type === 'transfer') {
     const choice = effectiveChoice(state, ctx);
     if (isLoanChoice(choice)) body.internalDebt = choice;
@@ -350,6 +427,10 @@ export function buildCreateBody(state: TxFormState, ctx: TxContext, clientId: st
     return { errors, body };
   }
   if (state.type === 'expense' && state.expenseLoan && expenseLoanOffered(state, ctx)) body.internalDebt = 'lend';
+  if (state.type === 'expense' && parsed.cashback !== null && state.cashbackAccountId != null) {
+    body.cashbackMinor = minorToNumber(parsed.cashback);
+    body.cashbackAccountId = state.cashbackAccountId;
+  }
   const serviceId = effectiveServiceId(state, ctx);
   if (serviceId !== null) {
     body.utilityServiceId = serviceId;
@@ -503,6 +584,26 @@ export function buildUpdateBody(
       body.secretUntil = state.secretUntil;
     }
   }
+  if (!hasNoAccount(original.type)) {
+    const src = state.statedBalanceSource ?? 'manual';
+    if (state.statedBalance !== undefined) {
+      const origPrimary = original.balances.find((b) => b.accountId === original.accountId)?.statedBalanceMinor ?? null;
+      const next = parsed.statedBalance !== null ? minorToNumber(parsed.statedBalance) : null;
+      if (next !== origPrimary || (next !== null && currencyMoved(original, state, ctx))) {
+        body.statedBalanceMinor = next;
+        if (next !== null) body.statedBalanceSource = src;
+      }
+    }
+    if (original.type === 'transfer' && state.toStatedBalance !== undefined) {
+      const origDest = original.balances.find((b) => b.accountId === original.toAccountId)?.statedBalanceMinor ?? null;
+      const nextTo = parsed.toStatedBalance !== null ? minorToNumber(parsed.toStatedBalance) : null;
+      if (nextTo !== origDest || (nextTo !== null && toCurrencyMoved(original, state, ctx))) {
+        body.toStatedBalanceMinor = nextTo;
+        if (nextTo !== null) body.statedBalanceSource = src;
+      }
+    }
+  }
+
   return { errors, body };
 }
 
@@ -522,6 +623,8 @@ export function toCurrencyMoved(original: Transaction | null, state: TxFormState
 
 /** Form state for an existing transaction. */
 export function stateFromTransaction(tx: Transaction, timezone: string): TxFormState {
+  const primaryBal = tx.balances.find((b) => b.accountId === tx.accountId);
+  const toBal = tx.type === 'transfer' ? tx.balances.find((b) => b.accountId === tx.toAccountId) : undefined;
   return {
     type: tx.type,
     amount: minorToInput(tx.amountMinor, tx.currency),
@@ -532,5 +635,8 @@ export function stateFromTransaction(tx: Transaction, timezone: string): TxFormS
     day: dayKey(tx.occurredAt, timezone),
     memberId: tx.memberId,
     note: tx.note,
+    statedBalance: primaryBal?.statedBalanceMinor !== null && primaryBal?.statedBalanceMinor !== undefined ? minorToInput(primaryBal.statedBalanceMinor, primaryBal.currency) : '',
+    toStatedBalance: toBal?.statedBalanceMinor !== null && toBal?.statedBalanceMinor !== undefined ? minorToInput(toBal.statedBalanceMinor, toBal.currency) : '',
+    statedBalanceSource: primaryBal?.statedSource ?? toBal?.statedSource ?? undefined,
   };
 }

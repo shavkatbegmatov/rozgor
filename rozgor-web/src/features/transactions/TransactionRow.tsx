@@ -1,8 +1,8 @@
 import { Link } from 'react-router';
-import { ArrowLeftRight, CircleX, HandCoins, Hourglass, Lock, Scale } from 'lucide-react';
-import type { Transaction } from '../../api/types';
+import { ArrowLeftRight, CircleAlert, CircleCheck, CircleX, Equal, HandCoins, Hourglass, Lock, Scale, TriangleAlert } from 'lucide-react';
+import type { Transaction, TransactionAccountBalance, TransactionBalanceStatus } from '../../api/types';
 import { useT } from '../../i18n/context';
-import { formatDirected } from '../../lib/money';
+import { formatDirected, formatMoney } from '../../lib/money';
 import { dayKey, timeOfDay } from '../../lib/dates';
 import { formatDay } from '../../lib/dateLabels';
 import { IconBadge } from '../../ui/CategoryIcon';
@@ -116,11 +116,61 @@ function TxIcon({ tx, lookups }: { tx: Transaction; lookups: Lookups }) {
   return <IconBadge icon={lookups.category(tx.categoryId)?.icon} tone={txDirection(tx, lookups) === 'in' ? 'accent' : 'muted'} />;
 }
 
+function RowBalance({ bal, negative }: { bal: TransactionAccountBalance; negative: boolean }) {
+  const { t } = useT();
+  const amount = formatMoney(bal.balanceAfterMinor, bal.currency);
+  const status: TransactionBalanceStatus = bal.status;
+  const tone = negative
+    ? 'font-medium text-danger'
+    : status === 'verified' || status === 'matched'
+      ? 'text-accent'
+      : status === 'mismatch'
+        ? 'text-warning'
+        : status === 'broken'
+          ? 'text-danger'
+          : 'text-ink-muted';
+  const Icon = negative
+    ? TriangleAlert
+    : status === 'verified'
+      ? CircleCheck
+      : status === 'matched'
+        ? Equal
+        : status === 'mismatch'
+          ? CircleAlert
+          : status === 'broken'
+            ? TriangleAlert
+            : null;
+  return (
+    <span className={`inline-flex items-center gap-1 text-[12px] whitespace-nowrap tabular ${tone}`}>
+      {Icon ? <Icon size={12} aria-hidden="true" /> : null}
+      <span aria-hidden="true">{amount}</span>
+      <span className="sr-only">
+        {negative ? `${t('tx.bal.negative')} · ` : ''}
+        {t('tx.bal.after', { amount })} · {t(`tx.bal.${status}`)}
+      </span>
+    </span>
+  );
+}
+
 /**
  * One history line. Balance entries, debt movements and unconfirmed transactions are marked in words.
  * `detail`: an extra line from the caller (e.g. the month a utility payment is for).
  */
-export function TransactionRow({ tx, lookups, timezone, fee, detail }: { tx: Transaction; lookups: Lookups; timezone: string; fee?: Transaction; detail?: string }) {
+export function TransactionRow({
+  tx,
+  lookups,
+  timezone,
+  fee,
+  detail,
+  accountId,
+}: {
+  tx: Transaction;
+  lookups: Lookups;
+  timezone: string;
+  fee?: Transaction;
+  detail?: string;
+  accountId?: number;
+}) {
   const { t } = useT();
   const account = lookups.account(tx.accountId);
   const toAccount = lookups.account(tx.toAccountId);
@@ -130,6 +180,7 @@ export function TransactionRow({ tx, lookups, timezone, fee, detail }: { tx: Tra
   const debtMovement = tx.type === 'debt_out' || tx.type === 'debt_in' || tx.type === 'debt_charge' || tx.type === 'debt_opening';
   const internalLoan = !debtMovement && tx.debtId !== null;
   const title = transactionTitle(tx, lookups, t);
+  const bal = (accountId !== undefined ? tx.balances.find((b) => b.accountId === accountId) : undefined) ?? tx.balances[0];
 
   const where =
     tx.type === 'transfer'
@@ -151,7 +202,7 @@ export function TransactionRow({ tx, lookups, timezone, fee, detail }: { tx: Tra
           {balanceEntry ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.systemBadge')}</span> : null}
           {tx.type === 'debt_opening' ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.noAccount')}</span> : null}
           {internalLoan ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.loan')}</span> : null}
-          {tx.relatedId !== null ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t('tx.badge.fee')}</span> : null}
+          {tx.relatedId !== null ? <span className={`${badge} bg-surface-muted text-ink-muted`}>{t(tx.type === 'income' ? 'tx.badge.cashback' : 'tx.badge.fee')}</span> : null}
           <SecretBadge tx={tx} timezone={timezone} />
           <ConfirmBadge status={tx.confirmStatus} />
         </span>
@@ -159,7 +210,10 @@ export function TransactionRow({ tx, lookups, timezone, fee, detail }: { tx: Tra
         <span className="block truncate text-[13px] text-ink-muted">{meta}</span>
         {tx.note ? <span className="block truncate text-[13px] text-ink-muted italic">{tx.note}</span> : null}
       </span>
-      <TransactionAmount tx={tx} lookups={lookups} fee={fee} />
+      <span className="flex shrink-0 flex-col items-end">
+        <TransactionAmount tx={tx} lookups={lookups} fee={fee} />
+        {bal ? <RowBalance bal={bal} negative={bal.balanceAfterMinor < 0 && !lookups.account(bal.accountId)?.allowNegative} /> : null}
+      </span>
     </Link>
   );
 }

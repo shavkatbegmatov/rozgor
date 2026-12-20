@@ -4,8 +4,9 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, FilterX, ListFilter, PanelLeftClose } from 'lucide-react';
-import type { Account, Category, Member, TransactionType } from '../../../api/types';
+import type { Account, Category, Member, TransactionBalanceStatus, TransactionType } from '../../../api/types';
 import { accountLabelIn } from '../model/arrange';
+import { BALANCE_STATUSES } from '../model/balances';
 import { categoryTree } from '../model/rules';
 import { LINK_KINDS, SOURCES, TYPES, activeFilterCount, normalizeText, type Facets, type Filters, type LinkKind, type NoteFilter, type Source } from '../model/filter';
 import { MARK_FACETS, type MarkFacet } from '../model/marks';
@@ -117,12 +118,19 @@ export function FilterRail({
             />
           </div>
         </Group>
-        <Group title={t('expert.filter.state')} count={filters.changedOnly ? 1 : 0}>
+        <Group title={t('expert.filter.state')} count={(filters.changedOnly ? 1 : 0) + (filters.negativeOnly ? 1 : 0)}>
           <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-hover">
             <Checkbox checked={filters.changedOnly} onChange={() => set('changedOnly', !filters.changedOnly)} />
             <span className="min-w-0 flex-1">{t('expert.filter.changedOnly')}</span>
             <span className="text-xs text-ink-muted tabular">{facets.touched}</span>
           </label>
+          {facets.negativeBalance > 0 || filters.negativeOnly ? (
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-hover">
+              <Checkbox checked={filters.negativeOnly} onChange={() => set('negativeOnly', !filters.negativeOnly)} />
+              <span className="min-w-0 flex-1">{t('expert.filter.negativeOnly')}</span>
+              <span className="text-xs text-ink-muted tabular">{facets.negativeBalance}</span>
+            </label>
+          ) : null}
         </Group>
         <Group title={t('expert.filter.note')} count={filters.note !== 'any' ? 1 : 0}>
           <Choice<NoteFilter>
@@ -151,6 +159,14 @@ export function FilterRail({
             />
           </Group>
         ) : null}
+        <Group title={t('expert.filter.balanceStatus')} count={filters.balanceStatuses.length} defaultOpen={false}>
+          <CheckList
+            items={BALANCE_STATUSES.filter((s) => facets.balanceStatuses.has(s) || filters.balanceStatuses.includes(s)).map((s) => ({ id: s, label: t(`expert.bal.${s}`), count: facets.balanceStatuses.get(s) ?? 0 }))}
+            selected={filters.balanceStatuses}
+            onToggle={(id: TransactionBalanceStatus) => set('balanceStatuses', toggle(filters.balanceStatuses, id))}
+            t={t}
+          />
+        </Group>
         <Group title={t('expert.filter.source')} count={filters.sources.length} defaultOpen={false}>
           <CheckList
             items={SOURCES.filter((s) => facets.sources.has(s) || filters.sources.includes(s)).map((s) => ({ id: s, label: t(`expert.source.${s}`), count: facets.sources.get(s) ?? 0 }))}
@@ -173,9 +189,11 @@ const emptyKeepingSearch = (f: Filters): Filters => ({
   amountMax: '',
   sources: [],
   changedOnly: false,
+  negativeOnly: false,
   note: 'any',
   links: [],
   marks: [],
+  balanceStatuses: [],
   search: f.search,
   pinned: null,
 });

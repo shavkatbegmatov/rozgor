@@ -120,7 +120,7 @@ export function HistoryScreen() {
             </div>
             <div className="overflow-hidden rounded-2xl bg-surface">
               {group.items.map((tx) => (
-                <TransactionRow key={tx.id} tx={tx} lookups={lookups} timezone={timezone} fee={fees.get(tx.id)} />
+                <TransactionRow key={tx.id} tx={tx} lookups={lookups} timezone={timezone} fee={fees.get(tx.id)} accountId={filters.accountId} />
               ))}
             </div>
           </section>

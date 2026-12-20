@@ -24,12 +24,12 @@ import { pageRows, scrollLeftFor, scrollTopFor, visibleRange } from '../model/vi
 import { formatDay, formatMonth } from '../../../lib/dateLabels';
 import { shiftDay } from '../../../lib/dates';
 import { formatMoney } from '../../../lib/money';
-import type { BalanceCell } from '../tools/reconcile';
+import type { ProjectedBalance } from '../model/balances';
 import { BalanceCellView, CellContent, CheckpointBadge, MarkCell, StatusIcon } from './cells';
 import { checkpointWhen, markTitle } from './markText';
 import { STATUS_LABEL, rowStatus } from './status';
 import { CellEditor, type CommitResult, type Move } from './editors';
-import { cellText, type FormatContext } from './format';
+import { cellText, statedBalanceText, type FormatContext } from './format';
 import { isLineKey, itemKey, moveCursor, tabCursor, type Cursor, type CursorKey } from './navigation';
 import type { ChoiceItem } from '../ui/Combobox';
 import { Checkbox } from '../ui/primitives';
@@ -89,8 +89,8 @@ export interface TxGridProps {
   gridRef: (el: HTMLDivElement | null) => void;
   /** Ctrl+V on the grid while no cell is being edited: the clipboard's text. */
   onPaste: (text: string) => void;
-  /** Reconciliation: the "Qoldiq" column's values and checkpoints (in the account's currency). */
-  balances?: ReadonlyMap<RowKey, BalanceCell> | null;
+  /** Post-transaction balances (and optional Reconcile checkpoints in the account's currency). */
+  balances?: ReadonlyMap<RowKey, ProjectedBalance> | null;
   checkpoints?: ReadonlyMap<RowKey, CheckpointMark> | null;
   balanceCurrency?: string;
   /** The grid's inner width, whenever it changes (the screen fits a reconciliation's columns to it). */
@@ -571,7 +571,7 @@ interface DataRowProps {
   onCommit: (key: RowKey, field: EditField, value: FieldValue, move: Move) => CommitResult;
   onCancelEdit: (reason: 'escape' | 'blur', error?: string) => void;
   onMoveAfterEdit: (move: Move) => void;
-  balance: BalanceCell | null;
+  balance: ProjectedBalance | null;
   checkpoint: CheckpointMark | null;
   balanceCurrency: string;
   marks: RowMarks;
@@ -601,7 +601,7 @@ const DataRow = memo(function DataRow(p: DataRowProps) {
         const changed = field !== undefined && row.changed.has(FIELD_PATCH[field]);
         const editable = field !== undefined && !gone && !p.locked && canEdit(row.tx, field, p.myMemberId);
         const errorHere = p.error && (p.error.field === field || (p.error.field === 'date' && field === 'time'));
-        const previous = changed && row.saved ? cellText(id, row.saved, fmt) : null;
+        const previous = changed && row.saved ? (id === 'balance' ? statedBalanceText(row.saved) : cellText(id, row.saved, fmt)) : null;
         const reason = field !== undefined ? readOnlyReason(row.tx, field, p.myMemberId) : null;
         const title = isEditing ? undefined : previous !== null ? fmt.t('expert.was', { value: previous || fmt.t('expert.empty') }) : reason && field ? fmt.t(`expert.readonly.${reason}`) : undefined;
         return (
@@ -651,8 +651,6 @@ const DataRow = memo(function DataRow(p: DataRowProps) {
               <StatusIcon status={status} label={status ? fmt.t(STATUS_LABEL[status]) : ''} />
             ) : id === 'mark' ? (
               <MarkCell marks={p.marks} title={markTitle(p.marks, fmt, p.today)} />
-            ) : id === 'balance' ? (
-              <BalanceCellView value={p.balance?.value ?? null} projected={p.balance?.projected ?? false} currency={p.balanceCurrency} checkpoint={p.checkpoint} fmt={fmt} />
             ) : isEditing && field ? (
               <CellEditor
                 tx={row.tx}
@@ -665,6 +663,8 @@ const DataRow = memo(function DataRow(p: DataRowProps) {
                 onCancel={p.onCancelEdit}
                 onMove={p.onMoveAfterEdit}
               />
+            ) : id === 'balance' ? (
+              <BalanceCellView balance={p.balance} currency={p.balance?.currency ?? p.balanceCurrency} checkpoint={p.checkpoint} fmt={fmt} />
             ) : (
               <CellContent col={id} row={row} fmt={fmt} myMemberId={p.myMemberId} />
             )}

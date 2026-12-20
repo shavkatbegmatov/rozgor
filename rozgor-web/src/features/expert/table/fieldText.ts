@@ -10,7 +10,7 @@ import { formatDayInput, parseDateInput, parseTimeInput } from '../model/parse';
 import type { EditField, FieldValue } from '../model/types';
 import type { ExpertT } from '../i18n';
 
-export const amountFields: readonly EditField[] = ['amount', 'toAmount'];
+export const amountFields: readonly EditField[] = ['amount', 'toAmount', 'statedBalance'];
 
 export function initialText(tx: Transaction, field: EditField, timezone: string): string {
   const value = fieldValue(tx, field, timezone);
@@ -19,6 +19,7 @@ export function initialText(tx: Transaction, field: EditField, timezone: string)
     case 'date':
       return formatDayInput(String(value));
     case 'amount':
+    case 'statedBalance':
       return minorToInput(Number(value), tx.currency);
     case 'toAmount':
       return minorToInput(Number(value), tx.toCurrency ?? tx.currency);
@@ -46,6 +47,15 @@ export function parseText(tx: Transaction, field: EditField, text: string, timez
       if (!parsed.ok) {
         if (parsed.error === 'too_large') return { ok: false, error: t('expert.err.too_large') };
         if (parsed.error === 'negative' || parsed.error === 'empty') return { ok: false, error: t('expert.err.amount_positive') };
+        return { ok: false, error: t('expert.err.invalid') };
+      }
+      return { ok: true, value: Number(parsed.minor) };
+    }
+    case 'statedBalance': {
+      if (text.trim() === '') return { ok: true, value: '' };
+      const parsed = parseAmount(text, tx.currency, { allowNegative: true });
+      if (!parsed.ok) {
+        if (parsed.error === 'too_large') return { ok: false, error: t('expert.err.too_large') };
         return { ok: false, error: t('expert.err.invalid') };
       }
       return { ok: true, value: Number(parsed.minor) };

@@ -429,7 +429,7 @@ func TestDBCategorySortBeforeCatchAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c1.SortOrder != 190 || c2.SortOrder != 50 || child.SortOrder != 10 {
+	if c1.SortOrder != 190 || c2.SortOrder != 55 || child.SortOrder != 10 {
 		t.Fatalf("sort orders %d %d %d", c1.SortOrder, c2.SortOrder, child.SortOrder)
 	}
 	cats, err := f.svc.ListCategories(ctx, f.user, f.hh, false)

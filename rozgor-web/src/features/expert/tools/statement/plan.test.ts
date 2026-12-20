@@ -182,6 +182,29 @@ describe('planNewRow: a saved rule', () => {
   it('no rules (still loading or failed) plans as before', () => {
     expect(planNewRow(live(4, -1n, 'Korzinka 9'), options({ rules: null }))).toMatchObject({ from: 'history' });
   });
+
+  it('attaches stated balance from bank when row.balance is present (primary or inbound transfer)', () => {
+    const withBal = (source: number, delta: bigint, balance: bigint, note: string): LiveRow => ({ ...live(source, delta, note), balance });
+    expect(planNewRow(withBal(4, -100_000n, 450_000n, 'Korzinka 9'), options()).values).toMatchObject({
+      type: 'expense',
+      statedBalanceMinor: 450_000,
+      statedBalanceSource: 'bank',
+    });
+    expect(planNewRow(withBal(5, 250_000n, 700_000n, 'P2P Naqd'), options({ rowPicks: new Map([[5, move(1)]]) })).values).toMatchObject({
+      type: 'transfer',
+      accountId: 1,
+      toAccountId: 2,
+      toStatedBalanceMinor: 700_000,
+      statedBalanceSource: 'bank',
+    });
+    expect(planNewRow(withBal(6, -50_000n, 650_000n, 'P2P Naqd'), options({ rowPicks: new Map([[6, move(1)]]) })).values).toMatchObject({
+      type: 'transfer',
+      accountId: 2,
+      toAccountId: 1,
+      statedBalanceMinor: 650_000,
+      statedBalanceSource: 'bank',
+    });
+  });
 });
 
 describe('buildStatementEdits', () => {

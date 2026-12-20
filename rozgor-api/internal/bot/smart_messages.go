@@ -38,12 +38,27 @@ const (
 
 	// Smart entry: outcomes.
 	msgBankUnreadable     = "bank_unreadable"
+	msgPDFTooLarge        = "pdf_too_large"
+	msgPDFUnreadable      = "pdf_unreadable"
 	msgReceiptUnreadable  = "receipt_unreadable"
 	msgBankAlready        = "bank_already"
+	msgDraftPossibleDup   = "draft_possible_dup"
+	msgDraftCashback      = "draft_cashback"
+	msgDraftCashbackSkip  = "draft_cashback_skip"
+	msgBtnDraftCashback   = "btn_draft_cashback"
+	msgPickCashbackAcc    = "pick_cashback_account"
+	msgCashbackAccChanged = "cashback_account_changed"
+	msgCashbackSkipped    = "cashback_skipped_toast"
 	msgReceiptAlready     = "receipt_already"
 	msgReceiptAlreadyElse = "receipt_already_else"
 	msgBankNoAccount      = "bank_no_account"
 	msgBalanceDiff        = "balance_diff"
+	msgLineBalanceAfter   = "line_balance_after"
+	msgLineBalanceStatus  = "line_balance_status"
+	msgBalanceTagMatched  = "balance_tag_matched"
+	msgBalanceTagVerified = "balance_tag_verified"
+	msgBalanceTagMismatch = "balance_tag_mismatch"
+	msgBalanceTagBroken   = "balance_tag_broken"
 	msgReceiptAskAmount   = "receipt_ask_amount"
 	msgReceiptNeedAmount  = "receipt_need_amount"
 	msgLinkNotEntry       = "link_not_entry"
@@ -125,9 +140,19 @@ var smartCatalog = map[string]map[string]string{
 
 		msgBankUnreadable: "Bu bank xabariga oʻxshaydi, lekin uni oʻqiy olmadim — hech narsa yozilmadi. " + // HTML
 			"Qoʻlda yozing, masalan: <i>45000 korzinka karta</i>.",
+		msgPDFTooLarge: "📄 Bu PDF fayl juda katta (2 MB dan katta) — oʻqilmadi.",
+		msgPDFUnreadable: "📄 Bu PDF chekni oʻqiy olmadim (parollangan, skaner rasm yoki notanish shakl) — hech narsa yozilmadi. " +
+			"Ilovada qoʻlda kiriting.",
 		msgReceiptUnreadable: "Bu soliq cheki havolasiga oʻxshaydi, lekin uni oʻqiy olmadim — hech narsa yozilmadi. " + // HTML
 			"QR koddagi havolani toʻliq yuboring yoki xarajatni qoʻlda yozing.",
-		msgBankAlready: "ℹ️ Bu xabar allaqachon yozilgan — ikkinchi marta yozilmadi.",
+		msgBankAlready:        "ℹ️ Bu xabar allaqachon yozilgan — ikkinchi marta yozilmadi.",
+		msgDraftPossibleDup:   "⚠️ Diqqat: bu vaqt va summa boʻyicha tizimda oʻxshash amal bor (#%d). Dublikat boʻlmasligi uchun tekshiring.",
+		msgDraftCashback:      "🎁 Keshbek: <b>+%s</b> → %s", // HTML
+		msgDraftCashbackSkip:  "yozilmasin",
+		msgBtnDraftCashback:   "🎁 Keshbek hisobi",
+		msgPickCashbackAcc:    "🎁 Keshbek (%s) qaysi hisobga tushsin?",
+		msgCashbackAccChanged: "Keshbek hisobi: %s",
+		msgCashbackSkipped:    "Keshbek yozilmaydi",
 		msgReceiptAskAmount: "🧾 <b>Soliq cheki</b> · «%s»\n\n" + // HTML
 			"QR kodda summa yoʻq. Chekdagi summani yozing, masalan: <i>45 000</i>.\n" +
 			"Summani chekning oʻzidan yoki «Chekni ochish» tugmasi bilan soliq saytidan koʻrishingiz mumkin.",
@@ -144,6 +169,12 @@ var smartCatalog = map[string]map[string]string{
 			"Avval ilovada hisob oching.",
 		msgBalanceDiff: "ℹ️ Bank aytgan qoldiq: %s, Roʻzgʻorda: %s (farq %s). Kerak boʻlsa, ilovada hisobni oching → " + // HTML
 			"«Balansni toʻgʻrilash».",
+		msgLineBalanceAfter:   "💳 Qoldiq: <b>%s</b>",       // HTML
+		msgLineBalanceStatus:  "💳 Qoldiq: <b>%s</b> · %s",  // HTML
+		msgBalanceTagMatched:  "✓ mos",
+		msgBalanceTagVerified: "✅ tekshirilgan",
+		msgBalanceTagMismatch: "⚠️ farq bor",
+		msgBalanceTagBroken:   "⚠️ buzilgan",
 
 		msgWalletTitle:      "👛 <b>Mening hisoblarim</b> · «%s»", // HTML
 		msgWalletTitleChild: "👛 <b>Hamyonim</b>",                 // HTML

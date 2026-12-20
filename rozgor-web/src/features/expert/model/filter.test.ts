@@ -116,4 +116,26 @@ describe('facets', () => {
     expect(f.links.get('debt')).toBe(1);
     expect(f.touched).toBe(1);
   });
+
+  it('filters negativeOnly and counts negativeBalance on debit accounts', () => {
+    const negRow = tx({
+      type: 'expense',
+      accountId: 1,
+      balances: [
+        { accountId: 1, currency: 'UZS', balanceAfterMinor: -5_000, status: 'auto', statedBalanceMinor: null, statedSource: null, diffMinor: null, verifiedAt: null, verifiedBy: null, verifiedBalanceMinor: null, verifiedVia: null },
+      ],
+    });
+    const rows = gridRows(loaded([bread, negRow]));
+    const debitAccounts = [{ ...queryContext.account(1)!, allowNegative: false }];
+    const creditAccounts = [{ ...queryContext.account(1)!, allowNegative: true }];
+
+    expect(facetCounts(rows, debitAccounts).negativeBalance).toBe(1);
+    expect(facetCounts(rows, creditAccounts).negativeBalance).toBe(0);
+
+    const predDebit = compileFilters({ ...EMPTY_FILTERS, negativeOnly: true }, categories, () => '', debitAccounts);
+    expect(applyFilters(rows, predDebit).map((r) => r.id)).toEqual([negRow.id]);
+
+    const predCredit = compileFilters({ ...EMPTY_FILTERS, negativeOnly: true }, categories, () => '', creditAccounts);
+    expect(applyFilters(rows, predCredit)).toEqual([]);
+  });
 });

@@ -18,6 +18,7 @@ import { ErrorState, LoadingState } from '../../ui/ErrorState';
 import { Field } from '../../ui/Field';
 import { ConfirmDialog, Sheet } from '../../ui/Sheet';
 import { useCurrentHousehold, useMembers } from '../households/current';
+import { CheckRow } from '../transactions/formParts';
 import { AccountIcon } from './AccountIcon';
 import {
   ACCOUNT_NAME_MAX,
@@ -89,6 +90,7 @@ export function AccountNewScreen() {
     ownerMemberId: household.myMemberId,
     cardLast4: '',
     openingBalance: '',
+    allowNegative: false,
   });
   if (!current.can('ledger.manage')) return <NoManage title={t('account.new.title')} />;
 
@@ -160,6 +162,12 @@ export function AccountNewScreen() {
           allowNegative
           error={text.openingBalance}
         />
+        <CheckRow
+          checked={!!state.allowNegative}
+          onChange={(allowNegative) => set({ allowNegative })}
+          label={t('account.allowNegative')}
+          hint={t('account.allowNegativeHint')}
+        />
         {create.isError ? (
           <p role="alert" className="rounded-xl bg-surface px-4 py-3 text-[14px] text-danger">
             {t(errorKey(create.error))}
@@ -220,6 +228,7 @@ function AccountDetail({ account }: { account: Account }) {
     ownerMemberId: account.ownerMemberId,
     cardLast4: account.cardLast4 ?? '',
     openingBalance: '',
+    allowNegative: account.allowNegative,
   });
   const set = (patch: Partial<AccountFormState>) => {
     setSaved(false);
@@ -315,6 +324,12 @@ function AccountDetail({ account }: { account: Account }) {
             />
           ) : null}
           <OwnerPicker members={members} value={state.ownerMemberId} onChange={(ownerMemberId) => set({ ownerMemberId })} />
+          <CheckRow
+            checked={!!state.allowNegative}
+            onChange={(allowNegative) => set({ allowNegative })}
+            label={t('account.allowNegative')}
+            hint={t('account.allowNegativeHint')}
+          />
           {update.isError ? (
             <p role="alert" className="text-[14px] text-danger">
               {t(errorKey(update.error))}

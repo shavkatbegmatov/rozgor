@@ -10,14 +10,14 @@ import { transactionTitle, type Lookups } from '../../transactions/lookups';
 import type { GridRow } from '../model/draft';
 import { PATCH_FIELDS, type PatchField, type RowKey } from '../model/types';
 import type { RowError } from '../model/saveErrors';
-import { cellText, type FormatContext } from '../table/format';
+import { cellText, statedBalanceText, type FormatContext } from '../table/format';
 import type { ExpertT } from '../i18n';
 import { Btn, EmptyState, IconButton } from '../ui/primitives';
 import { cx } from '../ui/cx';
 
 const LIMIT = 200;
 
-const COLUMN_OF: Record<PatchField, 'date' | 'amount' | 'toAmount' | 'category' | 'account' | 'toAccount' | 'member' | 'note'> = {
+const COLUMN_OF: Record<PatchField, 'date' | 'amount' | 'toAmount' | 'category' | 'account' | 'toAccount' | 'member' | 'note' | 'balance'> = {
   occurredAt: 'date',
   amountMinor: 'amount',
   toAmountMinor: 'toAmount',
@@ -26,6 +26,7 @@ const COLUMN_OF: Record<PatchField, 'date' | 'amount' | 'toAmount' | 'category' 
   toAccountId: 'toAccount',
   memberId: 'member',
   note: 'note',
+  statedBalanceMinor: 'balance',
 };
 
 export function ChangesPanel({
@@ -153,8 +154,8 @@ export function ChangesPanel({
                 <dl className="mt-1 space-y-0.5 pl-5.5">
                   {fields.map((f) => {
                     const col = COLUMN_OF[f];
-                    const before = cellText(col, row.saved!, fmt) || t('expert.empty');
-                    const after = cellText(col, row.tx, fmt) || t('expert.empty');
+                    const before = (f === 'statedBalanceMinor' ? statedBalanceText(row.saved!) : cellText(col, row.saved!, fmt)) || t('expert.empty');
+                    const after = (f === 'statedBalanceMinor' ? statedBalanceText(row.tx) : cellText(col, row.tx, fmt)) || t('expert.empty');
                     const time = f === 'occurredAt' ? ` ${cellText('time', row.saved!, fmt)}` : '';
                     const timeAfter = f === 'occurredAt' ? ` ${cellText('time', row.tx, fmt)}` : '';
                     return (

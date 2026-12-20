@@ -94,9 +94,12 @@ func childCreate(m access.Membership, in NewTransaction) error {
 	case in.Type != TypeExpense && in.Type != TypeIncome && in.Type != TypeTransfer:
 		return access.ErrForbidden
 	case in.DebtID != 0, in.InternalDebt != "", in.FeeMinor != 0,
+		in.CashbackMinor != 0, in.CashbackAccountID != 0,
 		in.UtilityServiceID != 0, in.UtilityPeriod != nil, in.UtilityOnce,
 		in.RecurringRuleID != 0, in.RecurringDueOn != nil,
-		in.SecretUntil != nil: // parents keep seeing what a child spends on
+		in.SecretUntil != nil, // parents keep seeing what a child spends on
+		in.StatedBalanceMinor != nil, in.ToStatedBalanceMinor != nil,
+		in.StatedBalanceSource != "", in.VerifyBalance, in.ToVerifyBalance:
 		return access.ErrForbidden
 	case in.MemberID != nil && *in.MemberID != m.ID:
 		return access.ErrForbidden
@@ -110,7 +113,9 @@ func childPatch(m access.Membership, p TransactionPatch) error {
 		return nil
 	}
 	if p.DebtID != nil || p.InternalDebt.Set || p.UtilityServiceID.Set || p.UtilityPeriod != nil ||
-		p.SecretUntil.Set || (p.MemberID != nil && *p.MemberID != m.ID) {
+		p.SecretUntil.Set || (p.MemberID != nil && *p.MemberID != m.ID) ||
+		p.StatedBalanceMinor.Set || p.ToStatedBalanceMinor.Set || p.StatedBalanceSource != "" ||
+		p.BalanceVerified != nil || p.ToBalanceVerified != nil {
 		return access.ErrForbidden
 	}
 	return nil
@@ -267,6 +272,9 @@ func forMember(m access.Membership, t Transaction) Transaction {
 	}
 	if t.Reconciled == nil {
 		t.Reconciled = []ReconciledMark{}
+	}
+	if t.Balances == nil {
+		t.Balances = []TransactionAccountBalance{}
 	}
 	return t
 }

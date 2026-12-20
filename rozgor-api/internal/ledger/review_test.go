@@ -275,8 +275,8 @@ func TestAccountAndCategoryLimits(t *testing.T) {
 		t.Fatalf("HTTP mapping: %+v", he)
 	}
 
-	// Categories: 26 are seeded (24 + the two debt categories of 0003); archived ones count too.
-	for i := range 268 {
+	// Categories: 27 are seeded (24 + two debt categories of 0003 + cashback of 0024); archived ones count too.
+	for i := range 267 {
 		c, err := f.svc.CreateCategory(ctx, f.user, f.hh, ledger.CategoryCreate{Kind: "expense", Name: "K"})
 		if err != nil {
 			t.Fatalf("category %d: %v", i, err)

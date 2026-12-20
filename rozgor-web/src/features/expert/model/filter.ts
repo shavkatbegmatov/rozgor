@@ -6,9 +6,10 @@
  * A tool may pin the grid to a set of rows (a duplicate group, a reconciliation interval). Rows created
  * in the draft are always shown (they are being filled in), except outside a pinned set.
  */
-import type { Account, Category, Member, Transaction, TransactionType } from '../../../api/types';
+import type { Account, Category, Member, Transaction, TransactionBalanceStatus, TransactionType } from '../../../api/types';
 import { parseAmount } from '../../../lib/amount';
 import { currencyInfo } from '../../../lib/money';
+import { BALANCE_STATUSES, balanceFacet, hasNegativeDebitBalance } from './balances';
 import type { GridRow } from './draft';
 import { markFacet, type MarkFacet } from './marks';
 import { isFeeRow } from './rules';
@@ -44,11 +45,15 @@ export interface Filters {
   amountMax: string;
   sources: Source[];
   changedOnly: boolean;
+  /** Any touched non-overdraft (`!allowNegative`) account has balance < 0 after this row. */
+  negativeOnly: boolean;
   note: NoteFilter;
   /** Any of. */
   links: LinkKind[];
   /** Reconciliation marks as the server has them (any of). */
   marks: MarkFacet[];
+  /** Post-operation balance statuses (any of). */
+  balanceStatuses: TransactionBalanceStatus[];
   search: string;
   /** Only these rows (set by a tool, with the words that say which). */
   pinned: { label: string; keys: readonly RowKey[] } | null;
@@ -63,9 +68,11 @@ export const EMPTY_FILTERS: Filters = {
   amountMax: '',
   sources: [],
   changedOnly: false,
+  negativeOnly: false,
   note: 'any',
   links: [],
   marks: [],
+  balanceStatuses: [],
   search: '',
   pinned: null,
 };
@@ -80,9 +87,11 @@ export function activeFilterCount(f: Filters): number {
     (f.amountMin.trim() || f.amountMax.trim() ? 1 : 0) +
     (f.sources.length > 0 ? 1 : 0) +
     (f.changedOnly ? 1 : 0) +
+    (f.negativeOnly ? 1 : 0) +
     (f.note !== 'any' ? 1 : 0) +
     (f.links.length > 0 ? 1 : 0) +
     (f.marks.length > 0 ? 1 : 0) +
+    (f.balanceStatuses.length > 0 ? 1 : 0) +
     (f.pinned ? 1 : 0)
   );
 }
@@ -193,7 +202,12 @@ function amountBound(text: string): ((currency: string) => bigint | null) | null
 }
 
 /** One predicate for the whole filter set (null: everything passes). */
-export function compileFilters(f: Filters, categories: readonly Category[], index: (tx: Transaction) => string): Predicate | null {
+export function compileFilters(
+  f: Filters,
+  categories: readonly Category[],
+  index: (tx: Transaction) => string,
+  accounts: readonly Account[] = [],
+): Predicate | null {
   const checks: Predicate[] = [];
   if (f.types.length > 0) {
     const set = new Set(f.types);
@@ -226,6 +240,10 @@ export function compileFilters(f: Filters, categories: readonly Category[], inde
     checks.push((r) => set.has(r.tx.source));
   }
   if (f.changedOnly) checks.push(isTouched);
+  if (f.negativeOnly) {
+    const byId = new Map(accounts.map((a) => [a.id, a] as const));
+    checks.push((r) => hasNegativeDebitBalance(r, (id) => byId.get(id)));
+  }
   if (f.note !== 'any') {
     const wanted = f.note === 'with';
     checks.push((r) => (r.tx.note.trim() !== '') === wanted);
@@ -237,6 +255,10 @@ export function compileFilters(f: Filters, categories: readonly Category[], inde
   if (f.marks.length > 0) {
     const set = new Set(f.marks);
     checks.push((r) => set.has(markFacet(r)));
+  }
+  if (f.balanceStatuses.length > 0) {
+    const set = new Set(f.balanceStatuses);
+    checks.push((r) => set.has(balanceFacet(r)));
   }
   const tokens = searchTokens(f.search);
   if (tokens.length > 0) {
@@ -262,14 +284,17 @@ export interface Facets {
   sources: Map<Source, number>;
   links: Map<LinkKind, number>;
   marks: Map<MarkFacet, number>;
+  balanceStatuses: Map<TransactionBalanceStatus, number>;
   touched: number;
+  negativeBalance: number;
 }
 
 const bump = <K>(map: Map<K, number>, key: K) => map.set(key, (map.get(key) ?? 0) + 1);
 
 /** How many loaded rows carry each value (counted over all rows, not the filtered ones). */
-export function facetCounts(rows: readonly GridRow[]): Facets {
-  const f: Facets = { types: new Map(), accounts: new Map(), categories: new Map(), members: new Map(), sources: new Map(), links: new Map(), marks: new Map(), touched: 0 };
+export function facetCounts(rows: readonly GridRow[], accounts: readonly Account[] = []): Facets {
+  const byId = new Map(accounts.map((a) => [a.id, a] as const));
+  const f: Facets = { types: new Map(), accounts: new Map(), categories: new Map(), members: new Map(), sources: new Map(), links: new Map(), marks: new Map(), balanceStatuses: new Map(), touched: 0, negativeBalance: 0 };
   for (const row of rows) {
     const tx = row.tx;
     bump(f.types, tx.type);
@@ -280,7 +305,10 @@ export function facetCounts(rows: readonly GridRow[]): Facets {
     bump(f.sources, tx.source);
     for (const k of linkKinds(tx)) bump(f.links, k);
     if (!row.isNew) bump(f.marks, markFacet(row));
+    bump(f.balanceStatuses, balanceFacet(row));
     if (isTouched(row)) f.touched++;
+    if (hasNegativeDebitBalance(row, (id) => byId.get(id))) f.negativeBalance++;
   }
   return f;
 }
+export { BALANCE_STATUSES };

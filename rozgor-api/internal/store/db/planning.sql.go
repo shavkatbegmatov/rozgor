@@ -1041,6 +1041,156 @@ func (q *Queries) MoveTelegramChat(ctx context.Context, arg MoveTelegramChatPara
 	return result.RowsAffected(), nil
 }
 
+const netWorthMovements = `-- name: NetWorthMovements :many
+
+WITH recent AS MATERIALIZED (
+  SELECT p.account_id, p.debt_id, width_bucket(t.occurred_at, $2::timestamptz[]) AS bucket,
+         SUM(p.amount_minor) AS amount_minor
+  FROM transactions t
+  CROSS JOIN LATERAL (
+    SELECT p.account_id, p.debt_id, p.amount_minor FROM postings p
+    WHERE p.transaction_id = t.id AND p.leg IN ('account', 'debt')
+    OFFSET 0
+  ) p
+  WHERE t.household_id = $1 AND t.occurred_at >= ($2::timestamptz[])[1]
+  GROUP BY 1, 2, 3
+), moves AS (
+  SELECT a.id AS account_id, NULL::bigint AS debt_id, 0 AS bucket,
+         (SELECT SUM(p.amount_minor) FROM postings p WHERE p.account_id = a.id) AS amount_minor
+  FROM accounts a
+  WHERE a.household_id = $1
+  UNION ALL
+  SELECT NULL::bigint, d.id, 0, (SELECT SUM(p.amount_minor) FROM postings p WHERE p.debt_id = d.id)
+  FROM debts d
+  WHERE d.household_id = $1 AND d.kind = 'external'
+  UNION ALL
+  SELECT account_id, debt_id, 0, -amount_minor FROM recent
+  UNION ALL
+  SELECT account_id, debt_id, bucket, amount_minor FROM recent WHERE bucket < cardinality($2::timestamptz[])
+)
+SELECT COALESCE(a.currency, d.currency)::text AS currency,
+       COALESCE(a.type, '')::text AS account_type,
+       COALESCE(d.direction, '')::text AS direction,
+       m.bucket::int AS bucket,
+       SUM(m.amount_minor)::bigint AS amount_minor
+FROM moves m
+LEFT JOIN accounts a ON a.id = m.account_id AND a.household_id = $1
+LEFT JOIN debts d ON d.id = m.debt_id AND d.household_id = $1
+GROUP BY 1, 2, 3, 4
+HAVING SUM(m.amount_minor) <> 0
+ORDER BY 1, 2, 3, 4
+`
+
+type NetWorthMovementsParams struct {
+	HouseholdID int64
+	Bounds      []time.Time
+}
+
+type NetWorthMovementsRow struct {
+	Currency    string
+	AccountType string
+	Direction   string
+	Bucket      int32
+	AmountMinor int64
+}
+
+// ── Family net worth (internal/planning/networth.go) ────────────────────────
+// The household's account and debt postings per currency, account type
+// (accounts; empty for a debt), debt direction (debts; empty for an account)
+// and bucket. bounds are ascending instants: the window's months' starts and,
+// last, the end of today (all in the household's time zone, from Go);
+// bucket k (1 … cardinality − 1) is [bounds[k], bounds[k+1]), bucket 0 is
+// everything before bounds[1]. Postings at or after the last bound (future
+// dated) are in no bucket.
+//
+// Only the window's transactions are read row by row (recent:
+// transactions_history_idx, then each one's postings on
+// postings_transaction_idx — OFFSET 0 keeps that lateral from being flattened
+// into a hash join over the whole postings table, every household's). Bucket 0
+// is each account's and each external debt's whole sum (one probe per account
+// on postings_account_idx and per debt on postings_debt_idx, as ListAccounts
+// sums a balance; a join there let the planner walk the whole index) minus
+// its recent postings, future-dated ones included. One statement, so both
+// come from one snapshot. A zero sum is left out.
+func (q *Queries) NetWorthMovements(ctx context.Context, arg NetWorthMovementsParams) ([]NetWorthMovementsRow, error) {
+	rows, err := q.db.Query(ctx, netWorthMovements, arg.HouseholdID, arg.Bounds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NetWorthMovementsRow{}
+	for rows.Next() {
+		var i NetWorthMovementsRow
+		if err := rows.Scan(
+			&i.Currency,
+			&i.AccountType,
+			&i.Direction,
+			&i.Bucket,
+			&i.AmountMinor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const netWorthRates = `-- name: NetWorthRates :many
+SELECT d.day::date AS day, r.rate_on::date AS rate_on,
+       COALESCE(x.currency, '')::text AS currency, COALESCE(x.uzs_per_unit::text, '')::text AS uzs_per_unit
+FROM unnest($1::date[]) AS d(day)
+CROSS JOIN LATERAL (
+  SELECT e.rate_on FROM exchange_rates e WHERE e.rate_on <= d.day ORDER BY e.rate_on DESC LIMIT 1
+) r
+LEFT JOIN exchange_rates x ON x.rate_on = r.rate_on AND x.currency = ANY($2::text[])
+ORDER BY 1, 3
+`
+
+type NetWorthRatesParams struct {
+	Days       []time.Time
+	Currencies []string
+}
+
+type NetWorthRatesRow struct {
+	Day        time.Time
+	RateOn     time.Time
+	Currency   string
+	UzsPerUnit string
+}
+
+// For each of days: the latest day on or before it with any rates
+// (LatestRateDate's rule) and that day's rates of currencies (uzs_per_unit as
+// ListRatesOn formats it) — one row per rate, or one row with an empty
+// currency when that day has none of them. A day before every stored rate
+// has no row.
+func (q *Queries) NetWorthRates(ctx context.Context, arg NetWorthRatesParams) ([]NetWorthRatesRow, error) {
+	rows, err := q.db.Query(ctx, netWorthRates, arg.Days, arg.Currencies)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NetWorthRatesRow{}
+	for rows.Next() {
+		var i NetWorthRatesRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.RateOn,
+			&i.Currency,
+			&i.UzsPerUnit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const previousRates = `-- name: PreviousRates :many
 SELECT DISTINCT ON (currency) currency, uzs_per_unit::text AS uzs_per_unit FROM exchange_rates
 WHERE rate_on < $1

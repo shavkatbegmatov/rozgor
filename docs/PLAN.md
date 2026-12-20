@@ -161,6 +161,8 @@ hali sinamagan, birinchi yil hisoboti 2027-yil 1-yanvarda; «Oy oxiri prognozi»
 kartasi va «Byudjet va limitlar»da: sarflangani + surʼat + maʼlum toʻlovlar) shu kuni prod'ga chiqdi
 (PR #68) — egasi hali sinamagan; «Oilaviy xarid roʻyxati» (umumiy roʻyxat ilovada va botda, guruhda
 ham; olinganlar bitta xarajat boʻlib yoziladi) shu kuni prod'ga chiqdi (PR #69) — egasi hali sinamagan;
+«Oila boyligi» (har oy oxiridagi holat: hisoblar + bergan qarzlar − olgan qarzlar; «Tahlil»da grafik, oylik
+hisobotda qator) 2026-12-21 da yozildi (PR #78) — egasi hali sinamagan;
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

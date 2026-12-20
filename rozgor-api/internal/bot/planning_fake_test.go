@@ -23,6 +23,7 @@ type planWorld struct {
 	digests map[int64]planning.Digest
 	unusual map[int64][]planning.UnusualCategory // household → the items of any month
 	years   map[int64]planning.YearSummary       // household → the summary of any year
+	worth   map[int64]planning.NetWorth          // household → its net worth through the clock's month
 	json    map[int64]string                     // household → its JSON copy
 	csv     map[int64]string
 	chatOf  map[int64]int64 // chat → household
@@ -37,6 +38,7 @@ type planWorld struct {
 	}
 	unusualMonths  []time.Time // the month of each Unusual call
 	yearCalls      []int       // the year of each Year call
+	worthMonths    []int       // the months of each NetWorth call
 	exportUsers    []int64     // who each export ran as
 	pendingBackups map[[2]int64]bool
 	links          int
@@ -48,7 +50,7 @@ func (w *world) plan() *planWorld {
 	if w.pw == nil {
 		w.pw = &planWorld{
 			budgets: map[int64][]planning.Budget{}, goals: map[int64][]planning.Goal{}, digests: map[int64]planning.Digest{},
-			unusual: map[int64][]planning.UnusualCategory{}, years: map[int64]planning.YearSummary{},
+			unusual: map[int64][]planning.UnusualCategory{}, years: map[int64]planning.YearSummary{}, worth: map[int64]planning.NetWorth{},
 			json: map[int64]string{}, csv: map[int64]string{}, chatOf: map[int64]int64{}, hhChat: map[int64]int64{},
 			titles: map[int64]string{}, owners: map[int64]int64{},
 		}
@@ -136,6 +138,26 @@ func (p fakePlanning) Year(_ context.Context, userID, hh int64, year int) (plann
 	}
 	s.Year = year
 	return s, nil
+}
+
+// NetWorth returns the household's last months points (none set: no
+// currencies, as the service answers an empty household); months outside
+// 1 … 24 is out_of_range, as in the service.
+func (p fakePlanning) NetWorth(_ context.Context, userID, hh int64, months int) (planning.NetWorth, error) {
+	if _, err := p.w.load(userID, hh, access.ReadLedger); err != nil {
+		return planning.NetWorth{}, err
+	}
+	if months < 1 || months > planning.NetWorthMaxMonths {
+		return planning.NetWorth{}, access.Invalid("months", access.ReasonOutOfRange)
+	}
+	pw := p.w.plan()
+	pw.worthMonths = append(pw.worthMonths, months)
+	nw, ok := pw.worth[hh]
+	if !ok {
+		return planning.NetWorth{Currencies: []string{}, Months: []planning.NetWorthMonth{}}, nil
+	}
+	nw.Months = nw.Months[max(len(nw.Months)-months, 0):]
+	return nw, nil
 }
 
 func (p fakePlanning) ExportHouseholdJSON(_ context.Context, userID, hh int64, w io.Writer) error {

@@ -105,6 +105,13 @@ export interface MockOptions {
    * of everything else stay as they were).
    */
   yearSeed?: boolean;
+  /**
+   * «Oila boyligi»: a deposit fed every month (a flat's rent, with interest), dollars bought every
+   * month, an old loan from a relative repaid and a colleague's debt, all before the recent weeks; the accounts' opening balances move to
+   * the start of the history so every balance from the old opening day on stays as it was. Dev mock:
+   * on; tests: off unless asked.
+   */
+  netWorthSeed?: boolean;
   signedIn?: boolean;
   /** The signed-in user's language (users.locale). */
   locale?: S['Locale'];
@@ -536,6 +543,8 @@ export function createMockFetch(options: MockOptions = {}) {
     categories: (hid) => ledgerOf(hid).categories,
     accounts: (hid) => withBalance(hid, ledgerOf(hid).accounts),
     balance: (hid, accountId) => balances(hid).get(accountId) ?? 0,
+    effects: accountEffects,
+    debts: (hid) => ledgerOf(hid).debts,
     addAccount: (hid, a) => addAccount(hid, a),
     rates: options.rates ?? (ratesParam === 'none' ? 'none' : 'seeded'),
     forecastSources: (h, period) => util.forecastSources(h, period),
@@ -1178,6 +1187,78 @@ export function createMockFetch(options: MockOptions = {}) {
         .filter((tx) => Date.parse(tx.occurredAt) <= now - 2 * 864e5)
         .sort((a, b) => (a.occurredAt < b.occurredAt ? 1 : -1))[0] ?? null;
     shopping.seed({ household: detail, me: me.id, jasur: jasur.id, onam: onam.id, bobur: bobur.id, lastExpense });
+    // ── «Oila boyligi»: older savings and debts (last: the other seeds keep their ids and figures) ──
+    if (options.netWorthSeed) seedNetWorth();
+
+    function seedNetWorth() {
+      const openedAt = at(DAYS + 1, 9);
+      // What the older history moved on each account before the opening day (it stays as it was).
+      const movedBefore = () => {
+        const sums = new Map<number, number>();
+        for (const tx of l.txs) {
+          if (tx.type === 'opening' || tx.occurredAt >= openedAt) continue;
+          for (const [accountId, amount] of accountEffects(tx)) sums.set(accountId, (sums.get(accountId) ?? 0) + amount);
+        }
+        return sums;
+      };
+      const seeded = movedBefore();
+      // The day before the history's first day (the last two years; a stray old receipt of the smart
+      // seed stays where it is): where the accounts' opening balances move to.
+      const horizon = todayStartUtc - 731 * 864e5;
+      const oldestMs = Math.min(...l.txs.map((tx) => Date.parse(tx.occurredAt)).filter((ms) => ms >= horizon));
+      const start = Math.ceil((todayStartUtc - oldestMs) / 864e5) + 1;
+      const domOf = (d: number) => new Date(todayStartUtc + TASHKENT_OFFSET_MS - d * 864e5).getUTCDate();
+      const days: number[] = [];
+      for (let d = start - 1; d >= DAYS + 2; d--) days.push(d);
+
+      const deposit = addAccount(hid, { name: 'Omonat', type: 'deposit', currency: 'UZS', ownerMemberId: null, cardLast4: null });
+      const rustam = addCounterparty(hid, { name: 'Rustam togʻa', kind: 'person', phone: null });
+      const anvar = addCounterparty(hid, { name: 'Anvar', kind: 'person', phone: null, note: 'hamkasb' });
+
+      // An old loan from a relative, entered as it stood before the app and repaid every 15th.
+      const installments = days.filter((d) => domOf(d) === 15);
+      const installment = 500_000;
+      const rustamDebt = addDebt(hid, { kind: 'external', direction: 'borrowed', counterpartyId: rustam.id, memberId: jasur.id, currency: 'UZS', title: 'Uy uchun', openedOn: dayStr(-start), closed: installments.length > 0 });
+      const owed = Math.max(1, installments.length) * installment * 100;
+      insertTx(hid, { ...base, type: 'debt_opening', occurredAt: at(start, 10), amountMinor: owed, currency: 'UZS', accountId: null, memberId: jasur.id, note: 'avvaldan', debtId: rustamDebt.id, debtDeltaMinor: externalDelta(rustamDebt, 'debt_opening', owed) });
+
+      let saved = 0;
+      for (const d of days) {
+        const dom = domOf(d);
+        if (dom === 1 && saved > 0) {
+          // The deposit's monthly interest (about 18 % a year), whole thousands.
+          const interest = Math.round((saved * 0.015) / 100_000) * 100_000;
+          if (interest > 0) {
+            income(d, deposit, me, 'Boshqa daromad', interest / 100, 'omonat foizi');
+            saved += interest;
+          }
+        }
+        if (dom === 7) transfer(d, uzcard, dollars, 50_800_000, 4_000, jasur, 'dollar sotib olindi');
+        if (dom === 15) move(rustamDebt, 'debt_out', d, uzcard, installment, jasur, 'Rustam togʻaga');
+        if (dom === 22) {
+          // The flat let out: its rent goes to the deposit.
+          income(d, humo, me, 'Boshqa daromad', 2_500_000, 'kvartira ijarasi');
+          transfer(d, humo, deposit, 250_000_000, 250_000_000, me, 'omonatga');
+          saved += 250_000_000;
+        }
+      }
+
+      // A colleague's loan, half of it back.
+      if (start > 220) {
+        const anvarDebt = addDebt(hid, { kind: 'external', direction: 'lent', counterpartyId: anvar.id, memberId: me.id, currency: 'UZS', openedOn: dayStr(-210) });
+        move(anvarDebt, 'debt_out', 210, humo, 4_000_000);
+        move(anvarDebt, 'debt_in', 95, humo, 2_000_000, me, 'yarmi');
+      }
+
+      // Every account with an opening balance keeps its balance from the old opening day on: the
+      // opening moves to the start and takes in what the entries above moved before that day.
+      const moved = movedBefore();
+      for (const tx of l.txs) {
+        if (tx.type !== 'opening' || tx.occurredAt !== openedAt || tx.accountId === null) continue;
+        tx.occurredAt = at(start, 9);
+        tx.amountMinor -= (moved.get(tx.accountId) ?? 0) - (seeded.get(tx.accountId) ?? 0);
+      }
+    }
   }
 
   /** Phase 6: the seeded user becomes Sardor, the child of the household (see the header). */

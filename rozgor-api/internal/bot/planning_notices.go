@@ -252,8 +252,9 @@ func (c *Money) digestBudgets(ctx context.Context, userID int64, m Membership, d
 
 // monthlyReport: the month that ended — totals per currency (and ≈ in soʻm
 // when rates are known), top categories with shares, the categories spent
-// more than usual, who spent how much, the budgets kept or exceeded, goals
-// and open debts in one line.
+// more than usual, who spent how much, the budgets kept or exceeded, goals,
+// and at the end the family's net worth at the month's end and the open
+// debts, one line each.
 //
 // Fitting one message: the head (title, totals, top categories) is never
 // cut; every list section after it shows at most k lines and a "… va yana"
@@ -355,6 +356,16 @@ func (c *Money) monthlyReport(ctx context.Context, userID int64, m Membership, p
 	if err != nil {
 		return reply{}, err
 	}
+	netWorth, err := c.netWorthLine(ctx, userID, m, month, locale)
+	if err != nil {
+		return reply{}, err
+	}
+	var tail []string // the household's position: short lines, never cut by k
+	for _, l := range []string{netWorth, debtLine} {
+		if l != "" {
+			tail = append(tail, l)
+		}
+	}
 	text := fitLines(max(len(unusual), len(memberLines), len(budgetLines), len(goalLines), 1), func(k int) []string {
 		lines := slices.Clone(head)
 		if len(unusual) > 0 {
@@ -373,8 +384,8 @@ func (c *Money) monthlyReport(ctx context.Context, userID int64, m Membership, p
 			lines = append(lines, "", T(locale, msgGoalsSection))
 			lines = cappedLines(lines, goalLines, min(k, goalsMaxLines), func(n int) string { return T(locale, msgMoreGoals, n) })
 		}
-		if debtLine != "" {
-			lines = append(lines, "", debtLine)
+		if len(tail) > 0 {
+			lines = append(append(lines, ""), tail...)
 		}
 		return lines
 	})
@@ -426,6 +437,74 @@ func (c *Money) approxLines(ctx context.Context, userID int64, exp, inc map[stri
 		parts = append(parts, T(locale, msgApproxIncome, esc(money(locale, i, quickentry.CurrencyUZS))))
 	}
 	return []string{T(locale, msgApproxLine, strings.Join(parts, ", ")), T(locale, msgApproxNote, fullDate(locale, snap.Date))}, nil
+}
+
+// netWorthMaxCurrencies bounds the «Oila boyligi» line.
+const netWorthMaxCurrencies = 3
+
+// netWorthLine is the report's «Oila boyligi» (analytics/net-worth) at the
+// end of the reported month (month: its first instant, household time): per
+// currency, in the service's order (UZS first), the net and its change over
+// the month — against the previous month's end. A currency is shown when it
+// is non-zero at either end; its change is left out when it was all zero at
+// the previous end (no history then: the change would only repeat the net).
+// At most netWorthMaxCurrencies; "" when there is none or the month is no
+// longer in the window (a report delayed for years). Household totals only,
+// no names: the report may go to the group, as the debts line does.
+func (c *Money) netWorthLine(ctx context.Context, userID int64, m Membership, month time.Time, locale string) (string, error) {
+	now := c.now().In(location(m.Timezone))
+	label := month.Format("2006-01")
+	// The window runs from the month before the reported one to the current one.
+	months := (now.Year()-month.Year())*12 + int(now.Month()-month.Month()) + 2
+	if months < 2 || months > planning.NetWorthMaxMonths {
+		return "", nil
+	}
+	nw, err := c.Planning.NetWorth(ctx, userID, m.HouseholdID, months)
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(nw.Months, func(mo planning.NetWorthMonth) bool { return mo.Month == label })
+	if i < 1 {
+		return "", nil
+	}
+	end, before := nw.Months[i].Positions, nw.Months[i-1].Positions
+	var parts []string
+	for j := range end {
+		if len(parts) == netWorthMaxCurrencies || j >= len(before) {
+			break
+		}
+		at, prev := end[j], before[j]
+		if netWorthEmpty(at) && netWorthEmpty(prev) {
+			continue
+		}
+		part := esc(money(locale, at.NetMinor, at.Currency))
+		if !netWorthEmpty(prev) {
+			part = T(locale, msgNetWorthPart, part, esc(signedAmount(at.NetMinor-prev.NetMinor)))
+		}
+		parts = append(parts, part)
+	}
+	if len(parts) == 0 {
+		return "", nil
+	}
+	return T(locale, msgReportNetWorth, strings.Join(parts, " · ")), nil
+}
+
+// netWorthEmpty: every component of the position is zero.
+func netWorthEmpty(p planning.NetWorthPosition) bool {
+	return p.NetMinor == 0 && p.AccountsMinor == 0 && p.ReceivableMinor == 0 && p.PayableMinor == 0 &&
+		p.ByType == planning.NetWorthByType{}
+}
+
+// signedAmount is a change in minor units with its sign: "+1 200 000",
+// "−50" (U+2212, as signedChange) or "±0".
+func signedAmount(minor int64) string {
+	switch {
+	case minor > 0:
+		return "+" + quickentry.FormatAmount(minor)
+	case minor < 0:
+		return "−" + strings.TrimPrefix(quickentry.FormatAmount(minor), "-")
+	}
+	return "±0"
 }
 
 // debtsLine sums the open external debts per direction and currency in one

@@ -80,6 +80,8 @@ const (
 	msgReportDebts      = "report_debts"
 	msgDebtsOwedPart    = "debts_owed_part"
 	msgDebtsOwePart     = "debts_owe_part"
+	msgReportNetWorth   = "report_net_worth"
+	msgNetWorthPart     = "net_worth_part"
 	msgUnusualTitle     = "unusual_title"
 	msgUnusualLine      = "unusual_line"
 	msgMoreUnusual      = "more_unusual"
@@ -186,6 +188,8 @@ var planningCatalog = map[string]map[string]string{
 		msgReportDebts:      "🤝 <b>Ochiq qarzlar:</b> %s",                            // HTML
 		msgDebtsOwedPart:    "bizga qarzdor %s",                                      // HTML
 		msgDebtsOwePart:     "biz qarzdormiz %s",                                     // HTML
+		msgReportNetWorth:   "💼 <b>Oila boyligi:</b> %s",                             // HTML
+		msgNetWorthPart:     "%s (oyda %s)",                                          // HTML
 		msgUnusualTitle:     "<b>Odatdagidan koʻp</b>",                               // HTML
 		msgUnusualLine:      "%d. %s — %s, odatda %s (+%d%%)",                        // HTML
 		msgMoreUnusual:      "… va yana %d ta toifa",

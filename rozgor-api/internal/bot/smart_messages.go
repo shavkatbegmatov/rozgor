@@ -169,8 +169,8 @@ var smartCatalog = map[string]map[string]string{
 			"Avval ilovada hisob oching.",
 		msgBalanceDiff: "ℹ️ Bank aytgan qoldiq: %s, Roʻzgʻorda: %s (farq %s). Kerak boʻlsa, ilovada hisobni oching → " + // HTML
 			"«Balansni toʻgʻrilash».",
-		msgLineBalanceAfter:   "💳 Qoldiq: <b>%s</b>",       // HTML
-		msgLineBalanceStatus:  "💳 Qoldiq: <b>%s</b> · %s",  // HTML
+		msgLineBalanceAfter:   "💳 Qoldiq: <b>%s</b>",      // HTML
+		msgLineBalanceStatus:  "💳 Qoldiq: <b>%s</b> · %s", // HTML
 		msgBalanceTagMatched:  "✓ mos",
 		msgBalanceTagVerified: "✅ tekshirilgan",
 		msgBalanceTagMismatch: "⚠️ farq bor",

@@ -392,22 +392,22 @@ func (h *Handlers) listTransactions(w http.ResponseWriter, r *http.Request) {
 
 // createBody is createTransaction's body, also a batch create's "transaction".
 type createBody struct {
-	Type          *string    `json:"type"`
-	AmountMinor   *int64     `json:"amountMinor"`
-	AccountID     *int64     `json:"accountId"`
-	CategoryID    int64      `json:"categoryId"`
-	ToAccountID   int64      `json:"toAccountId"`
-	ToAmountMinor *int64     `json:"toAmountMinor"`
-	DebtID        int64      `json:"debtId"`
-	InternalDebt  string     `json:"internalDebt"`
-	FeeMinor      int64      `json:"feeMinor"`
-	CashbackMinor     int64  `json:"cashbackMinor"`
-	CashbackAccountID int64  `json:"cashbackAccountId"`
-	Purpose       string     `json:"purpose"`
-	OccurredAt    *time.Time `json:"occurredAt"`
-	MemberID      *int64     `json:"memberId"`
-	Note          string     `json:"note"`
-	ClientID      string     `json:"clientId"`
+	Type              *string    `json:"type"`
+	AmountMinor       *int64     `json:"amountMinor"`
+	AccountID         *int64     `json:"accountId"`
+	CategoryID        int64      `json:"categoryId"`
+	ToAccountID       int64      `json:"toAccountId"`
+	ToAmountMinor     *int64     `json:"toAmountMinor"`
+	DebtID            int64      `json:"debtId"`
+	InternalDebt      string     `json:"internalDebt"`
+	FeeMinor          int64      `json:"feeMinor"`
+	CashbackMinor     int64      `json:"cashbackMinor"`
+	CashbackAccountID int64      `json:"cashbackAccountId"`
+	Purpose           string     `json:"purpose"`
+	OccurredAt        *time.Time `json:"occurredAt"`
+	MemberID          *int64     `json:"memberId"`
+	Note              string     `json:"note"`
+	ClientID          string     `json:"clientId"`
 	// 3-bosqich
 	UtilityServiceID int64     `json:"utilityServiceId"`
 	UtilityPeriod    *Period   `json:"utilityPeriod"`
@@ -459,7 +459,7 @@ func (in createBody) toNew(opening bool) (NewTransaction, error) {
 		UtilityServiceID: in.UtilityServiceID, UtilityPeriod: in.UtilityPeriod.Ptr(),
 		RecurringRuleID: in.RecurringRuleID, RecurringDueOn: in.RecurringDueOn.ptr(),
 		ReceiptRef: in.ReceiptRef, ReceiptItems: in.ReceiptItems, RememberPhrase: in.RememberPhrase,
-		SecretUntil: in.SecretUntil.ptr(),
+		SecretUntil:        in.SecretUntil.ptr(),
 		StatedBalanceMinor: in.StatedBalanceMinor, ToStatedBalanceMinor: in.ToStatedBalanceMinor,
 		StatedBalanceSource: in.StatedBalanceSource, VerifyBalance: in.VerifyBalance, ToVerifyBalance: in.ToVerifyBalance,
 	}, nil
@@ -539,7 +539,7 @@ func (in patchBody) toPatch() TransactionPatch {
 		ToAccountID: in.ToAccountID, ToAmountMinor: in.ToAmountMinor, OccurredAt: in.OccurredAt,
 		MemberID: in.MemberID, Note: in.Note, DebtID: in.DebtID, InternalDebt: in.InternalDebt, Purpose: in.Purpose,
 		UtilityServiceID: in.UtilityServiceID, UtilityPeriod: in.UtilityPeriod.Ptr(),
-		SecretUntil: httpx.Optional[time.Time]{Set: in.SecretUntil.Set, Null: in.SecretUntil.Null, Value: in.SecretUntil.Value.Time},
+		SecretUntil:        httpx.Optional[time.Time]{Set: in.SecretUntil.Set, Null: in.SecretUntil.Null, Value: in.SecretUntil.Value.Time},
 		StatedBalanceMinor: in.StatedBalanceMinor, ToStatedBalanceMinor: in.ToStatedBalanceMinor,
 		StatedBalanceSource: in.StatedBalanceSource, BalanceVerified: in.BalanceVerified, ToBalanceVerified: in.ToBalanceVerified,
 	}

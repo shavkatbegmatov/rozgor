@@ -536,8 +536,8 @@ oraliqda (oy, yil, butun tarix) eskisi bilan bir xil — qatorlar va yigʻindila
 vaqt bor, real hajmda zaxira katta. Kerak boʻlganda: qisqa oraliq (bir necha oy) uchun yuqoridagi soʻrov
 shakli, uzun oraliq uchun — hozirgisi. Tegadigan soʻrovlar: `SummaryByCategory`, `SummaryByMember`
 (`ledger.sql`), `ListBudgetsWithSpent`, `MonthlyAnalytics`, `BreakdownAnalytics` (`planning.sql`),
-`ListBudgetAlertCandidates`, `BudgetAlertCurrent` (`notify.sql`) va `planning/digest.go`; sqlc v1.31.1
-kerak boʻladi (bu kompyuterda yoʻq). Qayta oʻlchash — agregat soʻrovlar oʻzgarganda yoki prod
+`ListBudgetAlertCandidates`, `BudgetAlertCurrent` (`notify.sql`) va `planning/digest.go`; soʻrov
+fayli oʻzgarsa, Go kodi sqlc v1.31.1 bilan qayta yasaladi (`rozgor-api/` ichida `sqlc generate`). Qayta oʻlchash — agregat soʻrovlar oʻzgarganda yoki prod
 xonadonidagi amallar 30 mingdan oshganda.
 
 ## Rejada bor, lekin yozilmagan
@@ -593,8 +593,6 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
   - bitta amalli endpointlar (yaratish, tahrirlash, oʻchirish) deadlock qurboni boʻlsa hamon `500`
     qaytaradi (avvaldan shunday, juda kam uchraydi); toʻplam va aʼzoni chiqarish — qayta urinsa
     boʻladigan `409`;
-  - yangi SQL qoʻlda (`tx.Raw`) yozilgan, sqlc qayta yurgizilmagan (bu kompyuterda yoʻq): generatsiya
-    qilingan `DeletePostings` endi ishlatilmaydi — sqlc bor joyda soʻrov fayllaridan olib tashlanadi;
   - API xato matnlari (`transaction_changed`, `balance_changed`) faqat oʻzbekcha — boshqa xato
     matnlari kabi; ekspert rejim oʻz matnlarini (uz, ru) kod boʻyicha oʻzi koʻrsatadi.
 
@@ -1053,6 +1051,13 @@ chegarasiga uriladi:
   (ularni hech bir soʻrov qaytarmaydi); `audit_log` boʻyicha yagona soʻrov hamon `INSERT` — `hidden`
   oʻqilmaydi; pot yozuvi soʻrovlari `gap_round`ni ham oʻqiydi (jadvalga `SELECT` butun jadval boʻyicha
   berilgan), kod uni ishlatmaydi. Endi sqlc kodi qoʻlda tuzatilmasdan qayta yasaladi.
+- #77 (2026-12-21, tarmoq `tozalash-delete-postings`): texnik tozalash. Ishlatilmagan `DeletePostings`
+  soʻrovi olib tashlandi (toʻplam yozuvlarni `deletePostings` — `tx.Raw` orqali oʻchiradi). #73–#75 da
+  sqlc kodi yana qoʻlda yozilgan edi — `sqlc generate` bilan generator chiqaradiganiga moslandi
+  (`Account.AllowNegative` jadval tartibida, `UpdateAccountParams` tartibi, `TransactionBalance` modeli);
+  chaqiruvchilar maydonlarni nomi bilan beradi, xulq oʻzgarmaydi. Formatlanmay qolgan oltita Go fayli
+  `gofmt` qilindi (CI `gofmt`ni tekshirmaydi). Soʻrov fayli oʻzgarsa — `rozgor-api/` ichida
+  `sqlc generate` va natija oʻzgartirilmasdan commit qilinadi.
 - #48–#50 bir-birining ustiga qurilgan tarmoqlar edi (har biri `master`ga qaratilgan). Squash commit
   boshqa xeshga ega boʻlgani uchun har birlashtirishdan keyin keyingi tarmoq `master` bilan ziddiyat
   berdi. Yechim: squash commit'ning daraxti birlashtirilgan tarmoq uchi bilan aynan bir xil ekani

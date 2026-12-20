@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-func int64Ptr(v int64) *int64    { return &v }
-func strPtr(v string) *string    { return &v }
+func int64Ptr(v int64) *int64        { return &v }
+func strPtr(v string) *string        { return &v }
 func timePtr(v time.Time) *time.Time { return &v }
 
 func TestDeriveAccountBalance(t *testing.T) {

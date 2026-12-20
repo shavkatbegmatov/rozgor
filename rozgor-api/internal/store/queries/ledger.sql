@@ -181,9 +181,6 @@ RETURNING *;
 -- name: DeleteTransaction :execrows
 DELETE FROM transactions WHERE id = @id AND household_id = @household_id;
 
--- name: DeletePostings :exec
-DELETE FROM postings WHERE transaction_id = @transaction_id AND household_id = @household_id;
-
 -- name: ListRelatedTransactions :many
 -- The transactions linked to id (the fee of a transfer).
 SELECT * FROM transactions WHERE related_id = @id AND household_id = @household_id ORDER BY id;

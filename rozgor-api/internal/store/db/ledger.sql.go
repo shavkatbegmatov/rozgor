@@ -144,20 +144,6 @@ func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) 
 	return i, err
 }
 
-const deletePostings = `-- name: DeletePostings :exec
-DELETE FROM postings WHERE transaction_id = $1 AND household_id = $2
-`
-
-type DeletePostingsParams struct {
-	TransactionID int64
-	HouseholdID   int64
-}
-
-func (q *Queries) DeletePostings(ctx context.Context, arg DeletePostingsParams) error {
-	_, err := q.db.Exec(ctx, deletePostings, arg.TransactionID, arg.HouseholdID)
-	return err
-}
-
 const deleteTransaction = `-- name: DeleteTransaction :execrows
 DELETE FROM transactions WHERE id = $1 AND household_id = $2
 `
@@ -173,6 +159,49 @@ func (q *Queries) DeleteTransaction(ctx context.Context, arg DeleteTransactionPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const findPossibleDuplicate = `-- name: FindPossibleDuplicate :one
+SELECT id
+FROM transactions
+WHERE household_id = $1
+  AND type = $2
+  AND amount_minor = $3
+  AND currency = $4
+  AND occurred_at BETWEEN $5 AND $6
+  AND related_id IS NULL
+ORDER BY
+  CASE WHEN $7::bigint IS NOT NULL AND account_id = $7::bigint THEN 0 ELSE 1 END,
+  ABS(EXTRACT(EPOCH FROM (occurred_at - $8::timestamptz))),
+  id
+LIMIT 1
+`
+
+type FindPossibleDuplicateParams struct {
+	HouseholdID int64
+	Type        string
+	AmountMinor int64
+	Currency    string
+	WindowFrom  time.Time
+	WindowTo    time.Time
+	AccountID   *int64
+	TargetAt    time.Time
+}
+
+func (q *Queries) FindPossibleDuplicate(ctx context.Context, arg FindPossibleDuplicateParams) (int64, error) {
+	row := q.db.QueryRow(ctx, findPossibleDuplicate,
+		arg.HouseholdID,
+		arg.Type,
+		arg.AmountMinor,
+		arg.Currency,
+		arg.WindowFrom,
+		arg.WindowTo,
+		arg.AccountID,
+		arg.TargetAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const getAccount = `-- name: GetAccount :one
@@ -333,49 +362,6 @@ func (q *Queries) GetMyMembership(ctx context.Context, arg GetMyMembershipParams
 		&i.Timezone,
 	)
 	return i, err
-}
-
-const findPossibleDuplicate = `-- name: FindPossibleDuplicate :one
-SELECT id
-FROM transactions
-WHERE household_id = $1
-  AND type = $2
-  AND amount_minor = $3
-  AND currency = $4
-  AND occurred_at BETWEEN $5 AND $6
-  AND related_id IS NULL
-ORDER BY
-  CASE WHEN $7::bigint IS NOT NULL AND account_id = $7::bigint THEN 0 ELSE 1 END,
-  ABS(EXTRACT(EPOCH FROM (occurred_at - $8::timestamptz))),
-  id
-LIMIT 1
-`
-
-type FindPossibleDuplicateParams struct {
-	HouseholdID int64
-	Type        string
-	AmountMinor int64
-	Currency    string
-	WindowFrom  time.Time
-	WindowTo    time.Time
-	AccountID   *int64
-	TargetAt    time.Time
-}
-
-func (q *Queries) FindPossibleDuplicate(ctx context.Context, arg FindPossibleDuplicateParams) (int64, error) {
-	row := q.db.QueryRow(ctx, findPossibleDuplicate,
-		arg.HouseholdID,
-		arg.Type,
-		arg.AmountMinor,
-		arg.Currency,
-		arg.WindowFrom,
-		arg.WindowTo,
-		arg.AccountID,
-		arg.TargetAt,
-	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
 }
 
 const getSystemCategory = `-- name: GetSystemCategory :one
@@ -1312,8 +1298,8 @@ UPDATE accounts SET
   owner_member_id = $2,
   card_last4      = $3,
   sort_order      = $4,
-  archived_at     = CASE WHEN $5::bool THEN COALESCE(archived_at, now()) ELSE NULL END,
-  allow_negative  = $6
+  allow_negative  = $5,
+  archived_at     = CASE WHEN $6::bool THEN COALESCE(archived_at, now()) ELSE NULL END
 WHERE id = $7 AND household_id = $8
 `
 
@@ -1322,8 +1308,8 @@ type UpdateAccountParams struct {
 	OwnerMemberID *int64
 	CardLast4     *string
 	SortOrder     int32
-	Archived      bool
 	AllowNegative bool
+	Archived      bool
 	ID            int64
 	HouseholdID   int64
 }
@@ -1334,8 +1320,8 @@ func (q *Queries) UpdateAccount(ctx context.Context, arg UpdateAccountParams) (i
 		arg.OwnerMemberID,
 		arg.CardLast4,
 		arg.SortOrder,
-		arg.Archived,
 		arg.AllowNegative,
+		arg.Archived,
 		arg.ID,
 		arg.HouseholdID,
 	)

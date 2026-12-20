@@ -224,26 +224,26 @@ func isList(k draftKind) bool { return k == draftBatch || k == draftBalances || 
 // memory for draftTTL: nothing is written before "Saqlash" (a secret
 // expense: before its date is chosen).
 type smartDraft struct {
-	token        int64 // random id in the buttons' callback data
-	kind         draftKind
-	hh           int64
-	typ          string // ledger.TypeExpense or TypeIncome
-	amount       int64
-	currency     string
-	occurredAt   *time.Time
-	card         string // last four digits ("" none)
-	merchant     string
-	accountID    int64 // 0: the user still has to choose
-	categoryID   int64 // 0: the catch-all of the kind when saved
-	learned      bool  // the category came from the merchant's learned phrase
-	picked       bool  // the user chose the category: the merchant is remembered
+	token             int64 // random id in the buttons' callback data
+	kind              draftKind
+	hh                int64
+	typ               string // ledger.TypeExpense or TypeIncome
+	amount            int64
+	currency          string
+	occurredAt        *time.Time
+	card              string // last four digits ("" none)
+	merchant          string
+	accountID         int64 // 0: the user still has to choose
+	categoryID        int64 // 0: the catch-all of the kind when saved
+	learned           bool  // the category came from the merchant's learned phrase
+	picked            bool  // the user chose the category: the merchant is remembered
 	balanceAfter      *int64
 	cashback          int64
 	cashbackAccountID int64 // 0: skip cashback income on save
 	possibleDupID     int64
 	clientID          string // bank: the content-derived idempotency key
-	receiptRef   string // receipt: transactions.receipt_ref
-	url          string // receipt: the link rebuilt from its parts
+	receiptRef        string // receipt: transactions.receipt_ref
+	url               string // receipt: the link rebuilt from its parts
 	// Receipt fetched from the tax system on the user's request: the shop
 	// (the note when saved; never a remembered phrase) and its lines.
 	fetched bool

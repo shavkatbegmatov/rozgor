@@ -36,23 +36,23 @@ const (
 // never here; an opening also by a batch create (ApplyBatch, AmountMinor
 // signed).
 type NewTransaction struct {
-	Type          string // TypeExpense, TypeIncome, TypeTransfer, TypeDebtOut, TypeDebtIn, TypeDebtCharge, TypeDebtOpening
-	AmountMinor   int64  // > 0
-	AccountID     int64  // transfer: source; debt_charge, debt_opening: none (0)
-	CategoryID    int64  // expense/income: a category of the same kind; debt_charge: any kind
-	ToAccountID   int64  // transfer: destination
-	ToAmountMinor *int64 // transfer: required when the currencies differ
+	Type              string // TypeExpense, TypeIncome, TypeTransfer, TypeDebtOut, TypeDebtIn, TypeDebtCharge, TypeDebtOpening
+	AmountMinor       int64  // > 0
+	AccountID         int64  // transfer: source; debt_charge, debt_opening: none (0)
+	CategoryID        int64  // expense/income: a category of the same kind; debt_charge: any kind
+	ToAccountID       int64  // transfer: destination
+	ToAmountMinor     *int64 // transfer: required when the currencies differ
 	DebtID            int64  // debt_out, debt_in, debt_charge, debt_opening: an open external debt
 	InternalDebt      string // transfer: InternalLend or InternalRepay; expense: InternalLend
 	FeeMinor          int64  // transfer: a fee recorded as a linked expense (category "fees")
 	CashbackMinor     int64  // expense: cashback bonus recorded as a linked income (category "cashback")
 	CashbackAccountID int64  // expense: optional destination account for cashback (0 = AccountID)
 	Purpose           string // transfer: household | allowance | gift | other
-	OccurredAt    *time.Time
-	MemberID      *int64 // nil: the caller's member
-	Note          string
-	ClientID      string // optional UUID; a repeated key returns the existing transaction
-	Source        string // SourceApp (default) or SourceBot
+	OccurredAt        *time.Time
+	MemberID          *int64 // nil: the caller's member
+	Note              string
+	ClientID          string // optional UUID; a repeated key returns the existing transaction
+	Source            string // SourceApp (default) or SourceBot
 	// UtilityServiceID links an expense to a utility service (3-bosqich).
 	// Zero: no link, unless the recurring rule paid has a service (then that one).
 	UtilityServiceID int64

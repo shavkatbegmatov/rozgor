@@ -20,10 +20,10 @@ type Account struct {
 	OwnerMemberID *int64
 	CardLast4     *string
 	SortOrder     int32
-	AllowNegative bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	ArchivedAt    *time.Time
+	AllowNegative bool
 }
 
 type AccountCheckpoint struct {
@@ -583,6 +583,19 @@ type Transaction struct {
 	RecurringRuleID  *int64
 	RecurringDueOn   *time.Time
 	ReceiptRef       *string
+}
+
+type TransactionBalance struct {
+	TransactionID        int64
+	AccountID            int64
+	HouseholdID          int64
+	StatedBalanceMinor   *int64
+	StatedSource         *string
+	VerifiedAt           *time.Time
+	VerifiedBy           *int64
+	VerifiedBalanceMinor *int64
+	UpdatedBy            *int64
+	UpdatedAt            time.Time
 }
 
 type User struct {

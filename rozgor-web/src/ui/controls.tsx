@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject, type SelectHTMLAttributes } from 'react';
 import { caretAfterDigits, digitsBefore, formatAmountInput, type AmountOptions } from '../lib/amount';
+import { appendThousands, isCalcExpression, resolveAmountExpression, sanitizeCalcInput } from '../lib/amountCalc';
 import { currencyInfo } from '../lib/money';
 
 /** iOS-style segmented control (radio group). Each segment is ≥ 44 px tall. */
@@ -91,6 +92,8 @@ export function ChipGroup<T extends string | number>({
 /**
  * Large amount field: numeric keyboard, digit grouping while typing, the caret kept in place,
  * the currency symbol beside it. Keystrokes that would make the text invalid are refused.
+ * When `quickTools` is true, supports exact BigInt inline expressions (`+`, `-`, `*`, `/`)
+ * and quick `+000` / operator buttons for fast UZS entry.
  */
 export function AmountInput({
   label,
@@ -101,6 +104,9 @@ export function AmountInput({
   size = 'large',
   autoFocus,
   allowNegative,
+  quickTools,
+  thousandsLabel,
+  calcApplyLabel,
   hint,
   inputRef,
 }: {
@@ -112,6 +118,9 @@ export function AmountInput({
   size?: 'large' | 'normal';
   autoFocus?: boolean;
   allowNegative?: boolean;
+  quickTools?: boolean;
+  thousandsLabel?: string;
+  calcApplyLabel?: string;
   hint?: ReactNode;
   /** The input itself, for a caller that moves the focus to it (e.g. after a quick-entry tap). */
   inputRef?: RefObject<HTMLInputElement | null>;
@@ -121,6 +130,8 @@ export function AmountInput({
   const input = inputRef ?? ownInput;
   const pendingCaret = useRef<number | null>(null);
   const options: AmountOptions = { allowNegative };
+  const inCalc = !!quickTools && isCalcExpression(value);
+  const calcResult = inCalc ? resolveAmountExpression(value, currency, options) : null;
 
   useLayoutEffect(() => {
     if (pendingCaret.current === null || !input.current) return;
@@ -129,9 +140,33 @@ export function AmountInput({
     if (document.activeElement === input.current) input.current.setSelectionRange(pos, pos);
   }, [value, input]);
 
+  const applyCalc = () => {
+    if (calcResult !== null) {
+      onChange(calcResult);
+      input.current?.focus();
+    }
+  };
+
+  const appendOp = (op: string) => {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    if (/[+\-−*×/÷]$/.test(trimmed)) return;
+    onChange(`${trimmed} ${op} `);
+    input.current?.focus();
+  };
+
+  const addThousands = () => {
+    const next = appendThousands(value, currency, options);
+    if (next !== null) {
+      onChange(next);
+      input.current?.focus();
+    }
+  };
+
   const large = size === 'large';
   const symbol = currencyInfo(currency).symbol;
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
+  const showThousands = !!quickTools && (currency === 'UZS' || currency === 'KZT' || currency === 'KRW');
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className={large ? 'sr-only' : 'text-[14px] font-medium text-ink'}>
@@ -139,7 +174,7 @@ export function AmountInput({
       </label>
       <div
         className={
-          'flex items-baseline gap-2 rounded-2xl border bg-surface px-4 focus-within:border-accent ' +
+          'flex items-baseline gap-2 rounded-2xl border bg-surface px-4 transition-colors focus-within:border-accent ' +
           (error ? 'border-danger ' : 'border-line ') +
           (large ? 'py-3' : 'min-h-12 py-2')
         }
@@ -148,7 +183,7 @@ export function AmountInput({
           ref={input}
           id={id}
           type="text"
-          inputMode="decimal"
+          inputMode={inCalc ? 'text' : 'decimal'}
           autoComplete="off"
           enterKeyHint="done"
           autoFocus={autoFocus}
@@ -156,8 +191,23 @@ export function AmountInput({
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           value={value}
+          onKeyDown={(e) => {
+            if (!quickTools) return;
+            if ((e.key === '=' || (e.key === 'Enter' && inCalc)) && calcResult !== null) {
+              e.preventDefault();
+              applyCalc();
+            }
+          }}
+          onBlur={() => {
+            if (inCalc && calcResult !== null) onChange(calcResult);
+          }}
           onChange={(e) => {
             const raw = e.target.value;
+            if (quickTools && isCalcExpression(raw)) {
+              const safe = sanitizeCalcInput(raw);
+              if (safe !== null) onChange(safe);
+              return;
+            }
             const next = formatAmountInput(raw, currency, options);
             if (next === null) return; // refused keystroke: keep the previous text
             pendingCaret.current = digitsBefore(raw, e.target.selectionStart ?? raw.length);
@@ -165,11 +215,49 @@ export function AmountInput({
           }}
           className={
             'w-full min-w-0 bg-transparent font-semibold text-ink tabular outline-none placeholder:text-ink-muted/50 ' +
-            (large ? 'text-[36px] leading-tight' : 'text-[18px]')
+            (large ? (inCalc ? 'text-[24px] leading-tight' : 'text-[36px] leading-tight') : 'text-[18px]')
           }
         />
         <span className={large ? 'text-[20px] text-ink-muted' : 'text-[16px] text-ink-muted'}>{symbol}</span>
       </div>
+      {quickTools ? (
+        <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+          {showThousands ? (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={thousandsLabel ?? '+000'}
+              onClick={addThousands}
+              className="inline-flex min-h-8 items-center rounded-lg border border-line bg-surface px-2.5 text-[13px] font-medium text-ink tabular transition-colors hover:border-accent/50 hover:bg-surface-muted"
+            >
+              +000
+            </button>
+          ) : null}
+          {(['+', '−', '×'] as const).map((op) => (
+            <button
+              key={op}
+              type="button"
+              tabIndex={-1}
+              disabled={!value.trim()}
+              onClick={() => appendOp(op)}
+              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-line bg-surface px-2 text-[14px] font-medium text-ink-muted transition-colors hover:border-accent/50 hover:text-ink disabled:opacity-40"
+            >
+              {op}
+            </button>
+          ))}
+          {calcResult !== null ? (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={calcApplyLabel ?? '='}
+              onClick={applyCalc}
+              className="ml-auto inline-flex min-h-8 items-center gap-1 rounded-lg bg-accent-soft px-3 text-[13px] font-semibold text-accent tabular transition-opacity hover:opacity-90"
+            >
+              = {calcResult} {symbol}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {error ? (
         <p id={`${id}-error`} role="alert" className="px-1 text-[13px] text-danger">
           {error}

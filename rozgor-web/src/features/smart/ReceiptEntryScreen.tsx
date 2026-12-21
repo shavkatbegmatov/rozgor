@@ -2,7 +2,7 @@ import '../../i18n/more';
 import '../../i18n/smart';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { Camera, CheckCheck, Download, Info, Link2, ReceiptText, ScanLine } from 'lucide-react';
+import { Camera, CheckCheck, ClipboardPaste, Download, Info, Link2, ReceiptText, ScanLine } from 'lucide-react';
 import { ScreenHeader } from '../../app/layout';
 import type { MessageKey } from '../../i18n';
 import { useT } from '../../i18n/context';
@@ -12,6 +12,7 @@ import { dayKey, timeOfDay } from '../../lib/dates';
 import { errorKey } from '../../lib/errorMessage';
 import { formatMoney } from '../../lib/money';
 import { looksLikeReceiptLink, receiptLinesFit, safeReceiptUrl } from '../../lib/receipt';
+import { showToast } from '../../lib/toast';
 import { useShell } from '../../shell/ShellContext';
 import { Button } from '../../ui/Button';
 import { buttonClass } from '../../ui/buttonClass';
@@ -28,6 +29,7 @@ import { TransactionForm } from '../transactions/TransactionFormScreen';
 import { useParsers, type ReceiptContent, type ReceiptDraft } from './api';
 import { NoAccountInCurrency } from './NoAccountInCurrency';
 import { RECEIPT_TEXT_MAX, accountsInCurrency, isUnrecognized, receiptFetchProblem, receiptItemInputs, receiptToForm } from './model';
+import { RECEIPT_PAGE_TEXT_MAX, parseSoliqReceiptText, type ReceiptPaymentHint } from './receiptText';
 import { QrCamera } from './QrCamera';
 import { ReceiptLines } from './ReceiptLines';
 import { scannerKind } from './scanner';
@@ -177,8 +179,14 @@ function Duplicate({ draft, onAnother }: { draft: ReceiptDraft; onAnother: () =>
 type FetchState =
   | { kind: 'idle' }
   | { kind: 'loading' }
-  | { kind: 'done'; content: ReceiptContent; prefill: { amount: string; note: string } }
+  | { kind: 'done'; content: ReceiptContent; prefill: { amount: string; note: string; accountId?: number | null } }
   | { kind: 'problem'; key: MessageKey };
+
+function pickAccountByPayment(candidates: readonly { id: number; type: string }[], hint: ReceiptPaymentHint): number | null {
+  if (!hint) return null;
+  const matching = candidates.filter((a) => a.type === hint);
+  return matching.length > 0 ? matching[0]!.id : null;
+}
 
 function DraftForm({ draft }: { draft: ReceiptDraft }) {
   const { t } = useT();
@@ -187,6 +195,8 @@ function DraftForm({ draft }: { draft: ReceiptDraft }) {
   const { fetchReceipt } = useParsers(household.id);
   const lookups = useLookups();
   const [fetched, setFetched] = useState<FetchState>({ kind: 'idle' });
+  const [pasteText, setPasteText] = useState('');
+  const [pasteError, setPasteError] = useState<MessageKey | null>(null);
   if (lookups.error) return <ErrorState error={lookups.error} />;
   if (lookups.isPending) return <LoadingState />;
   const isChild = household.myRole === 'child';
@@ -196,9 +206,11 @@ function DraftForm({ draft }: { draft: ReceiptDraft }) {
   const url = safeReceiptUrl(draft.url);
   const content = fetched.kind === 'done' ? fetched.content : null;
   const when = (at: string) => `${formatDay(t, dayKey(at, timezone), today)} ${timeOfDay(at, timezone)}`;
+  const canClipboard = typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function';
 
   // Only on the user's press: the server asks the tax system for this receipt (contract: fetchReceipt).
   const fetchNow = () => {
+    setPasteError(null);
     setFetched({ kind: 'loading' });
     fetchReceipt(draft.receiptRef).then(
       (c) => {
@@ -214,6 +226,55 @@ function DraftForm({ draft }: { draft: ReceiptDraft }) {
     );
   };
 
+  // Client-side prefill from text the user copied off the opened Soliq receipt page (no external call).
+  const applyPastedReceipt = (raw: string) => {
+    const res = parseSoliqReceiptText(raw, draft);
+    if (!res.ok) {
+      haptic('error');
+      const key: MessageKey =
+        res.reason === 'mismatch'
+          ? 'smart.receipt.pasteMismatch'
+          : res.reason === 'refund'
+            ? 'smart.receipt.pasteRefund'
+            : res.reason === 'not_sale'
+              ? 'smart.receipt.pasteNotSale'
+              : 'smart.receipt.pasteUnrecognized';
+      setPasteError(key);
+      return;
+    }
+    haptic('success');
+    setPasteError(null);
+    setPasteText('');
+    const suggestedAcc = pickAccountByPayment(candidates, res.paymentMethod);
+    setFetched({
+      kind: 'done',
+      content: res.content,
+      prefill: {
+        amount: minorToInput(res.content.totalMinor, res.content.currency),
+        note: res.content.merchant ?? '',
+        ...(suggestedAcc !== null ? { accountId: suggestedAcc } : {}),
+      },
+    });
+    showToast({ text: t('smart.receipt.pasteFilledToast') });
+  };
+
+  const pasteFromClipboard = () => {
+    void navigator.clipboard.readText().then(
+      (value) => {
+        if (!value.trim()) {
+          haptic('error');
+          setPasteError('smart.receipt.pasteUnrecognized');
+          return;
+        }
+        applyPastedReceipt(value.slice(0, RECEIPT_PAGE_TEXT_MAX));
+      },
+      () => {
+        haptic('error');
+        setPasteError('smart.receipt.pasteUnrecognized');
+      },
+    );
+  };
+
   const notices = (
     <>
       <Notice key="receipt" icon={<ReceiptText size={18} aria-hidden="true" />}>
@@ -225,7 +286,7 @@ function DraftForm({ draft }: { draft: ReceiptDraft }) {
       </Notice>
       {content ? (
         <>
-          <ReceiptLines items={content.items} currency={content.currency} />
+          <ReceiptLines items={content.items} currency={content.currency} open />
           {content.items.length > 0 ? (
             <p className="px-1 text-[13px] text-ink-muted">
               {!receiptLinesFit(content.totalMinor, content.items)
@@ -234,21 +295,71 @@ function DraftForm({ draft }: { draft: ReceiptDraft }) {
             </p>
           ) : null}
         </>
-      ) : draft.fetchAvailable ? (
+      ) : (
         <>
-          <Button variant="secondary" block loading={fetched.kind === 'loading'} icon={<Download size={18} aria-hidden="true" />} onClick={fetchNow}>
-            {t('smart.receipt.fetch')}
-          </Button>
-          {fetched.kind === 'problem' ? (
-            <Notice icon={<Info size={18} aria-hidden="true" />} tone="danger">
-              {t(fetched.key)}
-            </Notice>
-          ) : (
-            <p className="px-1 text-[13px] text-ink-muted">{t('smart.receipt.fetchHint')}</p>
-          )}
+          {draft.fetchAvailable ? (
+            <>
+              <Button variant="secondary" block loading={fetched.kind === 'loading'} icon={<Download size={18} aria-hidden="true" />} onClick={fetchNow}>
+                {t('smart.receipt.fetch')}
+              </Button>
+              {fetched.kind === 'problem' ? (
+                <Notice icon={<Info size={18} aria-hidden="true" />} tone="danger">
+                  {t(fetched.key)}
+                </Notice>
+              ) : (
+                <p className="px-1 text-[13px] text-ink-muted">{t('smart.receipt.fetchHint')}</p>
+              )}
+            </>
+          ) : null}
+
+          {url ? <ExternalLink href={url}>{t('smart.receipt.open')}</ExternalLink> : null}
+
+          <div className="flex flex-col gap-2.5 rounded-2xl border border-line/70 bg-surface p-3.5">
+            <p className="text-[13px] text-ink-muted">{t('smart.receipt.pasteHint')}</p>
+            {canClipboard ? (
+              <Button variant="secondary" block icon={<ClipboardPaste size={17} aria-hidden="true" />} onClick={pasteFromClipboard}>
+                {t('smart.receipt.pasteClipboard')}
+              </Button>
+            ) : null}
+            <details className="text-[14px]" open={!canClipboard || pasteError !== null}>
+              <summary className="cursor-pointer py-1 text-[13px] font-medium text-accent">{t('smart.receipt.pasteManual')}</summary>
+              <div className="mt-2 flex flex-col gap-2">
+                <textarea
+                  aria-label={t('smart.receipt.pasteFromPage')}
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData('text');
+                    if (pasted.trim()) {
+                      e.preventDefault();
+                      applyPastedReceipt(pasted.slice(0, RECEIPT_PAGE_TEXT_MAX));
+                    }
+                  }}
+                  maxLength={RECEIPT_PAGE_TEXT_MAX}
+                  rows={4}
+                  spellCheck={false}
+                  placeholder={t('smart.receipt.pastePlaceholder')}
+                  className="rounded-xl border border-line bg-page px-3 py-2 text-[14px] outline-none focus:border-accent"
+                />
+                <Button
+                  variant="secondary"
+                  block
+                  disabled={!pasteText.trim()}
+                  onClick={() => applyPastedReceipt(pasteText)}
+                >
+                  {t('smart.receipt.pasteApply')}
+                </Button>
+              </div>
+            </details>
+            {pasteError ? (
+              <Notice icon={<Info size={18} aria-hidden="true" />} tone="danger">
+                {t(pasteError)}
+              </Notice>
+            ) : null}
+          </div>
         </>
-      ) : null}
-      {url ? <ExternalLink href={url}>{t('smart.receipt.open')}</ExternalLink> : null}
+      )}
+      {content && url ? <ExternalLink href={url}>{t('smart.receipt.open')}</ExternalLink> : null}
     </>
   );
   // Sent with the expense only while they explain its amount (checked again when saving).

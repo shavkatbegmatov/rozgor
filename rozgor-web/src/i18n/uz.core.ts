@@ -254,4 +254,9 @@ export const uzCore = {
   'tx.bal.broken': 'Buzilgan',
   'tx.bal.after': 'Qoldiq: {amount}',
   'tx.bal.negative': 'Manfiy qoldiq',
+
+  'toast.saved': 'Saqlandi: {amount}',
+  'toast.updated': 'Yangilandi',
+  'toast.deleted': 'Oʻchirildi',
+  'toast.open': 'Ochish',
 } as const;

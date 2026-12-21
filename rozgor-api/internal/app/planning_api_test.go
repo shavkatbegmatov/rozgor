@@ -80,6 +80,7 @@ func TestPlanningRolesAndIsolation(t *testing.T) {
 		{"unusual spending", permRead, 200, func() request { return request{"GET", w.pa + "/analytics/unusual?month=2026-02", nil} }},
 		{"year summary", permRead, 200, func() request { return request{"GET", w.pa + "/analytics/year?year=2025", nil} }},
 		{"net worth", permRead, 200, func() request { return request{"GET", w.pa + "/analytics/net-worth", nil} }},
+		{"upcoming payments", permRead, 200, func() request { return request{"GET", w.pa + "/upcoming", nil} }},
 		{"csv export", permRead, 200, func() request {
 			return request{"GET", w.pa + "/export/transactions.csv?from=" + febFrom + "&to=" + febTo, nil}
 		}},
@@ -357,6 +358,38 @@ func TestPlanningAPIContract(t *testing.T) {
 		last, _ := months[n-1].(map[string]any)
 		if last["complete"] != false || last["rates"] == nil || last["positions"] == nil {
 			t.Fatalf("net worth %q, the current month: %s", q, r.raw)
+		}
+	}
+
+	// Yaqin toʻlovlar: days is an optional integer from 1 to 62 (30 by
+	// default); lists are empty, not null.
+	for _, q := range []string{"?days=", "?days=abc", "?days=3.0", "?days=1e1", "?days=99999999999999999999"} {
+		r = o.do("GET", w.pa+"/upcoming"+q, nil, nil)
+		expect(t, "upcoming "+q, r, 422, httpx.CodeValidationFailed)
+		if !strings.Contains(r.raw, `"fields":{"days":"invalid"}`) {
+			t.Fatalf("upcoming %q details: %s", q, r.raw)
+		}
+	}
+	for _, q := range []string{"0", "63", "-1"} {
+		r = o.do("GET", w.pa+"/upcoming?days="+q, nil, nil)
+		expect(t, "upcoming "+q, r, 422, httpx.CodeValidationFailed)
+		if !strings.Contains(r.raw, `"fields":{"days":"out_of_range"}`) {
+			t.Fatalf("upcoming %s details: %s", q, r.raw)
+		}
+	}
+	for q, n := range map[string]int{"": 30, "?days=1": 1, "?days=62": 62} {
+		before := time.Now().In(tashkentZone)
+		r = o.do("GET", w.pa+"/upcoming"+q, nil, nil)
+		if r.status != 200 || r.body["days"] != float64(n) || r.body["more"] != float64(0) ||
+			!strings.Contains(r.raw, `"items":[`) || !strings.Contains(r.raw, `"currencies":[`) {
+			t.Fatalf("upcoming %q: %d %s", q, r.status, r.raw)
+		}
+		// today and through are the household's dates; skipped when the
+		// request straddles midnight.
+		if after := time.Now().In(tashkentZone); after.Format(time.DateOnly) == before.Format(time.DateOnly) {
+			if r.body["today"] != before.Format(time.DateOnly) || r.body["through"] != before.AddDate(0, 0, n-1).Format(time.DateOnly) {
+				t.Fatalf("upcoming %q dates: %s", q, r.raw)
+			}
 		}
 	}
 

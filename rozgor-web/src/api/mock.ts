@@ -74,7 +74,20 @@ import { monthsOf, parseUpcomingDays, upcomingPayments } from './mockUpcoming';
 import type { components } from './schema';
 import { dayKey, shiftDay } from '../lib/dates';
 import { receiptLinesFit } from '../lib/receipt';
-import { BANK_SAMPLES, bankClientId, parseBankPdfBytes, parseBankText, parseReceiptLink, receiptContentOf, receiptItemsOf, receiptSample, receiptUrlOf, type ParsedBank } from './mockSmart';
+import {
+  BANK_SAMPLES,
+  bankClientId,
+  parseBankBalancesText,
+  parseBankPdfBytes,
+  parseBankText,
+  parseReceiptLink,
+  receiptContentOf,
+  receiptItemsOf,
+  receiptSample,
+  receiptUrlOf,
+  splitBankMessagesMock,
+  type ParsedBank,
+} from './mockSmart';
 
 type S = components['schemas'];
 type Role = S['Role'];
@@ -175,6 +188,8 @@ interface Ledger {
   txBalances: Map<string, MockTxBalance>;
   /** The bank statement's note rules (mockExpert.ts), in id order. */
   statementRules: S['StatementRule'][];
+  /** Personal phone notification ingest tokens (contract: listIngestTokens). */
+  ingestTokens: S['IngestToken'][];
 }
 
 type InternalMode = 'lend' | 'repay';
@@ -348,7 +363,7 @@ export function createMockFetch(options: MockOptions = {}) {
   function ledgerOf(hid: number): Ledger {
     let l = state.ledgers.get(hid);
     if (!l) {
-      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map(), secrets: new Map(), receiptItems: new Map(), checkpoints: [], marks: [], txBalances: new Map(), statementRules: [] };
+      l = { accounts: [], categories: [], txs: [], invites: [], clientIds: new Map(), debtClientIds: new Map(), counterparties: [], debts: [], internalModes: new Map(), phrases: new Map(), secrets: new Map(), receiptItems: new Map(), checkpoints: [], marks: [], txBalances: new Map(), statementRules: [], ingestTokens: [] };
       state.ledgers.set(hid, l);
     }
     return l;
@@ -1634,7 +1649,13 @@ export function createMockFetch(options: MockOptions = {}) {
         rest === '/transactions' ||
         /^\/transactions\/\d+(\/confirm|\/receipt-items)?$/.test(rest) ||
         /^\/goals(\/\d+)?$/.test(rest) ||
-        ((rest === '/bank-messages/parse' || rest === '/bank-messages/parse-pdf' || rest === '/receipts/parse' || rest === '/receipts/fetch') && method === 'POST');
+        ((rest === '/bank-messages/parse' ||
+          rest === '/bank-messages/parse-batch' ||
+          rest === '/bank-messages/parse-pdf' ||
+          rest === '/bank-balances/parse' ||
+          rest === '/receipts/parse' ||
+          rest === '/receipts/fetch') &&
+          method === 'POST');
       if (!open) return forbidden();
     } else {
       const read = need('ledger.read');
@@ -1642,7 +1663,7 @@ export function createMockFetch(options: MockOptions = {}) {
     }
 
     // Smart entry: drafts only, nothing is written (contract: parseBankMessage, parseBankPdf, parseReceipt).
-    const draftFromParsed = (p: ParsedBank, keySource: string | null) => {
+    const buildBankDraft = (p: ParsedBank, keySource: string | null): S['BankDraft'] => {
       const accounts = withBalance(hid, l.accounts.filter((a) => !a.archived && (!child || own.has(a.id))));
       const matches = p.cardLast4 ? accounts.filter((a) => a.cardLast4 === p.cardLast4 && a.currency === p.currency) : [];
       const account = matches.length === 1 ? matches[0]! : null;
@@ -1668,7 +1689,7 @@ export function createMockFetch(options: MockOptions = {}) {
       const remembered = p.merchant ? l.phrases.get(p.merchant.toLowerCase()) : undefined;
       const category = l.categories.find((c) => c.id === remembered && c.kind === p.type && !c.archived);
       const after = account ? account.balanceMinor + (p.type === 'expense' ? -p.amountMinor : p.amountMinor) : 0;
-      return json(200, {
+      return {
         type: p.type,
         amountMinor: p.amountMinor,
         currency: p.currency,
@@ -1684,8 +1705,10 @@ export function createMockFetch(options: MockOptions = {}) {
         clientId,
         existingTransactionId: existing?.id ?? null,
         possibleDuplicateId,
-      });
+        suggestedTransfer: p.suggestedTransfer,
+      };
     };
+    const draftFromParsed = (p: ParsedBank, keySource: string | null) => json(200, buildBankDraft(p, keySource));
     if (rest === '/bank-messages/parse' && method === 'POST') {
       const denied = need('smart.entry');
       if (denied) return denied;
@@ -1694,6 +1717,71 @@ export function createMockFetch(options: MockOptions = {}) {
       if (!p) return invalid('text', 'unrecognized');
       const distinct = p.occurredAt !== null || p.balanceAfterMinor !== null;
       return draftFromParsed(p, distinct ? body.text : null);
+    }
+    if (rest === '/bank-messages/parse-batch' && method === 'POST') {
+      const denied = need('smart.entry');
+      if (denied) return denied;
+      if (!isStr(body.text) || body.text.length < 1 || body.text.length > 12000) return invalid('text');
+      const items: S['BankDraft'][] = [];
+      let unrecognized = 0;
+      for (const chunk of splitBankMessagesMock(body.text)) {
+        const p = parseBankText(chunk);
+        if (!p) {
+          unrecognized++;
+          continue;
+        }
+        const distinct = p.occurredAt !== null || p.balanceAfterMinor !== null;
+        items.push(buildBankDraft(p, distinct ? chunk : null));
+      }
+      if (items.length === 0) return invalid('text', 'unrecognized');
+      return json(200, { items, unrecognized });
+    }
+    if (rest === '/bank-balances/parse' && method === 'POST') {
+      const denied = need('smart.entry');
+      if (denied) return denied;
+      if (!isStr(body.text) || body.text.length < 1 || body.text.length > 4000) return invalid('text');
+      const cards = parseBankBalancesText(body.text);
+      if (!cards) return invalid('text', 'unrecognized');
+      const accounts = withBalance(hid, l.accounts.filter((a) => !a.archived && (!child || own.has(a.id))));
+      return json(200, {
+        cards: cards.map((c) => {
+          const matches = accounts.filter((a) => a.cardLast4 === c.cardLast4 && a.currency === c.currency);
+          const acc = matches.length === 1 ? matches[0]! : null;
+          return {
+            ...c,
+            accountId: acc?.id ?? null,
+            accountName: acc?.name ?? null,
+            currentBalanceMinor: acc ? acc.balanceMinor : null,
+            diffMinor: acc ? c.balanceMinor - acc.balanceMinor : null,
+          };
+        }),
+      });
+    }
+    if (rest === '/ingest-tokens' && method === 'GET') {
+      const denied = need('tx.write');
+      if (denied) return denied;
+      return json(200, { items: l.ingestTokens });
+    }
+    if (rest === '/ingest-tokens' && method === 'POST') {
+      const denied = need('tx.write');
+      if (denied) return denied;
+      const label = isStr(body.label) ? body.label.trim() : '';
+      if (!label || label.length > 60) return invalid('label');
+      if (l.ingestTokens.length >= 5) return error(409, 'limit_reached', 'Bir xonadonda koʻpi bilan 5 ta faol telefon tokeni boʻlishi mumkin', { limit: 'ingest_tokens', max: 5 });
+      const secret = `rzi_mock_${crypto.randomUUID().replace(/-/g, '')}`;
+      const tok: S['IngestToken'] = { id: id(), label, tokenPrefix: secret.slice(0, 10), createdAt: nowIso(), lastUsedAt: null };
+      l.ingestTokens.unshift(tok);
+      return json(201, { ...tok, secret });
+    }
+    const revokeTok = /^\/ingest-tokens\/(\d+)$/.exec(rest);
+    if (revokeTok && method === 'DELETE') {
+      const denied = need('tx.write');
+      if (denied) return denied;
+      const tokId = Number(revokeTok[1]);
+      const idx = l.ingestTokens.findIndex((t) => t.id === tokId);
+      if (idx < 0) return notFound();
+      l.ingestTokens.splice(idx, 1);
+      return new Response(null, { status: 204 });
     }
     if (rest === '/bank-messages/parse-pdf' && method === 'POST') {
       const denied = need('smart.entry');

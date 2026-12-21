@@ -517,6 +517,18 @@ func TestChildEveryOperation(t *testing.T) {
 		"parseBankMessage": {want: 200, prep: func() request {
 			return request{"POST", pa + "/bank-messages/parse", map[string]any{"text": "Oplata ➖ 7 000.00 UZS\n💳 HUMOCARD *5678\n💰 1 000.00 UZS"}}
 		}},
+		"parseBankMessagesBatch": {want: 200, prep: func() request {
+			return request{"POST", pa + "/bank-messages/parse-batch", map[string]any{"text": "Oplata ➖ 7 000.00 UZS\n💳 HUMOCARD *5678\n💰 1 000.00 UZS"}}
+		}},
+		"parseBankBalances": {want: 200, prep: func() request {
+			return request{"POST", pa + "/bank-balances/parse", map[string]any{"text": "🔹 HUMOCARD MY BANK *5678\n💵 10'000.00 UZS"}}
+		}},
+		"listIngestTokens": {want: 403, prep: func() request { return request{"GET", pa + "/ingest-tokens", nil} }},
+		"createIngestToken": {want: 403, prep: func() request {
+			return request{"POST", pa + "/ingest-tokens", map[string]any{"label": "Phone"}}
+		}},
+		"revokeIngestToken":      {want: 403, prep: func() request { return request{"DELETE", pa + "/ingest-tokens/1", nil} }},
+		"ingestBankNotification": {skip: "uses a personal ingest Bearer token (issued only to owner/adult/proxy), not a session"},
 		"parseBankPdf": {want: 200, prep: func() request {
 			return request{"POST", pa + "/bank-messages/parse-pdf", map[string]any{"pdfBase64": simpleBankPDFBase64("Oplata 7 000.00 UZS *5678", "Cashback 350.00 UZS")}}
 		}},

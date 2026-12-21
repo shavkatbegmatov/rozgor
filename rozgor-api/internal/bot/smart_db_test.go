@@ -765,6 +765,36 @@ func TestBotPDFReceiptAndCashback(t *testing.T) {
 	}
 }
 
+func TestBotHumoP2PAndPushedDraft(t *testing.T) {
+	s := newSmartFx(t)
+
+	// 1. HUMO "Amaliyot" P2P message shows the P2P transfer hint on the draft.
+	p2p := "💸 Amaliyot\n➖ 100.500,00 UZS\n📍 BRB P2P HUMODAN HUMO\n💳 HUMOCARD *1234\n🕒 19:46 26.11.2026\n💰 949.500,00 UZS"
+	m := s.say(s.tg, p2p, true)
+	if !strings.Contains(m.text, "100 500") || !strings.Contains(m.text, "P2P") || len(m.data("ss:")) != 1 {
+		t.Fatalf("p2p draft: %+v", m)
+	}
+
+	// 2. DeliverBankDraft (phone ingest) pushes an interactive draft to the user's chat.
+	draft, err := s.svc.DraftBankMessage(context.Background(), s.user, s.hh,
+		"💸 To'lov\n➖ 55.000,00 UZS\n📍 CLICK KOMMUNAL>TASHK\n💳 HUMOCARD *1234\n🕒 09:32 26.11.2026\n💰 1.256.276,28 UZS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivered, err := s.bot.DeliverBankDraft(context.Background(), s.tg, s.user, s.hh, "uz", draft)
+	if err != nil || !delivered {
+		t.Fatalf("DeliverBankDraft: delivered=%v err=%v", delivered, err)
+	}
+	calls := s.api.take("sendMessage")
+	if len(calls) != 1 {
+		t.Fatalf("expected 1 pushed draft, got %d", len(calls))
+	}
+	pushed := decodeSent(t, calls[0])
+	if !strings.Contains(pushed.text, "55 000") || len(pushed.data("ss:")) != 1 {
+		t.Fatalf("pushed draft: %+v", pushed)
+	}
+}
+
 func parseDraftToken(t *testing.T, data string) int64 {
 	t.Helper()
 	parts := strings.Split(data, ":")

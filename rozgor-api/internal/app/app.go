@@ -47,6 +47,9 @@ type Deps struct {
 	// Receipts fetches a receipt's content on the user's request
 	// (receiptfetch.Fetcher, shared with the bot); nil: off.
 	Receipts ledger.ReceiptSource
+	// DraftDeliverer pushes parsed bank notifications received via
+	// POST /api/v1/ingest/bank to the user's Telegram bot chat; nil: off.
+	DraftDeliverer ledger.DraftDeliverer
 }
 
 // App is the assembled HTTP application.
@@ -62,12 +65,13 @@ type App struct {
 	Backup *backup.Job
 }
 
-// Limiters are the per-client rate limiters of /api/v1/auth/*.
+// Limiters are the per-client rate limiters of /api/v1/auth/* and /api/v1/ingest/*.
 type Limiters struct {
 	Telegram   *httpx.RateLimiter // Mini App sign-in: many users may share one CGNAT address
 	CreateLink *httpx.RateLimiter // login-link creation: each creates a DB row
 	Poll       *httpx.RateLimiter // poll every 2 s for up to 5 min
 	Other      *httpx.RateLimiter // dev login, logout
+	Ingest     *httpx.RateLimiter // phone notification ingest (MacroDroid / Shortcuts)
 }
 
 // NewLimiters returns the production limits.
@@ -77,11 +81,12 @@ func NewLimiters() Limiters {
 		CreateLink: httpx.NewRateLimiter(10, 5),
 		Poll:       httpx.NewRateLimiter(60, 20),
 		Other:      httpx.NewRateLimiter(20, 10),
+		Ingest:     httpx.NewRateLimiter(60, 20),
 	}
 }
 
 func (l Limiters) all() []*httpx.RateLimiter {
-	return []*httpx.RateLimiter{l.Telegram, l.CreateLink, l.Poll, l.Other}
+	return []*httpx.RateLimiter{l.Telegram, l.CreateLink, l.Poll, l.Other, l.Ingest}
 }
 
 type nobot struct{}
@@ -129,7 +134,9 @@ func New(d Deps) *App {
 		Other:      lim.Other.Middleware,
 	}, require)
 	(&household.Handlers{Service: &household.Service{Store: d.Store}, Bot: botInfo}).Register(api, require)
-	(&ledger.Handlers{Service: &ledger.Service{Store: d.Store, Receipts: d.Receipts}}).Register(api, require)
+	ledgerH := &ledger.Handlers{Service: &ledger.Service{Store: d.Store, Receipts: d.Receipts}, Deliverer: d.DraftDeliverer}
+	ledgerH.Register(api, require)
+	ledgerH.RegisterIngest(api, lim.Ingest.Middleware)
 	(&utility.Handlers{Service: &utility.Service{
 		Store: d.Store, BotEnabled: func() bool { return botInfo.Username() != "" },
 	}}).Register(api, require)

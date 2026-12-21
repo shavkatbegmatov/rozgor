@@ -46,6 +46,31 @@ type BankDraft struct {
 	ClientID              string     `json:"clientId"`
 	ExistingTransactionID *int64     `json:"existingTransactionId"`
 	PossibleDuplicateID   *int64     `json:"possibleDuplicateId"`
+	SuggestedTransfer     bool       `json:"suggestedTransfer"`
+}
+
+// BankDraftBatch is the contract's BankDraftBatch schema.
+type BankDraftBatch struct {
+	Items        []BankDraft `json:"items"`
+	Unrecognized int         `json:"unrecognized"`
+}
+
+// CardBalanceDraft is one card entry from a bank bot's balance summary,
+// matched against the caller-visible active accounts.
+type CardBalanceDraft struct {
+	CardName            *string `json:"cardName"`
+	CardLast4           string  `json:"cardLast4"`
+	BalanceMinor        int64   `json:"balanceMinor"`
+	Currency            string  `json:"currency"`
+	AccountID           *int64  `json:"accountId"`
+	AccountName         *string `json:"accountName"`
+	CurrentBalanceMinor *int64  `json:"currentBalanceMinor"`
+	DiffMinor           *int64  `json:"diffMinor"`
+}
+
+// BankBalanceSyncDraft is the contract's BankBalanceSyncDraft schema.
+type BankBalanceSyncDraft struct {
+	Cards []CardBalanceDraft `json:"cards"`
 }
 
 // ReceiptDraft is the contract's ReceiptDraft schema.
@@ -233,7 +258,7 @@ func decodePDFBase64(encoded string) ([]byte, error) {
 
 func (s *Service) bankDraft(ctx context.Context, tx *store.Tx, m access.Membership, b smartentry.Bank, clientID string, lookup bool) (BankDraft, error) {
 	out := BankDraft{Type: b.Direction, AmountMinor: b.AmountMinor, Currency: b.Currency, OccurredAt: b.OccurredAt,
-		BalanceAfterMinor: b.BalanceAfterMinor, FeeMinor: b.FeeMinor, ClientID: clientID}
+		BalanceAfterMinor: b.BalanceAfterMinor, FeeMinor: b.FeeMinor, ClientID: clientID, SuggestedTransfer: b.SuggestedTransfer}
 	if !m.IsChild() {
 		out.CashbackMinor = b.CashbackMinor
 	}
@@ -385,6 +410,154 @@ func (h *Handlers) parseBankMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := h.Service.DraftBankMessage(r.Context(), uid, hid, text)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, d)
+}
+
+// DraftBankBatch splits a pasted block of bank notifications (e.g., multiple
+// copied HUMO Card bot alerts) and returns one BankDraft per recognised alert.
+// Nothing is written and no raw text is stored or logged.
+func (s *Service) DraftBankBatch(ctx context.Context, userID, householdID int64, text string) (BankDraftBatch, error) {
+	type parsedItem struct {
+		b        smartentry.Bank
+		clientID string
+		distinct bool
+	}
+	var items []parsedItem
+	unrecognized := 0
+	for _, chunk := range smartentry.SplitBankMessages(text) {
+		b, ok := smartentry.ParseBank(chunk, nil)
+		if !ok {
+			unrecognized++
+			continue
+		}
+		distinct := b.Reference != "" || b.When != nil || b.BalanceAfterMinor != nil
+		cid := bankClientKey(householdID, b, chunk, distinct)
+		items = append(items, parsedItem{b: b, clientID: cid, distinct: distinct})
+	}
+	parsed()
+	var out BankDraftBatch
+	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.WriteWallet)
+		if err != nil {
+			return err
+		}
+		if err := checkText(text, smartentry.MaxBankBatchText); err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			return errUnrecognized
+		}
+		loc := location(m.Timezone)
+		out.Items = make([]BankDraft, 0, len(items))
+		out.Unrecognized = unrecognized
+		for _, it := range items {
+			it.b.OccurredAt = it.b.OccurredIn(loc)
+			d, err := s.bankDraft(ctx, tx, m, it.b, it.clientID, it.distinct)
+			if err != nil {
+				return err
+			}
+			out.Items = append(out.Items, d)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// DraftBankBalances reads a bank bot's balance summary (such as HUMO Card's
+// "💰 Balans" reply) and compares each card with the caller-visible active
+// accounts. Nothing is written and no raw text is stored or logged.
+func (s *Service) DraftBankBalances(ctx context.Context, userID, householdID int64, text string) (BankBalanceSyncDraft, error) {
+	cards, ok := smartentry.ParseBankBalances(text)
+	parsed()
+	var out BankBalanceSyncDraft
+	err := s.withUser(ctx, userID, func(tx *store.Tx) error {
+		m, err := access.LoadFor(ctx, tx, userID, householdID, access.WriteWallet)
+		if err != nil {
+			return err
+		}
+		if err := checkText(text, smartentry.MaxBalanceText); err != nil {
+			return err
+		}
+		if !ok {
+			return errUnrecognized
+		}
+		rows, err := tx.ListAccounts(ctx, db.ListAccountsParams{HouseholdID: m.HouseholdID})
+		if err != nil {
+			return err
+		}
+		out.Cards = make([]CardBalanceDraft, 0, len(cards))
+		for _, c := range cards {
+			item := CardBalanceDraft{
+				CardLast4:    c.CardLast4,
+				BalanceMinor: c.BalanceMinor,
+				Currency:     c.Currency,
+			}
+			if c.CardName != "" {
+				name := c.CardName
+				item.CardName = &name
+			}
+			var matched *db.ListAccountsRow
+			n := 0
+			for i := range rows {
+				a := &rows[i]
+				if m.IsChild() && (a.OwnerMemberID == nil || *a.OwnerMemberID != m.ID) {
+					continue
+				}
+				if a.ArchivedAt == nil && a.CardLast4 != nil && *a.CardLast4 == c.CardLast4 && a.Currency == c.Currency {
+					n++
+					matched = a
+				}
+			}
+			if n == 1 && matched != nil {
+				id := matched.ID
+				aname := matched.Name
+				cur := matched.BalanceMinor
+				diff := c.BalanceMinor - cur
+				item.AccountID = &id
+				item.AccountName = &aname
+				item.CurrentBalanceMinor = &cur
+				item.DiffMinor = &diff
+			}
+			out.Cards = append(out.Cards, item)
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (h *Handlers) parseBankMessagesBatch(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	text, ok := smartText(w, r)
+	if !ok {
+		return
+	}
+	d, err := h.Service.DraftBankBatch(r.Context(), uid, hid, text)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, d)
+}
+
+func (h *Handlers) parseBankBalances(w http.ResponseWriter, r *http.Request) {
+	uid, hid, _, err := ids(r, "")
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	text, ok := smartText(w, r)
+	if !ok {
+		return
+	}
+	d, err := h.Service.DraftBankBalances(r.Context(), uid, hid, text)
 	if err != nil {
 		fail(w, r, err)
 		return

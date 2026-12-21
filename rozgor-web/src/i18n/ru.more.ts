@@ -597,6 +597,7 @@ export const ruMore: Record<keyof typeof uzMore, string> = {
 
   'settings.sections': 'Разделы',
   'settings.summary': 'Итоги месяца',
+  'settings.ingest': 'Автопересылка',
   'settings.debts': 'Долги',
   'settings.shopping': 'Список покупок',
   'settings.netWorth': 'Состояние семьи',

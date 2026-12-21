@@ -2,6 +2,10 @@
 .env
 .env.*
 !.env.example
+*.session
+*.session-journal
+.tg-session*
+.tg-state*
 
 # Go
 *.exe
@@ -9,6 +13,8 @@
 *.out
 rozgor-api/bin/
 rozgor-api/tmp/
+tools/tg-bridge/tg-bridge
+tools/tg-bridge/tg-bridge.exe
 
 # Embed qilinadigan SPA: faqat .gitkeep saqlanadi, build natijasi emas
 rozgor-api/internal/webui/dist/*

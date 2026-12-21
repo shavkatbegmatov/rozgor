@@ -12,8 +12,51 @@ import { suggestCashbackAccount, type TxFormState } from '../transactions/form';
 import type { BankDraft, ReceiptContent, ReceiptDraft, ReceiptItemInput } from './api';
 
 export const BANK_TEXT_MAX = 2000;
+export const BANK_BATCH_TEXT_MAX = 12000;
+export const BANK_BALANCE_TEXT_MAX = 4000;
 export const RECEIPT_TEXT_MAX = 600;
 export const PDF_MAX_BYTES = 2 * 1024 * 1024;
+
+const TX_MARKERS = /[➖➕🔻🔺]|\b(to['ʻʼ]?lov|oplat|pokupk|spisan|popolnen|postuplen|zachislen|perevod|amaliyot|kirim|chiqim|xarid|vozvrat|otmen|payment|purchase|transfer|refund)/iu;
+const REJECT_MARKERS = /\b(otkaz|rad etildi|nedostatochno|declin|failed|podtver|tasdiqlash|aksiya|aktsiya|chegirma|skidk|keshbek|cashback|bloklangan|zablokirovan)\b/i;
+const BALANCE_MARKERS = /[🔹🔸💵💰]|\b(balans|qoldiq|ostatok|balance|available)\b/iu;
+const CARD_MASK = /(?:[*•·●∗]+\s*\d{4}\b|\b[xX]{2,}\d{4}\b)/;
+const TG_COPY_HEADER = /^.+?,\s*\[\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?\]\s*$/m;
+const STACKED_ALERT = /^[💸🎉🔴🟢📥📤]/gmu;
+
+/**
+ * Classifies pasted bank text so a single input box handles HUMO "Balans" card lists,
+ * multi-message batch pastes, and single notifications seamlessly.
+ */
+export function detectBankPasteMode(raw: string): 'balances' | 'batch' | 'single' {
+  const text = raw.trim();
+  if (
+    text.length <= BANK_BALANCE_TEXT_MAX &&
+    CARD_MASK.test(text) &&
+    BALANCE_MARKERS.test(text) &&
+    !TX_MARKERS.test(text) &&
+    !REJECT_MARKERS.test(text)
+  ) {
+    return 'balances';
+  }
+  if (text.length > BANK_TEXT_MAX) return 'batch';
+  if (TG_COPY_HEADER.test(text)) return 'batch';
+  const emojiStarts = text.match(STACKED_ALERT);
+  if (emojiStarts && emojiStarts.length >= 2) return 'batch';
+  const blocks = text.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+  if (blocks.length >= 2 && blocks.filter((b) => TX_MARKERS.test(b)).length >= 2) return 'batch';
+  return 'single';
+}
+
+/** Friendly short account name suggestion for an unmatched HUMO / bank card. */
+export function suggestCardAccountName(cardName: string | null, last4: string): string {
+  const clean = (cardName ?? '').trim();
+  if (!clean) return `Karta *${last4}`;
+  if (clean.length <= 28) return clean;
+  if (/^HUMOCARD\b/i.test(clean)) return `Humo *${last4}`;
+  if (/^UZCARD\b/i.test(clean)) return `Uzcard *${last4}`;
+  return clean.slice(0, 28).trim();
+}
 
 /** `422 validation_failed` with `text: unrecognized`: not a message (or receipt) the server knows. */
 export function isUnrecognized(error: unknown): boolean {

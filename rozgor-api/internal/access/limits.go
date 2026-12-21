@@ -132,6 +132,9 @@ const (
 	// tried (TryXactLock): a second batch is answered at once instead of
 	// queueing behind the first.
 	LockClassBatch int32 = 0x525a001a
+	// LockClassIngestTokens (key: userID^householdID) serialises creation of
+	// personal phone notification ingest tokens per user per household.
+	LockClassIngestTokens int32 = 0x525a001b
 )
 
 // LimitError is the concrete ErrLimitReached.

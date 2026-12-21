@@ -9,10 +9,31 @@ import (
 	"github.com/go-telegram/bot/models"
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/access"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/notify"
 )
 
-var _ notify.Notifier = (*Bot)(nil)
+var (
+	_ notify.Notifier       = (*Bot)(nil)
+	_ ledger.DraftDeliverer = (*Bot)(nil)
+)
+
+// DeliverBankDraft implements ledger.DraftDeliverer: pushes an interactive
+// draft (Saqlash / Toifa / Hisob / Bekor qilish) to the user's private chat
+// when a bank notification arrives via POST /api/v1/ingest/bank.
+func (b *Bot) DeliverBankDraft(ctx context.Context, telegramID, userID, householdID int64, locale string, d ledger.BankDraft) (bool, error) {
+	if !b.Enabled() || b.money.Smart == nil || b.money.Drafts == nil || telegramID == 0 {
+		return false, nil
+	}
+	rep, ok, err := b.money.PushedBankDraft(ctx, telegramID, userID, householdID, locale, d)
+	if err != nil || !ok {
+		return false, err
+	}
+	if err := b.sendText(ctx, telegramID, rep); err != nil {
+		return false, err
+	}
+	return true, nil
+}
 
 // Enabled implements notify.Notifier: delivery starts once Run has resolved
 // the bot's identity (Telegram is reachable and the token works), and needs

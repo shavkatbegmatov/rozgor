@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../../api/ApiContext';
 import { isUnauthorized, unwrap } from '../../api/errors';
 import { ledgerKeys } from '../../api/ledger';
@@ -7,6 +7,11 @@ import { queryKeys } from '../../api/queries';
 import type { components } from '../../api/schema';
 
 export type BankDraft = components['schemas']['BankDraft'];
+export type BankDraftBatch = components['schemas']['BankDraftBatch'];
+export type CardBalanceDraft = components['schemas']['CardBalanceDraft'];
+export type BankBalanceSyncDraft = components['schemas']['BankBalanceSyncDraft'];
+export type IngestToken = components['schemas']['IngestToken'];
+export type IngestTokenCreated = components['schemas']['IngestTokenCreated'];
 export type ReceiptDraft = components['schemas']['ReceiptDraft'];
 export type ReceiptContent = components['schemas']['ReceiptContent'];
 export type ReceiptItem = components['schemas']['ReceiptItem'];
@@ -40,6 +45,20 @@ export function useParsers(hid: number) {
       ),
     [client, guard, hid],
   );
+  const parseBankBatch = useCallback(
+    (text: string) =>
+      guard(async () =>
+        unwrap(await client.POST('/api/v1/households/{householdId}/bank-messages/parse-batch', { params: { path: { householdId: hid } }, body: { text } })),
+      ),
+    [client, guard, hid],
+  );
+  const parseBankBalances = useCallback(
+    (text: string) =>
+      guard(async () =>
+        unwrap(await client.POST('/api/v1/households/{householdId}/bank-balances/parse', { params: { path: { householdId: hid } }, body: { text } })),
+      ),
+    [client, guard, hid],
+  );
   const parseBankPdf = useCallback(
     (pdfBase64: string) =>
       guard(async () =>
@@ -64,7 +83,44 @@ export function useParsers(hid: number) {
       ),
     [client, guard, hid],
   );
-  return { parseBank, parseBankPdf, parseReceipt, fetchReceipt };
+  return { parseBank, parseBankBatch, parseBankBalances, parseBankPdf, parseReceipt, fetchReceipt };
+}
+
+const ingestKeys = (hid: number) => ['ingest-tokens', hid] as const;
+
+export function useIngestTokens(hid: number, enabled = true) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: ingestKeys(hid),
+    enabled,
+    queryFn: async () =>
+      unwrap(await client.GET('/api/v1/households/{householdId}/ingest-tokens', { params: { path: { householdId: hid } } })).items,
+  });
+}
+
+export function useCreateIngestToken(hid: number) {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (label: string): Promise<IngestTokenCreated> =>
+      unwrap(await client.POST('/api/v1/households/{householdId}/ingest-tokens', { params: { path: { householdId: hid } }, body: { label } })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ingestKeys(hid) });
+    },
+  });
+}
+
+export function useRevokeIngestToken(hid: number) {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (tokenId: number) => {
+      unwrap(await client.DELETE('/api/v1/households/{householdId}/ingest-tokens/{tokenId}', { params: { path: { householdId: hid, tokenId } } }));
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ingestKeys(hid) });
+    },
+  });
 }
 
 /** The receipt lines stored with a transaction (contract: listReceiptItems), under the ledger's keys. */

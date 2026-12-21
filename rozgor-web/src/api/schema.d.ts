@@ -3005,6 +3005,121 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/bank-messages/parse-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bir nechta bank xabaridan qoralamalar roʻyxati
+         * @description Bank botidan (masalan, HUMO Card) bir nechta xabar birdan nusxalab joylanganda ularni
+         *     boʻlib, har biri uchun `BankDraft` qoralama tayyorlaydi. Hech narsa yozilmaydi va xom matn
+         *     saqlanmaydi. Kamida bitta xabar tanilmasa — `422 validation_failed` (`text: unrecognized`).
+         */
+        post: operations["parseBankMessagesBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/bank-balances/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bank botining «Balans» xabaridan kartalar qoldigʻini solishtirish
+         * @description HUMO Card botining «Balans» xabari kabi bir yoki bir nechta karta qoldigʻi roʻyxatini
+         *     oʻqib, soʻrovchi koʻra oladigan faol hisoblar (`cardLast4` + valyuta) bilan solishtiradi.
+         *     Hech narsa yozilmaydi va xom matn saqlanmaydi; foydalanuvchi farqlarni koʻrib oʻzi
+         *     `adjustAccount` yoki `createAccount` bilan tasdiqlaydi.
+         */
+        post: operations["parseBankBalances"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/ingest-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Mening shaxsiy telefon-bildirishnoma tokenlarim
+         * @description MacroDroid, Tasker yoki iOS Shortcuts orqali bank bildirishnomalarini qoralama sifatida
+         *     yuborish uchun soʻrovchining oʻz faol tokenlari (owner, adult, proxy). Token qiymati
+         *     qayta koʻrsatilmaydi.
+         */
+        get: operations["listIngestTokens"];
+        put?: never;
+        /**
+         * Yangi shaxsiy telefon-bildirishnoma tokeni yaratish
+         * @description `secret` faqat shu javobda koʻrinadi (bazada faqat sha256 saqlanadi). Bitta foydalanuvchi
+         *     bitta xonadonda koʻpi bilan 5 ta faol tokenga ega boʻlishi mumkin (`409 limit_reached`).
+         */
+        post: operations["createIngestToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/households/{householdId}/ingest-tokens/{tokenId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Shaxsiy telefon-bildirishnoma tokenini bekor qilish */
+        delete: operations["revokeIngestToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ingest/bank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Telefondan bank bildirishnomasini qoralama sifatida qabul qilish
+         * @description `Authorization: Bearer <secret>` (`createIngestToken` bergan shaxsiy token) bilan chaqiriladi.
+         *     Hech qachon ledgerga avtomatik yozmaydi va xom matnni saqlamaydi yoki logga chiqarmaydi:
+         *     xabarni tahlil qilib, foydalanuvchining Telegram botiga «Saqlash / Toifa / Hisob / Bekor
+         *     qilish» tugmali qoralama yuboradi (bot yoqilmagan boʻlsa `status: parsed`). Xabar allaqachon
+         *     yozilgan boʻlsa qayta yubormaydi (`status: duplicate`).
+         */
+        post: operations["ingestBankNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/receipts/parse": {
         parameters: {
             query?: never;
@@ -5778,6 +5893,48 @@ export interface components {
             existingTransactionId: number | null;
             /** Format: int64 */
             possibleDuplicateId: number | null;
+            /** @description Kartadan kartaga (P2P) oʻtkazmaga oʻxshasa `true` */
+            suggestedTransfer: boolean;
+        };
+        BankDraftBatch: {
+            items: components["schemas"]["BankDraft"][];
+            unrecognized: number;
+        };
+        CardBalanceDraft: {
+            cardName: string | null;
+            cardLast4: string;
+            /** Format: int64 */
+            balanceMinor: number;
+            currency: string;
+            /** Format: int64 */
+            accountId: number | null;
+            accountName: string | null;
+            /** Format: int64 */
+            currentBalanceMinor: number | null;
+            /** Format: int64 */
+            diffMinor: number | null;
+        };
+        BankBalanceSyncDraft: {
+            cards: components["schemas"]["CardBalanceDraft"][];
+        };
+        IngestToken: {
+            /** Format: int64 */
+            id: number;
+            label: string;
+            tokenPrefix: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt: string | null;
+        };
+        IngestTokenCreated: components["schemas"]["IngestToken"] & {
+            /** @description Faqat shu javobda koʻrinadi */
+            secret: string;
+        };
+        BankIngestResult: {
+            /** @enum {string} */
+            status: "draft_sent" | "parsed" | "duplicate";
+            draft: components["schemas"]["BankDraft"];
         };
         ReceiptDraft: {
             /** @description `<terminal>:<chek raqami>:<YYYYMMDDHHMMSS>:<fiskal belgi>`, `/epi` havolasida oxirida `:epi` */
@@ -10333,6 +10490,183 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+        };
+    };
+    parseBankMessagesBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Qoralamalar roʻyxati */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDraftBatch"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    parseBankBalances: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Kartalar qoldigʻi solishtirmasi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankBalanceSyncDraft"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listIngestTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["IngestToken"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createIngestToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    label: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Yaratildi */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestTokenCreated"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    revokeIngestToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+                tokenId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bekor qilindi */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    ingestBankNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Qoralama tayyorlandi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankIngestResult"];
+                };
+            };
+            401: components["responses"]["Error"];
             422: components["responses"]["Error"];
             429: components["responses"]["Error"];
         };

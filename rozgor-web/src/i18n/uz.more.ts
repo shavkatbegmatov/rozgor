@@ -598,4 +598,5 @@ export const uzMore = {
   'settings.shopping': 'Xarid roʻyxati',
   'settings.netWorth': 'Oila boyligi',
   'settings.pocketMoney': 'Choʻntak puli',
+  'settings.ingest': 'Avto-yuborish',
 } as const;

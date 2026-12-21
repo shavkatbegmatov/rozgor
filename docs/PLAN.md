@@ -164,7 +164,7 @@ ham; olinganlar bitta xarajat boʻlib yoziladi) shu kuni prod'ga chiqdi (PR #69)
 «Oila boyligi» (har oy oxiridagi holat: hisoblar + bergan qarzlar − olgan qarzlar; «Tahlil»da grafik, oylik
 hisobotda qator) 2026-12-21 da prod'ga chiqdi (PR #78) — egasi hali sinamagan;
 «Yaqin toʻlovlar» (bugundan 7/30/60 kun ichidagi va muddati oʻtgan majburiyatlar bitta roʻyxatda; bosh
-sahifada 7 kunlik karta) 2026-12-21 da yozildi (PR #80) — egasi hali sinamagan;
+sahifada 7 kunlik karta) 2026-12-21 da prod'ga chiqdi (PR #80) — egasi hali sinamagan;
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

@@ -10,11 +10,13 @@ import type { MessageKey } from '../../i18n';
 import { formatDay, formatDayHeading, formatMonth } from '../../lib/dateLabels';
 import { dayKey, monthKey, monthOf, parseMonthKey, shiftMonth } from '../../lib/dates';
 import { formatDirected } from '../../lib/money';
+import { MASKED_AMOUNT, useAmountsHidden } from '../../lib/privacy';
 import { Button } from '../../ui/Button';
 import { buttonClass } from '../../ui/buttonClass';
-import { SelectField } from '../../ui/controls';
-import { ErrorState, LoadingState } from '../../ui/ErrorState';
+import { SelectField } from '../../ui/SelectField';
+import { ErrorState } from '../../ui/ErrorState';
 import { Sheet } from '../../ui/Sheet';
+import { SkeletonRows } from '../../ui/Skeleton';
 import { Spinner } from '../../ui/Spinner';
 import { useCurrentHousehold } from '../households/current';
 import { ExpertHistoryLink } from '../expert/entry';
@@ -50,6 +52,16 @@ function totalsText(totals: DayTotals): string {
   return parts.join(' · ');
 }
 
+function mergeDayTotals(groups: readonly { totals: DayTotals }[]): DayTotals {
+  const expense = new Map<string, bigint>();
+  const income = new Map<string, bigint>();
+  for (const g of groups) {
+    for (const [c, v] of g.totals.expense) expense.set(c, (expense.get(c) ?? 0n) + v);
+    for (const [c, v] of g.totals.income) income.set(c, (income.get(c) ?? 0n) + v);
+  }
+  return { expense, income };
+}
+
 export function HistoryScreen() {
   const { t } = useT();
   const current = useCurrentHousehold();
@@ -60,12 +72,15 @@ export function HistoryScreen() {
   const pages = useTransactionPages(household.id, apiFilters);
   const lookups = useLookups();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [hidden] = useAmountsHidden();
 
   const setFilters = (next: HistoryFilters) => setParams(historyFiltersToParams(next), { replace: true });
   const items = useMemo(() => pages.data?.pages.flatMap((p) => p.items) ?? [], [pages.data]);
   const groups = useMemo(() => groupByDay(items, timezone, (id) => lookups.category(id)?.kind), [items, timezone, lookups]);
   const fees = useMemo(() => feesByTransfer(items), [items]);
   const today = dayKey(new Date(), timezone);
+  const filtered = hasFilters(filters);
+  const filteredTotals = useMemo(() => (filtered ? totalsText(mergeDayTotals(groups)) : ''), [filtered, groups]);
 
   return (
     <>
@@ -87,15 +102,27 @@ export function HistoryScreen() {
       />
 
       <SearchBox value={filters.q ?? ''} onChange={(q) => setFilters({ ...filters, q: q || undefined })} />
+      <QuickFilters filters={filters} onChange={setFilters} />
       <ActiveFilters filters={filters} onChange={setFilters} lookups={lookups} />
 
-      {pages.isPending ? <LoadingState /> : null}
+      {filtered && items.length > 0 ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface px-4 py-2.5 text-[13px]">
+          <span className="font-medium text-ink-muted tabular">
+            {pages.hasNextPage ? t('history.summaryMore', { count: items.length }) : t('history.summaryCount', { count: items.length })}
+          </span>
+          {filteredTotals ? (
+            <span className="font-semibold text-ink tabular">{hidden ? MASKED_AMOUNT : filteredTotals}</span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {pages.isPending ? <SkeletonRows count={6} /> : null}
       {pages.isError ? <ErrorState error={pages.error} onRetry={() => void pages.refetch()} /> : null}
 
       {pages.isSuccess && items.length === 0 ? (
         <div className="flex flex-col items-center gap-4 px-6 py-12 text-center">
-          <p className="text-ink-muted">{hasFilters(filters) ? t('history.emptyFiltered') : t('history.empty')}</p>
-          {hasFilters(filters) ? (
+          <p className="text-ink-muted">{filtered ? t('history.emptyFiltered') : t('history.empty')}</p>
+          {filtered ? (
             <Button variant="secondary" onClick={() => setFilters({})}>
               {t('history.clearFilters')}
             </Button>
@@ -116,11 +143,11 @@ export function HistoryScreen() {
           <section key={group.day} className="mb-5" aria-label={formatDayHeading(t, group.day, today)}>
             <div className="flex items-baseline justify-between gap-3 px-4 pb-1.5">
               <h2 className="text-[13px] font-medium tracking-wide text-section-title uppercase">{formatDayHeading(t, group.day, today)}</h2>
-              {totals ? <span className="text-right text-[13px] text-ink-muted tabular">{totals}</span> : null}
+              {totals ? <span className="text-right text-[13px] text-ink-muted tabular">{hidden ? MASKED_AMOUNT : totals}</span> : null}
             </div>
             <div className="overflow-hidden rounded-2xl bg-surface">
               {group.items.map((tx) => (
-                <TransactionRow key={tx.id} tx={tx} lookups={lookups} timezone={timezone} fee={fees.get(tx.id)} accountId={filters.accountId} />
+                <TransactionRow key={tx.id} tx={tx} lookups={lookups} timezone={timezone} fee={fees.get(tx.id)} accountId={filters.accountId} masked={hidden} />
               ))}
             </div>
           </section>
@@ -133,6 +160,51 @@ export function HistoryScreen() {
 
       <FilterSheet open={filtersOpen} onClose={() => setFiltersOpen(false)} filters={filters} onChange={setFilters} lookups={lookups} />
     </>
+  );
+}
+
+/** One-tap toggle pills for the most frequent filters (this/last month, expense/income/transfer). */
+function QuickFilters({ filters, onChange }: { filters: HistoryFilters; onChange: (f: HistoryFilters) => void }) {
+  const { t } = useT();
+  const { timezone } = useCurrentHousehold();
+  const now = monthOf(new Date(), timezone);
+  const prev = shiftMonth(now, -1);
+  const currentKey = filters.month && !filters.day ? monthKey(filters.month) : null;
+
+  const pill = (active: boolean) =>
+    'inline-flex min-h-9 shrink-0 items-center rounded-full border px-3 text-[13px] font-medium transition-colors ' +
+    (active ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-surface text-ink-muted hover:border-accent/40 hover:text-ink');
+
+  const toggleMonth = (m: typeof now) => {
+    const k = monthKey(m);
+    onChange({ ...filters, day: undefined, month: currentKey === k ? undefined : m });
+  };
+  const toggleType = (type: 'expense' | 'income' | 'transfer') => {
+    onChange({ ...filters, type: filters.type === type ? undefined : type });
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label={t('history.quickFilters')}
+      className="-mx-4 mb-3 flex gap-1.5 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] lg:mx-0 lg:px-0"
+    >
+      <button type="button" aria-pressed={currentKey === monthKey(now)} className={pill(currentKey === monthKey(now))} onClick={() => toggleMonth(now)}>
+        {t('history.quick.thisMonth')}
+      </button>
+      <button type="button" aria-pressed={currentKey === monthKey(prev)} className={pill(currentKey === monthKey(prev))} onClick={() => toggleMonth(prev)}>
+        {t('history.quick.prevMonth')}
+      </button>
+      <button type="button" aria-pressed={filters.type === 'expense'} className={pill(filters.type === 'expense')} onClick={() => toggleType('expense')}>
+        {t('tx.type.expense')}
+      </button>
+      <button type="button" aria-pressed={filters.type === 'income'} className={pill(filters.type === 'income')} onClick={() => toggleType('income')}>
+        {t('tx.type.income')}
+      </button>
+      <button type="button" aria-pressed={filters.type === 'transfer'} className={pill(filters.type === 'transfer')} onClick={() => toggleType('transfer')}>
+        {t('tx.type.transfer')}
+      </button>
+    </div>
   );
 }
 
@@ -189,7 +261,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (q: string) =
   }, [text, value]);
 
   return (
-    <div className="mb-3 flex min-h-12 items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:border-accent">
+    <div className="mb-2.5 flex min-h-12 items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:border-accent">
       <Search size={18} className="shrink-0 text-ink-muted" aria-hidden="true" />
       <input
         type="search"
@@ -200,6 +272,19 @@ function SearchBox({ value, onChange }: { value: string; onChange: (q: string) =
         onChange={(e) => setText(e.target.value)}
         className="min-h-11 w-full min-w-0 bg-transparent text-[16px] outline-none placeholder:text-ink-muted/70"
       />
+      {text ? (
+        <button
+          type="button"
+          aria-label={t('history.clearSearch')}
+          onClick={() => {
+            setText('');
+            onChange('');
+          }}
+          className="-mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-surface-muted hover:text-ink"
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      ) : null}
     </div>
   );
 }

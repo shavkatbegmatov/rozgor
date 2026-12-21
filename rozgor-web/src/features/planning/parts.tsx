@@ -45,7 +45,7 @@ export function MonthSwitcher({
 
 export type Tone = 'ok' | 'warn' | 'over' | 'muted';
 
-const TONE: Record<Tone, string> = { ok: 'bg-accent', warn: 'bg-ink-muted', over: 'bg-danger', muted: 'bg-ink-muted/60' };
+const TONE: Record<Tone, string> = { ok: 'bg-accent', warn: 'bg-warning', over: 'bg-danger', muted: 'bg-ink-muted/60' };
 
 /**
  * A thin progress bar. Decorative (aria-hidden): the numbers and the state are always written next to

@@ -259,4 +259,19 @@ export const uzCore = {
   'toast.updated': 'Yangilandi',
   'toast.deleted': 'Oʻchirildi',
   'toast.open': 'Ochish',
+
+  'home.hideAmounts': 'Summalarni yashirish',
+  'home.showAmounts': 'Summalarni koʻrsatish',
+  'home.switchHousehold': 'Xonadonni almashtirish',
+  'home.quickScan': 'Chek / SMS',
+  'home.scanSheetTitle': 'Chek yoki bank xabari',
+  'home.fromBank': 'Bank xabaridan',
+  'home.scanReceipt': 'Chekni skanerlash',
+
+  'history.clearSearch': 'Qidiruvni tozalash',
+  'history.quickFilters': 'Tezkor filtrlar',
+  'history.quick.thisMonth': 'Shu oy',
+  'history.quick.prevMonth': 'Oʻtgan oy',
+  'history.summaryCount': '{count} ta amal',
+  'history.summaryMore': '{count}+ amal',
 } as const;

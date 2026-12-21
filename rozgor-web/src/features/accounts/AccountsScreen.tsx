@@ -7,8 +7,10 @@ import { ScreenHeader } from '../../app/layout';
 import { iconButton } from '../../app/navigation';
 import { useT } from '../../i18n/context';
 import { formatMoney, sumByCurrency } from '../../lib/money';
-import { ErrorState, LoadingState } from '../../ui/ErrorState';
+import { MASKED_AMOUNT, useAmountsHidden } from '../../lib/privacy';
+import { ErrorState } from '../../ui/ErrorState';
 import { Section } from '../../ui/Section';
+import { SkeletonRows } from '../../ui/Skeleton';
 import { useCurrentHousehold, useMembers } from '../households/current';
 import { AccountIcon } from './AccountIcon';
 import { ACCOUNT_TYPE_LABEL, groupAccounts, type AccountGroup } from './grouping';
@@ -24,6 +26,7 @@ export function AccountsScreen() {
   const accounts = useAccounts(household.id);
   const { members } = useMembers();
   const [showArchived, setShowArchived] = useState(false);
+  const [hidden] = useAmountsHidden();
   const canManage = current.can('ledger.manage');
 
   const all = accounts.data ?? [];
@@ -50,7 +53,7 @@ export function AccountsScreen() {
           ) : null
         }
       />
-      {accounts.isPending ? <LoadingState /> : null}
+      {accounts.isPending ? <SkeletonRows count={4} /> : null}
       {accounts.isError ? <ErrorState error={accounts.error} onRetry={() => void accounts.refetch()} /> : null}
       {accounts.isSuccess && active.length === 0 ? (
         <p className="px-4 py-8 text-center text-ink-muted">{t('accounts.empty')}</p>
@@ -60,10 +63,10 @@ export function AccountsScreen() {
         <Section
           key={g.kind === 'member' ? `m${g.memberId}` : g.kind}
           title={groupTitle(g)}
-          footer={<GroupTotal accounts={g.accounts} />}
+          footer={<GroupTotal accounts={g.accounts} masked={hidden} />}
         >
           {g.accounts.map((a) => (
-            <AccountRow key={a.id} account={a} canManage={canManage} />
+            <AccountRow key={a.id} account={a} canManage={canManage} masked={hidden} />
           ))}
         </Section>
       ))}
@@ -82,7 +85,7 @@ export function AccountsScreen() {
           {showArchived ? (
             <div className="overflow-hidden rounded-2xl bg-surface opacity-80">
               {archived.map((a) => (
-                <AccountRow key={a.id} account={a} canManage={canManage} />
+                <AccountRow key={a.id} account={a} canManage={canManage} masked={hidden} />
               ))}
             </div>
           ) : null}
@@ -92,13 +95,13 @@ export function AccountsScreen() {
   );
 }
 
-function GroupTotal({ accounts }: { accounts: Account[] }) {
+function GroupTotal({ accounts, masked }: { accounts: Account[]; masked: boolean }) {
   const totals = sumByCurrency(accounts, (a) => a.currency, (a) => a.balanceMinor);
   if (accounts.length < 2) return null;
-  return <span className="tabular">{[...totals].map(([c, v]) => formatMoney(v, c)).join(' · ')}</span>;
+  return <span className="tabular">{masked ? MASKED_AMOUNT : [...totals].map(([c, v]) => formatMoney(v, c)).join(' · ')}</span>;
 }
 
-function AccountRow({ account, canManage }: { account: Account; canManage: boolean }) {
+function AccountRow({ account, canManage, masked }: { account: Account; canManage: boolean; masked: boolean }) {
   const { t } = useT();
   const meta = [t(ACCOUNT_TYPE_LABEL[account.type]), account.cardLast4 ? `•••• ${account.cardLast4}` : null, account.currency]
     .filter(Boolean)
@@ -110,8 +113,8 @@ function AccountRow({ account, canManage }: { account: Account; canManage: boole
         <span className="block truncate">{account.name}</span>
         <span className="block truncate text-[13px] text-ink-muted">{meta}</span>
       </span>
-      <span className={`font-medium tabular whitespace-nowrap ${account.balanceMinor < 0 ? 'text-danger' : ''}`}>
-        {formatMoney(account.balanceMinor, account.currency)}
+      <span className={`font-medium tabular whitespace-nowrap ${account.balanceMinor < 0 && !masked ? 'text-danger' : ''}`}>
+        {masked ? MASKED_AMOUNT : formatMoney(account.balanceMinor, account.currency)}
       </span>
     </Link>
   );

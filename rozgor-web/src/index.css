@@ -20,6 +20,17 @@
   --link: #1f6b58;
   --danger: #b4362b;
   --section-title: #6d746c;
+  /* Soft category tones tuned for the warm paper palette. */
+  --cat-amber-bg: #f6e7d0;
+  --cat-amber-fg: #9a580d;
+  --cat-blue-bg: #dde9f4;
+  --cat-blue-fg: #2b5d87;
+  --cat-terra-bg: #f4e1d8;
+  --cat-terra-fg: #9d4528;
+  --cat-rose-bg: #f4dfe3;
+  --cat-rose-fg: #9c364b;
+  --cat-plum-bg: #e9e1f4;
+  --cat-plum-fg: #5e3f8d;
   /* Expert mode: money in, a staged (unsaved) change, a warning (conflict). */
   --positive: #1d7346;
   --changed: #a86a0a;
@@ -77,6 +88,16 @@
     --link: #7fcdb4;
     --danger: #ef7a6e;
     --section-title: #8d938b;
+    --cat-amber-bg: #332818;
+    --cat-amber-fg: #e7b160;
+    --cat-blue-bg: #1d2a36;
+    --cat-blue-fg: #7eb6e6;
+    --cat-terra-bg: #35231d;
+    --cat-terra-fg: #e49576;
+    --cat-rose-bg: #352127;
+    --cat-rose-fg: #e58ea0;
+    --cat-plum-bg: #2a2337;
+    --cat-plum-fg: #b99ee6;
     --positive: #6fcb96;
     --changed: #e3b25c;
     --warning: #f0a15a;
@@ -89,6 +110,16 @@
 
 /* Telegram supplies the base palette; the expert-mode accents follow its scheme. */
 :root[data-shell='telegram'][data-color-scheme='dark'] {
+  --cat-amber-bg: #332818;
+  --cat-amber-fg: #e7b160;
+  --cat-blue-bg: #1d2a36;
+  --cat-blue-fg: #7eb6e6;
+  --cat-terra-bg: #35231d;
+  --cat-terra-fg: #e49576;
+  --cat-rose-bg: #352127;
+  --cat-rose-fg: #e58ea0;
+  --cat-plum-bg: #2a2337;
+  --cat-plum-fg: #b99ee6;
   --positive: #6fcb96;
   --changed: #e3b25c;
   --warning: #f0a15a;
@@ -204,8 +235,21 @@
   }
 }
 
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @utility animate-sheet-up {
   animation: sheet-up 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@utility animate-fade-in {
+  animation: fade-in 140ms ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -4,7 +4,6 @@ import { shiftDay } from '../../lib/dates';
 import { formatDirected, formatMoney, toMinor } from '../../lib/money';
 import { daysBetween } from '../utilities/due';
 import type { PT } from './i18n';
-import { rowTotalMinor } from './upcomingRow';
 
 /**
  * «Yaqin toʻlovlar» (`listUpcomingPayments`): everything the screen does beyond showing the server's
@@ -143,16 +142,6 @@ export function rowDetail(t: PT, item: UpcomingPayment): string {
 /** For an overdue row: "18-dekabr · 3 kun oʻtdi" (its oldest due date, against the server's today). */
 export function overdueLine(t: PT, item: Pick<UpcomingPayment, 'dueOn'>, today: string): string {
   return `${formatDay(t, item.dueOn, today)} · ${t('up.daysAgo', { days: daysBetween(item.dueOn, today) })}`;
-}
-
-/**
- * The row's amount: what it comes to (one due × the dues it stands for); incoming money with a plus,
- * outgoing and pocket money plain. Null: unknown (the screen says so in words).
- */
-export function rowAmount(item: UpcomingPayment): string | null {
-  const total = rowTotalMinor(item);
-  if (total === null) return null;
-  return item.direction === 'in' ? formatDirected(total, item.currency, 'in') : formatMoney(total, item.currency);
 }
 
 /** "3 × 50 000 soʻm" under the amount of a row that stands for several dues; null for one. */

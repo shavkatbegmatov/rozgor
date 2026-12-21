@@ -5,7 +5,7 @@
  */
 import { Gift, HandCoins, Receipt, Repeat, UsersRound, type LucideIcon } from 'lucide-react';
 import type { UpcomingPayment } from '../../api/types';
-import { toMinor } from '../../lib/money';
+import { formatDirected, formatMoney, toMinor } from '../../lib/money';
 
 /** Nothing is paid from this list: each row opens the screen where its kind is paid. */
 export function upcomingHref(item: Pick<UpcomingPayment, 'kind' | 'id' | 'circleId'>): string {
@@ -39,4 +39,14 @@ export const UPCOMING_ICON: Record<UpcomingPayment['kind'], LucideIcon> = {
 export function rowTotalMinor(item: Pick<UpcomingPayment, 'amountMinor' | 'count'>): bigint | null {
   const each = item.amountMinor === null ? null : toMinor(item.amountMinor);
   return each === null ? null : each * BigInt(item.count);
+}
+
+/**
+ * The row's amount as shown: what it comes to, incoming money with a plus, outgoing and pocket money
+ * plain (this is a list of what to pay). Null: unknown — the caller says so in words.
+ */
+export function rowAmount(item: Pick<UpcomingPayment, 'amountMinor' | 'count' | 'direction' | 'currency'>): string | null {
+  const total = rowTotalMinor(item);
+  if (total === null) return null;
+  return item.direction === 'in' ? formatDirected(total, item.currency, 'in') : formatMoney(total, item.currency);
 }

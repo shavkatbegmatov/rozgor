@@ -76,23 +76,15 @@ describe('utilities home', () => {
     expect(screen.getByRole('link', { name: new RegExp(U['rec.linkTitle']) })).toHaveTextContent(fill('rec.linkOverdue', { count: 1 }));
   });
 
-  it('is reached from Home ("Yaqin toʻlovlar") and from Settings', async () => {
+  it('is reached from Home ("Yaqin toʻlovlar": a bill opens its service) and from Settings', async () => {
     const { user } = await open('/');
     const upcoming = (await screen.findByRole('heading', { name: uz['home.upcoming'] })).closest('section')!;
-    const rows = await within(upcoming).findAllByRole('link');
-    expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringMatching(/^Internet · Uyimiz/),
-      expect.stringMatching(/^Mobil aloqa/),
-      expect.stringMatching(/^Sovuq suv · Uyimiz/),
-      expect.stringMatching(/^Bogʻcha/),
-      uz['home.upcomingAll'],
-    ]);
-    expect(rows[0]).toHaveTextContent(fill('due.overdue', { days: 3 }));
-    expect(rows[1]).toHaveTextContent(`−${soum('50 000')}`);
-    expect(rows[2]).toHaveTextContent(`${uz['due.today']}≈${soum('31 000')}`);
-    expect(rows[3]).toHaveTextContent(fill('due.inDays', { days: 2 }));
-    await user.click(rows[4]!);
-    expect(await screen.findByRole('heading', { level: 1, name: U['util.title'] })).toBeInTheDocument();
+    const internet = await within(upcoming).findByRole('link', { name: /^Internet/ });
+    expect(internet).toHaveTextContent(fill('due.overdue', { days: 3 }));
+    // No payment linked yet: the server knows no amount for the bill.
+    expect(internet).toHaveTextContent(uz['home.upcoming.unknown']);
+    await user.click(internet);
+    expect(await screen.findByRole('heading', { level: 1, name: /^Internet/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: uz['common.back'] }));
     await user.click(await screen.findByRole('link', { name: uz['nav.settings'] }));

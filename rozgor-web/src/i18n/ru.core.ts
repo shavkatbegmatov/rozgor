@@ -58,6 +58,7 @@ export const ruCore: Record<keyof typeof uzCore, string> = {
   'home.debtsOverdue': '{count} {count:долг просрочен|долга просрочены|долгов просрочено}',
   'home.upcoming': 'Ближайшие платежи',
   'home.upcoming.week': 'За 7 дней: {count} {count:платёж|платежа|платежей}',
+  'home.upcoming.none': 'В ближайшие 7 дней платежей нет',
   'home.upcoming.overdue': 'Просрочено: {count}',
   'home.upcoming.more': 'ещё {count}',
   'home.upcoming.all': 'Все',

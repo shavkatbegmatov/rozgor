@@ -59,6 +59,7 @@ export const uzCore = {
   'home.debtsOverdue': '{count} ta qarzning muddati oʻtgan',
   'home.upcoming': 'Yaqin toʻlovlar',
   'home.upcoming.week': '7 kunda {count} ta toʻlov',
+  'home.upcoming.none': 'Yaqin 7 kunda toʻlov yoʻq',
   'home.upcoming.overdue': 'Muddati oʻtgan: {count} ta',
   'home.upcoming.more': 'yana {count} ta',
   'home.upcoming.all': 'Hammasi',

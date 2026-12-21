@@ -5,7 +5,7 @@ import { useApi } from '../../api/ApiContext';
 import { isOnline } from '../../offline/online';
 import { unsentCount } from '../../offline/wipe';
 import { ConfirmDialog } from '../../ui/Sheet';
-import { Baby, BookHeart, CalendarClock, ChartColumn, Check, ChevronRight, Download, House, LogOut, PiggyBank, Plus, Repeat, Tags, Target, UsersRound } from 'lucide-react';
+import { Baby, BookHeart, CalendarClock, CalendarDays, ChartColumn, Check, ChevronRight, Download, House, LogOut, PiggyBank, Plus, Repeat, Tags, Target, UsersRound } from 'lucide-react';
 import { useConfig, useLogout, useUpdateMe } from '../../api/queries';
 import type { Household, Locale, User } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
@@ -282,6 +282,7 @@ function HouseholdSection() {
       <Section title={t('settings.planning')}>
         {(
           [
+            ['/upcoming', CalendarDays, 'settings.upcoming'],
             ['/budgets', PiggyBank, 'settings.budgets'],
             ['/goals', Target, 'settings.goals'],
             ['/analytics', ChartColumn, 'settings.analytics'],

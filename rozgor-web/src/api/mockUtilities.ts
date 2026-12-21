@@ -15,7 +15,8 @@
  * paid this month, prepaid gas running low, cold water with a consumption jump, internet unpaid past
  * its billing day, the building fee due soon; "Ota-onamning uyi" — prepaid electricity whose reading
  * is due, waste paid. Rules: kindergarten due soon, mobile overdue, salary (amount varies), tuition
- * yearly, a paused gym.
+ * yearly, a paused gym; with `upcoming` (dev only, tests opt in) a weekly helper two dates behind, so
+ * «Yaqin toʻlovlar» shows an overdue row standing for several dues.
  */
 import { can } from '../features/households/permissions';
 import { daysBetween, dayInMonth } from '../features/utilities/due';

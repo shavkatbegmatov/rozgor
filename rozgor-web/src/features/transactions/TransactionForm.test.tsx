@@ -239,7 +239,9 @@ describe('transaction form', () => {
 
     // Parent expense shows linked cashback and delete warning mentions cashback.
     const { unmount } = renderWithApp(<App />, mock.fetch, undefined, `/tx/${expenseId}`);
-    const cbLink = await screen.findByRole('link', { name: /Keshbek: \+4\s?000/ });
+    // A fresh App renders the whole edit screen (lazy chunk, lookups): under a full parallel run that
+    // takes longer than findBy's default second.
+    const cbLink = await screen.findByRole('link', { name: /Keshbek: \+4\s?000/ }, { timeout: 5000 });
     expect(cbLink).toHaveAttribute('href', `/tx/${cashbackTx.id}`);
     await user.click(screen.getByRole('button', { name: uz['tx.delete'] }));
     const dialog = await screen.findByRole('alertdialog', { name: uz['tx.deleteConfirmTitle'] });
@@ -248,7 +250,7 @@ describe('transaction form', () => {
 
     // Cashback row shows link back to parent expense.
     renderWithApp(<App />, mock.fetch, undefined, `/tx/${cashbackTx.id}`);
-    const parentLink = await screen.findByRole('link', { name: new RegExp(uz['tx.cashbackIncomeInfo']) });
+    const parentLink = await screen.findByRole('link', { name: new RegExp(uz['tx.cashbackIncomeInfo']) }, { timeout: 5000 });
     expect(parentLink).toHaveAttribute('href', `/tx/${expenseId}`);
   });
 });

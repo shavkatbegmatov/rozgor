@@ -73,6 +73,7 @@ const EditGoalScreen = lazy(() => withStrings(import('../features/planning/GoalF
 const AnalyticsScreen = lazy(() => withStrings(import('../features/planning/AnalyticsScreen')).then((m) => ({ default: m.AnalyticsScreen })));
 const YearScreen = lazy(() => withStrings(import('../features/planning/YearScreen')).then((m) => ({ default: m.YearScreen })));
 const NetWorthScreen = lazy(() => withStrings(import('../features/planning/NetWorthScreen')).then((m) => ({ default: m.NetWorthScreen })));
+const UpcomingScreen = lazy(() => withStrings(import('../features/planning/UpcomingScreen')).then((m) => ({ default: m.UpcomingScreen })));
 const ExportScreen = lazy(() => withStrings(import('../features/planning/ExportScreen')).then((m) => ({ default: m.ExportScreen })));
 const DebtDetailScreen = lazy(() => withStrings(import('../features/debts/DebtDetailScreen')).then((m) => ({ default: m.DebtDetailScreen })));
 const circles = () => withStrings(import('../features/circles/CirclesScreen'));
@@ -240,6 +241,7 @@ function SignedIn({ me }: { me: MeResponse }) {
           <Route path="analytics" element={<Lazy><AnalyticsScreen /></Lazy>} />
           <Route path="analytics/year" element={<Lazy><YearScreen /></Lazy>} />
           <Route path="analytics/net-worth" element={<Lazy><NetWorthScreen /></Lazy>} />
+          <Route path="upcoming" element={<Lazy><UpcomingScreen /></Lazy>} />
           <Route path="export" element={<Lazy><ExportScreen /></Lazy>} />
           <Route path="circles" element={<Lazy><CirclesScreen /></Lazy>} />
           <Route path="circles/new" element={<Lazy><NewCircleScreen /></Lazy>} />

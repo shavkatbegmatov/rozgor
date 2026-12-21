@@ -7,6 +7,7 @@ import { CurrentHouseholdContext } from '../features/households/current';
 import { AppErrorBoundary } from './ErrorBoundary';
 import { iconButton, isTabRoot, useGoBack } from './navigation';
 import { OfflineBar } from '../offline/OfflineBar';
+import { ToastHost } from '../ui/Toast';
 
 /**
  * Centred, safe-area aware column. Mobile-first; on desktop the content stays readable. The child
@@ -27,6 +28,7 @@ export function AppLayout({ tabBar, isRoot = isTabRoot }: { tabBar?: ReactNode; 
         </AppErrorBoundary>
       </main>
       {showTabs ? (tabBar ?? <TabBar />) : null}
+      <ToastHost hasBottomBar={showTabs} />
     </div>
   );
 }

@@ -571,4 +571,8 @@ export const uzMore = {
   'account.allowNegativeHint': 'Kredit karta yoki overdraft uchun. Oʻchiq boʻlsa, qoldiq 0 dan tushganda ogohlantirish koʻrinadi.',
   'tx.bal.negativeWarn': 'Bu hisob qarzga ishlamaydi, lekin qoldiq manfiy chiqdi — oldingi kirim yetishmayotgan yoki boshlangʻich qoldiq notoʻgʻri.',
   'tx.bal.overdraftWarn': 'Hisobda yetarli mablagʻ yoʻq: bu amaldan keyin qoldiq {amount} boʻladi. Oldingi kirim kiritilmagan boʻlishi mumkin.',
+  'tx.addThousands': 'Uchta nol qoʻshish (+000)',
+  'tx.calcApply': 'Hisob natijasini qoʻllash',
+  'tx.saveAndNew': 'Saqlash + Yana',
+  'tx.duplicate': 'Nusxa olish',
 } as const;

@@ -1,8 +1,8 @@
-import { lazy, Suspense, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleX, Equal, Hourglass, Info, Lock, Plus, Trash, TriangleAlert } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleX, Copy, Equal, Hourglass, Info, Lock, Plus, Trash, TriangleAlert } from 'lucide-react';
 import { ApiError } from '../../api/errors';
 import { isOnline } from '../../offline/online';
 import { isNetworkError, offlineEligible, useQueueTransaction } from '../../offline/queue';
@@ -19,8 +19,11 @@ import { useT } from '../../i18n/context';
 import { formatDay, monthName } from '../../lib/dateLabels';
 import { dayKey, monthKey, parseMonthKey, shiftDay, shiftMonth } from '../../lib/dates';
 import { minorToInput, parseAmount } from '../../lib/amount';
+import { resolveAmountExpression } from '../../lib/amountCalc';
 import { errorKey, transactionErrorKey } from '../../lib/errorMessage';
+import { clearFlash, peekFlash, setFlash } from '../../lib/flash';
 import { formatMoney } from '../../lib/money';
+import { showToast } from '../../lib/toast';
 import { uuid } from '../../lib/uuid';
 import { useShell } from '../../shell/ShellContext';
 import { Button } from '../../ui/Button';
@@ -140,6 +143,10 @@ export function NewTransactionScreen() {
   // `service`: "Toʻlov yozish" on a utility service — an expense in its category, linked to it.
   const rawService = params.get('service');
   const serviceParam = type === 'expense' && rawService && /^\d+$/.test(rawService) ? Number(rawService) : null;
+  const [duplicated] = useState(() => peekFlash<TxFormState>('tx.duplicate') ?? null);
+  useEffect(() => {
+    if (duplicated) clearFlash('tx.duplicate');
+  }, [duplicated]);
 
   if (!current.can('tx.write')) {
     return (
@@ -181,7 +188,7 @@ export function NewTransactionScreen() {
   // `purpose`: e.g. "Choʻntak puli berish" from the children's screen — only towards a named account.
   const rawPurpose = params.get('purpose');
   const purpose = linkedTo !== null && (PURPOSE_CHOICES as readonly string[]).includes(rawPurpose ?? '') ? (rawPurpose as TransferChoice) : null;
-  const initial: TxFormState = {
+  const initial: TxFormState = duplicated ?? {
     type,
     amount: '',
     toAmount: '',
@@ -287,10 +294,11 @@ export interface SmartDraft {
   /** The receipt's lines fetched from the tax system (with receiptRef): saved with the expense. */
   receiptItems?: ReceiptItemInput[];
   /**
-   * A receipt's content fetched after the form opened (a new object each time): its total replaces
-   * the amount and its shop fills an empty note; what the user picked (category, account) stays.
+   * A receipt's content fetched or pasted after the form opened (a new object each time): its total
+   * replaces the amount, its shop fills an empty note, and an optional payment-type account hint
+   * selects the matching account; what the user already picked otherwise stays.
    */
-  prefill?: { amount: string; note: string };
+  prefill?: { amount: string; note: string; accountId?: number | null };
   /** The exact time from the message or receipt, used while the day is left as it was. */
   occurredAt?: string | null;
   /** Only accounts in this currency are offered (when there is one). */
@@ -306,6 +314,8 @@ export interface SmartDraft {
    * Returns that transaction (asked again from the parse endpoint), or null if it cannot be found.
    */
   findRecorded?: () => Promise<number | null>;
+  /** Batch smart entry: override post-save navigation so the user returns to the batch list. */
+  onSaved?: (saved: Transaction) => void;
 }
 
 export function TransactionForm({
@@ -335,7 +345,14 @@ export function TransactionForm({
   if (smart?.prefill !== prefillSeen) {
     const p = smart?.prefill;
     setPrefillSeen(p);
-    if (p) setState((s) => ({ ...s, amount: p.amount, note: s.note.trim() ? s.note : p.note }));
+    if (p) {
+      setState((s) => ({
+        ...s,
+        amount: p.amount,
+        note: s.note.trim() ? s.note : p.note,
+        ...(p.accountId !== undefined && p.accountId !== null ? { accountId: p.accountId } : {}),
+      }));
+    }
   }
   const [submitted, setSubmitted] = useState(false);
   const [cashbackOpen, setCashbackOpen] = useState(() => !!initial.cashback?.trim());
@@ -437,11 +454,43 @@ export function TransactionForm({
     });
   };
 
-  const onSaved = () => {
+  const onSaved = (saved?: Transaction, keepOpen = false) => {
     haptic('success');
     if (isEntryType(state.type) && state.accountId !== null) {
       rememberAccount(hid, state.type, state.accountId);
       if (state.type === 'transfer' && state.toAccountId !== null) rememberAccount(hid, 'transferTo', state.toAccountId);
+    }
+    if (!original && saved) {
+      showToast({
+        text: t('toast.saved', { amount: formatMoney(saved.amountMinor, saved.currency) }),
+        action: { label: t('toast.open'), to: `/tx/${saved.id}` },
+      });
+    } else if (original) {
+      showToast({ text: t('toast.updated') });
+    }
+    if (keepOpen && !original) {
+      clientIds.current.clear();
+      setSubmitted(false);
+      setQueueable(null);
+      setFailedOnce(false);
+      setState((s) => ({
+        ...s,
+        amount: '',
+        toAmount: '',
+        fee: '',
+        cashback: '',
+        statedBalance: '',
+        toStatedBalance: '',
+        verifyBalance: false,
+        note: '',
+        secretUntil: null,
+      }));
+      setTimeout(() => amountInput.current?.focus(), 0);
+      return;
+    }
+    if (smart?.onSaved && saved) {
+      smart.onSaved(saved);
+      return;
     }
     goBack();
   };
@@ -461,41 +510,74 @@ export function TransactionForm({
 
   // mutateAsync, not mutate(…, { onSuccess }): its promise settles even if this component has been
   // remounted or replaced meanwhile, so "saved, go back" cannot be lost.
-  const onSubmit = (event: FormEvent) => {
-    event.preventDefault();
+  const submitForm = (keepOpen: boolean) => {
     if (readOnly || pending) return;
     setSubmitted(true);
     setQueueable(null);
+    const activeCurrency = amountCurrency(state, ctx);
+    const resolved = resolveAmountExpression(state.amount, activeCurrency, { allowNegative: balanceEntry });
+    const effective = resolved !== null ? { ...state, amount: resolved } : state;
+    if (resolved !== null) setState(effective);
+
     if (!original) {
-      const signature = JSON.stringify(state);
+      const signature = JSON.stringify(effective);
       let clientId = bankKey ?? clientIds.current.get(signature);
       if (!clientId) clientIds.current.set(signature, (clientId = uuid()));
-      const { body: built } = buildCreateBody(state, ctx, clientId);
+      const { body: built } = buildCreateBody(effective, ctx, clientId);
       if (!built) return haptic('error');
-      const body = withSmart(built, state, smart, remember, timezone);
+      const body = withSmart(built, effective, smart, remember, timezone);
       if (!isOnline() && offlineEligible(body)) return toOutbox(body);
-      void create.mutateAsync(body).then(onSaved, (error: unknown) => {
-        // 409 conflict: this key already saved something different (an earlier attempt whose answer
-        // was lost). Never treated as success; the user is told, and the next tap uses a fresh key.
-        if (error instanceof ApiError && error.code === 'conflict') {
-          clientIds.current.delete(signature);
-          if (bankKey) {
-            // Saved before with other values: show that transaction; if it cannot be found, the
-            // message key is dropped and the next save is a new transaction under the form's key.
-            setBankKeyDropped(true);
-            void (smart?.findRecorded?.() ?? Promise.resolve(null)).then((id) => setRecordedAs(id));
+      void create.mutateAsync(body).then(
+        (saved) => onSaved(saved, keepOpen),
+        (error: unknown) => {
+          // 409 conflict: this key already saved something different (an earlier attempt whose answer
+          // was lost). Never treated as success; the user is told, and the next tap uses a fresh key.
+          if (error instanceof ApiError && error.code === 'conflict') {
+            clientIds.current.delete(signature);
+            if (bankKey) {
+              // Saved before with other values: show that transaction; if it cannot be found, the
+              // message key is dropped and the next save is a new transaction under the form's key.
+              setBankKeyDropped(true);
+              void (smart?.findRecorded?.() ?? Promise.resolve(null)).then((id) => setRecordedAs(id));
+            }
           }
-        }
-        setFailedOnce(true);
-        if (isNetworkError(error) && offlineEligible(body)) setQueueable(body);
-        haptic('error');
-      });
+          setFailedOnce(true);
+          if (isNetworkError(error) && offlineEligible(body)) setQueueable(body);
+          haptic('error');
+        },
+      );
       return;
     }
-    const { body } = buildUpdateBody(original, state, ctx, originalLoan);
+    const { body } = buildUpdateBody(original, effective, ctx, originalLoan);
     if (!body) return haptic('error');
     if (Object.keys(body).length === 0) return goBack();
-    void update.mutateAsync(body).then(onSaved, () => haptic('error'));
+    void update.mutateAsync(body).then((saved) => onSaved(saved, false), () => haptic('error'));
+  };
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    submitForm(false);
+  };
+
+  const canDuplicate = !!original && isEntryType(original.type) && current.can('tx.write') && !sealedForMe(original);
+  const onDuplicate = () => {
+    if (!original || !canDuplicate) return;
+    haptic('light');
+    setFlash('tx.duplicate', {
+      ...state,
+      day: dayKey(new Date(), timezone),
+      fee: '',
+      cashback: '',
+      cashbackAccountId: null,
+      statedBalance: '',
+      toStatedBalance: '',
+      statedBalanceSource: undefined,
+      verifyBalance: false,
+      secretUntil: null,
+      utilityServiceId: null,
+      utilityPeriod: null,
+    } satisfies TxFormState);
+    void navigate('/tx/new');
   };
 
   // Editing: in another currency the typed amount means different money, so it is cleared (or the
@@ -587,10 +669,19 @@ export function TransactionForm({
         title={title}
         back
         actions={
-          original && !readOnly ? (
-            <button type="button" className={`-mr-2 ${iconButton} text-danger`} aria-label={t('tx.delete')} onClick={() => setConfirmDelete(true)}>
-              <Trash size={20} aria-hidden="true" />
-            </button>
+          original ? (
+            <div className="-mr-2 flex items-center gap-0.5">
+              {canDuplicate ? (
+                <button type="button" className={`${iconButton} text-ink-muted`} aria-label={t('tx.duplicate')} onClick={onDuplicate}>
+                  <Copy size={20} aria-hidden="true" />
+                </button>
+              ) : null}
+              {!readOnly ? (
+                <button type="button" className={`${iconButton} text-danger`} aria-label={t('tx.delete')} onClick={() => setConfirmDelete(true)}>
+                  <Trash size={20} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
           ) : null
         }
       />
@@ -629,6 +720,9 @@ export function TransactionForm({
             currency={currency}
             autoFocus={!original}
             allowNegative={balanceEntry}
+            quickTools={!readOnly && !balanceEntry}
+            thousandsLabel={t('tx.addThousands')}
+            calcApplyLabel={t('tx.calcApply')}
             hint={moved ? t('tx.currencyMoved', { currency }) : undefined}
             error={err('amount')}
             inputRef={amountInput}
@@ -889,9 +983,26 @@ export function TransactionForm({
 
         {!readOnly && recordedAs === null ? (
           <StickyActions>
-            <Button type="submit" block loading={pending} className="min-h-12 text-[16px]">
-              {t('common.save')}
-            </Button>
+            {!original && !smart ? (
+              <div className="flex gap-2">
+                <Button type="submit" loading={pending} className="min-h-12 flex-1 text-[16px]">
+                  {t('common.save')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={pending}
+                  onClick={() => submitForm(true)}
+                  className="min-h-12 shrink-0 px-3.5 text-[14px]"
+                >
+                  {t('tx.saveAndNew')}
+                </Button>
+              </div>
+            ) : (
+              <Button type="submit" block loading={pending} className="min-h-12 text-[16px]">
+                {t('common.save')}
+              </Button>
+            )}
           </StickyActions>
         ) : null}
       </form>
@@ -928,6 +1039,7 @@ export function TransactionForm({
             void remove.mutateAsync(original.id).then(
               () => {
                 haptic('success');
+                showToast({ text: t('toast.deleted') });
                 setConfirmDelete(false);
                 goBack();
               },

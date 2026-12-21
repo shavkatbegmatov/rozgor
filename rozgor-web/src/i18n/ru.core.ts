@@ -253,4 +253,9 @@ export const ruCore: Record<keyof typeof uzCore, string> = {
   'tx.bal.broken': 'Нарушено',
   'tx.bal.after': 'Остаток: {amount}',
   'tx.bal.negative': 'Отрицательный остаток',
+
+  'toast.saved': 'Сохранено: {amount}',
+  'toast.updated': 'Обновлено',
+  'toast.deleted': 'Удалено',
+  'toast.open': 'Открыть',
 };

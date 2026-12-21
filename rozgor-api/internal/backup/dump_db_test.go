@@ -231,6 +231,8 @@ func fill(t *testing.T, st *store.Store, name string) {
 		hh, awkward[6], strings.ToLower(awkward[6]), member, txid)
 	// 0020: the first user's evening reminder at 21:00 (the others' stay off).
 	ex(`UPDATE users SET evening_reminder_hour = 21 WHERE id = $1`, users[0])
+	// 0025: a personal phone notification ingest token.
+	ex(`INSERT INTO ingest_tokens (household_id, user_id, label, token_hash, token_prefix) VALUES ($1, $2, 'Android MacroDroid', '\xcc01', 'rzi_test01')`, hh, users[0])
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

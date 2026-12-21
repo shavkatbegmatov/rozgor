@@ -15,7 +15,8 @@ import (
 
 // Handlers serves accounts, categories, transactions and the summary.
 type Handlers struct {
-	Service *Service
+	Service   *Service
+	Deliverer DraftDeliverer
 }
 
 // Register mounts the routes; all of them require a session.
@@ -49,7 +50,12 @@ func (h *Handlers) Register(mux *http.ServeMux, require func(http.Handler) http.
 	route("PATCH "+base+"/debts/{debtId}", h.updateDebt)
 	// 6-bosqich
 	route("POST "+base+"/bank-messages/parse", h.parseBankMessage)
+	route("POST "+base+"/bank-messages/parse-batch", h.parseBankMessagesBatch)
 	route("POST "+base+"/bank-messages/parse-pdf", httpx.LargeBody(MaxPDFBodyBytes, h.parseBankPdf))
+	route("POST "+base+"/bank-balances/parse", h.parseBankBalances)
+	route("GET "+base+"/ingest-tokens", h.listIngestTokens)
+	route("POST "+base+"/ingest-tokens", h.createIngestToken)
+	route("DELETE "+base+"/ingest-tokens/{tokenId}", h.revokeIngestToken)
 	route("POST "+base+"/receipts/parse", h.parseReceipt)
 	// Chekdagi mahsulotlar
 	route("POST "+base+"/receipts/fetch", h.fetchReceipt)

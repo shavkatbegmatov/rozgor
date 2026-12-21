@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/httpx"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/testdb"
 )
 
@@ -501,4 +503,168 @@ func TestPWAStatic(t *testing.T) {
 			t.Fatalf("%s csp: %q", c.path, csp)
 		}
 	}
+}
+
+func TestParseBankBatchAndBalancesAPI(t *testing.T) {
+	w := newKidsWorld(t)
+	o := w.owner
+
+	batchText := "HUMO Card, [26.11.2026 09:32]\n" +
+		"💸 To'lov\n➖ 55.000,00 UZS\n📍 CLICK KOMMUNAL>TASHK\n💳 HUMOCARD *1234\n🕒 09:32 26.11.2026\n💰 1.426.851,28 UZS\n\n" +
+		"HUMO Card, [26.11.2026 19:46]\n" +
+		"💸 Amaliyot\n➖ 100.500,00 UZS\n📍 BRB P2P HUMODAN HUMO\n💳 HUMOCARD *1234\n🕒 19:46 26.11.2026\n💰 1.311.276,28 UZS\n\n" +
+		"Salom bu xabar emas"
+
+	r := o.do("POST", w.pa+"/bank-messages/parse-batch", map[string]any{"text": batchText}, nil)
+	expect(t, "parse batch", r, 200, "")
+	items, _ := r.body["items"].([]any)
+	if len(items) != 2 || num(r, "unrecognized") != 1 {
+		t.Fatalf("batch result: %s", r.raw)
+	}
+	first := items[0].(map[string]any)
+	second := items[1].(map[string]any)
+	if first["suggestedTransfer"] != false || second["suggestedTransfer"] != true || int64(second["amountMinor"].(float64)) != 10_050_000 {
+		t.Fatalf("batch items: %s", r.raw)
+	}
+	expect(t, "viewer batch", w.roles["viewer"].do("POST", w.pa+"/bank-messages/parse-batch", map[string]any{"text": batchText}, nil), 403, httpx.CodeForbidden)
+	expect(t, "unrecognized batch", o.do("POST", w.pa+"/bank-messages/parse-batch", map[string]any{"text": "Oddiy matn"}, nil), 422, httpx.CodeValidationFailed)
+
+	// Balance sync: parent card *1234 holds 7 727 700 tiyin; *9999 is not in Roʻzgʻor.
+	balText := "🔹 HUMOCARD BIZNESNI RIVOJLANTIRISH BANKI *1234\n💵 80'000.00 UZS\n\n" +
+		"🔹 HUMOCARD BIZNESNI RIVOJLANTIRISH BANKI *9999\n💵 13'216.89 UZS"
+	r = o.do("POST", w.pa+"/bank-balances/parse", map[string]any{"text": balText}, nil)
+	expect(t, "parse balances", r, 200, "")
+	cards, _ := r.body["cards"].([]any)
+	if len(cards) != 2 {
+		t.Fatalf("cards: %s", r.raw)
+	}
+	c0 := cards[0].(map[string]any)
+	c1 := cards[1].(map[string]any)
+	if int64(c0["accountId"].(float64)) != w.parentCard || int64(c0["balanceMinor"].(float64)) != 8_000_000 ||
+		int64(c0["diffMinor"].(float64)) != 8_000_000-7_727_700 {
+		t.Fatalf("matched card: %s", r.raw)
+	}
+	if c1["cardLast4"] != "9999" || c1["accountId"] != nil || int64(c1["balanceMinor"].(float64)) != 1_321_689 {
+		t.Fatalf("unmatched card: %s", r.raw)
+	}
+	// Child never sees parent's card account in balance sync.
+	rk := w.kid.do("POST", w.pa+"/bank-balances/parse", map[string]any{"text": balText}, nil)
+	expect(t, "kid balances", rk, 200, "")
+	noLeak(t, "kid balances", rk)
+	if kcards := rk.body["cards"].([]any); kcards[0].(map[string]any)["accountId"] != nil {
+		t.Fatalf("kid matched parent card: %s", rk.raw)
+	}
+	expect(t, "viewer balances", w.roles["viewer"].do("POST", w.pa+"/bank-balances/parse", map[string]any{"text": balText}, nil), 403, httpx.CodeForbidden)
+}
+
+type fakeDeliverer struct {
+	mu        sync.Mutex
+	calls     int
+	lastTG    int64
+	lastDraft ledger.BankDraft
+}
+
+func (f *fakeDeliverer) DeliverBankDraft(_ context.Context, telegramID, _, _ int64, _ string, d ledger.BankDraft) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.lastTG = telegramID
+	f.lastDraft = d
+	return true, nil
+}
+
+func TestIngestTokensAndBankWebhookAPI(t *testing.T) {
+	st := testdb.Store(t)
+	cfg, err := config.Load(func(k string) string { return devEnv[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	deliv := &fakeDeliverer{}
+	srv := httptest.NewServer(New(Deps{
+		Config: cfg, Store: st, Version: "test",
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Bot: fakeBot("rozgor_test_bot"),
+		DraftDeliverer: deliv,
+	}).Handler)
+	defer srv.Close()
+
+	o := signIn(t, srv, "Ota")
+	h := o.do("POST", "/api/v1/households", map[string]any{"name": "Uy"}, nil)
+	expect(t, "hh", h, 201, "")
+	hid := num(h, "id")
+	pa := "/api/v1/households/" + strconv.FormatInt(hid, 10)
+	card := o.do("POST", pa+"/accounts", map[string]any{"name": "Humo", "type": "card", "cardLast4": "1234", "openingBalanceMinor": 500_000_00}, nil)
+	expect(t, "card", card, 201, "")
+
+	// Create token: secret returned once, only hash persisted.
+	created := o.do("POST", pa+"/ingest-tokens", map[string]any{"label": "Android MacroDroid"}, nil)
+	expect(t, "create ingest token", created, 201, "")
+	secret, _ := created.body["secret"].(string)
+	tokID := num(created, "id")
+	if !strings.HasPrefix(secret, "rzi_") || created.body["tokenPrefix"] != secret[:10] {
+		t.Fatalf("created token: %s", created.raw)
+	}
+	listed := o.do("GET", pa+"/ingest-tokens", nil, nil)
+	expect(t, "list ingest tokens", listed, 200, "")
+	if strings.Contains(listed.raw, secret) {
+		t.Fatalf("list leaked secret: %s", listed.raw)
+	}
+
+	// Phone calls POST /api/v1/ingest/bank with Bearer secret (no session cookie).
+	phone := newClient(t, srv)
+	msg := "💸 To'lov\n➖ 55.000,00 UZS\n📍 CLICK KOMMUNAL>TASHK\n💳 HUMOCARD *1234\n🕒 09:32 26.11.2026\n💰 445.000,00 UZS"
+	ing := phone.do("POST", "/api/v1/ingest/bank", map[string]any{"text": msg}, map[string]string{"Authorization": "Bearer " + secret})
+	expect(t, "ingest bank", ing, 200, "")
+	if ing.body["status"] != "draft_sent" || deliv.calls != 1 {
+		t.Fatalf("ingest result (%d calls): %s", deliv.calls, ing.raw)
+	}
+	draft := ing.body["draft"].(map[string]any)
+	if int64(draft["amountMinor"].(float64)) != 5_500_000 || int64(draft["accountId"].(float64)) != num(card, "id") {
+		t.Fatalf("ingest draft: %s", ing.raw)
+	}
+	// Nothing was written to the ledger automatically!
+	if n := sqlID(t, st, "SELECT count(*) FROM transactions WHERE household_id = $1 AND type = 'expense'", hid); n != 0 {
+		t.Fatalf("ingest auto-wrote %d transactions", n)
+	}
+	// lastUsedAt is now populated.
+	listed = o.do("GET", pa+"/ingest-tokens", nil, nil)
+	if listed.body["items"].([]any)[0].(map[string]any)["lastUsedAt"] == nil {
+		t.Fatalf("lastUsedAt not updated: %s", listed.raw)
+	}
+
+	// Missing/invalid token → 401; unrecognized text → 422 without leaking text.
+	expect(t, "no auth", phone.do("POST", "/api/v1/ingest/bank", map[string]any{"text": msg}, nil), 401, httpx.CodeUnauthorized)
+	expect(t, "bad token", phone.do("POST", "/api/v1/ingest/bank", map[string]any{"text": msg}, map[string]string{"Authorization": "Bearer rzi_wrongtoken1234567890"}), 401, httpx.CodeUnauthorized)
+	bad := phone.do("POST", "/api/v1/ingest/bank", map[string]any{"text": "MAXFIY oddiy xabar"}, map[string]string{"Authorization": "Bearer " + secret})
+	if bad.status != 422 || strings.Contains(bad.raw, "MAXFIY") {
+		t.Fatalf("bad ingest text: %s", bad.raw)
+	}
+
+	// After recording with clientId, ingest reports duplicate and does NOT push again.
+	cats := o.do("GET", pa+"/categories", nil, nil)
+	var catID int64
+	for _, it := range cats.body["items"].([]any) {
+		m := it.(map[string]any)
+		if m["kind"] == "expense" {
+			catID = int64(m["id"].(float64))
+			break
+		}
+	}
+	expect(t, "record tx", o.do("POST", pa+"/transactions", map[string]any{
+		"type": "expense", "amountMinor": 5_500_000, "accountId": num(card, "id"), "categoryId": catID, "clientId": draft["clientId"],
+	}, nil), 201, "")
+	dup := phone.do("POST", "/api/v1/ingest/bank", map[string]any{"text": msg}, map[string]string{"Authorization": "Bearer " + secret})
+	expect(t, "duplicate ingest", dup, 200, "")
+	if dup.body["status"] != "duplicate" || deliv.calls != 1 {
+		t.Fatalf("duplicate ingest pushed again (%d): %s", deliv.calls, dup.raw)
+	}
+
+	// Revoking token immediately blocks further ingest calls.
+	expect(t, "revoke", o.do("DELETE", pa+"/ingest-tokens/"+strconv.FormatInt(tokID, 10), nil, nil), 204, "")
+	expect(t, "revoked token", phone.do("POST", "/api/v1/ingest/bank", map[string]any{"text": msg}, map[string]string{"Authorization": "Bearer " + secret}), 401, httpx.CodeUnauthorized)
+
+	// Per-user limit (5 active tokens).
+	for i := range ledger.MaxIngestTokens {
+		expect(t, "token "+strconv.Itoa(i), o.do("POST", pa+"/ingest-tokens", map[string]any{"label": "Phone " + strconv.Itoa(i)}, nil), 201, "")
+	}
+	expect(t, "6th token limit", o.do("POST", pa+"/ingest-tokens", map[string]any{"label": "Overflow"}, nil), 409, httpx.CodeLimitReached)
 }

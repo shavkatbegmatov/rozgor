@@ -53,6 +53,8 @@ var messages = map[string]map[string]string{
 		CodeLimitReached + ".statement_rules": "Xonadonda koʻpi bilan 500 ta izoh qoidasi boʻlishi mumkin",
 		// Shopping list, per household (done items do not count).
 		CodeLimitReached + ".shopping_items": "Xarid roʻyxatida koʻpi bilan 200 ta narsa boʻlishi mumkin",
+		// Phone notification ingest tokens, per user per household.
+		CodeLimitReached + ".ingest_tokens": "Bir xonadonda koʻpi bilan 5 ta faol telefon tokeni boʻlishi mumkin",
 		// 5-bosqich.
 		CodeLimitReached + ".circles":           "Xonadon koʻpi bilan 10 ta oila doirasida boʻlishi mumkin",
 		CodeLimitReached + ".circle_households": "Doirada koʻpi bilan 30 ta xonadon boʻlishi mumkin",

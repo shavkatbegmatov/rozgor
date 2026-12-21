@@ -102,7 +102,7 @@ func isDraftOp(op string) bool {
 var (
 	cardMaskRe   = regexp.MustCompile(`(?:[*•●∗]+ ?\d{4}(?:\D|$))|(?:\d{4} ?[*•●∗]{2,})|(?:[xX]{2,}\d{4}(?:\D|$))`)
 	balanceWords = []string{"balans", "ostatok", "qoldiq", "dostupn", "balance", "available"}
-	bankEmoji    = []string{"💳", "💰", "🕓", "📍"}
+	bankEmoji    = []string{"💳", "💰", "🕓", "🕒", "📍", "💸"}
 )
 
 // bankLike reports whether text carries a bank signal of its own.
@@ -297,6 +297,34 @@ func (c *Money) smartPDF(ctx context.Context, in Incoming, locale string) (reply
 	return rep, true, err
 }
 
+// PushedBankDraft builds an interactive draft reply for a bank notification
+// received via POST /api/v1/ingest/bank (already parsed into d, no raw text).
+func (c *Money) PushedBankDraft(ctx context.Context, tgID, userID, hh int64, locale string, d ledger.BankDraft) (reply, bool, error) {
+	if c.Smart == nil || c.Drafts == nil || tgID == 0 {
+		return reply{}, false, nil
+	}
+	m, err := c.membership(ctx, userID, hh)
+	if errors.Is(err, access.ErrNotFound) {
+		return reply{}, false, nil
+	}
+	if err != nil {
+		return reply{}, false, err
+	}
+	if !(access.Membership{Role: m.Role}).Can(access.WriteWallet) {
+		return reply{}, false, nil
+	}
+	if locale == "" {
+		locale = defaultLocale
+	}
+	u := BotUser{ID: userID, Locale: locale}
+	it, lists, rep, ok, err := c.buildBankDraft(ctx, u, m, d, nil, msgBankUnreadable, locale)
+	if !ok {
+		return rep, err == nil, err
+	}
+	rep, err = c.showItem(ctx, u, m, tgID, it, lists, locale)
+	return rep, err == nil, err
+}
+
 // readBank reads a bank message into a list item: its draft with the
 // account and category guessed, or, when the message was recorded already,
 // that transaction (tx; nothing is guessed then). ok false: rep says why it
@@ -313,7 +341,8 @@ func (c *Money) buildBankDraft(ctx context.Context, u BotUser, m Membership, d l
 	}
 	draft := smartDraft{
 		kind: draftBank, hh: m.HouseholdID, typ: d.Type, amount: d.AmountMinor, currency: d.Currency,
-		occurredAt: d.OccurredAt, balanceAfter: d.BalanceAfterMinor, clientID: d.ClientID,
+		occurredAt: d.OccurredAt, balanceAfter: d.BalanceAfterMinor, suggestedTransfer: d.SuggestedTransfer,
+		clientID: d.ClientID,
 	}
 	if d.CashbackMinor != nil && *d.CashbackMinor > 0 && d.Type == ledger.TypeExpense && m.Role != access.RoleChild {
 		draft.cashback = *d.CashbackMinor
@@ -603,6 +632,9 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	if d.occurredAt != nil {
 		t := d.occurredAt.In(loc)
 		lines = append(lines, T(locale, msgDraftTime, dayLabel(locale, t, now)+", "+t.Format("15:04")))
+	}
+	if d.suggestedTransfer && m.Role != access.RoleChild {
+		lines = append(lines, T(locale, msgDraftP2PHint))
 	}
 	if d.cashback > 0 && d.typ == ledger.TypeExpense {
 		dest := T(locale, msgDraftCashbackSkip)

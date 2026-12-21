@@ -23,6 +23,14 @@ export interface ParsedBank {
   cashbackMinor?: number | null;
   feeMinor?: number | null;
   reference?: string | null;
+  suggestedTransfer: boolean;
+}
+
+export interface ParsedCardBalance {
+  cardName: string | null;
+  cardLast4: string;
+  balanceMinor: number;
+  currency: string;
 }
 
 export const BANK_SAMPLES = {
@@ -47,12 +55,14 @@ export const BANK_SAMPLES = {
   foreignCurrency: 'VISA\nPurchase: 19.99 EUR\nSTEAM GAMES\nCard: *9021\n14.11.26 21:10',
 } as const;
 
-const AMOUNT = /(\d{1,3}(?:[ ]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(UZS|USD|EUR|RUB|so['ʻ]?m|sum)\b/gi;
-const INCOME = /(popolnenie|zachislenie|kirim|tushum|kelib tushdi|perevod na kartu|пополнение|зачисление)/i;
-const BALANCE = /(balans|dostupno|qoldiq|ostatok|остаток|баланс|доступно)/i;
+const AMOUNT = /(\d{1,3}(?:[ '.]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(UZS|USD|EUR|RUB|so['ʻ]?m|sum)\b/gi;
+const INCOME = /(popolnenie|zachislenie|kirim|tushum|kelib tushdi|perevod na kartu|пополнение|зачисление|➕)/i;
+const BALANCE = /(balans|dostupno|qoldiq|ostatok|остаток|баланс|доступно|💰)/i;
 const CARD = /(?:karta|card|карта)[:\s]*\*{0,4}(\d{4})\b|\*{1,4}(\d{4})\b/i;
 const DATE = /(\d{2})\.(\d{2})\.(\d{4}|\d{2})\s+(\d{2}):(\d{2})/;
-const NOT_MERCHANT = /^(humo|uzcard|visa|mastercard|karta|card|balans|dostupno|tolov|pokupka|popolnenie|oplata)\b/i;
+const TIME_DATE = /(\d{2}):(\d{2})\s+(\d{2})\.(\d{2})\.(\d{4}|\d{2})/;
+const P2P = /\b(p2p|c2c|humodan humo|humodan uzca|uzcarddan humo|uzcarddan uzca)\b/i;
+const NOT_MERCHANT = /^(humo|uzcard|visa|mastercard|karta|card|balans|dostupno|tolov|pokupka|popolnenie|oplata|amaliyot)\b/i;
 
 function currencyOf(raw: string): string {
   const upper = raw.toUpperCase();
@@ -60,14 +70,14 @@ function currencyOf(raw: string): string {
 }
 
 function minorOf(whole: string, fraction: string | undefined): number {
-  return Number(whole.replace(/[ ]/g, '')) * 100 + Number((fraction ?? '').padEnd(2, '0') || '0');
+  return Number(whole.replace(/[ '.]/g, '')) * 100 + Number((fraction ?? '').padEnd(2, '0') || '0');
 }
 
 export function parseBankText(raw: string): ParsedBank | null {
   // Banks group digits with no-break spaces too.
   const text = raw.split(String.fromCharCode(0xa0)).join(' ');
   // No money moved (declined, a one-time code, an advert): not a draft (contract).
-  if (/(otkaz|отказ|rad etildi|declined|nedostatochno|podtverzhdeniya|подтверждения|tasdiqlash kodi|aksiya|акция|keshbek|cashback|chegirma)/i.test(text)) return null;
+  if (/(otkaz|отказ|rad etildi|declined|nedostatochno|podtverzhdeniya|подтверждения|tasdiqlash kodi|aksiya|акция|keshbek|cashback|chegirma|bloklangan)/i.test(text)) return null;
   const amounts = [...text.matchAll(AMOUNT)];
   const first = amounts[0];
   if (!first) return null;
@@ -81,16 +91,23 @@ export function parseBankText(raw: string): ParsedBank | null {
   }
   const card = CARD.exec(text);
   const date = DATE.exec(text);
+  const timeDate = TIME_DATE.exec(text);
   let occurredAt: string | null = null;
   if (date) {
     const year = date[3]!.length === 2 ? 2000 + Number(date[3]) : Number(date[3]);
     occurredAt = new Date(Date.UTC(year, Number(date[2]) - 1, Number(date[1]), Number(date[4]), Number(date[5])) - TASHKENT_OFFSET_MS).toISOString();
+  } else if (timeDate) {
+    const year = timeDate[5]!.length === 2 ? 2000 + Number(timeDate[5]) : Number(timeDate[5]);
+    occurredAt = new Date(Date.UTC(year, Number(timeDate[4]) - 1, Number(timeDate[3]), Number(timeDate[1]), Number(timeDate[2])) - TASHKENT_OFFSET_MS).toISOString();
   }
+  const pinLine = text.split('\n').find((s) => s.trim().startsWith('📍'));
   const merchant =
+    (pinLine ? pinLine.replace(/^📍\s*/, '').trim() : null) ??
     text
       .split(/[\n;]/)
       .map((s) => s.trim())
-      .find((s) => /^[A-Z][A-Z0-9 .&'-]{2,79}$/.test(s) && (s.match(/[A-Z]/g)?.length ?? 0) >= 3 && !NOT_MERCHANT.test(s)) ?? null;
+      .find((s) => /^[A-Z][A-Z0-9 .&'-]{2,79}$/.test(s) && (s.match(/[A-Z]/g)?.length ?? 0) >= 3 && !NOT_MERCHANT.test(s)) ??
+    null;
   return {
     type: INCOME.test(text) ? 'income' : 'expense',
     amountMinor,
@@ -102,7 +119,59 @@ export function parseBankText(raw: string): ParsedBank | null {
     cashbackMinor: null,
     feeMinor: null,
     reference: null,
+    suggestedTransfer: P2P.test(text),
   };
+}
+
+export function splitBankMessagesMock(raw: string): string[] {
+  const norm = raw.replace(/\r\n?/g, '\n');
+  const lines = norm.split('\n');
+  const chunks: string[] = [];
+  let cur: string[] = [];
+  const flush = () => {
+    const s = cur.join('\n').trim();
+    if (s) chunks.push(s);
+    cur = [];
+  };
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t || /^.+?,\s*\[\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\s+\d{1,2}:\d{2}/.test(t)) {
+      flush();
+    } else {
+      if (cur.length > 0 && /^[💸🎉🔴🟢📥📤]/u.test(t)) flush();
+      cur.push(line);
+    }
+  }
+  flush();
+  return chunks.slice(0, 25);
+}
+
+export function parseBankBalancesText(raw: string): ParsedCardBalance[] | null {
+  if (/[➖➕🔻🔺]/u.test(raw)) return null;
+  const lines = raw.replace(/\r\n?/g, '\n').split('\n').map((s) => s.trim()).filter(Boolean);
+  const out: ParsedCardBalance[] = [];
+  let pending: { cardName: string | null; cardLast4: string } | null = null;
+  for (const line of lines) {
+    const card = CARD.exec(line);
+    const amts = [...line.matchAll(AMOUNT)];
+    if (card && amts.length === 1) {
+      const last4 = (card[1] ?? card[2])!;
+      const m = amts[0]!;
+      out.push({ cardName: line.replace(AMOUNT, '').replace(/[*•·●\d🔹🔸💳]+/gu, ' ').trim() || null, cardLast4: last4, balanceMinor: minorOf(m[1]!, m[2]), currency: currencyOf(m[3]!) });
+      pending = null;
+    } else if (card && amts.length === 0) {
+      const last4 = (card[1] ?? card[2])!;
+      const name = line.replace(/[🔹🔸💳]/gu, '').replace(/\*+\d{4}/, '').trim();
+      pending = { cardName: name || null, cardLast4: last4 };
+    } else if (!card && amts.length === 1 && pending) {
+      const m = amts[0]!;
+      out.push({ cardName: pending.cardName, cardLast4: pending.cardLast4, balanceMinor: minorOf(m[1]!, m[2]), currency: currencyOf(m[3]!) });
+      pending = null;
+    } else {
+      pending = null;
+    }
+  }
+  return out.length > 0 ? out : null;
 }
 
 /** Extracts text literals from a synthetic PDF binary and parses bank receipt fields. */
@@ -173,6 +242,7 @@ export function parseBankPdfBytes(raw: Uint8Array): ParsedBank | null {
     cashbackMinor,
     feeMinor,
     reference,
+    suggestedTransfer: P2P.test(text),
   };
 }
 

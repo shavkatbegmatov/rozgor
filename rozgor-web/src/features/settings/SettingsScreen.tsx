@@ -22,6 +22,7 @@ import {
   Plus,
   Repeat,
   ShoppingCart,
+  Smartphone,
   Tags,
   Target,
   TrendingUp,
@@ -236,6 +237,7 @@ function HouseholdSection() {
   // Phase 6: parents reach "Bolalar" when there are children (the owner also to invite the first one).
   const kids = household.myRole === 'owner' || (household.myRole === 'adult' && members.some((m) => m.role === 'child'));
   const hasCircles = me.households.some((h) => h.myRole === 'owner' || h.myRole === 'adult');
+  const canIngest = household.myRole === 'owner' || household.myRole === 'adult' || household.myRole === 'proxy';
   const others = me.households.filter((h) => h.id !== household.id);
   // A child's settings: their household by name, switching to another one, and nothing to manage.
   if (household.myRole === 'child') {
@@ -272,6 +274,7 @@ function HouseholdSection() {
     ...(kids ? [['/kids', Baby, 'settings.kids', 'bg-[var(--cat-rose-bg)] text-[var(--cat-rose-fg)]'] as const] : []),
     ...(hasCircles ? [['/circles', UsersRound, 'settings.circles', 'bg-accent-soft text-accent'] as const] : []),
     ...(current.can('ledger.read') ? [['/gifts', BookHeart, 'settings.gifts', 'bg-[var(--cat-rose-bg)] text-[var(--cat-rose-fg)]'] as const] : []),
+    ...(canIngest ? [['/settings/ingest', Smartphone, 'settings.ingest', 'bg-accent-soft text-accent'] as const] : []),
     ['/export', Download, 'settings.export', 'bg-surface-muted text-ink-muted'],
   ] as const;
 

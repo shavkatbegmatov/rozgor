@@ -16,6 +16,12 @@ import (
 // MaxBankText bounds the text ParseBank reads (the contract's maxLength).
 const MaxBankText = 2000
 
+// MaxBankBatchText and MaxBankBatchItems bound a pasted batch of notifications.
+const (
+	MaxBankBatchText  = 12000
+	MaxBankBatchItems = 25
+)
+
 // Bank is what ParseBank reads from a bank notification or receipt PDF.
 type Bank struct {
 	Direction   string // Expense or Income
@@ -38,6 +44,10 @@ type Bank struct {
 	FeeMinor      *int64
 	// Reference is a receipt / transaction reference number when present.
 	Reference string
+	// SuggestedTransfer is true when the message looks like a card-to-card P2P
+	// transfer (e.g., "BRB P2P HUMODAN HUMO"), so the caller can offer
+	// switching to a transfer between own accounts.
+	SuggestedTransfer bool
 }
 
 // Civil is a date and time as written in a message, without a zone.
@@ -148,6 +158,7 @@ func parseBankWithLimit(text string, loc *time.Location, maxRunes int) (Bank, bo
 	out.Reference = findReference(rs, segs)
 	out.When = findTime(string(rs))
 	out.OccurredAt = out.OccurredIn(loc)
+	out.SuggestedTransfer = hasKey(d.ws, p2pKeys)
 	return out, true
 }
 

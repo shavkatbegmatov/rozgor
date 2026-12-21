@@ -185,6 +185,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		deps.Bot = tg
 		deps.Webhook = tg.WebhookHandler()
 		deps.Notifier = tg // enabled once the bot has resolved its identity
+		deps.DraftDeliverer = tg
 	} else {
 		log.Info("telegram bot disabled")
 	}

@@ -137,6 +137,10 @@ var rejectKeys = [][]string{
 	{"one", "time"},       // One-time code
 	{"nikomu"},            // Никому не сообщайте
 	{"hech", "kimga"},     // Hech kimga aytmang
+	// Blocked / frozen cards (move no money).
+	{"bloklangan"},   // Kartangiz bloklangan
+	{"zablokirovan"}, // Карта заблокирована
+	{"blocked"},      // Card is blocked
 	// Promotions.
 	{"aksiya"},   // Aksiya, Акция
 	{"aktsiya"},  // Aktsiya
@@ -145,6 +149,20 @@ var rejectKeys = [][]string{
 	{"boshlab"},  // … dan boshlab
 	{"promo"},    // Promo, промокод
 	{"reklama"},  // Reklama, Реклама
+}
+
+// p2pKeys mark a card-to-card P2P transfer so the UI and bot can suggest
+// recording it as a transfer when the counterpart card is also in Roʻzgʻor.
+var p2pKeys = [][]string{
+	{"p2p"},
+	{"c2c"},
+	{"humodan", "humo"},
+	{"humodan", "uzca"},
+	{"uzcarddan", "humo"},
+	{"uzcarddan", "uzca"},
+	{"kartadan", "kartaga"},
+	{"card", "to", "card"},
+	{"s", "karti", "na", "kartu"},
 }
 
 // merchantLabels are the labels of the merchant / payee / service, and

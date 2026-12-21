@@ -238,6 +238,7 @@ type smartDraft struct {
 	learned           bool  // the category came from the merchant's learned phrase
 	picked            bool  // the user chose the category: the merchant is remembered
 	balanceAfter      *int64
+	suggestedTransfer bool
 	cashback          int64
 	cashbackAccountID int64 // 0: skip cashback income on save
 	possibleDupID     int64
@@ -287,7 +288,7 @@ type smartDraft struct {
 // ones are dropped first) and at most maxDraftUsers users are tracked.
 const (
 	draftTTL      = 30 * time.Minute
-	draftsPerUser = 5
+	draftsPerUser = 20
 	maxDraftUsers = 2000
 	maxDraftToken = 1_000_000_000 // tokens are 1..999 999 999 (nine digits)
 )

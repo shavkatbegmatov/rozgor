@@ -99,6 +99,7 @@ const EditGiftScreen = lazy(() => giftForm().then((m) => ({ default: m.EditGiftS
 const ChildApp = lazy(() => import('../features/kids/ChildApp').then((m) => ({ default: m.ChildApp })));
 const KidsScreen = lazy(() => withStrings(import('../features/kids/KidsScreen')).then((m) => ({ default: m.KidsScreen })));
 const BankEntryScreen = lazy(() => withStrings(import('../features/smart/BankEntryScreen')).then((m) => ({ default: m.BankEntryScreen })));
+const IngestTokensScreen = lazy(() => withStrings(import('../features/smart/IngestTokensScreen')).then((m) => ({ default: m.IngestTokensScreen })));
 const ReceiptEntryScreen = lazy(() => withStrings(import('../features/smart/ReceiptEntryScreen')).then((m) => ({ default: m.ReceiptEntryScreen })));
 const offlineScreens = () => withStrings(import('../offline/OfflineScreens'));
 const OutboxScreen = lazy(() => offlineScreens().then((m) => ({ default: m.OutboxScreen })));
@@ -260,6 +261,7 @@ function SignedIn({ me }: { me: MeResponse }) {
           <Route path="gifts/:giftId" element={<Lazy><EditGiftScreen /></Lazy>} />
           <Route path="settings" element={<Lazy><SettingsScreen user={me.user} /></Lazy>} />
           <Route path="settings/categories" element={<Lazy><CategoriesScreen /></Lazy>} />
+          <Route path="settings/ingest" element={<Lazy><IngestTokensScreen /></Lazy>} />
           <Route path="households/new" element={<Lazy><NewHouseholdScreen user={me.user} /></Lazy>} />
           <Route path="households/:householdId" element={<Lazy><HouseholdScreen /></Lazy>} />
           <Route path="*" element={<NotFound />} />

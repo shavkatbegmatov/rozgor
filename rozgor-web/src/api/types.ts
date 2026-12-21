@@ -120,6 +120,9 @@ export type NetWorth = Schemas['NetWorth'];
 export type NetWorthMonth = Schemas['NetWorthMonth'];
 export type NetWorthPosition = Schemas['NetWorthPosition'];
 export type SpendingForecast = Schemas['SpendingForecast'];
+export type UpcomingPayments = Schemas['UpcomingPayments'];
+export type UpcomingPayment = Schemas['UpcomingPayment'];
+export type UpcomingCurrency = Schemas['UpcomingCurrency'];
 export type ForecastCurrency = Schemas['ForecastCurrency'];
 export type ForecastPayment = Schemas['ForecastPayment'];
 

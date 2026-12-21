@@ -66,14 +66,14 @@ func PocketOccurrences(dueOn time.Time, loc *time.Location, now time.Time, lookb
 	}, now, lookback)
 }
 
-// pocketReminderSQL lists the active rules due in [$1, $2] that can be paid
-// (pocketPayableSQL), once per recipient: the creator while they are an
-// active owner or adult with a user, else every real owner of the household.
+// pocketReminderSQL lists the rules reminded of (PocketActiveSQL) due in
+// [$1, $2], once per recipient: the creator while they are an active owner or
+// adult with a user, else every real owner of the household.
 const pocketReminderSQL = `
 SELECT r.id, r.household_id, r.amount_minor, r.currency, r.account_id, r.to_account_id, r.next_due_on,
        h.timezone, ch.id, rcpt.user_id
 FROM pocket_money_rules r
-JOIN households h ON h.id = r.household_id AND h.archived_at IS NULL` + pocketPayableSQL + `
+JOIN households h ON h.id = r.household_id AND h.archived_at IS NULL` + PocketPayableSQL + `
 JOIN memberships cm ON cm.id = r.created_by
 JOIN LATERAL (
   SELECT cm.user_id::bigint AS user_id
@@ -83,17 +83,15 @@ JOIN LATERAL (
   WHERE NOT (cm.left_at IS NULL AND cm.user_id IS NOT NULL AND cm.role IN ('owner', 'adult'))
     AND o.household_id = r.household_id AND o.role = 'owner' AND o.left_at IS NULL AND o.user_id IS NOT NULL
 ) rcpt ON true
-WHERE r.archived_at IS NULL AND r.paused_at IS NULL
-  AND (r.ends_on IS NULL OR r.next_due_on <= r.ends_on)
-  AND so.id IS NULL
+WHERE ` + PocketActiveSQL + `
   AND r.next_due_on BETWEEN $1 AND $2
 ORDER BY r.id, rcpt.user_id`
 
-// pocketPayableSQL joins what ledger.PayPocketMoney requires of a rule r's
+// PocketPayableSQL joins what ledger.PayPocketMoney requires of a rule r's
 // accounts: both active, the wallet an active child's (ch), the source not
-// one (so is NULL — the caller's WHERE says so), so that no reminder is sent
+// one (so is NULL — PocketActiveSQL says so), so that no reminder is sent
 // for a rule that cannot be paid.
-const pocketPayableSQL = `
+const PocketPayableSQL = `
 JOIN accounts sa ON sa.id = r.account_id AND sa.archived_at IS NULL
 JOIN accounts ta ON ta.id = r.to_account_id AND ta.archived_at IS NULL
 JOIN memberships ch ON ch.id = ta.owner_member_id AND ch.household_id = r.household_id
@@ -101,13 +99,18 @@ JOIN memberships ch ON ch.id = ta.owner_member_id AND ch.household_id = r.househ
 LEFT JOIN memberships so ON so.id = sa.owner_member_id AND so.household_id = r.household_id
                         AND so.role = 'child' AND so.left_at IS NULL`
 
+// PocketActiveSQL is the condition, on a rule r joined by PocketPayableSQL,
+// of a rule that is reminded of: active (not archived, paused or ended) and
+// payable. The upcoming payments (planning) list exactly these rules.
+const PocketActiveSQL = `r.archived_at IS NULL AND r.paused_at IS NULL
+  AND (r.ends_on IS NULL OR r.next_due_on <= r.ends_on) AND so.id IS NULL`
+
 // pocketDueOpenSQL: rule $1 is active, still due on $2 and can be paid.
 const pocketDueOpenSQL = `
 SELECT EXISTS (
   SELECT 1 FROM pocket_money_rules r
-  JOIN households h ON h.id = r.household_id AND h.archived_at IS NULL` + pocketPayableSQL + `
-  WHERE r.id = $1 AND r.archived_at IS NULL AND r.paused_at IS NULL AND r.next_due_on = $2::date
-    AND (r.ends_on IS NULL OR r.next_due_on <= r.ends_on) AND so.id IS NULL
+  JOIN households h ON h.id = r.household_id AND h.archived_at IS NULL` + PocketPayableSQL + `
+  WHERE r.id = $1 AND r.next_due_on = $2::date AND ` + PocketActiveSQL + `
 )`
 
 // enqueuePocketReminders enqueues the due reminders of pocket money rules

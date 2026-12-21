@@ -335,6 +335,21 @@ soʻrovlarga moslandi», #69 «Oilaviy xarid roʻyxati», #68 «Oy oxiri prognoz
 egasi hech birini hali real sinamagan. Egasining koʻrsatmasi (2026-12-16): tayyor ishlar mahalliy
 tekshiruvlardan keyin alohida soʻramasdan ham avtomatik commit, push, PR va `master`ga deploy
 qilinadi (`CLAUDE.md`, "Deploy" va "Ish tartibi").
+
+**Davom etayotgan ish — «Yaqin toʻlovlar»** (tarmoq `yaqin-tolovlar`, 2026-12-21, hali PR yoʻq). Egasi
+tanlagan keyingi funksiya: bugundan N kun ichidagi va muddati oʻtgan majburiyatlar bitta roʻyxatda
+(takrorlanuvchi qoida, kommunal hisob, qarz rejasi/muddati, choʻntak puli, gap navbati). Tayyor va yakuniy:
+shartnoma (`docs/openapi.yaml`, `listUpcomingPayments` — qoidaning toʻliq matni shu yerda), `npm run gen:api`,
+`CLAUDE.md` "Yaqin toʻlovlar" boʻlimi. Tarmoqdagi oxirgi commit — uydagi kompyuterda ishlab turgan
+agentlarning **yarim tayyor** kodi (WIP): backend `internal/planning/upcoming.go` (+ soʻrovlar, marshrut,
+testlar) va web (`mockUpcoming.ts`, `upcomingModel.ts`, ekran, bosh sahifa kartasi, kesh yangilanishi).
+Ishxonada davom ettirish: `git pull`, keyin kod shartnomaga toʻliq mosligini koʻrib chiqish va
+tugatish — sof qoida va bazali testlar, `UpcomingScreen.tsx` (`/upcoming?days=`), `UpcomingCard.tsx`
+(bosh sahifa, 7 kun, boshlangʻich bundle ≤ 150 KB), menyudagi havola, `uz`/`ru` matnlar; toʻliq
+`go vet`/`go test`, `npm run typecheck/lint/test/build`, brauzer koʻrigi; HOLAT/PLAN yozuvlari, PR, CI,
+squash-merge va prod tekshiruvi. Uydagi kompyuterda agentlar tugatgan qismi keyinroq shu tarmoqqa push
+qilinishi mumkin — boshlashdan oldin `git pull`.
+
 Navbat egasida —
 3-banddagi real sinov: karta koʻchirmasini prod'da ochib, oʻz hisoblari
 orasidagi qatorlarni «Oʻtkazma → hisob» qilib belgilash, takrorlanadigan izohlarni «Qoida qilib

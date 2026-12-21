@@ -71,7 +71,7 @@ import (
 //     payment (its amount known or not) or an active general limit in it and
 //     its basis allows it; by code.
 //
-// At most six queries per call (ForecastExpenses, ForecastRecurringRules,
+// At most six queries per call (ForecastExpenses, ActiveRecurringRules,
 // OpenUtilityBills, LatestUtilityBillAmounts, ActiveGeneralBudgets,
 // ExpenseCurrenciesBefore), each over the household's own rows; the rule
 // itself is buildForecast, a pure function.
@@ -88,13 +88,21 @@ const (
 	forecastMaxUpcoming    = 10 // payments listed per currency
 )
 
-// Forecast bases and payment kinds (contract).
+// Forecast bases and payment kinds (contract). The forecast's known payments
+// are recurring and utility ones; the upcoming payments (upcoming.go) have
+// every kind.
 const (
 	ForecastBasisHistory = "history"
 	ForecastBasisMonth   = "month"
 	PaymentRecurring     = "recurring"
 	PaymentUtility       = "utility"
+	PaymentDebt          = "debt"
+	PaymentPocket        = "pocket"
+	PaymentGap           = "gap"
 )
+
+// paymentKinds are the payment kinds in the contract's order within a day.
+var paymentKinds = []string{PaymentRecurring, PaymentUtility, PaymentDebt, PaymentPocket, PaymentGap}
 
 // SpendingForecast is budgets/forecast: the current month's spending forecast.
 type SpendingForecast struct {
@@ -236,12 +244,15 @@ func forecastRows(ctx context.Context, tx *store.Tx, householdID int64, w foreca
 		}
 	}
 
-	rules, err := tx.ForecastRecurringRules(ctx, householdID)
+	rules, err := tx.ActiveRecurringRules(ctx, householdID)
 	if err != nil {
 		return in, err
 	}
 	for _, r := range rules {
 		rule := r.RecurringRule
+		if rule.Kind != ledger.TypeExpense { // an income rule is no spending
+			continue
+		}
 		fr := forecastRule{
 			id: rule.ID, title: rule.Title, currency: rule.Currency, amount: rule.AmountMinor,
 			schedule: ledger.ScheduleOf(rule), nextDue: rule.NextDueOn, service: rule.UtilityServiceID,
@@ -518,13 +529,9 @@ func forecastUpcoming(c *ForecastCurrency, payments []forecastDue) *big.Int {
 	return total
 }
 
-// paymentRank orders payments of one day: rules before utility bills.
-func paymentRank(kind string) int {
-	if kind == PaymentRecurring {
-		return 0
-	}
-	return 1
-}
+// paymentRank orders payments of one day (paymentKinds: rules before utility
+// bills, …).
+func paymentRank(kind string) int { return slices.Index(paymentKinds, kind) }
 
 // roundHalfUp is num ÷ den (den > 0) rounded half up — ⌊(2·num + den) ÷
 // 2·den⌋ — or 0 when num ≤ 0 (a negative pace is none), capped at int64.

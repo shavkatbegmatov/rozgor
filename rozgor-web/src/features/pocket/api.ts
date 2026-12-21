@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { useApi } from '../../api/ApiContext';
 import { ApiError, unwrap } from '../../api/errors';
 import { ledgerKeys } from '../../api/ledger';
+import { refreshUpcoming } from '../../api/planning';
 import type { PocketMoneyPayment, PocketMoneyRule, PocketMoneyRuleInput, PocketMoneyRulePatch } from '../../api/types';
 
 /**
@@ -19,6 +20,8 @@ const replaceIn = (list: PocketMoneyRule[] | undefined, item: PocketMoneyRule) =
 function store(queryClient: QueryClient, hid: number, saved: PocketMoneyRule) {
   queryClient.setQueryData<PocketMoneyRule[]>(pocketKeys.rules(hid), (list) => replaceIn(list, saved));
   void queryClient.invalidateQueries({ queryKey: pocketKeys.rules(hid) });
+  // A rule's amount, schedule and state are «Yaqin toʻlovlar»'s pocket-money rows.
+  void refreshUpcoming(queryClient, hid);
 }
 
 /** All rules, archived included (the edit screen can bring one back); screens filter. */

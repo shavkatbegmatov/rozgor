@@ -92,6 +92,70 @@ func (q *Queries) ActiveGoalOnAccount(ctx context.Context, arg ActiveGoalOnAccou
 	return taken, err
 }
 
+const activeRecurringRules = `-- name: ActiveRecurringRules :many
+SELECT r.id, r.household_id, r.title, r.kind, r.amount_minor, r.currency, r.account_id, r.category_id, r.member_id, r.frequency, r.weekday, r.day_of_month, r.month, r.next_due_on, r.remind_days_before, r.utility_service_id, r.paused_at, r.created_by, r.created_at, r.updated_at, r.archived_at,
+       COALESCE((SELECT t.amount_minor FROM transactions t
+                 WHERE t.recurring_rule_id = r.id AND t.household_id = r.household_id AND t.currency = r.currency
+                 ORDER BY t.recurring_due_on DESC
+                 LIMIT 1), 0)::bigint AS last_amount_minor
+FROM recurring_rules r
+WHERE r.household_id = $1 AND r.archived_at IS NULL AND r.paused_at IS NULL
+ORDER BY r.id
+`
+
+type ActiveRecurringRulesRow struct {
+	RecurringRule   RecurringRule
+	LastAmountMinor int64
+}
+
+// The household's active rules (not archived, not paused) of both kinds with
+// the amount of the latest transaction linked to the rule in its currency (by
+// the due date it paid; 0: none — an expense's or an income's amount is
+// positive). One statement for the spending forecast (it takes the expense
+// rules) and the upcoming payments (both kinds), so their amounts agree.
+func (q *Queries) ActiveRecurringRules(ctx context.Context, householdID int64) ([]ActiveRecurringRulesRow, error) {
+	rows, err := q.db.Query(ctx, activeRecurringRules, householdID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ActiveRecurringRulesRow{}
+	for rows.Next() {
+		var i ActiveRecurringRulesRow
+		if err := rows.Scan(
+			&i.RecurringRule.ID,
+			&i.RecurringRule.HouseholdID,
+			&i.RecurringRule.Title,
+			&i.RecurringRule.Kind,
+			&i.RecurringRule.AmountMinor,
+			&i.RecurringRule.Currency,
+			&i.RecurringRule.AccountID,
+			&i.RecurringRule.CategoryID,
+			&i.RecurringRule.MemberID,
+			&i.RecurringRule.Frequency,
+			&i.RecurringRule.Weekday,
+			&i.RecurringRule.DayOfMonth,
+			&i.RecurringRule.Month,
+			&i.RecurringRule.NextDueOn,
+			&i.RecurringRule.RemindDaysBefore,
+			&i.RecurringRule.UtilityServiceID,
+			&i.RecurringRule.PausedAt,
+			&i.RecurringRule.CreatedBy,
+			&i.RecurringRule.CreatedAt,
+			&i.RecurringRule.UpdatedAt,
+			&i.RecurringRule.ArchivedAt,
+			&i.LastAmountMinor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const breakdownAnalytics = `-- name: BreakdownAnalytics :many
 SELECT (CASE $1::text
           WHEN 'category' THEN p.category_id::text
@@ -471,68 +535,6 @@ func (q *Queries) ForecastExpenses(ctx context.Context, arg ForecastExpensesPara
 			&i.Currency,
 			&i.Scheduled,
 			&i.AmountMinor,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const forecastRecurringRules = `-- name: ForecastRecurringRules :many
-SELECT r.id, r.household_id, r.title, r.kind, r.amount_minor, r.currency, r.account_id, r.category_id, r.member_id, r.frequency, r.weekday, r.day_of_month, r.month, r.next_due_on, r.remind_days_before, r.utility_service_id, r.paused_at, r.created_by, r.created_at, r.updated_at, r.archived_at,
-       COALESCE((SELECT t.amount_minor FROM transactions t
-                 WHERE t.recurring_rule_id = r.id AND t.household_id = r.household_id AND t.currency = r.currency
-                 ORDER BY t.recurring_due_on DESC
-                 LIMIT 1), 0)::bigint AS last_amount_minor
-FROM recurring_rules r
-WHERE r.household_id = $1 AND r.kind = 'expense' AND r.archived_at IS NULL AND r.paused_at IS NULL
-ORDER BY r.id
-`
-
-type ForecastRecurringRulesRow struct {
-	RecurringRule   RecurringRule
-	LastAmountMinor int64
-}
-
-// The household's active expense rules (not archived, not paused) with the
-// amount of the latest payment linked to the rule in its currency (by the due
-// date it paid; 0: none — an expense's amount is positive).
-func (q *Queries) ForecastRecurringRules(ctx context.Context, householdID int64) ([]ForecastRecurringRulesRow, error) {
-	rows, err := q.db.Query(ctx, forecastRecurringRules, householdID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ForecastRecurringRulesRow{}
-	for rows.Next() {
-		var i ForecastRecurringRulesRow
-		if err := rows.Scan(
-			&i.RecurringRule.ID,
-			&i.RecurringRule.HouseholdID,
-			&i.RecurringRule.Title,
-			&i.RecurringRule.Kind,
-			&i.RecurringRule.AmountMinor,
-			&i.RecurringRule.Currency,
-			&i.RecurringRule.AccountID,
-			&i.RecurringRule.CategoryID,
-			&i.RecurringRule.MemberID,
-			&i.RecurringRule.Frequency,
-			&i.RecurringRule.Weekday,
-			&i.RecurringRule.DayOfMonth,
-			&i.RecurringRule.Month,
-			&i.RecurringRule.NextDueOn,
-			&i.RecurringRule.RemindDaysBefore,
-			&i.RecurringRule.UtilityServiceID,
-			&i.RecurringRule.PausedAt,
-			&i.RecurringRule.CreatedBy,
-			&i.RecurringRule.CreatedAt,
-			&i.RecurringRule.UpdatedAt,
-			&i.RecurringRule.ArchivedAt,
-			&i.LastAmountMinor,
 		); err != nil {
 			return nil, err
 		}
@@ -1213,6 +1215,192 @@ func (q *Queries) PreviousRates(ctx context.Context, rateOn time.Time) ([]Previo
 	for rows.Next() {
 		var i PreviousRatesRow
 		if err := rows.Scan(&i.Currency, &i.UzsPerUnit); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const upcomingDebtReductions = `-- name: UpcomingDebtReductions :many
+SELECT t.debt_id::bigint AS debt_id, t.occurred_at, (-t.debt_delta_minor)::bigint AS amount_minor
+FROM debts d
+JOIN transactions t ON t.debt_id = d.id AND t.household_id = d.household_id
+WHERE d.household_id = $1 AND d.kind = 'external' AND d.closed_at IS NULL AND d.plan_day IS NOT NULL
+  AND t.debt_delta_minor < 0 AND t.occurred_at >= $2
+ORDER BY t.debt_id, t.occurred_at, t.id
+`
+
+type UpcomingDebtReductionsParams struct {
+	HouseholdID int64
+	FromAt      time.Time
+}
+
+type UpcomingDebtReductionsRow struct {
+	DebtID      int64
+	OccurredAt  time.Time
+	AmountMinor int64
+}
+
+// The transactions at or after from_at (future-dated ones too) that reduced
+// an open external debt with a payment plan (debt_delta_minor < 0), with the
+// amount they took off it (positive).
+func (q *Queries) UpcomingDebtReductions(ctx context.Context, arg UpcomingDebtReductionsParams) ([]UpcomingDebtReductionsRow, error) {
+	rows, err := q.db.Query(ctx, upcomingDebtReductions, arg.HouseholdID, arg.FromAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UpcomingDebtReductionsRow{}
+	for rows.Next() {
+		var i UpcomingDebtReductionsRow
+		if err := rows.Scan(&i.DebtID, &i.OccurredAt, &i.AmountMinor); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const upcomingDebts = `-- name: UpcomingDebts :many
+
+SELECT d.id, d.direction::text AS direction, d.currency, d.title, d.opened_on, d.due_on,
+       d.plan_amount_minor, d.plan_day, c.name AS counterparty_name,
+       COALESCE((SELECT SUM(t.debt_delta_minor) FROM transactions t WHERE t.debt_id = d.id), 0)::bigint AS balance_minor
+FROM debts d
+JOIN counterparties c ON c.id = d.counterparty_id AND c.household_id = d.household_id
+WHERE d.household_id = $1 AND d.kind = 'external' AND d.closed_at IS NULL
+  AND (d.due_on IS NOT NULL OR d.plan_day IS NOT NULL)
+ORDER BY d.id
+`
+
+type UpcomingDebtsRow struct {
+	ID               int64
+	Direction        string
+	Currency         string
+	Title            string
+	OpenedOn         time.Time
+	DueOn            *time.Time
+	PlanAmountMinor  *int64
+	PlanDay          *int32
+	CounterpartyName string
+	BalanceMinor     int64
+}
+
+// ── Upcoming payments (internal/planning/upcoming.go) ───────────────────────
+// The household's open external debts with a payment plan or a due date, with
+// the counterparty's name and the balance (the sum of the linked transactions'
+// debt deltas, as ListDebts).
+func (q *Queries) UpcomingDebts(ctx context.Context, householdID int64) ([]UpcomingDebtsRow, error) {
+	rows, err := q.db.Query(ctx, upcomingDebts, householdID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UpcomingDebtsRow{}
+	for rows.Next() {
+		var i UpcomingDebtsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Direction,
+			&i.Currency,
+			&i.Title,
+			&i.OpenedOn,
+			&i.DueOn,
+			&i.PlanAmountMinor,
+			&i.PlanDay,
+			&i.CounterpartyName,
+			&i.BalanceMinor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const upcomingGapRounds = `-- name: UpcomingGapRounds :many
+SELECT p.id AS gap_id, p.circle_id, p.title, p.currency, g.contribution_minor,
+       r.round_no, r.due_on, r.household_id AS recipient_id, rc.label AS recipient_label,
+       ((SELECT count(*) FROM circle_pot_members x WHERE x.pot_id = p.id) - 1)::int AS payers,
+       EXISTS (SELECT 1 FROM circle_pot_entries e
+               WHERE e.pot_id = p.id AND e.gap_round = r.round_no AND e.from_household_id = $1
+                 AND e.confirm_status <> 'rejected')::bool AS paid,
+       COALESCE((SELECT SUM(e.amount_minor) FROM circle_pot_entries e
+                 WHERE e.pot_id = p.id AND e.gap_round = r.round_no AND e.to_household_id = r.household_id
+                   AND e.confirm_status <> 'rejected'), 0)::bigint AS received_minor
+FROM circle_households me
+JOIN circles c ON c.id = me.circle_id AND c.archived_at IS NULL
+JOIN circle_pot_members pm ON pm.circle_id = me.circle_id AND pm.household_id = me.household_id
+JOIN circle_pots p ON p.id = pm.pot_id AND p.kind = 'gap' AND p.closed_at IS NULL
+JOIN circle_gaps g ON g.pot_id = p.id
+JOIN circle_gap_rounds r ON r.pot_id = p.id AND r.due_on <= $2::date
+JOIN circle_households rc ON rc.circle_id = p.circle_id AND rc.household_id = r.household_id
+WHERE me.household_id = $1 AND me.left_at IS NULL
+ORDER BY p.id, r.round_no
+`
+
+type UpcomingGapRoundsParams struct {
+	HouseholdID int64
+	Through     time.Time
+}
+
+type UpcomingGapRoundsRow struct {
+	GapID             int64
+	CircleID          int64
+	Title             string
+	Currency          string
+	ContributionMinor int64
+	RoundNo           int32
+	DueOn             time.Time
+	RecipientID       int64
+	RecipientLabel    string
+	Payers            int32
+	Paid              bool
+	ReceivedMinor     int64
+}
+
+// The rounds due on or before through of the open gaps household_id takes
+// part in (the circle not archived, the household active in it and a member
+// of the gap): the round's recipient and its label in the circle, the gap's
+// payers (its members but the recipient), whether household_id has a payment
+// of the round that is not rejected, and the sum of the round's payments that
+// are not rejected (what its recipient got or is about to get). Only this
+// household's obligations: other households' payments to each other count
+// for nothing here but the recipient's sum. The caller is the household's
+// owner or adult (RLS shows a user the circles of those households only).
+func (q *Queries) UpcomingGapRounds(ctx context.Context, arg UpcomingGapRoundsParams) ([]UpcomingGapRoundsRow, error) {
+	rows, err := q.db.Query(ctx, upcomingGapRounds, arg.HouseholdID, arg.Through)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UpcomingGapRoundsRow{}
+	for rows.Next() {
+		var i UpcomingGapRoundsRow
+		if err := rows.Scan(
+			&i.GapID,
+			&i.CircleID,
+			&i.Title,
+			&i.Currency,
+			&i.ContributionMinor,
+			&i.RoundNo,
+			&i.DueOn,
+			&i.RecipientID,
+			&i.RecipientLabel,
+			&i.Payers,
+			&i.Paid,
+			&i.ReceivedMinor,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

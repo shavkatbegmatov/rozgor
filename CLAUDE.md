@@ -917,6 +917,31 @@ npm run typecheck && npm run lint && npm test && npm run build
   `netWorthModel.ts`, sof). Ekran faqat server raqamlarini joylaydi; davr faqat URL'da (`?months=`).
 - Soxta server (`src/api/mockNetWorth.ts`) qoidani takrorlaydi: qoida oʻzgarsa, u ham shu PR'da oʻzgaradi.
 
+## Yaqin toʻlovlar
+
+- `listUpcomingPayments` (`GET …/upcoming?days=`, 1–62, standart 30): bugundan `days` kun ichida muddati
+  keladigan va muddati oʻtib hal qilinmagan majburiyatlar bitta roʻyxatda — takrorlanuvchi qoida (xarajat
+  ham, daromad ham), kommunal hisob, tashqi qarzning toʻlov rejasi yoki muddati, choʻntak puli, gap navbati.
+  Qoida va chegaralar bitta joyda — `rozgor-api/internal/planning/upcoming.go` boshida: mavjud qoidalar va
+  yozuvlardan, natijani sof funksiya yigʻadi. Hech narsa yozmaydi va toʻlamaydi — har qator oʻz ekranida
+  hal qilinadi; valyutalar alohida.
+- «Hal qilingan»lik har manbaning oʻz qoidasidan, yangi holat saqlanmaydi: takrorlanuvchi qoida va choʻntak
+  puli — `nextDueOn`; kommunal — toʻlov eslatmasi va prognoz bilan bitta SQL (`OpenUtilityBills`); gap —
+  rad etilmagan toʻlov (eslatma kabi). Qarz rejasining bunday belgisi yoʻq, shuning uchun toʻlovlar reja
+  sanalariga eskisidan boshlab taqsimlanadi (oxirgi oʻtgan sana va undan keyingilari; shartnomadagi F va R
+  qoidasi) — eslatma esa avvalgidek har oy keladi. Bir manbaning muddati oʻtgan bir nechta sanasi bitta
+  qator (`count`); yigʻindilar — `amountMinor × count`.
+- Choʻntak puli — `transfer` (pul xonadon ichida qoladi), chiqim va kirim yigʻindisiga qoʻshilmaydi. Gap
+  qatorlari faqat owner/adult uchun (doiralar ularga ochiq); doira maxfiylik qoidasi oʻzgarmaydi — faqat
+  shu xonadonning oʻz navbatlari va toʻlovlari. Doiraning umumiy jamgʻarmasi badali va doiradagi kommunal
+  kirmaydi (oylik toʻlanganlik belgisi yoʻq).
+- Ruxsat: owner, adult, proxy, viewer; bola — `403`. Botda yoʻq.
+- Web: «Yaqin toʻlovlar» ekrani (`/upcoming?days=`, `features/planning/UpcomingScreen.tsx`, alohida lazy
+  chunk; mantiq — `upcomingModel.ts`, sof) va bosh sahifadagi kichik karta (7 kun; boʻsh boʻlsa
+  koʻrinmaydi). Qator oʻz ekraniga olib boradi (qoidalar, xizmat, qarz, choʻntak puli, gap). Kesh kaliti
+  ledger prefiksi ostida; qoida, xizmat, qarz, choʻntak puli va gap oʻzgarganda ham yangilanadi.
+- Soxta server (`src/api/mockUpcoming.ts`) qoidani takrorlaydi: qoida oʻzgarsa, u ham shu PR'da oʻzgaradi.
+
 ## Oilaviy xarid roʻyxati
 
 - Model `rozgor-api/migrations/0021_shopping.sql` boshida, kod — `internal/shopping`. Xonadonning bitta

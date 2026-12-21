@@ -434,6 +434,7 @@ export const ruMore: Record<keyof typeof uzMore, string> = {
   'settings.budgets': 'Бюджеты и лимиты',
   'settings.goals': 'Цели',
   'settings.analytics': 'Аналитика',
+  'settings.upcoming': 'Ближайшие платежи',
   'settings.export': 'Экспорт',
   'settings.family': 'Родные',
   'record.account': 'С какого счёта',

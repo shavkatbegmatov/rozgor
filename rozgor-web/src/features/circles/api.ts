@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClie
 import { useApi } from '../../api/ApiContext';
 import { ApiError, unwrap } from '../../api/errors';
 import { ledgerKeys } from '../../api/ledger';
+import { refreshUpcoming } from '../../api/planning';
 import type {
   Circle,
   CircleCreate,
@@ -50,6 +51,8 @@ function refreshCircle(queryClient: QueryClient, circleId: number) {
   void queryClient.invalidateQueries({ queryKey: circleKeys.one(circleId) });
   void queryClient.invalidateQueries({ queryKey: circleKeys.list });
   void queryClient.invalidateQueries({ queryKey: circleKeys.overview });
+  // Gap rounds and payments are «Yaqin toʻlovlar» rows of whichever of my households take part.
+  void refreshUpcoming(queryClient);
 }
 
 function refreshLedger(queryClient: QueryClient, hid: number | null | undefined) {
@@ -175,6 +178,8 @@ export function useUpdateCircle(circleId: number) {
     onSuccess: (circle) => {
       queryClient.setQueryData(circleKeys.one(circleId), circle);
       void queryClient.invalidateQueries({ queryKey: circleKeys.list });
+      // An archived circle's gaps leave «Yaqin toʻlovlar».
+      void refreshUpcoming(queryClient);
     },
   });
 }
@@ -188,6 +193,8 @@ export function useUpdateCircleHousehold(circleId: number) {
     onSuccess: (circle) => {
       queryClient.setQueryData(circleKeys.one(circleId), circle);
       void queryClient.invalidateQueries({ queryKey: circleKeys.list });
+      // The name in the circle is a gap row's recipient in «Yaqin toʻlovlar».
+      void refreshUpcoming(queryClient);
     },
   });
 }
@@ -206,6 +213,7 @@ export function useLeaveCircle(circleId: number) {
       else void queryClient.invalidateQueries({ queryKey: circleKeys.one(circleId) });
       void queryClient.invalidateQueries({ queryKey: circleKeys.list });
       void queryClient.invalidateQueries({ queryKey: circleKeys.overview });
+      void refreshUpcoming(queryClient);
     },
   });
 }
@@ -309,6 +317,8 @@ export function useDeletePotEntry(circleId: number, potId: number) {
       void queryClient.invalidateQueries({ queryKey: circleKeys.one(circleId), predicate: (q) => !gone.every((part, i) => q.queryKey[i] === part) });
       void queryClient.invalidateQueries({ queryKey: circleKeys.list });
       void queryClient.invalidateQueries({ queryKey: circleKeys.overview });
+      // A deleted gap payment puts its round back among «Yaqin toʻlovlar».
+      void refreshUpcoming(queryClient);
     },
   });
 }

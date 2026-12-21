@@ -431,6 +431,7 @@ export const uzMore = {
   'settings.budgets': 'Byudjet va limitlar',
   'settings.goals': 'Maqsadlar',
   'settings.analytics': 'Tahlil',
+  'settings.upcoming': 'Yaqin toʻlovlar',
   'settings.export': 'Eksport',
   'settings.family': 'Oila',
   'record.account': 'Qaysi hisobdan',

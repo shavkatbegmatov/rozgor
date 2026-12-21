@@ -21,6 +21,7 @@ import { can } from '../features/households/permissions';
 import { dayInMonth } from '../features/utilities/due';
 import { firstDueOn, isoWeekday, nextDueAfter } from '../features/utilities/recurring';
 import { dayKey, shiftDay } from '../lib/dates';
+import type { UpcomingPocket } from './mockUpcoming';
 import type { components } from './schema';
 
 type S = components['schemas'];
@@ -291,5 +292,31 @@ export function createPocketMock(deps: PocketMockDeps) {
     });
   }
 
-  return { routes, seed };
+  /**
+   * For «Yaqin toʻlovlar» (mockUpcoming.ts): every rule, with the child's name and whether it can be
+   * paid — the reminder's rule, as on "Oʻtkazish": the target is still an active child's account, the
+   * source active and not a child's.
+   */
+  function upcomingRules(h: S['HouseholdDetail']): UpcomingPocket[] {
+    const accounts = deps.accounts(h.id);
+    const active = (id: number) => accounts.some((a) => a.id === id && !a.archived);
+    return stateOf(h.id).rules.map((r) => {
+      const child = childOf(h, r.toAccountId);
+      return {
+        id: r.id,
+        currency: r.currency,
+        amountMinor: r.amountMinor,
+        frequency: r.frequency,
+        dayOfMonth: r.dayOfMonth,
+        nextDueOn: r.nextDueOn,
+        endsOn: r.endsOn,
+        paused: r.paused,
+        archived: r.archived,
+        childName: child?.displayName ?? '',
+        payable: child !== null && active(r.toAccountId) && active(r.accountId) && !childOf(h, r.accountId),
+      };
+    });
+  }
+
+  return { routes, seed, upcomingRules };
 }

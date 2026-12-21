@@ -54,6 +54,7 @@ async function boot() {
       secretSeed: true,
       yearSeed: true,
       netWorthSeed: true,
+      upcomingSeed: true,
     });
   }
 

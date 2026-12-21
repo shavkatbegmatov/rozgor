@@ -6,6 +6,7 @@ import { useT } from '../../i18n/context';
 import { formatMonth } from '../../lib/dateLabels';
 import { monthKey, monthOf } from '../../lib/dates';
 import { formatMoney, toMinor } from '../../lib/money';
+import { MASKED_AMOUNT, useAmountsHidden } from '../../lib/privacy';
 import { useCurrentHousehold } from '../households/current';
 import { barWidth, budgetState, safeToSpendBudgets } from '../planning/budgetModel';
 import { approxMinor, forecastIn, forecastVerdict, percentOf } from '../planning/forecastModel';
@@ -18,6 +19,7 @@ import { approxMinor, forecastIn, forecastVerdict, percentOf } from '../planning
  */
 export function BudgetCard() {
   const { t } = useT();
+  const [hidden] = useAmountsHidden();
   const current = useCurrentHousehold();
   const { household, timezone } = current;
   const now = monthOf(new Date(), timezone);
@@ -38,7 +40,9 @@ export function BudgetCard() {
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-medium tabular">
               {t('home.forecast.total', {
-                amounts: ahead.map((c) => t('home.forecast.approx', { amount: formatMoney(approxMinor(c.projectedMinor, c.currency), c.currency) })).join(' · '),
+                amounts: ahead
+                  .map((c) => t('home.forecast.approx', { amount: hidden ? MASKED_AMOUNT : formatMoney(approxMinor(c.projectedMinor, c.currency), c.currency) }))
+                  .join(' · '),
               })}
             </span>
             <span className="text-[13px] text-ink-muted">{t('home.forecast.basis')}</span>
@@ -76,10 +80,11 @@ function SetUpLink({ className }: { className: string }) {
 
 function SafeToSpend({ budget, month, forecast }: { budget: Budget; month: string; forecast: ForecastCurrency | undefined }) {
   const { t } = useT();
+  const [hidden] = useAmountsHidden();
   const state = budgetState(budget);
   const safe = toMinor(budget.safeToSpendTodayMinor ?? 0) ?? 0n;
   const remaining = toMinor(budget.remainingMinor) ?? 0n;
-  const money = (v: number | bigint) => formatMoney(v, budget.currency);
+  const money = (v: number | bigint) => (hidden ? MASKED_AMOUNT : formatMoney(v, budget.currency));
   const exceeded = state === 'over' || state === 'full';
   const filled = barWidth(budget.percent);
   // Against the limit shown here (the forecast's own budgetMinor is the same limit).
@@ -90,7 +95,7 @@ function SafeToSpend({ budget, month, forecast }: { budget: Budget; month: strin
       {state === 'over' ? (
         <p className="text-[20px] leading-tight font-semibold text-danger tabular">{t('home.safe.over', { amount: money(-remaining) })}</p>
       ) : state === 'full' ? (
-        <p className="text-[20px] leading-tight font-semibold tabular">{t('home.safe.full')}</p>
+        <p className="text-[20px] leading-tight font-semibold text-warning tabular">{t('home.safe.full')}</p>
       ) : safe > 0n ? (
         <>
           <p className="text-[14px] text-ink-muted">{t('home.safe.today')}</p>
@@ -109,7 +114,7 @@ function SafeToSpend({ budget, month, forecast }: { budget: Budget; month: strin
           />
         ) : null}
         <div
-          className={`relative h-full rounded-full ${state === 'over' ? 'bg-danger' : state === 'ok' ? 'bg-accent' : 'bg-ink-muted'}`}
+          className={`relative h-full rounded-full transition-all ${state === 'over' ? 'bg-danger' : state === 'ok' ? 'bg-accent' : 'bg-warning'}`}
           style={{ width: `${filled}%` }}
         />
       </div>

@@ -80,7 +80,7 @@ export function CategoryPicker({
                 (checked ? 'border-accent bg-accent-soft' : 'border-transparent bg-surface')
               }
             >
-              <IconBadge icon={c.icon} size={36} tone={checked ? 'accent' : 'muted'} />
+              <IconBadge icon={c.icon} size={36} tone={checked ? 'accent' : 'auto'} />
               <span className="line-clamp-2 text-[12px] leading-tight">{c.name}</span>
             </button>
           );

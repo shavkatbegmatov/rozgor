@@ -258,4 +258,19 @@ export const ruCore: Record<keyof typeof uzCore, string> = {
   'toast.updated': 'Обновлено',
   'toast.deleted': 'Удалено',
   'toast.open': 'Открыть',
+
+  'home.hideAmounts': 'Скрыть суммы',
+  'home.showAmounts': 'Показать суммы',
+  'home.switchHousehold': 'Сменить семью',
+  'home.quickScan': 'Чек / SMS',
+  'home.scanSheetTitle': 'Чек или сообщение банка',
+  'home.fromBank': 'Из сообщения банка',
+  'home.scanReceipt': 'Сканировать чек',
+
+  'history.clearSearch': 'Очистить поиск',
+  'history.quickFilters': 'Быстрые фильтры',
+  'history.quick.thisMonth': 'Этот месяц',
+  'history.quick.prevMonth': 'Прошлый месяц',
+  'history.summaryCount': '{count} {count:операция|операции|операций}',
+  'history.summaryMore': '{count}+ операций',
 };

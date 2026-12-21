@@ -3,6 +3,7 @@ import { CalendarDays, ChevronRight } from 'lucide-react';
 import { useUpcomingPayments } from '../../api/planning';
 import type { UpcomingPayment } from '../../api/types';
 import { useT } from '../../i18n/context';
+import { MASKED_AMOUNT, useAmountsHidden } from '../../lib/privacy';
 import { Row, Section } from '../../ui/Section';
 import { useCurrentHousehold } from '../households/current';
 import { rowAmount, UPCOMING_ICON, upcomingHref } from '../planning/upcomingRow';
@@ -25,6 +26,7 @@ const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
  */
 export function UpcomingCard() {
   const { t } = useT();
+  const [hidden] = useAmountsHidden();
   const current = useCurrentHousehold();
   const readable = current.can('ledger.read');
   const query = useUpcomingPayments(current.household.id, HOME_DAYS, readable);
@@ -51,7 +53,7 @@ export function UpcomingCard() {
         <span className="text-[14px] text-ink-muted">{line}</span>
       </Row>
       {data.items.slice(0, PREVIEW).map((item) => (
-        <UpcomingRow key={`${item.kind}:${item.id}:${item.round ?? 0}:${item.dueOn}`} item={item} today={data.today} />
+        <UpcomingRow key={`${item.kind}:${item.id}:${item.round ?? 0}:${item.dueOn}`} item={item} today={data.today} masked={hidden} />
       ))}
       <Link to="/upcoming" className={rowLink}>
         <Row className="text-link">
@@ -65,7 +67,7 @@ export function UpcomingCard() {
   );
 }
 
-function UpcomingRow({ item, today }: { item: UpcomingPayment; today: string }) {
+function UpcomingRow({ item, today, masked }: { item: UpcomingPayment; today: string; masked: boolean }) {
   const { t } = useT();
   const Icon = UPCOMING_ICON[item.kind];
   const amount = rowAmount(item);
@@ -84,9 +86,9 @@ function UpcomingRow({ item, today }: { item: UpcomingPayment; today: string }) 
           </span>
         </span>
         <span
-          className={`shrink-0 tabular whitespace-nowrap ${amount === null ? 'text-[13px] text-ink-muted' : `font-medium ${item.direction === 'in' ? 'text-positive' : item.direction === 'transfer' ? 'text-ink-muted' : ''}`}`}
+          className={`shrink-0 tabular whitespace-nowrap ${amount === null ? 'text-[13px] text-ink-muted' : `font-medium ${item.direction === 'in' && !masked ? 'text-positive' : item.direction === 'transfer' || masked ? 'text-ink-muted' : ''}`}`}
         >
-          {amount ?? t('home.upcoming.unknown')}
+          {amount === null ? t('home.upcoming.unknown') : masked ? MASKED_AMOUNT : amount}
         </span>
       </Row>
     </Link>

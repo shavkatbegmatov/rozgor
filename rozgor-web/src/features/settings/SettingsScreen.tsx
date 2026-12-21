@@ -5,7 +5,28 @@ import { useApi } from '../../api/ApiContext';
 import { isOnline } from '../../offline/online';
 import { unsentCount } from '../../offline/wipe';
 import { ConfirmDialog } from '../../ui/Sheet';
-import { Baby, BookHeart, CalendarClock, CalendarDays, ChartColumn, Check, ChevronRight, Download, House, LogOut, PiggyBank, Plus, Repeat, Tags, Target, UsersRound } from 'lucide-react';
+import {
+  Baby,
+  BookHeart,
+  CalendarClock,
+  CalendarDays,
+  ChartBar,
+  ChartColumn,
+  Check,
+  ChevronRight,
+  Download,
+  HandCoins,
+  House,
+  LogOut,
+  PiggyBank,
+  Plus,
+  Repeat,
+  ShoppingCart,
+  Tags,
+  Target,
+  TrendingUp,
+  UsersRound,
+} from 'lucide-react';
 import { useConfig, useLogout, useUpdateMe } from '../../api/queries';
 import type { Household, Locale, User } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
@@ -214,11 +235,7 @@ function HouseholdSection() {
   // household's); the gift ledger: whoever reads this household's ledger.
   // Phase 6: parents reach "Bolalar" when there are children (the owner also to invite the first one).
   const kids = household.myRole === 'owner' || (household.myRole === 'adult' && members.some((m) => m.role === 'child'));
-  const family = [
-    ...(kids ? [['/kids', Baby, 'settings.kids'] as const] : []),
-    ...(me.households.some((h) => h.myRole === 'owner' || h.myRole === 'adult') ? [['/circles', UsersRound, 'settings.circles'] as const] : []),
-    ...(current.can('ledger.read') ? [['/gifts', BookHeart, 'settings.gifts'] as const] : []),
-  ];
+  const hasCircles = me.households.some((h) => h.myRole === 'owner' || h.myRole === 'adult');
   const others = me.households.filter((h) => h.id !== household.id);
   // A child's settings: their household by name, switching to another one, and nothing to manage.
   if (household.myRole === 'child') {
@@ -239,8 +256,45 @@ function HouseholdSection() {
       </>
     );
   }
+  const tiles = [
+    ['/summary', ChartBar, 'settings.summary', 'bg-accent-soft text-accent'],
+    ['/analytics', ChartColumn, 'settings.analytics', 'bg-[var(--cat-blue-bg)] text-[var(--cat-blue-fg)]'],
+    ['/analytics/net-worth', TrendingUp, 'settings.netWorth', 'bg-accent-soft text-accent'],
+    ['/upcoming', CalendarDays, 'settings.upcoming', 'bg-[var(--cat-amber-bg)] text-[var(--cat-amber-fg)]'],
+    ['/shopping', ShoppingCart, 'settings.shopping', 'bg-[var(--cat-amber-bg)] text-[var(--cat-amber-fg)]'],
+    ['/budgets', PiggyBank, 'settings.budgets', 'bg-[var(--cat-amber-bg)] text-[var(--cat-amber-fg)]'],
+    ['/goals', Target, 'settings.goals', 'bg-accent-soft text-accent'],
+    ['/debts', HandCoins, 'settings.debts', 'bg-[var(--cat-terra-bg)] text-[var(--cat-terra-fg)]'],
+    ['/utilities', CalendarClock, 'settings.utilities', 'bg-[var(--cat-blue-bg)] text-[var(--cat-blue-fg)]'],
+    ['/recurring', Repeat, 'settings.recurring', 'bg-[var(--cat-plum-bg)] text-[var(--cat-plum-fg)]'],
+    ...(kids ? [['/pocket-money', HandCoins, 'settings.pocketMoney', 'bg-[var(--cat-rose-bg)] text-[var(--cat-rose-fg)]'] as const] : []),
+    ['/settings/categories', Tags, 'categories.title', 'bg-[var(--cat-amber-bg)] text-[var(--cat-amber-fg)]'],
+    ...(kids ? [['/kids', Baby, 'settings.kids', 'bg-[var(--cat-rose-bg)] text-[var(--cat-rose-fg)]'] as const] : []),
+    ...(hasCircles ? [['/circles', UsersRound, 'settings.circles', 'bg-accent-soft text-accent'] as const] : []),
+    ...(current.can('ledger.read') ? [['/gifts', BookHeart, 'settings.gifts', 'bg-[var(--cat-rose-bg)] text-[var(--cat-rose-fg)]'] as const] : []),
+    ['/export', Download, 'settings.export', 'bg-surface-muted text-ink-muted'],
+  ] as const;
+
   return (
     <>
+      <section className="mb-6" aria-label={t('settings.sections')}>
+        <h2 className="mb-2 px-4 text-[13px] font-medium tracking-wide text-section-title uppercase">{t('settings.sections')}</h2>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          {tiles.map(([to, Icon, key, badgeTone]) => (
+            <Link
+              key={to}
+              to={to}
+              className="flex min-h-20 flex-col justify-between gap-2 rounded-2xl border border-line/60 bg-surface p-3.5 transition-colors hover:border-accent/40 hover:bg-surface-muted"
+            >
+              <span className={`inline-flex size-9 items-center justify-center rounded-xl ${badgeTone}`}>
+                <Icon size={19} aria-hidden="true" />
+              </span>
+              <span className="truncate text-[14px] font-medium text-ink">{t(key)}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
       <Section title={t('settings.household')}>
         <Link to={`/households/${household.id}`} className={rowLink}>
           <Row>
@@ -256,64 +310,9 @@ function HouseholdSection() {
             <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
           </Row>
         </Link>
-        <Link to="/settings/categories" className={rowLink}>
-          <Row>
-            <Tags size={20} className="text-ink-muted" aria-hidden="true" />
-            <span className="flex-1">{t('categories.title')}</span>
-            <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
-          </Row>
-        </Link>
-        <Link to="/utilities" className={rowLink}>
-          <Row>
-            <CalendarClock size={20} className="text-ink-muted" aria-hidden="true" />
-            <span className="flex-1">{t('settings.utilities')}</span>
-            <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
-          </Row>
-        </Link>
-        <Link to="/recurring" className={rowLink}>
-          <Row>
-            <Repeat size={20} className="text-ink-muted" aria-hidden="true" />
-            <span className="flex-1">{t('settings.recurring')}</span>
-            <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
-          </Row>
-        </Link>
-      </Section>
-
-      <Section title={t('settings.planning')}>
-        {(
-          [
-            ['/upcoming', CalendarDays, 'settings.upcoming'],
-            ['/budgets', PiggyBank, 'settings.budgets'],
-            ['/goals', Target, 'settings.goals'],
-            ['/analytics', ChartColumn, 'settings.analytics'],
-            ['/export', Download, 'settings.export'],
-          ] as const
-        ).map(([to, Icon, key]) => (
-          <Link key={to} to={to} className={rowLink}>
-            <Row>
-              <Icon size={20} className="text-ink-muted" aria-hidden="true" />
-              <span className="flex-1">{t(key)}</span>
-              <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
-            </Row>
-          </Link>
-        ))}
       </Section>
 
       <ExpertSettingsSection />
-
-      {family.length > 0 ? (
-        <Section title={t('settings.family')}>
-          {family.map(([to, Icon, key]) => (
-            <Link key={to} to={to} className={rowLink}>
-              <Row>
-                <Icon size={20} className="text-ink-muted" aria-hidden="true" />
-                <span className="flex-1">{t(key)}</span>
-                <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
-              </Row>
-            </Link>
-          ))}
-        </Section>
-      ) : null}
 
       <SwitchSection others={others} create />
     </>

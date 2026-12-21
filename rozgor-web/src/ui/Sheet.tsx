@@ -56,16 +56,17 @@ export function Sheet({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} aria-hidden="true" />
+      <div className="animate-fade-in absolute inset-0 bg-black/40" onClick={onClose} aria-hidden="true" />
       <div
         ref={panel}
         role={role}
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative flex max-h-[88dvh] w-full max-w-lg flex-col rounded-t-3xl bg-page outline-none sm:rounded-3xl"
+        className="animate-sheet-up relative flex max-h-[88dvh] w-full max-w-lg flex-col rounded-t-3xl bg-page shadow-2xl shadow-black/20 outline-none sm:rounded-3xl"
       >
-        <div className="flex min-h-14 items-center gap-2 px-4 pt-2">
+        <div aria-hidden="true" className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line sm:hidden" />
+        <div className="flex min-h-14 items-center gap-2 px-4 pt-1 sm:pt-2">
           <h2 id={titleId} className="min-w-0 flex-1 truncate text-[18px] font-semibold">
             {title}
           </h2>

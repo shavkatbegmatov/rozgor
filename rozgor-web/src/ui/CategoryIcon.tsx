@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { categoryIcon } from './categoryIcons';
+import { categoryIcon, categoryToneClass, ICON_PALETTE_CLASS } from './categoryIcons';
 
 /** Renders the lucide icon for an API IconKey (fallback `tag`). Decorative: labels come from text. */
 export function CategoryIcon({ icon, size = 20, className }: { icon: string | null | undefined; size?: number; className?: string }) {
@@ -14,9 +14,14 @@ export function IconBadge({
 }: {
   icon: string | null | undefined;
   size?: number;
-  tone?: 'accent' | 'muted';
+  tone?: 'accent' | 'muted' | 'auto';
 }) {
-  const toneClass = tone === 'accent' ? 'bg-accent-soft text-accent' : 'bg-surface-muted text-ink-muted';
+  const toneClass =
+    tone === 'accent'
+      ? ICON_PALETTE_CLASS.accent
+      : tone === 'muted'
+        ? ICON_PALETTE_CLASS.muted
+        : categoryToneClass(icon);
   return (
     <span
       className={`inline-flex shrink-0 items-center justify-center rounded-full ${toneClass}`}

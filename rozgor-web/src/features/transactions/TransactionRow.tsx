@@ -3,6 +3,7 @@ import { ArrowLeftRight, CircleAlert, CircleCheck, CircleX, Equal, HandCoins, Ho
 import type { Transaction, TransactionAccountBalance, TransactionBalanceStatus } from '../../api/types';
 import { useT } from '../../i18n/context';
 import { formatDirected, formatMoney } from '../../lib/money';
+import { MASKED_AMOUNT } from '../../lib/privacy';
 import { dayKey, timeOfDay } from '../../lib/dates';
 import { formatDay } from '../../lib/dateLabels';
 import { IconBadge } from '../../ui/CategoryIcon';
@@ -18,8 +19,21 @@ const badge = 'inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 
  * Amount with an explicit sign: "−" spent or paid out, "+" received; transfers unsigned. Colour is
  * secondary. A transfer's linked fee is shown under it.
  */
-export function TransactionAmount({ tx, lookups, fee }: { tx: Transaction; lookups: Pick<Lookups, 'category'>; fee?: Transaction }) {
+export function TransactionAmount({
+  tx,
+  lookups,
+  fee,
+  masked = false,
+}: {
+  tx: Transaction;
+  lookups: Pick<Lookups, 'category'>;
+  fee?: Transaction;
+  masked?: boolean;
+}) {
   const { t } = useT();
+  if (masked) {
+    return <span className="font-medium text-ink-muted tabular whitespace-nowrap">{MASKED_AMOUNT}</span>;
+  }
   if (tx.type === 'transfer') {
     return (
       <span className="flex flex-col items-end">
@@ -113,11 +127,14 @@ function TxIcon({ tx, lookups }: { tx: Transaction; lookups: Lookups }) {
     );
   }
   if (sealedForMe(tx)) return <IconBadge icon="lock" tone="muted" />;
-  return <IconBadge icon={lookups.category(tx.categoryId)?.icon} tone={txDirection(tx, lookups) === 'in' ? 'accent' : 'muted'} />;
+  return <IconBadge icon={lookups.category(tx.categoryId)?.icon} tone={txDirection(tx, lookups) === 'in' ? 'accent' : 'auto'} />;
 }
 
-function RowBalance({ bal, negative }: { bal: TransactionAccountBalance; negative: boolean }) {
+function RowBalance({ bal, negative, masked = false }: { bal: TransactionAccountBalance; negative: boolean; masked?: boolean }) {
   const { t } = useT();
+  if (masked) {
+    return <span className="text-[12px] text-ink-muted tabular whitespace-nowrap">{MASKED_AMOUNT}</span>;
+  }
   const amount = formatMoney(bal.balanceAfterMinor, bal.currency);
   const status: TransactionBalanceStatus = bal.status;
   const tone = negative
@@ -163,6 +180,7 @@ export function TransactionRow({
   fee,
   detail,
   accountId,
+  masked = false,
 }: {
   tx: Transaction;
   lookups: Lookups;
@@ -170,6 +188,7 @@ export function TransactionRow({
   fee?: Transaction;
   detail?: string;
   accountId?: number;
+  masked?: boolean;
 }) {
   const { t } = useT();
   const account = lookups.account(tx.accountId);
@@ -211,8 +230,8 @@ export function TransactionRow({
         {tx.note ? <span className="block truncate text-[13px] text-ink-muted italic">{tx.note}</span> : null}
       </span>
       <span className="flex shrink-0 flex-col items-end">
-        <TransactionAmount tx={tx} lookups={lookups} fee={fee} />
-        {bal ? <RowBalance bal={bal} negative={bal.balanceAfterMinor < 0 && !lookups.account(bal.accountId)?.allowNegative} /> : null}
+        <TransactionAmount tx={tx} lookups={lookups} fee={fee} masked={masked} />
+        {bal ? <RowBalance bal={bal} negative={bal.balanceAfterMinor < 0 && !lookups.account(bal.accountId)?.allowNegative} masked={masked} /> : null}
       </span>
     </Link>
   );

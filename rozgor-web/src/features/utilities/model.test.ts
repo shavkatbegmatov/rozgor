@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { MeterReading, Property, RecurringRule, UtilityService, UtilityStatus } from '../../api/types';
+import type { MeterReading, RecurringRule, UtilityService, UtilityStatus } from '../../api/types';
 import { ApiError } from '../../api/errors';
 import { makeAccount, makeCategory } from '../../test/fixtures';
 import { dayKey } from '../../lib/dates';
 import { consumptionPeriods } from './chart';
-import { daysBetween, ruleDue, servicePayState, sortRules, upcomingDue } from './due';
+import { daysBetween, ruleDue, servicePayState, sortRules } from './due';
 import { utilErrorKey } from './errors';
 import { defaultCategoryId } from './kinds';
 import { buildReadingBody, readingPreview, resetOffered, validateReading, type ReadingContext, type ReadingFormState } from './readingForm';
@@ -348,36 +348,8 @@ describe('recurring rules', () => {
   });
 });
 
-describe('upcoming payments (Home)', () => {
-  const properties: Property[] = [
-    { id: 1, name: 'Uyimiz', kind: 'apartment', note: '', archived: false },
-    { id: 2, name: 'Eski', kind: 'house', note: '', archived: true },
-  ];
-  it('overdue first, then due soon; paid, far, paused and archived left out; a tied rule once', () => {
-    const items = upcomingDue(
-      [
-        service({ id: 10, name: 'Internet', billingDay: 12 }),
-        service({ id: 11, name: 'Elektr', billingDay: 10, status: status({ paidThisMonthMinor: 1, expectedCostMinor: 100 }) }),
-        service({ id: 12, name: 'Shirkat', billingDay: 17, status: status({ expectedCostMinor: 5_000_000 }) }),
-        service({ id: 13, name: 'Eski suv', propertyId: 2, billingDay: 12 }),
-        service({ id: 14, name: 'Gaz', billingDay: 16 }),
-      ],
-      properties,
-      [
-        rule({ id: 20, title: 'Mobil', nextDueOn: '2026-11-12', amountMinor: 5_000_000 }),
-        rule({ id: 21, title: 'Sport', nextDueOn: '2026-11-16', paused: true }),
-        rule({ id: 22, title: 'Kontrakt', nextDueOn: '2027-09-01' }),
-        rule({ id: 23, title: 'Gaz toʻlovi', nextDueOn: '2026-11-16', utilityServiceId: 14 }),
-      ],
-      TODAY,
-    );
-    // Same day: by title.
-    expect(items.map((i) => i.key)).toEqual(['s10', 'r20', 'r23', 's12']);
-    expect(items[1]).toMatchObject({ days: -3, amountMinor: 5_000_000, estimate: false });
-    expect(items[3]).toMatchObject({ subtitle: 'Uyimiz', amountMinor: 5_000_000, estimate: true });
-  });
-
-  it('service pay state without a billing day', () => {
+describe('service pay state', () => {
+  it('without a billing day nothing is due', () => {
     expect(servicePayState(service(), TODAY).state).toBe('none');
   });
 });

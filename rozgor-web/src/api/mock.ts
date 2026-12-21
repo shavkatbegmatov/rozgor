@@ -52,6 +52,8 @@
  *    `409 transaction_changed`, `details.index`), `getAccountStatement` and the statement's note
  *    rules (`…/statement-rules`: upsert, `409 rule_exists`, `409 limit_reached` at 500). No rule is
  *    seeded.
+ *  - «Yaqin toʻlovlar» (mockUpcoming.ts): `listUpcomingPayments` over the rules, bills, debts, pocket
+ *    money and gaps of the other mocks, computed on every read (child 403, gap rows for owner / adult).
  *  - quick entry (mockFrequent.ts): `listFrequentExpenses` over the ledger as stored (viewer 403, a
  *    child only their own wallet).
  *  - shopping list (mockShopping.ts): the household's shared list (viewer reads, child 403); recording
@@ -68,7 +70,9 @@ import { createPocketMock } from './mockPocket';
 import { createShoppingMock } from './mockShopping';
 import { createUtilitiesMock, periodOf } from './mockUtilities';
 import { createSharedUtilitiesMock } from './mockSharedUtilities';
+import { monthsOf, parseUpcomingDays, upcomingPayments } from './mockUpcoming';
 import type { components } from './schema';
+import { dayKey, shiftDay } from '../lib/dates';
 import { receiptLinesFit } from '../lib/receipt';
 import { BANK_SAMPLES, bankClientId, parseBankPdfBytes, parseBankText, parseReceiptLink, receiptContentOf, receiptItemsOf, receiptSample, receiptUrlOf, type ParsedBank } from './mockSmart';
 
@@ -112,6 +116,12 @@ export interface MockOptions {
    * on; tests: off unless asked.
    */
   netWorthSeed?: boolean;
+  /**
+   * «Yaqin toʻlovlar»: one more recurring rule, a weekly one two due dates behind (an overdue row of
+   * `count: 2`). The rest of that list — today's pocket money, open bills, the loan's plan, a lent
+   * debt, the gap's rounds, an unknown amount — is in the main seed. Dev mock: on; tests: off unless asked.
+   */
+  upcomingSeed?: boolean;
   signedIn?: boolean;
   /** The signed-in user's language (users.locale). */
   locale?: S['Locale'];
@@ -1112,6 +1122,7 @@ export function createMockFetch(options: MockOptions = {}) {
 
     // ── Phase 3: properties, utility services, readings, recurring rules ──
     util.seed({
+      upcoming: options.upcomingSeed ?? false,
       household: detail,
       me,
       jasur,
@@ -1869,6 +1880,29 @@ export function createMockFetch(options: MockOptions = {}) {
         if (body.archived) for (const c of l.categories) if (c.parentId === category.id) c.archived = true;
       }
       return json(200, category);
+    }
+
+    // «Yaqin toʻlovlar» (mockUpcoming.ts): every reader (the child was turned away above); gap rows
+    // for an owner or adult only.
+    if (rest === '/upcoming' && method === 'GET') {
+      const days = parseUpcomingDays(url.searchParams.get('days'));
+      if (typeof days === 'string') return invalid('days', days);
+      const today = dayKey(clock(), h.timezone);
+      return json(
+        200,
+        upcomingPayments({
+          today,
+          days,
+          householdId: hid,
+          gapRows: h.myRole === 'owner' || h.myRole === 'adult',
+          rules: util.forecastSources(h, today.slice(0, 7)).rules,
+          services: util.upcomingServices(h, monthsOf(today, shiftDay(today, days - 1))),
+          debts: l.debts.map((d) => ({ ...d, balanceMinor: debtBalance(hid, d.id), counterparty: l.counterparties.find((c) => c.id === d.counterpartyId)?.name ?? '' })),
+          debtMoves: l.txs.filter((tx) => tx.debtId !== null && tx.debtDeltaMinor).map((tx) => ({ debtId: tx.debtId!, day: dayKey(tx.occurredAt, h.timezone), deltaMinor: tx.debtDeltaMinor! })),
+          pocket: pocket.upcomingRules(h),
+          gaps: circles.upcomingGaps(hid),
+        }),
+      );
     }
 
     // Quick entry (mockFrequent.ts): whoever records transactions, and a child for their own wallet.

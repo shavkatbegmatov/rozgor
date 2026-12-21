@@ -137,6 +137,20 @@ func (s *Service) NetWorth(ctx context.Context, userID, householdID int64, month
 	return out, err
 }
 
+// compareCurrencies orders currency codes as the contract lists them: UZS
+// (netWorthFirst) first, then by code.
+func compareCurrencies(a, b string) int {
+	switch {
+	case a == b:
+		return 0
+	case a == netWorthFirst:
+		return -1
+	case b == netWorthFirst:
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
 // foreignCurrencies are the currencies of rows other than UZS: the only ones
 // a rate is read for.
 func foreignCurrencies(rows []db.NetWorthMovementsRow) []string {
@@ -280,17 +294,7 @@ func buildNetWorth(w netWorthWindow, moves []db.NetWorthMovementsRow, rates []db
 			out.Currencies = append(out.Currencies, cur)
 		}
 	}
-	slices.SortFunc(out.Currencies, func(a, b string) int {
-		switch {
-		case a == b:
-			return 0
-		case a == netWorthFirst:
-			return -1
-		case b == netWorthFirst:
-			return 1
-		}
-		return strings.Compare(a, b)
-	})
+	slices.SortFunc(out.Currencies, compareCurrencies)
 
 	// The rate day of each point's day and that day's rates.
 	type rateDay struct {

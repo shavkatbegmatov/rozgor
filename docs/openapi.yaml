@@ -36,6 +36,7 @@ info:
     | Bank koʻchirmasining izoh qoidalari: oʻqish va yozish (`…/statement-rules`) | ha | ha | yoʻq | yoʻq | yoʻq |
     | Byudjet takliflari (`listBudgetSuggestions`) | ha | ha | yoʻq | yoʻq | yoʻq |
     | Xarid roʻyxatini oʻqish (`getShoppingList`) | ha | ha | ha | ha | yoʻq |
+    | Yaqin toʻlovlar (`listUpcomingPayments`; gap qatorlari — faqat owner, adult) | ha | ha | ha | ha | yoʻq |
     | Xarid roʻyxatiga yozish: qoʻshish, belgilash, tahrirlash, oʻchirish, tozalash, xarajat qilib yozish | ha | ha | ha | yoʻq | yoʻq |
     | Aʼzolar, takliflar, xonadon sozlamasi | ha | yoʻq | yoʻq | yoʻq | yoʻq |
 
@@ -3436,6 +3437,89 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetWorth'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+
+  /api/v1/households/{householdId}/upcoming:
+    get:
+      tags: [planning]
+      operationId: listUpcomingPayments
+      summary: Yaqin toʻlovlar
+      description: |
+        Bugundan (xonadon vaqt mintaqasidagi sana, `today`) `through = today + days − 1` gacha
+        muddati keladigan va muddati oʻtib, hali hal qilinmagan majburiyatlar — bitta roʻyxatda.
+        Hammasi mavjud qoidalar va yozuvlardan hisoblanadi; hech narsa yozilmaydi, hech narsa
+        toʻlanmaydi (har qator oʻz ekranida toʻlanadi). Valyutalar qoʻshilmaydi.
+
+        Qator (`UpcomingPayment`): `dueOn < today` boʻlsa `overdue: true`. `count` — qator nechta
+        muddatni bildiradi: odatda 1; bir manbaning muddati oʻtgan bir nechta sanasi bitta qator boʻladi
+        (`dueOn` — eng eskisi, `count` — soni). `amountMinor` — bitta muddatning summasi, nomaʼlum
+        boʻlsa `null`. Manbalar:
+        - `recurring` — faol (arxivlanmagan, toʻxtatilmagan) takrorlanuvchi qoida: xarajat — `out`,
+          daromad — `in`. Sanalar qoida jadvali boʻyicha `nextDueOn`dan boshlab (toʻlash va oʻtkazib
+          yuborish uni oldinga suradi, undan oldingisi hal qilingan). `[nextDueOn, today)` dagi
+          sanalar — bitta muddati oʻtgan qator; `[max(nextDueOn, today), through]` dagi har sana —
+          alohida qator. Summa: qoidaniki; boʻlmasa qoidaga bogʻlangan oxirgi amalniki (qoida
+          valyutasida, `recurringDueOn` boʻyicha oxirgisi — oy oxiri prognozidagi qoida); boʻlmasa
+          `null`. `id` — qoida.
+        - `utility` — hisob kuni (`billingDay`) bor, faol xarajat qoidasi bogʻlanmagan kommunal xizmat
+          (bogʻlangani qoida boʻlib keladi). Bugungi oydan `through` oyigacha har kalendar oy uchun:
+          oʻsha oy hisobi ochiq boʻlsa (toʻlov eslatmasi va oy oxiri prognozi bilan bitta qoida —
+          doiradan tasdiqlangan toʻlov ham yopadi), `dueOn` — oʻsha oyning hisob kuni; bugungi oyda
+          u oʻtgan boʻlsa — muddati oʻtgan, `through`dan keyin boʻlsa — qator yoʻq. Oʻtgan oylarning
+          hisoblari qaralmaydi (eslatma kabi). Summa — xizmatning oxirgi hisob oyi bogʻlangan
+          toʻlovlari yigʻindisi (xizmat valyutasida; prognoz qoidasi); boʻlmasa `null`. `out`,
+          `id` — xizmat, `detail` — obyekt nomi.
+        - `debt` — ochiq tashqi qarz, qoldigʻi (`balanceMinor`) musbat, toʻlov rejasi yoki muddati
+          bor: `borrowed` — `out`, `lent` — `in`. `id` — qarz, `title` — kontragent nomi, `detail` —
+          qarz nomi (boʻsh boʻlsa `null`). Amal sanasi — xonadon vaqtidagi kun.
+          - Toʻlov rejasi (`planAmountMinor` = P, `planDay`) bor: reja sanalari — `openedOn`dan
+            qatʼiy keyingi har oyning `planDay` kuni. Birinchi koʻriladigan sana F — bugundan oldingi
+            eng oxirgi reja sanasi, u boʻlmasa bugundan keyingi birinchisi. `R` — sanasi F dan bir oy
+            oldingi kundan (`planDay`) qatʼiy keyin boʻlgan (ertangi sanalilari ham) qarzni kamaytirgan
+            amallar (`debtDeltaMinor < 0`) yigʻindisi, musbat son. Sanalar tartibida, `qolgan =
+            balanceMinor + R` dan boshlab: `kerak = min(P, qolgan)`, `qolgan −= kerak`; `R`dan
+            `min(R, kerak)` shu sanani yopadi (avval eskisi); yopilmagan qismi > 0 boʻlsa — qator,
+            shu summa bilan. `qolgan` nolga tushsa yoki sana `through`dan oʻtsa — toʻxtaydi. Bugundan
+            oldingi sana (faqat F boʻla oladi) — muddati oʻtgan, `count: 1`; undan oldingi oylar
+            qaralmaydi. Reja bor qarzning muddati (`dueOn`) alohida qator bermaydi.
+          - Reja yoʻq, muddati bor: `dueOn ≤ through` boʻlsa bitta qator, summa — butun qoldiq.
+        - `pocket` — faol (toʻxtatilmagan, arxivlanmagan, tugamagan) va toʻlab boʻladigan choʻntak
+          puli qoidasi (eslatma qoidasi: qabul qiluvchi hisob hali faol bola aʼzoniki, manba hisob faol
+          va bolaniki emas): `transfer` — pul xonadon ichida qoladi. Sanalar `recurring` kabi
+          `nextDueOn`dan, `endsOn`gacha. Summa — qoidaniki. `id` — qoida, `title` — bola aʼzoning nomi.
+        - `gap` — faqat soʻrovchi shu xonadonda `owner` yoki `adult` boʻlsa (boshqa rollarga gap
+          qatorlari umuman yoʻq). Xonadon ishtirok etadigan ochiq gap (doira arxivlanmagan, xonadon
+          doirada faol), navbati `dueOn ≤ through`:
+          - Navbat oluvchisi boshqa xonadon va bu xonadonning shu navbatga rad etilmagan toʻlovi yoʻq —
+            `out`, summa — badal, `detail` — oluvchining doiradagi nomi. Bugundan oldingi bunday
+            navbatlar bitta muddati oʻtgan qator (eng eskisi: uning `dueOn`, `round`, `detail`;
+            `count` — soni); qolganlari — har biri alohida.
+          - Oluvchi — shu xonadon: `in`, summa — badal × toʻlovchilar soni − shu navbatga kelgan rad
+            etilmagan toʻlovlar; nol boʻlsa qator yoʻq. `detail: null`, muddati oʻtgan boʻlsa `count: 1`.
+          `id` — gap (umumiy ish), `circleId`, `round` — navbat raqami, `title` — gap nomi.
+
+        Tartib: `dueOn`, keyin tur (`recurring`, `utility`, `debt`, `pocket`, `gap`), keyin `id`,
+        keyin `round`. Koʻpi bilan 200 qator; qolgani `more`da sanaladi.
+
+        `currencies` — hamma qatorlar (roʻyxatga sigʻmaganlari ham) boʻyicha, valyuta kesimida:
+        `outMinor`, `inMinor`, `transferMinor` — shu yoʻnalishdagi summasi maʼlum qatorlarning
+        `amountMinor × count` yigʻindisi; `unknownCount` — summasi nomaʼlum qatorlar soni. Faqat
+        qatori bor valyutalar; tartib: `UZS` birinchi, qolgani alifbo boʻyicha.
+
+        `days`: 1–62, standart 30. Oraliqdan tashqari — `422`, `days: out_of_range`; son emas —
+        `422`, `days: invalid`. Ruxsat — owner, adult, proxy, viewer; bola — `403`.
+      parameters:
+        - $ref: '#/components/parameters/HouseholdId'
+        - {name: days, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 62, default: 30}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UpcomingPayments'}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
@@ -6957,6 +7041,54 @@ components:
             deposit: {type: integer, format: int64}
             ewallet: {type: integer, format: int64}
             other: {type: integer, format: int64}
+    UpcomingPayments:
+      type: object
+      required: [today, through, days, items, more, currencies]
+      properties:
+        today: {type: string, format: date, description: Xonadon vaqt mintaqasidagi bugungi sana}
+        through: {type: string, format: date, description: '`today + days − 1`'}
+        days: {type: integer}
+        items:
+          type: array
+          maxItems: 200
+          items: {$ref: '#/components/schemas/UpcomingPayment'}
+        more: {type: integer, minimum: 0, description: Roʻyxatga sigʻmagan qatorlar soni}
+        currencies:
+          type: array
+          items: {$ref: '#/components/schemas/UpcomingCurrency'}
+    UpcomingPayment:
+      type: object
+      required: [kind, id, circleId, round, title, detail, direction, currency, dueOn, overdue, count, amountMinor]
+      properties:
+        kind: {type: string, enum: [recurring, utility, debt, pocket, gap]}
+        id:
+          type: integer
+          format: int64
+          description: 'recurring, pocket — qoida; utility — xizmat; debt — qarz; gap — gap (umumiy ish)'
+        circleId: {type: [integer, 'null'], format: int64, description: Faqat `gap`}
+        round: {type: [integer, 'null'], description: 'Faqat `gap`: navbat raqami'}
+        title: {type: string}
+        detail:
+          type: [string, 'null']
+          description: 'utility — obyekt nomi; debt — qarz nomi; gap (`out`) — oluvchining doiradagi nomi'
+        direction:
+          type: string
+          enum: [out, in, transfer]
+          description: 'out — xonadondan chiqadi; in — xonadonga keladi; transfer — xonadon ichida (choʻntak puli)'
+        currency: {type: string}
+        dueOn: {type: string, format: date}
+        overdue: {type: boolean, description: '`dueOn < today`'}
+        count: {type: integer, minimum: 1, description: Qator bildiradigan muddatlar soni (muddati oʻtganlarda 1 dan koʻp boʻlishi mumkin)}
+        amountMinor: {type: [integer, 'null'], format: int64, description: 'Bitta muddatning summasi; `null` — nomaʼlum'}
+    UpcomingCurrency:
+      type: object
+      required: [currency, outMinor, inMinor, transferMinor, unknownCount]
+      properties:
+        currency: {type: string}
+        outMinor: {type: integer, format: int64, description: '`out` qatorlari: `amountMinor × count` yigʻindisi (summasi maʼlumlari)'}
+        inMinor: {type: integer, format: int64}
+        transferMinor: {type: integer, format: int64}
+        unknownCount: {type: integer, description: Summasi nomaʼlum qatorlar soni}
     Goal:
       type: object
       required:

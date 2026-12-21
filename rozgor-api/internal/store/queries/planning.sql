@@ -267,17 +267,19 @@ CROSS JOIN LATERAL (
 ) e
 ORDER BY 1;
 
--- name: ForecastRecurringRules :many
--- The household's active expense rules (not archived, not paused) with the
--- amount of the latest payment linked to the rule in its currency (by the due
--- date it paid; 0: none — an expense's amount is positive).
+-- name: ActiveRecurringRules :many
+-- The household's active rules (not archived, not paused) of both kinds with
+-- the amount of the latest transaction linked to the rule in its currency (by
+-- the due date it paid; 0: none — an expense's or an income's amount is
+-- positive). One statement for the spending forecast (it takes the expense
+-- rules) and the upcoming payments (both kinds), so their amounts agree.
 SELECT sqlc.embed(r),
        COALESCE((SELECT t.amount_minor FROM transactions t
                  WHERE t.recurring_rule_id = r.id AND t.household_id = r.household_id AND t.currency = r.currency
                  ORDER BY t.recurring_due_on DESC
                  LIMIT 1), 0)::bigint AS last_amount_minor
 FROM recurring_rules r
-WHERE r.household_id = @household_id AND r.kind = 'expense' AND r.archived_at IS NULL AND r.paused_at IS NULL
+WHERE r.household_id = @household_id AND r.archived_at IS NULL AND r.paused_at IS NULL
 ORDER BY r.id;
 
 -- name: ActiveGeneralBudgets :many
@@ -358,6 +360,61 @@ CROSS JOIN LATERAL (
 ) r
 LEFT JOIN exchange_rates x ON x.rate_on = r.rate_on AND x.currency = ANY(@currencies::text[])
 ORDER BY 1, 3;
+
+-- ── Upcoming payments (internal/planning/upcoming.go) ───────────────────────
+
+-- name: UpcomingDebts :many
+-- The household's open external debts with a payment plan or a due date, with
+-- the counterparty's name and the balance (the sum of the linked transactions'
+-- debt deltas, as ListDebts).
+SELECT d.id, d.direction::text AS direction, d.currency, d.title, d.opened_on, d.due_on,
+       d.plan_amount_minor, d.plan_day, c.name AS counterparty_name,
+       COALESCE((SELECT SUM(t.debt_delta_minor) FROM transactions t WHERE t.debt_id = d.id), 0)::bigint AS balance_minor
+FROM debts d
+JOIN counterparties c ON c.id = d.counterparty_id AND c.household_id = d.household_id
+WHERE d.household_id = @household_id AND d.kind = 'external' AND d.closed_at IS NULL
+  AND (d.due_on IS NOT NULL OR d.plan_day IS NOT NULL)
+ORDER BY d.id;
+
+-- name: UpcomingDebtReductions :many
+-- The transactions at or after from_at (future-dated ones too) that reduced
+-- an open external debt with a payment plan (debt_delta_minor < 0), with the
+-- amount they took off it (positive).
+SELECT t.debt_id::bigint AS debt_id, t.occurred_at, (-t.debt_delta_minor)::bigint AS amount_minor
+FROM debts d
+JOIN transactions t ON t.debt_id = d.id AND t.household_id = d.household_id
+WHERE d.household_id = @household_id AND d.kind = 'external' AND d.closed_at IS NULL AND d.plan_day IS NOT NULL
+  AND t.debt_delta_minor < 0 AND t.occurred_at >= @from_at
+ORDER BY t.debt_id, t.occurred_at, t.id;
+
+-- name: UpcomingGapRounds :many
+-- The rounds due on or before through of the open gaps household_id takes
+-- part in (the circle not archived, the household active in it and a member
+-- of the gap): the round's recipient and its label in the circle, the gap's
+-- payers (its members but the recipient), whether household_id has a payment
+-- of the round that is not rejected, and the sum of the round's payments that
+-- are not rejected (what its recipient got or is about to get). Only this
+-- household's obligations: other households' payments to each other count
+-- for nothing here but the recipient's sum. The caller is the household's
+-- owner or adult (RLS shows a user the circles of those households only).
+SELECT p.id AS gap_id, p.circle_id, p.title, p.currency, g.contribution_minor,
+       r.round_no, r.due_on, r.household_id AS recipient_id, rc.label AS recipient_label,
+       ((SELECT count(*) FROM circle_pot_members x WHERE x.pot_id = p.id) - 1)::int AS payers,
+       EXISTS (SELECT 1 FROM circle_pot_entries e
+               WHERE e.pot_id = p.id AND e.gap_round = r.round_no AND e.from_household_id = @household_id
+                 AND e.confirm_status <> 'rejected')::bool AS paid,
+       COALESCE((SELECT SUM(e.amount_minor) FROM circle_pot_entries e
+                 WHERE e.pot_id = p.id AND e.gap_round = r.round_no AND e.to_household_id = r.household_id
+                   AND e.confirm_status <> 'rejected'), 0)::bigint AS received_minor
+FROM circle_households me
+JOIN circles c ON c.id = me.circle_id AND c.archived_at IS NULL
+JOIN circle_pot_members pm ON pm.circle_id = me.circle_id AND pm.household_id = me.household_id
+JOIN circle_pots p ON p.id = pm.pot_id AND p.kind = 'gap' AND p.closed_at IS NULL
+JOIN circle_gaps g ON g.pot_id = p.id
+JOIN circle_gap_rounds r ON r.pot_id = p.id AND r.due_on <= @through::date
+JOIN circle_households rc ON rc.circle_id = p.circle_id AND rc.household_id = r.household_id
+WHERE me.household_id = @household_id AND me.left_at IS NULL
+ORDER BY p.id, r.round_no;
 
 -- ── Export ──────────────────────────────────────────────────────────────────
 

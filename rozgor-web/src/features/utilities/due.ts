@@ -1,6 +1,6 @@
 /**
- * "When is it due?" for utility services and recurring rules — shared by Home ("Yaqin toʻlovlar")
- * and the utilities screens. Kept small and free of UI: it ships in the initial bundle.
+ * "When is it due?" for utility services and recurring rules — shared by the utilities screens and
+ * the transaction form. Kept small and free of UI.
  *
  * All dates are day keys (YYYY-MM-DD) in the household's zone; `today` comes from
  * dayKey(new Date(), timezone), so "overdue" flips at local midnight, not at UTC midnight.
@@ -72,79 +72,8 @@ export function sortRules(rules: readonly RecurringRule[]): RecurringRule[] {
     .sort((a, b) => Number(a.paused) - Number(b.paused) || (a.nextDueOn < b.nextDueOn ? -1 : a.nextDueOn > b.nextDueOn ? 1 : 0) || a.title.localeCompare(b.title) || a.id - b.id);
 }
 
-export interface DueItem {
-  key: string;
-  kind: 'service' | 'rule';
-  id: number;
-  title: string;
-  /** Property name for a service. */
-  subtitle: string | null;
-  dueOn: string;
-  days: number;
-  /** Fixed amount (rule) or the expected cost of the last period (service, an estimate). */
-  amountMinor: number | null;
-  estimate: boolean;
-  currency: string;
-  income: boolean;
-}
-
 /** Services whose property is active, themselves not archived. */
 export function activeServices(services: readonly UtilityService[], properties: readonly Property[]): UtilityService[] {
   const live = new Set(properties.filter((p) => !p.archived).map((p) => p.id));
   return services.filter((s) => !s.archived && live.has(s.propertyId));
-}
-
-/**
- * The next few things to pay (or receive) across services and rules: everything overdue, and what is
- * due within `horizonDays`, nearest first. Paid services and paused rules are left out.
- */
-export function upcomingDue(
-  services: readonly UtilityService[],
-  properties: readonly Property[],
-  rules: readonly RecurringRule[],
-  today: string,
-  { horizonDays = 14, max = 4 }: { horizonDays?: number; max?: number } = {},
-): DueItem[] {
-  const items: DueItem[] = [];
-  const propertyName = new Map(properties.map((p) => [p.id, p.name]));
-  // A rule tied to a service stands for that service's payment: list it once (as the rule).
-  const coveredByRule = new Set(rules.filter((r) => !r.archived && !r.paused && r.utilityServiceId !== null).map((r) => r.utilityServiceId));
-  for (const s of activeServices(services, properties)) {
-    if (coveredByRule.has(s.id)) continue;
-    const pay = servicePayState(s, today);
-    if (pay.state === 'paid' || pay.state === 'none' || pay.dueOn === null || pay.days === null) continue;
-    items.push({
-      key: `s${s.id}`,
-      kind: 'service',
-      id: s.id,
-      title: s.name,
-      subtitle: propertyName.get(s.propertyId) ?? null,
-      dueOn: pay.dueOn,
-      days: pay.days,
-      amountMinor: s.status.expectedCostMinor,
-      estimate: true,
-      currency: s.currency,
-      income: false,
-    });
-  }
-  for (const r of rules) {
-    if (r.archived || r.paused) continue;
-    items.push({
-      key: `r${r.id}`,
-      kind: 'rule',
-      id: r.id,
-      title: r.title,
-      subtitle: null,
-      dueOn: r.nextDueOn,
-      days: daysBetween(today, r.nextDueOn),
-      amountMinor: r.amountMinor,
-      estimate: false,
-      currency: r.currency,
-      income: r.kind === 'income',
-    });
-  }
-  return items
-    .filter((i) => i.days <= horizonDays)
-    .sort((a, b) => a.days - b.days || a.title.localeCompare(b.title))
-    .slice(0, max);
 }

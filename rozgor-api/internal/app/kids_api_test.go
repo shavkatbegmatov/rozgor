@@ -398,9 +398,10 @@ func TestChildEveryOperation(t *testing.T) {
 		"getBreakdown": {want: 403, prep: func() request {
 			return request{"GET", pa + "/analytics/breakdown?by=accountType&from=" + febFrom + "&to=" + febTo, nil}
 		}},
-		"getUnusualSpending": {want: 403, prep: func() request { return request{"GET", pa + "/analytics/unusual?month=2026-02", nil} }},
-		"getYearSummary":     {want: 403, prep: func() request { return request{"GET", pa + "/analytics/year?year=2025", nil} }},
-		"getNetWorth":        {want: 403, prep: func() request { return request{"GET", pa + "/analytics/net-worth?months=3", nil} }},
+		"getUnusualSpending":   {want: 403, prep: func() request { return request{"GET", pa + "/analytics/unusual?month=2026-02", nil} }},
+		"getYearSummary":       {want: 403, prep: func() request { return request{"GET", pa + "/analytics/year?year=2025", nil} }},
+		"getNetWorth":          {want: 403, prep: func() request { return request{"GET", pa + "/analytics/net-worth?months=3", nil} }},
+		"listUpcomingPayments": {want: 403, prep: func() request { return request{"GET", pa + "/upcoming?days=7", nil} }},
 		"exportTransactionsCsv": {want: 403, prep: func() request {
 			return request{"GET", pa + "/export/transactions.csv?from=" + febFrom + "&to=" + febTo, nil}
 		}},

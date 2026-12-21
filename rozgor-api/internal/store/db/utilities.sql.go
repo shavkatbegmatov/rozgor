@@ -1653,3 +1653,42 @@ func (q *Queries) UtilityPeriodPayment(ctx context.Context, arg UtilityPeriodPay
 	)
 	return i, err
 }
+
+const utilityPropertyNames = `-- name: UtilityPropertyNames :many
+SELECT s.id AS service_id, p.name AS property_name
+FROM utility_services s
+JOIN properties p ON p.id = s.property_id AND p.household_id = s.household_id
+WHERE s.household_id = $1 AND s.id = ANY($2::bigint[])
+ORDER BY s.id
+`
+
+type UtilityPropertyNamesParams struct {
+	HouseholdID int64
+	ServiceIds  []int64
+}
+
+type UtilityPropertyNamesRow struct {
+	ServiceID    int64
+	PropertyName string
+}
+
+// The name of each of service_ids' (the household's) property.
+func (q *Queries) UtilityPropertyNames(ctx context.Context, arg UtilityPropertyNamesParams) ([]UtilityPropertyNamesRow, error) {
+	rows, err := q.db.Query(ctx, utilityPropertyNames, arg.HouseholdID, arg.ServiceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UtilityPropertyNamesRow{}
+	for rows.Next() {
+		var i UtilityPropertyNamesRow
+		if err := rows.Scan(&i.ServiceID, &i.PropertyName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

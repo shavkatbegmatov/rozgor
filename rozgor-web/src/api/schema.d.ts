@@ -2147,6 +2147,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/households/{householdId}/upcoming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Yaqin toʻlovlar
+         * @description Bugundan (xonadon vaqt mintaqasidagi sana, `today`) `through = today + days − 1` gacha
+         *     muddati keladigan va muddati oʻtib, hali hal qilinmagan majburiyatlar — bitta roʻyxatda.
+         *     Hammasi mavjud qoidalar va yozuvlardan hisoblanadi; hech narsa yozilmaydi, hech narsa
+         *     toʻlanmaydi (har qator oʻz ekranida toʻlanadi). Valyutalar qoʻshilmaydi.
+         *
+         *     Qator (`UpcomingPayment`): `dueOn < today` boʻlsa `overdue: true`. `count` — qator nechta
+         *     muddatni bildiradi: odatda 1; bir manbaning muddati oʻtgan bir nechta sanasi bitta qator boʻladi
+         *     (`dueOn` — eng eskisi, `count` — soni). `amountMinor` — bitta muddatning summasi, nomaʼlum
+         *     boʻlsa `null`. Manbalar:
+         *     - `recurring` — faol (arxivlanmagan, toʻxtatilmagan) takrorlanuvchi qoida: xarajat — `out`,
+         *       daromad — `in`. Sanalar qoida jadvali boʻyicha `nextDueOn`dan boshlab (toʻlash va oʻtkazib
+         *       yuborish uni oldinga suradi, undan oldingisi hal qilingan). `[nextDueOn, today)` dagi
+         *       sanalar — bitta muddati oʻtgan qator; `[max(nextDueOn, today), through]` dagi har sana —
+         *       alohida qator. Summa: qoidaniki; boʻlmasa qoidaga bogʻlangan oxirgi amalniki (qoida
+         *       valyutasida, `recurringDueOn` boʻyicha oxirgisi — oy oxiri prognozidagi qoida); boʻlmasa
+         *       `null`. `id` — qoida.
+         *     - `utility` — hisob kuni (`billingDay`) bor, faol xarajat qoidasi bogʻlanmagan kommunal xizmat
+         *       (bogʻlangani qoida boʻlib keladi). Bugungi oydan `through` oyigacha har kalendar oy uchun:
+         *       oʻsha oy hisobi ochiq boʻlsa (toʻlov eslatmasi va oy oxiri prognozi bilan bitta qoida —
+         *       doiradan tasdiqlangan toʻlov ham yopadi), `dueOn` — oʻsha oyning hisob kuni; bugungi oyda
+         *       u oʻtgan boʻlsa — muddati oʻtgan, `through`dan keyin boʻlsa — qator yoʻq. Oʻtgan oylarning
+         *       hisoblari qaralmaydi (eslatma kabi). Summa — xizmatning oxirgi hisob oyi bogʻlangan
+         *       toʻlovlari yigʻindisi (xizmat valyutasida; prognoz qoidasi); boʻlmasa `null`. `out`,
+         *       `id` — xizmat, `detail` — obyekt nomi.
+         *     - `debt` — ochiq tashqi qarz, qoldigʻi (`balanceMinor`) musbat, toʻlov rejasi yoki muddati
+         *       bor: `borrowed` — `out`, `lent` — `in`. `id` — qarz, `title` — kontragent nomi, `detail` —
+         *       qarz nomi (boʻsh boʻlsa `null`). Amal sanasi — xonadon vaqtidagi kun.
+         *       - Toʻlov rejasi (`planAmountMinor` = P, `planDay`) bor: reja sanalari — `openedOn`dan
+         *         qatʼiy keyingi har oyning `planDay` kuni. Birinchi koʻriladigan sana F — bugundan oldingi
+         *         eng oxirgi reja sanasi, u boʻlmasa bugundan keyingi birinchisi. `R` — sanasi F dan bir oy
+         *         oldingi kundan (`planDay`) qatʼiy keyin boʻlgan (ertangi sanalilari ham) qarzni kamaytirgan
+         *         amallar (`debtDeltaMinor < 0`) yigʻindisi, musbat son. Sanalar tartibida, `qolgan =
+         *         balanceMinor + R` dan boshlab: `kerak = min(P, qolgan)`, `qolgan −= kerak`; `R`dan
+         *         `min(R, kerak)` shu sanani yopadi (avval eskisi); yopilmagan qismi > 0 boʻlsa — qator,
+         *         shu summa bilan. `qolgan` nolga tushsa yoki sana `through`dan oʻtsa — toʻxtaydi. Bugundan
+         *         oldingi sana (faqat F boʻla oladi) — muddati oʻtgan, `count: 1`; undan oldingi oylar
+         *         qaralmaydi. Reja bor qarzning muddati (`dueOn`) alohida qator bermaydi.
+         *       - Reja yoʻq, muddati bor: `dueOn ≤ through` boʻlsa bitta qator, summa — butun qoldiq.
+         *     - `pocket` — faol (toʻxtatilmagan, arxivlanmagan, tugamagan) va toʻlab boʻladigan choʻntak
+         *       puli qoidasi (eslatma qoidasi: qabul qiluvchi hisob hali faol bola aʼzoniki, manba hisob faol
+         *       va bolaniki emas): `transfer` — pul xonadon ichida qoladi. Sanalar `recurring` kabi
+         *       `nextDueOn`dan, `endsOn`gacha. Summa — qoidaniki. `id` — qoida, `title` — bola aʼzoning nomi.
+         *     - `gap` — faqat soʻrovchi shu xonadonda `owner` yoki `adult` boʻlsa (boshqa rollarga gap
+         *       qatorlari umuman yoʻq). Xonadon ishtirok etadigan ochiq gap (doira arxivlanmagan, xonadon
+         *       doirada faol), navbati `dueOn ≤ through`:
+         *       - Navbat oluvchisi boshqa xonadon va bu xonadonning shu navbatga rad etilmagan toʻlovi yoʻq —
+         *         `out`, summa — badal, `detail` — oluvchining doiradagi nomi. Bugundan oldingi bunday
+         *         navbatlar bitta muddati oʻtgan qator (eng eskisi: uning `dueOn`, `round`, `detail`;
+         *         `count` — soni); qolganlari — har biri alohida.
+         *       - Oluvchi — shu xonadon: `in`, summa — badal × toʻlovchilar soni − shu navbatga kelgan rad
+         *         etilmagan toʻlovlar; nol boʻlsa qator yoʻq. `detail: null`, muddati oʻtgan boʻlsa `count: 1`.
+         *       `id` — gap (umumiy ish), `circleId`, `round` — navbat raqami, `title` — gap nomi.
+         *
+         *     Tartib: `dueOn`, keyin tur (`recurring`, `utility`, `debt`, `pocket`, `gap`), keyin `id`,
+         *     keyin `round`. Koʻpi bilan 200 qator; qolgani `more`da sanaladi.
+         *
+         *     `currencies` — hamma qatorlar (roʻyxatga sigʻmaganlari ham) boʻyicha, valyuta kesimida:
+         *     `outMinor`, `inMinor`, `transferMinor` — shu yoʻnalishdagi summasi maʼlum qatorlarning
+         *     `amountMinor × count` yigʻindisi; `unknownCount` — summasi nomaʼlum qatorlar soni. Faqat
+         *     qatori bor valyutalar; tartib: `UZS` birinchi, qolgani alifbo boʻyicha.
+         *
+         *     `days`: 1–62, standart 30. Oraliqdan tashqari — `422`, `days: out_of_range`; son emas —
+         *     `422`, `days: invalid`. Ruxsat — owner, adult, proxy, viewer; bola — `403`.
+         */
+        get: operations["listUpcomingPayments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/households/{householdId}/export/transactions.csv": {
         parameters: {
             query?: never;
@@ -4916,6 +4998,73 @@ export interface components {
                 /** Format: int64 */
                 other: number;
             };
+        };
+        UpcomingPayments: {
+            /**
+             * Format: date
+             * @description Xonadon vaqt mintaqasidagi bugungi sana
+             */
+            today: string;
+            /**
+             * Format: date
+             * @description `today + days − 1`
+             */
+            through: string;
+            days: number;
+            items: components["schemas"]["UpcomingPayment"][];
+            /** @description Roʻyxatga sigʻmagan qatorlar soni */
+            more: number;
+            currencies: components["schemas"]["UpcomingCurrency"][];
+        };
+        UpcomingPayment: {
+            /** @enum {string} */
+            kind: "recurring" | "utility" | "debt" | "pocket" | "gap";
+            /**
+             * Format: int64
+             * @description recurring, pocket — qoida; utility — xizmat; debt — qarz; gap — gap (umumiy ish)
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @description Faqat `gap`
+             */
+            circleId: number | null;
+            /** @description Faqat `gap`: navbat raqami */
+            round: number | null;
+            title: string;
+            /** @description utility — obyekt nomi; debt — qarz nomi; gap (`out`) — oluvchining doiradagi nomi */
+            detail: string | null;
+            /**
+             * @description out — xonadondan chiqadi; in — xonadonga keladi; transfer — xonadon ichida (choʻntak puli)
+             * @enum {string}
+             */
+            direction: "out" | "in" | "transfer";
+            currency: string;
+            /** Format: date */
+            dueOn: string;
+            /** @description `dueOn < today` */
+            overdue: boolean;
+            /** @description Qator bildiradigan muddatlar soni (muddati oʻtganlarda 1 dan koʻp boʻlishi mumkin) */
+            count: number;
+            /**
+             * Format: int64
+             * @description Bitta muddatning summasi; `null` — nomaʼlum
+             */
+            amountMinor: number | null;
+        };
+        UpcomingCurrency: {
+            currency: string;
+            /**
+             * Format: int64
+             * @description `out` qatorlari: `amountMinor × count` yigʻindisi (summasi maʼlumlari)
+             */
+            outMinor: number;
+            /** Format: int64 */
+            inMinor: number;
+            /** Format: int64 */
+            transferMinor: number;
+            /** @description Summasi nomaʼlum qatorlar soni */
+            unknownCount: number;
         };
         Goal: {
             /** Format: int64 */
@@ -8823,6 +8972,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NetWorth"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listUpcomingPayments: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path: {
+                householdId: components["parameters"]["HouseholdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpcomingPayments"];
                 };
             };
             401: components["responses"]["Error"];

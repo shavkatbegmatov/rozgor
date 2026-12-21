@@ -5,8 +5,8 @@ import { ledgerKeys } from './ledger';
 
 /**
  * Reads of the utilities area (properties, services with their status, recurring rules). Kept apart
- * from the mutations (features/utilities/mutations.ts) because Home and the transaction form use
- * these, and they ship in the initial bundle; everything else loads with the utilities screens.
+ * from the mutations (features/utilities/mutations.ts) because the transaction form uses these;
+ * everything else loads with the utilities screens.
  *
  * The keys live under ['ledger', hid, …]: a payment recorded anywhere changes a service's status
  * (paid this month) and a rule's next due date, and the ledger refresh after any write covers them.

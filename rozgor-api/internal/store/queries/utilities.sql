@@ -255,6 +255,14 @@ WHERE s.household_id = @household_id AND s.id = ANY(@service_ids::bigint[])
 GROUP BY s.id
 ORDER BY s.id;
 
+-- name: UtilityPropertyNames :many
+-- The name of each of service_ids' (the household's) property.
+SELECT s.id AS service_id, p.name AS property_name
+FROM utility_services s
+JOIN properties p ON p.id = s.property_id AND p.household_id = s.household_id
+WHERE s.household_id = @household_id AND s.id = ANY(@service_ids::bigint[])
+ORDER BY s.id;
+
 -- name: UtilityPeriodPayment :one
 -- The latest payment linked to the service for the bill of `period`.
 SELECT * FROM transactions

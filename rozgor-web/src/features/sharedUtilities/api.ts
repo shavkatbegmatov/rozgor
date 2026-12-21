@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { useApi } from '../../api/ApiContext';
 import { ApiError, unwrap } from '../../api/errors';
 import { ledgerKeys } from '../../api/ledger';
-import { refreshForecast } from '../../api/planning';
+import { refreshForecast, refreshUpcoming } from '../../api/planning';
 import type { ServiceCircleShare, SharedUtilitiesList, SharedUtilityPayment, SharedUtilityPaymentCreate } from '../../api/types';
 import { utilityKeys } from '../../api/utilities';
 
@@ -20,9 +20,10 @@ export const sharedKeys = {
 function refreshAfterDecision(queryClient: QueryClient, payment: SharedUtilityPayment) {
   void queryClient.invalidateQueries({ queryKey: sharedKeys.circle(payment.circleId) });
   // The service household's status (sharedPaidThisMonthMinor) and its sharing screen, and its
-  // forecast: a confirmed payment closes the month's bill there.
+  // forecast and «Yaqin toʻlovlar»: a confirmed payment closes the month's bill there.
   void queryClient.invalidateQueries({ queryKey: utilityKeys.all(payment.serviceHouseholdId) });
   void refreshForecast(queryClient, payment.serviceHouseholdId);
+  void refreshUpcoming(queryClient, payment.serviceHouseholdId);
 }
 
 export function useSharedUtilities(circleId: number, enabled = true) {

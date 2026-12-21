@@ -1,9 +1,8 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Baby, CalendarClock, ChartBar, ChevronRight, HandCoins, Receipt, Repeat, Sparkles } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Baby, ChartBar, ChevronRight, HandCoins, Sparkles } from 'lucide-react';
 import { useDebts } from '../../api/debts';
 import { useAccounts, useSummary, useTransactionPages } from '../../api/ledger';
-import { useProperties, useRecurringRules, useUtilityServices } from '../../api/utilities';
 import type { Account, MeResponse, Transaction } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
 import { useT } from '../../i18n/context';
@@ -18,13 +17,12 @@ import { useCurrentHousehold } from '../households/current';
 import { dueStatus, householdDebtTotals } from '../debts/grouping';
 import { transactionTitle, useLookups, type Lookups } from '../transactions/lookups';
 import { ConfirmActions } from '../transactions/ConfirmActions';
-import { upcomingDue, type DueItem } from '../utilities/due';
-import { dueLabel } from '../utilities/dueLabel';
 import { TransactionAmount, TransactionRow } from '../transactions/TransactionRow';
 import { yearCardYear } from '../planning/yearWindow';
 import { ApproxLine } from './ApproxLine';
 import { BudgetCard } from './BudgetCard';
 import { ShoppingCard } from './ShoppingCard';
+import { UpcomingCard } from './UpcomingCard';
 
 const rowLink = 'block hover:bg-surface-muted active:bg-surface-muted';
 // Circles (phase 5) are for owners and adults only and live in their own chunk with their strings;
@@ -138,7 +136,7 @@ export function HomeScreen({ me }: { me: MeResponse }) {
         </Link>
       </Section>
 
-      <UpcomingPayments />
+      <UpcomingCard />
 
       <DebtsCard />
 
@@ -326,71 +324,6 @@ function DebtsCard() {
         </Row>
       </Link>
     </Section>
-  );
-}
-
-/**
- * "Yaqin toʻlovlar": the next few things due across utility services and recurring rules (overdue
- * first). Without any set up yet, a single row invites managers to set them up.
- */
-function UpcomingPayments() {
-  const { t } = useT();
-  const current = useCurrentHousehold();
-  const { household, timezone } = current;
-  const properties = useProperties(household.id);
-  const services = useUtilityServices(household.id);
-  const rules = useRecurringRules(household.id);
-  if (properties.isPending || services.isPending || rules.isPending) return null;
-  const today = dayKey(new Date(), timezone);
-  const items = upcomingDue(services.data ?? [], properties.data ?? [], rules.data ?? [], today);
-  const nothingSetUp = (services.data ?? []).every((s) => s.archived) && (rules.data ?? []).every((r) => r.archived);
-  if (nothingSetUp && !current.can('utilities.manage')) return null;
-  return (
-    <Section title={t('home.upcoming')}>
-      {properties.isError || services.isError || rules.isError ? (
-        <Row>
-          <span className="text-[14px] text-ink-muted">{t('home.upcomingError')}</span>
-        </Row>
-      ) : null}
-      {!nothingSetUp && items.length === 0 ? (
-        <Row>
-          <span className="text-[14px] text-ink-muted">{t('home.upcomingNone')}</span>
-        </Row>
-      ) : null}
-      {items.map((item) => (
-        <UpcomingRow key={item.key} item={item} today={today} />
-      ))}
-      <Link to="/utilities" className={rowLink}>
-        <Row className="text-link">
-          <CalendarClock size={20} aria-hidden="true" />
-          <span className="flex-1">{nothingSetUp ? t('home.upcomingSetUp') : t('home.upcomingAll')}</span>
-          <ChevronRight size={18} className="text-ink-muted" aria-hidden="true" />
-        </Row>
-      </Link>
-    </Section>
-  );
-}
-
-function UpcomingRow({ item, today }: { item: DueItem; today: string }) {
-  const { t } = useT();
-  const overdue = item.days < 0;
-  const amount = item.amountMinor === null ? null : `${item.estimate ? '≈' : item.income ? '+' : '−'}${formatMoney(item.amountMinor, item.currency)}`;
-  return (
-    <Link to={item.kind === 'service' ? `/utilities/services/${item.id}` : '/recurring'} className={rowLink}>
-      <Row>
-        <span className={`inline-flex size-9 shrink-0 items-center justify-center rounded-full ${overdue ? 'bg-danger/10 text-danger' : 'bg-surface-muted text-ink-muted'}`}>
-          {item.kind === 'service' ? <Receipt size={18} aria-hidden="true" /> : <Repeat size={18} aria-hidden="true" />}
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate">
-            {item.title}
-            {item.subtitle ? <span className="text-ink-muted"> · {item.subtitle}</span> : null}
-          </span>
-          <span className={`text-[13px] ${overdue ? 'font-medium text-danger' : item.days <= 3 ? 'text-link' : 'text-ink-muted'}`}>{dueLabel(t, item.days, item.dueOn, today)}</span>
-        </span>
-        {amount ? <span className={`shrink-0 font-medium tabular whitespace-nowrap ${item.income ? 'text-accent' : ''}`}>{amount}</span> : null}
-      </Row>
-    </Link>
   );
 }
 

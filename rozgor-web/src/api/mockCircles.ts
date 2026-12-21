@@ -49,6 +49,7 @@
  * days, to Akamlar) with Ota-onam's payment pending and ours not yet made, round 3 ours to receive.
  */
 import { can } from '../features/households/permissions';
+import type { UpcomingGap } from './mockUpcoming';
 import type { components } from './schema';
 
 type S = components['schemas'];
@@ -1125,6 +1126,37 @@ export function createCirclesMock(deps: CirclesMockDeps) {
   }
 
   /** For the shared utilities mock: a visible circle, the circles a household is in, who acts for whom. */
+  /**
+   * For «Yaqin toʻlovlar» (mockUpcoming.ts): the open gaps the household takes part in (in the queue,
+   * active in a circle that is not archived), each round with its recipient, payers and payments.
+   */
+  function upcomingGaps(hid: number): UpcomingGap[] {
+    const out: UpcomingGap[] = [];
+    for (const pot of pots) {
+      const circle = circles.find((c) => c.id === pot.circleId);
+      const info = gapInfo.get(pot.id);
+      if (pot.kind !== 'gap' || pot.closed || !circle || circle.archived || !info || !inCircle(circle, hid) || !info.queue.includes(hid)) continue;
+      out.push({
+        id: pot.id,
+        circleId: circle.id,
+        title: pot.title,
+        currency: pot.currency,
+        contributionMinor: info.contributionMinor,
+        rounds: info.queue.map((recipient, i) => ({
+          round: i + 1,
+          dueOn: dueOf(pot, info, i + 1),
+          recipientHouseholdId: recipient,
+          recipientLabel: circle.households.find((x) => x.householdId === recipient)?.label ?? '',
+          payers: info.queue.length - 1,
+          payments: entries
+            .filter((e) => e.potId === pot.id && e.gapRound === i + 1)
+            .map((e) => ({ fromHouseholdId: e.fromHouseholdId, amountMinor: e.amountMinor, rejected: e.confirmStatus === 'rejected' })),
+        })),
+      });
+    }
+    return out;
+  }
+
   const view = (c: CircleRow) => ({ id: c.id, name: c.name, archived: c.archived, households: c.households.map((h) => ({ ...h })) });
   const access = {
     circle: (id: number) => {
@@ -1135,5 +1167,5 @@ export function createCirclesMock(deps: CirclesMockDeps) {
     canAct: (hid: number) => canAct(hid),
   };
 
-  return { circleRoutes, giftRoutes, seed, seedGifts, access };
+  return { circleRoutes, giftRoutes, seed, seedGifts, access, upcomingGaps };
 }

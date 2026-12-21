@@ -15,14 +15,16 @@
  * paid this month, prepaid gas running low, cold water with a consumption jump, internet unpaid past
  * its billing day, the building fee due soon; "Ota-onamning uyi" — prepaid electricity whose reading
  * is due, waste paid. Rules: kindergarten due soon, mobile overdue, salary (amount varies), tuition
- * yearly, a paused gym.
+ * yearly, a paused gym; with `upcoming` (dev only, tests opt in) a weekly helper two dates behind, so
+ * «Yaqin toʻlovlar» shows an overdue row standing for several dues.
  */
 import { can } from '../features/households/permissions';
 import { daysBetween, dayInMonth } from '../features/utilities/due';
-import { firstDueOn, nextDueAfter } from '../features/utilities/recurring';
+import { firstDueOn, isoWeekday, nextDueAfter } from '../features/utilities/recurring';
 import { divRoundHalfUp, milliToNumber, tariffCost, toMilli } from '../features/utilities/tariff';
 import { dayKey, shiftDay } from '../lib/dates';
 import type { ForecastRule, ForecastService } from './mockPlanning';
+import type { UpcomingService } from './mockUpcoming';
 import type { components } from './schema';
 
 type S = components['schemas'];
@@ -591,6 +593,8 @@ export function createUtilitiesMock(deps: UtilityMockDeps) {
     category: (systemKey: string) => number;
     /** An expense linked to a service, `daysAgo` local days ago at 10:00. */
     pay: (serviceId: number, daysAgo: number, soum: number, account: S['Account'], member: S['Member'], note?: string) => void;
+    /** «Yaqin toʻlovlar» (dev mock): one more rule, a weekly one two due dates behind. */
+    upcoming?: boolean;
   }
 
   function seed(ctx: SeedContext) {
@@ -720,6 +724,11 @@ export function createUtilitiesMock(deps: UtilityMockDeps) {
     rule({ title: 'Maosh', kind: 'income', accountId: ctx.uzcard.id, categoryId: ctx.category('salary'), memberId: ctx.jasur.id, frequency: 'monthly', dayOfMonth: 5, nextDueOn: firstDueOn({ frequency: 'monthly', weekday: 1, dayOfMonth: 5, month: 1 }, today), remindDaysBefore: 0 });
     rule({ title: 'Kontrakt (universitet)', kind: 'expense', amountMinor: 1_200_000_000, accountId: ctx.uzcard.id, categoryId: ctx.category('education'), memberId: ctx.jasur.id, frequency: 'yearly', dayOfMonth: 1, month: 9, nextDueOn: firstDueOn({ frequency: 'yearly', weekday: 1, dayOfMonth: 1, month: 9 }, today), remindDaysBefore: 7 });
     rule({ title: 'Sport zal', kind: 'expense', amountMinor: 30_000_000, accountId: ctx.cash.id, categoryId: ctx.category('fun'), frequency: 'weekly', weekday: 6, nextDueOn: day(4), paused: true });
+    if (ctx.upcoming) {
+      // Nine days behind: two weekly due dates have passed unpaid (one overdue row, `count: 2`).
+      const behind = day(-9);
+      rule({ title: 'Uy yordamchisi', kind: 'expense', amountMinor: 40_000_000, accountId: ctx.cash.id, categoryId: ctx.category('home'), frequency: 'weekly', weekday: isoWeekday(behind), nextDueOn: behind });
+    }
   }
 
   /** For the shared utilities mock: one service with its status, its property's name, whether it counts as archived. */
@@ -761,11 +770,37 @@ export function createUtilitiesMock(deps: UtilityMockDeps) {
     };
   }
 
+  /**
+   * For «Yaqin toʻlovlar» (mockUpcoming.ts): every service with its property, which of the bill months
+   * `months` (YYYY-MM) are still open — the billing reminder's rule, as in the forecast: nothing linked
+   * for that bill month, no confirmed payment by another household of a circle — and what its latest
+   * bill month cost (the linked expenses in its currency; null: none).
+   */
+  function upcomingServices(h: S['HouseholdDetail'], months: readonly string[]): UpcomingService[] {
+    const st = stateOf(h.id);
+    const txs = deps.txs(h.id);
+    return st.services.map((s) => {
+      const linked = txs.filter((tx) => tx.utilityServiceId === s.id && tx.utilityPeriod !== null);
+      const own = linked.filter((tx) => tx.type === 'expense' && tx.currency === s.currency);
+      const lastBill = own.reduce<string | null>((max, tx) => (max === null || tx.utilityPeriod! > max ? tx.utilityPeriod : max), null);
+      return {
+        id: s.id,
+        name: s.name,
+        propertyName: st.properties.find((p) => p.id === s.propertyId)?.name ?? '',
+        currency: s.currency,
+        billingDay: s.billingDay,
+        active: !serviceArchived(st, s),
+        openMonths: new Set(months.filter((m) => !linked.some((tx) => tx.utilityPeriod === m) && (deps.sharedPaid?.(h.id, s.id, m) ?? 0) === 0)),
+        lastBillMinor: lastBill === null ? null : Number(own.filter((tx) => tx.utilityPeriod === lastBill).reduce((sum, tx) => sum + BigInt(tx.amountMinor), 0n)),
+      };
+    });
+  }
+
   /** A copy of the household's state and a function that puts it back (an all-or-nothing batch). */
   function snapshot(hid: number): () => void {
     const saved = structuredClone(stateOf(hid));
     return () => void states.set(hid, saved);
   }
 
-  return { routes, beforeCreate, afterCreate, patchLink, matchesFilters, seed, serviceInfo, billedServices, forecastSources, snapshot };
+  return { routes, beforeCreate, afterCreate, patchLink, matchesFilters, seed, serviceInfo, billedServices, forecastSources, upcomingServices, snapshot };
 }

@@ -337,7 +337,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
-**Hozirgi nuqta** (2026-12-21). `master` kodi = prod `dd4931f` (PR #80, «Yaqin toʻlovlar»; undan oldin #78 «Oila boyligi», #77 texnik tozalash,
+**Hozirgi nuqta** (2026-12-21). `master` kodi = prod `6e594b4` (eski `ui-ux-prototip` branch'idagi barcha qolgan funksiyalar 3 ta PR bilan toza koʻchirildi va `ui-ux-prototip` oʻchirildi: PR #84 `6e594b4` — HUMO batch/balans solishtirish, P2P oʻtkazma belgisi, shaxsiy ingest tokenlari `0025`, Telegram `DeliverBankDraft` va `tools/tg-bridge` MTProto koʻprik; PR #83 `da113e5` — 2 ustunli bosh sahifa, lazy `DesktopSidebar`, klaviatura yorliqlari, maxfiylik rejimi, rangli toifa belgilari, SVG donut, tarix tezkor filtrlari, skeleton yuklanish va sozlamalar plitka setkasi; PR #82 `a1786e3` — Soliq chek sahifasi matnini joylash, forma kalkulyatori, «Saqlash + Yana», nusxa olish va toast xabarnomalari; undan oldin #80 «Yaqin toʻlovlar», #78 «Oila boyligi», #77 texnik tozalash,
 #75 «PDF cheklarni oʻqish va bogʻlangan keshbek», #74 «Account.allowNegative va manfiy qoldiq ogohlantirishlari», #73 «Amaldan keyingi qoldiq va uning holati», #70 «sqlc kodi
 soʻrovlarga moslandi», #69 «Oilaviy xarid roʻyxati», #68 «Oy oxiri prognozi», #66 «Yil yakuni»). Ochiq PR yoʻq
 (#43 — boshqa banklar rejasi — 2026-12-21 da yopildi, reja — shu boʻlimning 8-bandida). Ilgari taklif qilingan qulayliklarning hammasi prod'da (#56, #58, #59, #60, #61, #63, #64, #66, #68, #69, #78, #80);

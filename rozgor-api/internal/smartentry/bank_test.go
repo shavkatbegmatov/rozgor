@@ -359,12 +359,17 @@ func TestParseBankLinear(t *testing.T) {
 		"segments":         "1 UZS, ",
 		"mixed currencies": "➖ 1 USD 2 UZS ",
 		"words":            "pokupka ",
+		"receiver fees":    "Receiver fee 1 UZS ",
+		"sender rows":      "Sender *1234\n",
+		"wrapped labels":   "Сумма 1 UZS\nотправителя\n",
+		"service labels":   "A\nНазвание сервиса\nB\n",
 	}
 	cost := func(s string) time.Duration {
 		best := time.Hour
 		for range 5 {
 			start := time.Now()
 			ParseBank(s, nil)
+			parseReceiptText(s, nil)
 			best = min(best, time.Since(start))
 		}
 		return best

@@ -21,6 +21,9 @@ type dirKey struct {
 	prio  int
 }
 
+// signPrio outranks every keyword (doc.direction): the amount has a sign.
+const signPrio = 4
+
 var directionKeys = []dirKey{
 	// Purchases, payments, withdrawals, transfers out.
 	{words: []string{"pokupk"}, dir: Expense, prio: 1},  // Покупка
@@ -163,11 +166,15 @@ var p2pKeys = [][]string{
 	{"kartadan", "kartaga"},
 	{"card", "to", "card"},
 	{"s", "karti", "na", "kartu"},
+	{"perevod", "na", "kartu"},
 }
 
 // merchantLabels are the labels of the merchant / payee / service, and
-// senderLabels name the sender (only treated as counterpart on income).
+// senderLabels name the sender (only treated as counterpart on income). The
+// first key that matches wins, so a longer label stands before its shorter
+// form ("Qabul qiluvchi FIO" before "Qabul qiluvchi").
 var payeeLabels = [][]string{
+	{"qabul", "qiluvchi", "fio"}, {"receiver", "name"}, {"nazvan", "servis"},
 	{"savdo", "nuqta"}, {"merchant"}, {"mesto"}, {"torgov"}, {"tochka"}, {"magazin"}, {"dokon"},
 	{"poluchatel"}, {"qabul", "qiluvchi"}, {"kimga"}, {"payee"}, {"recipient"}, {"shop"}, {"store"},
 	{"nazvan"}, {"nomi"}, {"servis"}, {"uslug"}, {"postavsh"}, {"xizmat"}, {"tashkilot"},
@@ -175,13 +182,47 @@ var payeeLabels = [][]string{
 
 var senderLabels = [][]string{
 	{"imy", "otpravitel"}, {"imya", "otpravitel"}, {"otpravitel"},
+	{"yuboruvchi", "fio"}, {"yuboruvchi"}, {"sender", "name"},
 	{"jonatuvchi"}, {"kimdan"}, {"sender"},
+}
+
+// fromLabels and toLabels start a receipt's rows about the sender and the
+// receiver: with a masked card on the row it is that side's card.
+var fromLabels = [][]string{
+	{"karta", "otpravitel"}, {"imya", "otpravitel"}, {"otpravitel"}, {"otkuda"},
+	{"yuboruvchi"}, {"sender"},
+}
+
+var toLabels = [][]string{
+	{"karta", "poluchatel"}, {"poluchatel"}, {"kuda"}, {"qabul", "qiluvchi"}, {"receiver"},
+}
+
+// sentAmountLabels name the amount charged to the sender's card when the
+// receipt shows the receiver's amount as well.
+var sentAmountLabels = [][]string{
+	{"summa", "otpravitel"}, {"sender", "amount"},
+}
+
+// A receipt's rows a narrow page breaks (unwrapReceipt): the first words of
+// two-word labels, the second words that fall to the next row, and the labels
+// that stand in the middle of a two-row value.
+var (
+	labelHeads     = [][]string{{"imya"}, {"data"}, {"komiss"}, {"summa"}, {"karta"}}
+	labelTails     = [][]string{{"otpravitel"}, {"poluchatel"}, {"tranzakts"}}
+	receiptNoLabel = []string{"kvitants"} // № квитанции
+	serviceLabel   = []string{"nazvan", "servis"}
+)
+
+var ruMonths = map[string]int{
+	"января": 1, "февраля": 2, "марта": 3, "апреля": 4, "мая": 5, "июня": 6,
+	"июля": 7, "августа": 8, "сентября": 9, "октября": 10, "ноября": 11, "декабря": 12,
 }
 
 // refLabels mark a unique transaction or receipt identifier in PDF receipts.
 var refLabels = [][]string{
 	{"tranzakts"}, {"tranzaks"}, {"transaction", "id"}, {"id", "tranzakts"}, {"id", "tranzaks"},
 	{"nomer", "tranzakts"}, {"nomer", "tranzaks"}, {"chek"}, {"rrn"},
+	{"operatsiya", "id"}, {"id", "operats"}, {"kvitants"},
 }
 
 // cardLabels are the labels of a card ("Karta: 1234" without a mask).

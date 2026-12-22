@@ -9,7 +9,8 @@ import (
 
 // FuzzParseBank: arbitrary input never panics, and a recognised message
 // always carries a positive amount within MaxAmountMinor, a known currency,
-// a direction, a four-digit card or none, a bounded merchant and balance.
+// a direction, a four-digit card or none, a bounded merchant and balance. The
+// same text is read as a notification and as a receipt.
 func FuzzParseBank(f *testing.F) {
 	for _, s := range []string{
 		"💸 Oplata ➖ 45 000.00 UZS\n📍 KORZINKA\n💳 HUMOCARD *1234\n🕓 14:32 15.11.2026\n💰 1 234 567.89 UZS",
@@ -18,15 +19,12 @@ func FuzzParseBank(f *testing.F) {
 		"Purchase USD 12.50 at X, card *4444, 15/11/2026 08:01. Available balance USD 1,020.75",
 		"Otmena pokupki: 45 000.00 UZS", "+99999999999.99 UZS kirim", "1.234.567,89 EUR spisanie",
 		"", "➖", "*", "xx", "15.11.26", "14:32:", "9999999999999999999999 UZS oplata",
+		brbReceipt, chequeReceipt, kvitReceipt, kvitServiceReceipt, senderReceipt, narrowReceipt,
 	} {
 		f.Add(s)
 	}
 	cur := map[string]bool{"UZS": true, "USD": true, "EUR": true, "RUB": true}
-	f.Fuzz(func(t *testing.T, s string) {
-		b, ok := ParseBank(s, time.UTC)
-		if !ok {
-			return
-		}
+	check := func(t *testing.T, s string, b Bank) {
 		if b.AmountMinor <= 0 || b.AmountMinor > MaxAmountMinor {
 			t.Fatalf("amount %d out of range for %q", b.AmountMinor, s)
 		}
@@ -41,6 +39,18 @@ func FuzzParseBank(f *testing.F) {
 		}
 		if v := b.BalanceAfterMinor; v != nil && (*v > MaxBalanceMinor || *v < -MaxBalanceMinor) {
 			t.Fatalf("balance %d for %q", *v, s)
+		}
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		if b, ok := ParseBank(s, time.UTC); ok {
+			check(t, s, b)
+		}
+		if b, ok := parseReceiptText(s, time.UTC); ok {
+			check(t, s, b)
+			if b.Transfer != nil && (b.Direction != Expense || b.CardLast4 == "" || b.Transfer.ToCardLast4 == "") {
+				t.Fatalf("transfer %+v of %+v for %q", b.Transfer, b, s)
+			}
+			check(t, s, b.Received())
 		}
 	})
 }

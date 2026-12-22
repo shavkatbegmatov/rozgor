@@ -48,6 +48,9 @@ type Bank struct {
 	// transfer (e.g., "BRB P2P HUMODAN HUMO"), so the caller can offer
 	// switching to a transfer between own accounts.
 	SuggestedTransfer bool
+	// Transfer is the other side of a receipt that names both the sending and
+	// the receiving card; nil otherwise. Received is the draft from that side.
+	Transfer *CardTransfer
 }
 
 // Civil is a date and time as written in a message, without a zone.
@@ -76,7 +79,7 @@ func (b Bank) OccurredIn(loc *time.Location) *time.Time {
 // ParseBank is linear in the length of the text: the words are normalised
 // once, and every amount finds its label by a binary search.
 func ParseBank(text string, loc *time.Location) (Bank, bool) {
-	return parseBankWithLimit(text, loc, MaxBankText)
+	return parseBankWithLimit(text, loc, MaxBankText, false)
 }
 
 // ParseBankPDF extracts text from a bank or payment PDF receipt and parses it
@@ -88,11 +91,12 @@ func ParseBankPDF(raw []byte, loc *time.Location) (Bank, bool, error) {
 	if err != nil {
 		return Bank{}, false, err
 	}
-	b, ok := parseBankWithLimit(text, loc, MaxPDFTextRunes)
+	b, ok := parseReceiptText(text, loc)
 	return b, ok, nil
 }
 
-func parseBankWithLimit(text string, loc *time.Location, maxRunes int) (Bank, bool) {
+// parseBankWithLimit reads a notification, or (receipt) the text of a receipt.
+func parseBankWithLimit(text string, loc *time.Location, maxRunes int, receipt bool) (Bank, bool) {
 	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > maxRunes {
 		return Bank{}, false
 	}
@@ -101,6 +105,7 @@ func parseBankWithLimit(text string, loc *time.Location, maxRunes int) (Bank, bo
 		return Bank{}, false
 	}
 	amounts := scanAmounts(d.rs)
+	p := d.parties()
 
 	var balance *money
 	var fee *money
@@ -114,8 +119,9 @@ func parseBankWithLimit(text string, loc *time.Location, maxRunes int) (Bank, bo
 				balance = a
 			}
 		case labelFee:
-			// A commission is never the operation's amount.
-			if fee == nil && a.minor > 0 {
+			// A commission is never the operation's amount; the receiver's
+			// is not the sender's either.
+			if fee == nil && a.minor > 0 && !p.receiverRow[d.segIndex(a.start)] {
 				fee = a
 			}
 		case labelCashback:
@@ -126,11 +132,23 @@ func parseBankWithLimit(text string, loc *time.Location, maxRunes int) (Bank, bo
 			candidates = append(candidates, a)
 		}
 	}
-	main := d.mainAmount(candidates)
+	main := d.sentAmount(p, candidates)
+	if main == nil {
+		main = d.mainAmount(candidates)
+	}
 	if main == nil || main.minor <= 0 || main.minor > MaxAmountMinor {
 		return Bank{}, false
 	}
-	dir, ok := d.direction(*main)
+	dir, prio, ok := d.direction(*main)
+	// The form of a receipt speaks where the words do not: one that names both
+	// cards is the sender's payment unless a sign, an incoming transfer or a
+	// refund says otherwise; a receipt that names only the sender's card, when
+	// there is no word for the direction at all (a notification that names a
+	// sender is more likely an incoming one: it stays unrecognised).
+	transfer := p.from != "" && p.to != "" && prio <= 1
+	if transfer || (receipt && p.from != "" && prio == 0) {
+		dir, ok = Expense, true
+	}
 	if !ok {
 		return Bank{}, false
 	}
@@ -158,7 +176,11 @@ func parseBankWithLimit(text string, loc *time.Location, maxRunes int) (Bank, bo
 	out.Reference = findReference(rs, segs)
 	out.When = findTime(string(rs))
 	out.OccurredAt = out.OccurredIn(loc)
-	out.SuggestedTransfer = hasKey(d.ws, p2pKeys)
+	out.SuggestedTransfer = transfer || hasKey(d.ws, p2pKeys)
+	if transfer {
+		out.CardLast4 = p.from
+		out.Transfer = &CardTransfer{ToCardLast4: p.to, FromName: p.fromName}
+	}
 	return out, true
 }
 
@@ -685,15 +707,16 @@ func hasKey(ws []string, keys [][]string) bool {
 // direction decides expense or income: from a sign at the amount (or a ➖/➕
 // in its segment) and from the keywords of the whole message (the highest
 // priority found). When both exist they must agree; keywords of the top
-// priority must agree among themselves.
-func (d *doc) direction(a money) (string, bool) {
+// priority must agree among themselves. prio is how strongly the message
+// speaks: 0 no word and no sign, 1–3 the keywords' priority, signPrio a sign.
+func (d *doc) direction(a money) (dir string, prio int, ok bool) {
 	sign := a.sign
 	if sign == 0 {
 		switch s := d.segSign[d.segIndex(a.start)]; s {
 		case -1, 1:
 			sign = int(s)
 		case 2:
-			return "", false // both a minus and a plus on the amount's line
+			return "", signPrio, false // both a minus and a plus on the amount's line
 		}
 	}
 	ws := d.ws
@@ -718,17 +741,20 @@ func (d *doc) direction(a money) (string, bool) {
 	case 1:
 		bySign = Income
 	}
+	if bySign != "" {
+		best = signPrio
+	}
 	switch {
 	case kw == "ambiguous":
-		return "", false
+		return "", best, false
 	case bySign != "" && kw != "" && bySign != kw:
-		return "", false
+		return "", best, false
 	case bySign != "":
-		return bySign, true
+		return bySign, best, true
 	case kw != "":
-		return kw, true
+		return kw, best, true
 	}
-	return "", false
+	return "", best, false
 }
 
 // ── Card ────────────────────────────────────────────────────────────────────
@@ -861,7 +887,8 @@ func findMerchant(d *doc, amounts []money, dir string) string {
 			continue
 		}
 		if kLen := matchKeyLenAt0(ws, payeeLabels); kLen > 0 {
-			if rest := stripLeadingWords(t, kLen); rest != "" {
+			// "Qabul qiluvchi kartasi 8600…": the payee's card, not its name.
+			if rest := stripLeadingWords(t, kLen); rest != "" && findCard([]rune(t), nil) == "" {
 				if m := cleanMerchant(rest); m != "" {
 					return m
 				}
@@ -1015,7 +1042,9 @@ func cleanMerchant(s string) string {
 var (
 	dmyRe = regexp.MustCompile(`(?:^|[^\d.,/-])(\d{1,2})([./-])(\d{1,2})([./-])(\d{4}|\d{2})(?:[^\d]|$)`)
 	ymdRe = regexp.MustCompile(`(?:^|[^\d])(\d{4})([.-])(\d{2})([.-])(\d{2})(?:[^\d]|$)`)
-	hmsRe = regexp.MustCompile(`(?:^|[^\d:])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:[^\d:]|$)`)
+	// "12 марта 2026": the month in words, in the genitive.
+	dMonthYRe = regexp.MustCompile(`(?i)(?:^|[^\d.,/-])(\d{1,2}) (января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря) (\d{4})(?:[^\d]|$)`)
+	hmsRe     = regexp.MustCompile(`(?:^|[^\d:])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:[^\d:]|$)`)
 )
 
 func digits(s string) int {
@@ -1024,7 +1053,8 @@ func digits(s string) int {
 }
 
 // findTime reads the first valid date (DD.MM.YYYY, DD.MM.YY, DD/MM/YYYY,
-// DD-MM-YYYY, YYYY-MM-DD) and the first valid time (HH:MM, HH:MM:SS).
+// DD-MM-YYYY, YYYY-MM-DD; without one, "12 марта 2026") and the first valid
+// time (HH:MM, HH:MM:SS).
 // Without a date it returns nil; a date without a time is midnight.
 func findTime(s string) *Civil {
 	var y, mo, d int
@@ -1048,6 +1078,14 @@ func findTime(s string) *Civil {
 				yy += 2000
 			}
 			if dd, mm := digits(m[1]), digits(m[3]); validDate(yy, mm, dd) {
+				y, mo, d, found = yy, mm, dd, true
+				break
+			}
+		}
+	}
+	if !found {
+		for _, m := range dMonthYRe.FindAllStringSubmatch(s, -1) {
+			if yy, mm, dd := digits(m[3]), ruMonths[strings.ToLower(m[2])], digits(m[1]); validDate(yy, mm, dd) {
 				y, mo, d, found = yy, mm, dd, true
 				break
 			}

@@ -18,6 +18,7 @@ rozgor-api/     Go backend: REST API + Telegram bot + rejalashtirgich + embed qi
   migrations/           NNNN_nom.sql — faqat oldinga, binarga embed qilinadi
 rozgor-web/     React 19 + Vite + TS + Tailwind: bitta SPA, ikki qobiq (Telegram Mini App va brauzer/PWA)
 infra/coolify/  prod docker-compose (Coolify)
+tools/tg-bridge/  egasining kompyuterida yuradigan Telegram koʻprigi: alohida Go moduli, prod'ga kirmaydi
 docs/           PLAN.md, HOLAT.md (joriy holat), openapi.yaml (API shartnomasi)
 Dockerfile      web build → go build (embed) → distroless
 ```
@@ -35,6 +36,9 @@ cd rozgor-web
 npm run dev                  # Vite :5173, /api → :8080 proxy
 npm run gen:api              # docs/openapi.yaml → src/api/schema.d.ts
 npm run typecheck && npm run lint && npm test && npm run build
+
+cd tools/tg-bridge
+go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻlda
 ```
 
 ## Oʻzgarmas qoidalar
@@ -171,6 +175,47 @@ npm run typecheck && npm run lint && npm test && npm run build
 - PWA oflayn: service worker qoʻlda yozilgan (bogʻliqliksiz), faqat ilova qobigʻini keshlaydi —
   API javoblari (moliyaviy maʼlumot) keshga tushmaydi. Oflayn kiritilgan xarajat navbatda turadi
   va `clientId` bilan bir marta yoziladi; chiqishda (logout) navbat va kesh tozalanadi.
+
+## Avto-yuborish: telefon tokenlari va Telegram koʻprigi
+
+- Model `rozgor-api/migrations/0025_ingest_tokens.sql` boshida, server — `internal/ledger/ingest.go`, web —
+  «Sozlamalar» → «Avto-yuborish» (`/settings/ingest`). Telefon ilovasi (MacroDroid, Tasker, iPhone
+  Shortcuts) yoki koʻprik bank xabari matnini shaxsiy token bilan `POST /api/v1/ingest/bank` ga yuboradi,
+  bot foydalanuvchining shaxsiy chatiga tugmali qoralama chiqaradi.
+- **Bu yoʻl hech qachon amal yozmaydi** — faqat foydalanuvchi botda «Saqlash»ni bosganda yoziladi. Tahlil
+  oddiy bank xabariniki (`DraftBankMessage`), alohida parser yoki yozish yoʻli qoʻshilmaydi. Xom matn va
+  token saqlanmaydi, logga, xato matniga va javobga tushmaydi.
+- Token (`rzi_…`) — parol kabi sir: qiymati faqat yaratilgandagi javobda, bazada `sha256` va birinchi 10
+  belgi; `token_hash`ni ilova roli oʻqiy olmaydi (SELECT ustunlar boʻyicha — butun jadvalga berilmaydi).
+  U faqat `Authorization` sarlavhasida yuradi — URL'da emas, va faqat shu bitta endpointni ochadi:
+  boshqa yoʻllar uni qabul qilmaydi, sessiya oʻrnini bosmaydi.
+- Token bitta foydalanuvchi va bitta xonadonniki; owner, adult, proxy oʻzinikini yaratadi, koʻradi va bekor
+  qiladi (boshliq ham boshqanikini koʻrmaydi), koʻpi bilan 5 ta faol (`409 limit_reached`, `ingest_tokens`);
+  bola va viewer — `403`. Tekshirish — tizim yoʻlida (`AuthenticateIngestToken`: auth, 4-qoida), har
+  soʻrovda qaytadan: bekor qilingan token, bloklangan foydalanuvchi, tugagan aʼzolik, yozmaydigan rol yoki
+  arxivlangan xonadon — hammasiga bir xil `401`, sababi aytilmaydi. Keyingi ish foydalanuvchi nomidan
+  (`store.WithUser`). Chegara — har IP'ga daqiqasiga 60 ta (ketma-ket 20 ta), token tekshiruvidan oldin.
+- Javob holati: `draft_sent`; `parsed` — oʻqildi, lekin chatga yetmadi (bot oʻchiq yoki yuborish xatosi);
+  `duplicate` — shu xabar allaqachon amal boʻlib yozilgan, qayta yuborilmaydi. Oʻqilmagan matn — `422`.
+- **Koʻprik** (`tools/tg-bridge`) egasining *shaxsiy* Telegram akkauntiga MTProto bilan ulanadi va faqat
+  `TG_SOURCE_BOTS`dagi botlardan kelgan xabarni ishlatadi: boshqa chatlarniki oqimda darhol tashlanadi,
+  Telegram'da hech narsa yuborilmaydi va oʻzgartirilmaydi. Serverga faqat ingest endpointi orqali gapiradi.
+  - Alohida modul: `gotd/td` va boshqa bogʻliqliklari `rozgor-api`ga kirmaydi, prod image va compose'da
+    yoʻq. Lekin u `.md` emas: faqat koʻprik oʻzgargan PR ham birlashtirilganda prod'ni qayta deploy qiladi.
+  - `.tg-session.json` — butun Telegram akkauntiga kirish; u, `.env` va `.tg-state.json` git'ga tushmaydi,
+    Claude ularni ochmaydi va koʻchirmaydi. Kirish kodi va 2FA parolini faqat egasi terminalda kiritadi.
+  - Xabardan diskka faqat raqami, logga faqat bot nomi, raqami, uzunligi va natijasi yoziladi; serverga
+    yuborishdagi tarmoq xatosining matni ham chiqarilmaydi (`%T`). Yangi log qatori shundan chiqmaydi.
+  - Prod manzili — `https://rozgor.noesis.uz`: `http://`da token ochiq ketadi (kod buni rad etmaydi).
+- Maʼlum cheklovlar (kod hozir shunday, tuzatilmagan):
+  - bot qoralamasi faqat xotirada: 30 daqiqa turadi, foydalanuvchiga 20 tadan ortigʻi eskisini siqib
+    chiqaradi, deployda yoʻqoladi (`Drafts`, `internal/bot/dialog.go`) — kech ochilgan yoki koʻp kunlik
+    `-backfill-days` xabarlarini botga qoʻlda forward qilish kerak;
+  - koʻprik jonli rejimda uch marta (jami ~7 s) qayta urinadi, deploy esa 20–40 s: yetmagan xabardan keyin
+    boshqasi yetib borsa, kursor oʻtib ketadi va birinchisi qayta yuborilmaydi (tarixni yuklashda — toʻxtaydi);
+  - sanasi ham, qoldigʻi ham, raqami ham yoʻq xabarning `clientId`si tasodifiy: qayta yuborilsa ikkinchi
+    qoralama chiqadi;
+  - koʻprikning `Dockerfile`i Go 1.25 bilan, `go.mod` esa 1.26 talab qiladi — image yigʻilmasligi kutiladi.
 
 ## Tungi zaxira
 

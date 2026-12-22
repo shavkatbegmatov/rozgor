@@ -165,8 +165,8 @@ ham; olinganlar bitta xarajat boʻlib yoziladi) shu kuni prod'ga chiqdi (PR #69)
 hisobotda qator) 2026-12-21 da prod'ga chiqdi (PR #78) — egasi hali sinamagan;
 «Yaqin toʻlovlar» (bugundan 7/30/60 kun ichidagi va muddati oʻtgan majburiyatlar bitta roʻyxatda; bosh
 sahifada 7 kunlik karta) 2026-12-21 da prod'ga chiqdi (PR #80) — egasi hali sinamagan;
-PDF cheklarni oʻqish 2026-12-22 da toʻrt bank ilovasining haqiqiy cheklariga moslandi (ikki kartali
-oʻtkazmada yoʻnalish chek tuzilishidan);
+PDF cheklarni oʻqish toʻrt bank ilovasining haqiqiy cheklariga moslandi (ikki kartali oʻtkazmada yoʻnalish
+chek tuzilishidan) va 2026-12-22 da prod'ga chiqdi (PR #85) — egasi hali sinamagan;
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari
 matni, PDF koʻchirma va Telegram eksporti haqiqiy namunalarni kutmoqda.
 Qolgan mezonlar real ishlatishni kutmoqda. Sinalmagan joylar, rejada

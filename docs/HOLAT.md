@@ -264,7 +264,8 @@ tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" 
   asosiy xarajat oʻchirilsa birga oʻchadi (`child` uchun `403`, `secretUntil` da `422`). Mahalliy tekshiruvlar:
   `rozgor-api` (`go vet`, `go test -p 1 ./...`), `rozgor-web` (`typecheck`, `lint`, 2024 ta test, `build` +
   `check-bundle` ≤ 150 KB gzip).
-- **PDF cheklar haqiqiy namunalarga moslandi** (2026-12-22). Egasining telefon yuklamalaridagi (repozitoriydan
+- **PDF cheklar haqiqiy namunalarga moslandi — prod'da** (2026-12-22, PR #85, versiya `66c6c8d`; deploydan keyin
+  tashqaridan: `/healthz` versiyasi, `parse-pdf` kirmasdan `401`). Egasining telefon yuklamalaridagi (repozitoriydan
   tashqarida) 89 ta chek lokalda oʻqib koʻrildi — toʻrtta bank ilovasining shakllari. Eski oʻquvchi 4 tasini
   oʻqimadi («Квитанция» shakli va yorligʻi ikki qatorga boʻlingan chek), 7 tasini teskari oʻqidi («Received
   date» soʻzi tufayli egasi joʻnatgan pul «daromad» boʻlib chiqardi), 63 tasida qabul qiluvchi oldida «FIO»
@@ -347,7 +348,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
-**Hozirgi nuqta** (2026-12-21). `master` kodi = prod `6e594b4` (eski `ui-ux-prototip` branch'idagi barcha qolgan funksiyalar 3 ta PR bilan toza koʻchirildi va `ui-ux-prototip` oʻchirildi: PR #84 `6e594b4` — HUMO batch/balans solishtirish, P2P oʻtkazma belgisi, shaxsiy ingest tokenlari `0025`, Telegram `DeliverBankDraft` va `tools/tg-bridge` MTProto koʻprik; PR #83 `da113e5` — 2 ustunli bosh sahifa, lazy `DesktopSidebar`, klaviatura yorliqlari, maxfiylik rejimi, rangli toifa belgilari, SVG donut, tarix tezkor filtrlari, skeleton yuklanish va sozlamalar plitka setkasi; PR #82 `a1786e3` — Soliq chek sahifasi matnini joylash, forma kalkulyatori, «Saqlash + Yana», nusxa olish va toast xabarnomalari; undan oldin #80 «Yaqin toʻlovlar», #78 «Oila boyligi», #77 texnik tozalash,
+**Hozirgi nuqta** (2026-12-22). `master` kodi = prod `66c6c8d` (PR #85 — PDF cheklar haqiqiy namunalarga moslandi; undan oldin eski `ui-ux-prototip` branch'idagi barcha qolgan funksiyalar 3 ta PR bilan toza koʻchirildi va `ui-ux-prototip` oʻchirildi: PR #84 `6e594b4` — HUMO batch/balans solishtirish, P2P oʻtkazma belgisi, shaxsiy ingest tokenlari `0025`, Telegram `DeliverBankDraft` va `tools/tg-bridge` MTProto koʻprik; PR #83 `da113e5` — 2 ustunli bosh sahifa, lazy `DesktopSidebar`, klaviatura yorliqlari, maxfiylik rejimi, rangli toifa belgilari, SVG donut, tarix tezkor filtrlari, skeleton yuklanish va sozlamalar plitka setkasi; PR #82 `a1786e3` — Soliq chek sahifasi matnini joylash, forma kalkulyatori, «Saqlash + Yana», nusxa olish va toast xabarnomalari; undan oldin #80 «Yaqin toʻlovlar», #78 «Oila boyligi», #77 texnik tozalash,
 #75 «PDF cheklarni oʻqish va bogʻlangan keshbek», #74 «Account.allowNegative va manfiy qoldiq ogohlantirishlari», #73 «Amaldan keyingi qoldiq va uning holati», #70 «sqlc kodi
 soʻrovlarga moslandi», #69 «Oilaviy xarid roʻyxati», #68 «Oy oxiri prognozi», #66 «Yil yakuni»). Ochiq PR yoʻq
 (#43 — boshqa banklar rejasi — 2026-12-21 da yopildi, reja — shu boʻlimning 8-bandida). Ilgari taklif qilingan qulayliklarning hammasi prod'da (#56, #58, #59, #60, #61, #63, #64, #66, #68, #69, #78, #80);
@@ -469,7 +470,7 @@ kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan
 |---|---|---|
 | Telegram bot: Mini App `initData`, guruh xabarlari, rasm, tasdiqlash tugmalari | webhook va `/start` prod'da ishladi; qolgani faqat testlarda (soxta Telegram) | real ishlatishda |
 | Bank xabarlarini tahlil qilish | HUMO Card botining toʻlov xabari va balans roʻyxati — haqiqiy xabar shaklida (2026-12-06, raqamlar oʻzgartirilgan, #42); boshqa banklar — oʻylab topilgan namunalar bilan. Koʻp xabarni birdaniga forward qilish va balansni solishtirish — haqiqiy baza bilan, soxta Telegram'da (webhook orqali) | haqiqiy Telegram'da forward qilib; boshqa banklarning xabar matnlari kelganda — `internal/smartentry` jadval testlariga qoʻshiladi |
-| Bank PDF cheklari | toʻrt bank ilovasining 86 ta haqiqiy cheki lokalda oʻqildi (2026-12-22: yoʻnalish, ikkala karta, ism, sana toʻgʻri); testlarda shu shakllar oʻylab topilgan maʼlumot bilan, haqiqiy baza va API orqali | botga yoki prod'dagi «PDF chek yuklash»ga haqiqiy chek yuborib |
+| Bank PDF cheklari | toʻrt bank ilovasining 86 ta haqiqiy cheki lokalda oʻqildi (2026-12-22: yoʻnalish, ikkala karta, ism, sana toʻgʻri); testlarda shu shakllar oʻylab topilgan maʼlumot bilan, haqiqiy baza bilan — API va bot (soxta Telegram: joʻnatilgan pul «Chiqim», kelgani «Kirim») orqali; oddiy bank xabarlari (688 ta namuna) eski va yangi kodda bir xil oʻqilgan. Prod'da 2026-12-22 dan (PR #85) | botga yoki prod'dagi «PDF chek yuklash»ga haqiqiy chek yuborib |
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |
 | API p95 va yuklama ostidagi RAM | lokalda oʻlchangan (2026-11-23, pastda "Unumdorlik"): 3 yillik tarixda hamma endpoint p95 ≤ 18 ms, ilova xotirasi ≤ 31 MB; prod'da — faqat boʻsh holatdagi RAM (yuqorida) | prod'da, real ishlatishda |

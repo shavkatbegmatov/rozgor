@@ -2995,6 +2995,11 @@ export interface paths {
          *       aynan shu yozuvchi kiritgan amal) va `possibleDuplicateId` (boshqa manbadan, masalan
          *       bank SMS'idan shu sum va vaqt ±5 daqiqada tushgan oʻxshash amal).
          *     - Keshbek boʻlsa `cashbackMinor` (bola uchun `null`), komissiya boʻlsa `feeMinor` toʻladi.
+         *     - Kartadan kartaga oʻtkazma cheki ikki kartani nomlaydi (joʻnatuvchi va qabul qiluvchi).
+         *       Odatda qoralama — joʻnatuvchi karta tomonidan: `expense`, `merchant` — qabul qiluvchi nomi.
+         *       Joʻnatuvchi karta soʻrovchiga koʻrinadigan birorta faol hisobniki boʻlmasa va qabul qiluvchi
+         *       karta aynan bitta shunday hisobniki boʻlsa — `income`: `cardLast4` va `accountId` — oʻsha
+         *       hisobniki, `merchant` — joʻnatuvchi nomi, komissiya `null`. `suggestedTransfer` doim `true`.
          *     - PDF shikastlangan, parollangan yoki matnsiz (skaner rasm) boʻlsa — `422 validation_failed`
          *       (`file: unrecognized`), hajmi oshsa — `422` (`file: too_large` / `pdfBase64: too_long`).
          */

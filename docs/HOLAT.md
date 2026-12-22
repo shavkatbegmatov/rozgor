@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-12-21.
+Yangilangan: 2026-12-22.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi sessiyada (Claude Code, Gemini) davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" boshidagi «Hozirgi nuqta». Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -263,7 +263,17 @@ tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" 
   alohida «Keshbek» (`cashback`, 27-standart toifa) daromad amali `relatedId` bilan bogʻlanib yoziladi va
   asosiy xarajat oʻchirilsa birga oʻchadi (`child` uchun `403`, `secretUntil` da `422`). Mahalliy tekshiruvlar:
   `rozgor-api` (`go vet`, `go test -p 1 ./...`), `rozgor-web` (`typecheck`, `lint`, 2024 ta test, `build` +
-  `check-bundle` ≤ 150 KB gzip). Haqiqiy bank PDF fayli bilan prod sinovi egasining navbatida.
+  `check-bundle` ≤ 150 KB gzip).
+- **PDF cheklar haqiqiy namunalarga moslandi** (2026-12-22). Egasining telefon yuklamalaridagi (repozitoriydan
+  tashqarida) 89 ta chek lokalda oʻqib koʻrildi — toʻrtta bank ilovasining shakllari. Eski oʻquvchi 4 tasini
+  oʻqimadi («Квитанция» shakli va yorligʻi ikki qatorga boʻlingan chek), 7 tasini teskari oʻqidi («Received
+  date» soʻzi tufayli egasi joʻnatgan pul «daromad» boʻlib chiqardi), 63 tasida qabul qiluvchi oldida «FIO»
+  qolardi va operatsiya raqami olinmasdi. Endi matni bor 86 tasining hammasi toʻgʻri: yoʻnalish, ikkala
+  karta, ism, sana; raqami yozilganida operatsiya raqami ham (ikkitasi boʻsh fayl, bittasi rasm — matnsiz).
+  Kartadan kartaga oʻtkazma chekida faqat qabul qiluvchi karta ilovadagi hisobniki boʻlsa — qoralama
+  daromad boʻladi. Testlarda shakllar haqiqiy, maʼlumot oʻylab topilgan. Qoidalar — CLAUDE.md, "Amaldan
+  keyingi qoldiq va uning holati" → «Chek — shakl, xabar emas». Botda va prod'da haqiqiy chek yuborib
+  koʻrish egasining navbatida.
 - **Oila boyligi — prod'da** (2026-12-21, PR #78, versiya `fa275f5`). Deploydan keyin tashqaridan
   tekshirildi: `/healthz` versiyasi, `…/analytics/net-worth` kirmasdan `401`, `/analytics/net-worth` sahifasi
   `200`. Egasi hali sinamagan. Har oy oxiridagi umumiy holat, har valyutada alohida: hisoblar qoldigʻi + bergan qarzlar −
@@ -412,7 +422,8 @@ kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan
        koʻchirma) kelganda sinaladi. Keyingi bank fayli kutilgandek oʻqilmasa — u ham namuna boʻladi.
      - *Namunalarga bogʻliq yarmi — boshlanmagan*, haqiqiy namunalarni kutadi (egasi
        `D:\Projects\ROZGOR\namunalar` ga tashlaydi; repozitoriyga tushmaydi): har bank ilovasi ekranidan
-       tanilgan matnni oʻqish, PDF, Telegram eksporti, HTML koʻrinishidagi `.xls` (mahalliy banklar
+       tanilgan matnni oʻqish, PDF koʻchirma (bitta amalli PDF *cheklar* 2026-12-22 da haqiqiy
+       namunalarga moslandi — yuqorida), Telegram eksporti, HTML koʻrinishidagi `.xls` (mahalliy banklar
        shunday saqlashi mumkin — hozir aniq xato bilan rad etiladi). Skrinshotlar boʻyicha egasining
        qarori: ilova rasmni oʻzi oʻqimaydi (OCR kutubxonasi ham, tashqi xizmat ham qoʻshilmaydi) — matn
        qurilmada tanib olinib, ilovaga qoʻyiladi; eski skrinshotlarni bir marta Claude Code oʻqib, CSV
@@ -433,7 +444,8 @@ kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan
 8. Bank xabarlari va soliq cheki haqiqiy namunalari (6-bosqich). HUMO Card boti shakllari #42 da
    qoʻshildi; endi uni haqiqiy Telegram'da sinash: bir nechta xabarni birdaniga forward qilish
    (bitta roʻyxat kelishi kerak) va bank botining balans javobini 15 daqiqa ichida yuborish. Boshqa
-   banklar (Uzcard, Click, Payme …) va soliq cheki namunalari hali yoʻq. Boshqa banklar ishi
+   banklar (Uzcard, Click, Payme …) va soliq cheki namunalari hali yoʻq — faqat PDF cheklar shakllari
+   bor (2026-12-22, yuqorida). Boshqa banklar ishi
    (egasining tanlovi, 2026-12-07; avval qoralama PR #43 da turgan reja) namunalar kelganda yangi
    `master`dan ochiladigan tarmoqda:
    - Egasi Uzcard, Click, Payme va bank SMS'larining haqiqiy matnlarini yuboradi (ilovadan nusxa yoki
@@ -457,6 +469,7 @@ kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan
 |---|---|---|
 | Telegram bot: Mini App `initData`, guruh xabarlari, rasm, tasdiqlash tugmalari | webhook va `/start` prod'da ishladi; qolgani faqat testlarda (soxta Telegram) | real ishlatishda |
 | Bank xabarlarini tahlil qilish | HUMO Card botining toʻlov xabari va balans roʻyxati — haqiqiy xabar shaklida (2026-12-06, raqamlar oʻzgartirilgan, #42); boshqa banklar — oʻylab topilgan namunalar bilan. Koʻp xabarni birdaniga forward qilish va balansni solishtirish — haqiqiy baza bilan, soxta Telegram'da (webhook orqali) | haqiqiy Telegram'da forward qilib; boshqa banklarning xabar matnlari kelganda — `internal/smartentry` jadval testlariga qoʻshiladi |
+| Bank PDF cheklari | toʻrt bank ilovasining 86 ta haqiqiy cheki lokalda oʻqildi (2026-12-22: yoʻnalish, ikkala karta, ism, sana toʻgʻri); testlarda shu shakllar oʻylab topilgan maʼlumot bilan, haqiqiy baza va API orqali | botga yoki prod'dagi «PDF chek yuklash»ga haqiqiy chek yuborib |
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |
 | API p95 va yuklama ostidagi RAM | lokalda oʻlchangan (2026-11-23, pastda "Unumdorlik"): 3 yillik tarixda hamma endpoint p95 ≤ 18 ms, ilova xotirasi ≤ 31 MB; prod'da — faqat boʻsh holatdagi RAM (yuqorida) | prod'da, real ishlatishda |

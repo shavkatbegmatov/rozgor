@@ -255,6 +255,76 @@ func TestParseBankPDFAPI(t *testing.T) {
 	}
 }
 
+// A card-to-card receipt names two cards: the draft is the sender's payment,
+// or, when only the receiving card is an account the caller sees, an income.
+func TestParseTransferReceiptAPI(t *testing.T) {
+	w := newKidsWorld(t)
+	o := w.owner
+	p := w.pa + "/bank-messages/parse-pdf"
+	receipt := func(from, to, id, sum string) map[string]any {
+		return map[string]any{"pdfBase64": simpleBankPDFBase64(
+			"Yuboruvchi FIO NAMUNAYEV D", "Yuboruvchi kartasi 986035** **** "+from,
+			"Qabul qiluvchi FIO SOBIROVA M", "Qabul qiluvchi kartasi 860014** **** "+to,
+			"Sanasi 15.09.2026 14:20", "Operatsiya ID "+id,
+			"O'tkazma summasi "+sum+" UZS", "Komissiya 100.00 UZS",
+		)}
+	}
+	parse := func(c actor, name string, body map[string]any) resp {
+		t.Helper()
+		r := c.do("POST", p, body, nil)
+		expect(t, name, r, 200, "")
+		if r.body["suggestedTransfer"] != true {
+			t.Fatalf("%s: not a transfer: %s", name, r.raw)
+		}
+		return r
+	}
+
+	// The parent's card *1234 sent it.
+	sent := parse(o, "sent", receipt("1234", "9999", "7001234", "10 000.00"))
+	if sent.body["type"] != "expense" || num(sent, "amountMinor") != 1_000_000 || num(sent, "accountId") != w.parentCard ||
+		sent.body["cardLast4"] != "1234" || sent.body["merchant"] != "SOBIROVA M" || num(sent, "feeMinor") != 10_000 {
+		t.Fatalf("sent: %s", sent.raw)
+	}
+	// It received it: the sender's fee is not the parent's.
+	in := parse(o, "received", receipt("9999", "1234", "7001235", "10 000.00"))
+	if in.body["type"] != "income" || num(in, "amountMinor") != 1_000_000 || num(in, "accountId") != w.parentCard ||
+		in.body["cardLast4"] != "1234" || in.body["merchant"] != "NAMUNAYEV D" || in.body["feeMinor"] != nil {
+		t.Fatalf("received: %s", in.raw)
+	}
+	// Neither card is known: the sender's side, the account is chosen by hand.
+	if r := parse(o, "unknown cards", receipt("9999", "8888", "7001236", "10 000.00")); r.body["type"] != "expense" ||
+		r.body["accountId"] != nil || r.body["cardLast4"] != "9999" {
+		t.Fatalf("unknown cards: %s", r.raw)
+	}
+	// Both are: still the sender's side (the hint offers a transfer). The kid
+	// sees only its own wallet, so for the kid the same receipt is an income.
+	both := receipt("1234", "5678", "7001237", "10 000.00")
+	if r := parse(o, "both cards", both); r.body["type"] != "expense" || num(r, "accountId") != w.parentCard {
+		t.Fatalf("both cards: %s", r.raw)
+	}
+	kid := parse(w.kid, "kid received", both)
+	if kid.body["type"] != "income" || num(kid, "accountId") != w.kidCard || kid.body["cardLast4"] != "5678" {
+		t.Fatalf("kid received: %s", kid.raw)
+	}
+
+	// The operation number finds the recorded receipt again, also after the
+	// sender's card became an account (the draft turns, its key does not).
+	rec := o.do("POST", w.pa+"/transactions", map[string]any{
+		"type": "income", "amountMinor": 1_000_000, "accountId": w.parentCard, "categoryId": w.salaryA,
+		"occurredAt": in.body["occurredAt"], "clientId": in.body["clientId"],
+	}, nil)
+	expect(t, "record received", rec, 201, "")
+	expect(t, "sender's account", o.do("POST", w.pa+"/accounts", map[string]any{"name": "Yangi karta", "type": "card", "cardLast4": "9999"}, nil), 201, "")
+	again := parse(o, "again", receipt("9999", "1234", "7001235", "10 000.00"))
+	if again.body["type"] != "expense" || num(again, "existingTransactionId") != num(rec, "id") {
+		t.Fatalf("again: %s", again.raw)
+	}
+	// Another bank's operation with the same number is not that one.
+	if r := parse(o, "same number", receipt("9999", "1234", "7001235", "25 000.00")); r.body["existingTransactionId"] != nil {
+		t.Fatalf("same number, another sum: %s", r.raw)
+	}
+}
+
 func TestParseReceiptAPI(t *testing.T) {
 	w := newKidsWorld(t)
 	o := w.owner

@@ -176,14 +176,24 @@ func (s *Service) DraftBankMessage(ctx context.Context, userID, householdID int6
 	return out, err
 }
 
+// shortReference: a reference below this many characters is a bank's own
+// operation counter ("Operatsiya ID 7001234"), not a UUID or an RRN.
+const shortReference = 12
+
 func bankClientKey(householdID int64, b smartentry.Bank, text string, distinct bool) string {
 	if !distinct {
 		return randomClientID()
 	}
-	if b.Reference != "" {
-		return BankClientID(householdID, b.Direction, "ref:"+b.Reference)
+	switch {
+	case b.Reference == "":
+		return BankClientID(householdID, b.Direction, text)
+	case len(b.Reference) < shortReference:
+		// Another bank may have the same number: the sum and the time tell
+		// the two operations apart, or the second one would be refused as
+		// already recorded.
+		return BankClientID(householdID, b.Direction, fmt.Sprintf("ref:%s:%d:%s:%v", b.Reference, b.AmountMinor, b.Currency, b.When))
 	}
-	return BankClientID(householdID, b.Direction, text)
+	return BankClientID(householdID, b.Direction, "ref:"+b.Reference)
 }
 
 // DraftBankPDF extracts text from raw PDF bytes and returns a BankDraft.
@@ -257,8 +267,27 @@ func decodePDFBase64(encoded string) ([]byte, error) {
 }
 
 func (s *Service) bankDraft(ctx context.Context, tx *store.Tx, m access.Membership, b smartentry.Bank, clientID string, lookup bool) (BankDraft, error) {
+	// The account: exactly one active account the caller sees with this card
+	// and currency (a child: one of its own).
+	var accounts []db.ListAccountsRow
+	if b.CardLast4 != "" {
+		var err error
+		if accounts, err = tx.ListAccounts(ctx, db.ListAccountsParams{HouseholdID: m.HouseholdID}); err != nil {
+			return BankDraft{}, err
+		}
+	}
+	accountID, balance, n := cardAccount(accounts, m, b.CardLast4, b.Currency)
+	// A transfer receipt names two cards. When only the receiving one is an
+	// account here, the money came in. clientID stays the receipt's own: it
+	// must not change when the sender's card is added as an account later.
+	if n == 0 && b.Transfer != nil {
+		if id, bal, k := cardAccount(accounts, m, b.Transfer.ToCardLast4, b.Currency); k == 1 {
+			b, accountID, balance = b.Received(), id, bal
+		}
+	}
 	out := BankDraft{Type: b.Direction, AmountMinor: b.AmountMinor, Currency: b.Currency, OccurredAt: b.OccurredAt,
-		BalanceAfterMinor: b.BalanceAfterMinor, FeeMinor: b.FeeMinor, ClientID: clientID, SuggestedTransfer: b.SuggestedTransfer}
+		BalanceAfterMinor: b.BalanceAfterMinor, FeeMinor: b.FeeMinor, ClientID: clientID, SuggestedTransfer: b.SuggestedTransfer,
+		AccountID: accountID}
 	if !m.IsChild() {
 		out.CashbackMinor = b.CashbackMinor
 	}
@@ -267,29 +296,6 @@ func (s *Service) bankDraft(ctx context.Context, tx *store.Tx, m access.Membersh
 	}
 	if b.Merchant != "" {
 		out.Merchant = &b.Merchant
-	}
-	// The account: exactly one active account the caller sees with this card
-	// and currency (a child: one of its own).
-	var balance int64
-	if b.CardLast4 != "" {
-		rows, err := tx.ListAccounts(ctx, db.ListAccountsParams{HouseholdID: m.HouseholdID})
-		if err != nil {
-			return out, err
-		}
-		n := 0
-		for _, a := range rows {
-			if m.IsChild() && (a.OwnerMemberID == nil || *a.OwnerMemberID != m.ID) {
-				continue
-			}
-			if a.ArchivedAt == nil && a.CardLast4 != nil && *a.CardLast4 == b.CardLast4 && a.Currency == b.Currency {
-				n++
-				id := a.ID
-				out.AccountID, balance = &id, a.BalanceMinor
-			}
-		}
-		if n != 1 {
-			out.AccountID = nil
-		}
 	}
 	if b.Merchant != "" {
 		if phrase, reason := AliasPhrase(b.Merchant); reason == "" {
@@ -338,6 +344,29 @@ func (s *Service) bankDraft(ctx context.Context, tx *store.Tx, m access.Membersh
 		out.BalanceDiffMinor = &diff
 	}
 	return out, nil
+}
+
+// cardAccount is the active account the caller sees with this card and
+// currency (a child: one of its own) and its balance. n is how many there are:
+// the account is given only when it is the only one.
+func cardAccount(rows []db.ListAccountsRow, m access.Membership, last4, currency string) (id *int64, balance int64, n int) {
+	if last4 == "" {
+		return nil, 0, 0
+	}
+	for _, a := range rows {
+		if m.IsChild() && (a.OwnerMemberID == nil || *a.OwnerMemberID != m.ID) {
+			continue
+		}
+		if a.ArchivedAt == nil && a.CardLast4 != nil && *a.CardLast4 == last4 && a.Currency == currency {
+			n++
+			found := a.ID
+			id, balance = &found, a.BalanceMinor
+		}
+	}
+	if n != 1 {
+		return nil, 0, n
+	}
+	return id, balance, n
 }
 
 // DraftReceipt reads a fiscal receipt's QR link into an expense draft. The

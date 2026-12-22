@@ -570,6 +570,16 @@ npm run typecheck && npm run lint && npm test && npm run build
   xarajatda `cashbackMinor` + `cashbackAccountId` berilsa, `cashback` (27-standart tizim toifasi)
   daromad amali `relatedId` bilan asosiy xarajatga bogʻlanadi va u bilan birga oʻchadi (`child` uchun
   `403`, `secretUntil` bilan `422`).
+- **Chek — shakl, xabar emas** (`internal/smartentry/receiptform.go`): PDF chekda yoʻnalish soʻzi
+  koʻpincha yoʻq yoki chalgʻitadi («Received date»), shuning uchun ikki kartani nomlagan oʻtkazma cheki
+  tuzilishidan oʻqiladi: `Bank` — joʻnatuvchi tomoni (`expense`), `Bank.Transfer` — ikkinchi tomon.
+  Belgi (➖/➕), «kelib tushdi» va qaytarish soʻzlari bundan ustun. Qaysi tomon foydalanuvchiniki ekanini
+  parser emas, `ledger.bankDraft` hal qiladi: joʻnatuvchi karta hech bir koʻrinadigan hisobniki boʻlmasa va
+  qabul qiluvchi aynan bittasiniki boʻlsa — `Bank.Received()` (`income`). `clientId` doim chekning oʻzidan
+  (hisoblar oʻzgarsa ham oʻzgarmaydi); 12 belgidan qisqa operatsiya raqami bankning oʻz hisoblagichi —
+  kalitga summa va vaqt ham kiradi. Tor ustunda ikki qatorga tushgan yorliq va qiymat `unwrapReceipt`da
+  ulanadi. Yangi bank cheki — jadvallarga (`bank_tables.go`) qator va `receiptform_test.go`ga haqiqiy
+  shakl; ism, karta, summa, sana va raqamlar oʻylab topilgan boʻladi.
 - Avtomatik yigʻish: bank SMS (`BankEntryScreen`, Telegram bot `smart.go`/`bank_lists.go`) hamda
   ekspert rejimdagi CSV/XLSX koʻchirma importi (`tools/statement/plan.ts`) mavjud qoldiqni
   `statedBalanceSource: 'bank'` bilan saqlaydi. UI'da «Tekshirilgan» atamasi ishlatiladi («Tasdiq»

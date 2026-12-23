@@ -121,18 +121,31 @@ SELECT * FROM transactions
 WHERE household_id = @household_id AND created_by = @created_by AND client_id = @client_id;
 
 -- name: FindPossibleDuplicate :one
-SELECT id
-FROM transactions
-WHERE household_id = @household_id
-  AND type = @type
-  AND amount_minor = @amount_minor
-  AND currency = @currency
-  AND occurred_at BETWEEN @window_from AND @window_to
-  AND related_id IS NULL
+-- The rule is in internal/ledger/duplicate.go: close_from..close_to is the
+-- ±5 minutes, wide_from..wide_to the hours in which a hand-written entry of
+-- the same operation is expected (it includes the former).
+SELECT t.id
+FROM transactions t
+WHERE t.household_id = @household_id
+  AND t.type = @type
+  AND t.amount_minor = @amount_minor
+  AND t.currency = @currency
+  AND t.occurred_at BETWEEN @wide_from AND @wide_to
+  AND t.related_id IS NULL
+  AND t.id > @after_id
+  AND t.id <> ALL (@except_ids::bigint[])
+  AND (sqlc.narg('receipt_ref')::text IS NULL OR t.receipt_ref IS NULL)
+  AND (t.occurred_at BETWEEN @close_from AND @close_to
+       OR NOT EXISTS (
+         SELECT 1
+         FROM transaction_balances b
+         WHERE b.transaction_id = t.id
+           AND b.stated_source = 'bank'
+           AND b.stated_balance_minor IS DISTINCT FROM sqlc.narg('balance_after')::bigint))
 ORDER BY
-  CASE WHEN sqlc.narg('account_id')::bigint IS NOT NULL AND account_id = sqlc.narg('account_id')::bigint THEN 0 ELSE 1 END,
-  ABS(EXTRACT(EPOCH FROM (occurred_at - @target_at::timestamptz))),
-  id
+  CASE WHEN sqlc.narg('account_id')::bigint IS NOT NULL AND t.account_id = sqlc.narg('account_id')::bigint THEN 0 ELSE 1 END,
+  ABS(EXTRACT(EPOCH FROM (t.occurred_at - @target_at::timestamptz))),
+  t.id
 LIMIT 1;
 
 -- name: InsertTransaction :one

@@ -96,8 +96,6 @@ const MaxPDFBodyBytes = 3 << 20
 
 const maxPDFBase64Bytes = 3 << 20
 
-const softDuplicateWindow = 5 * time.Minute
-
 // BankClientID is the idempotency key of a bank message: a UUID (version 5
 // layout) of the household and the message's normalised text, so the same
 // message sent twice records one transaction. The direction is part of the
@@ -317,22 +315,18 @@ func (s *Service) bankDraft(ctx context.Context, tx *store.Tx, m access.Membersh
 			return out, err
 		}
 	}
-	if out.ExistingTransactionID == nil && b.OccurredAt != nil {
-		dupID, err := tx.FindPossibleDuplicate(ctx, db.FindPossibleDuplicateParams{
-			HouseholdID: m.HouseholdID,
-			Type:        b.Direction,
-			AmountMinor: b.AmountMinor,
-			Currency:    b.Currency,
-			WindowFrom:  b.OccurredAt.Add(-softDuplicateWindow),
-			WindowTo:    b.OccurredAt.Add(softDuplicateWindow),
-			AccountID:   out.AccountID,
-			TargetAt:    *b.OccurredAt,
-		})
-		switch {
-		case err == nil:
-			out.PossibleDuplicateID = &dupID
-		case !errors.Is(err, pgx.ErrNoRows):
+	if out.ExistingTransactionID == nil {
+		q := DuplicateQuery{Type: b.Direction, AmountMinor: b.AmountMinor, Currency: b.Currency, At: s.now(),
+			AccountID: out.AccountID, BalanceAfterMinor: b.BalanceAfterMinor}
+		if b.OccurredAt != nil {
+			q.At = *b.OccurredAt
+		}
+		id, err := possibleDuplicate(ctx, tx, m, q)
+		if err != nil {
 			return out, err
+		}
+		if id != 0 {
+			out.PossibleDuplicateID = &id
 		}
 	}
 	if out.AccountID != nil && b.BalanceAfterMinor != nil && out.ExistingTransactionID == nil {

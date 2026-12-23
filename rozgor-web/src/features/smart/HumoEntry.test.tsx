@@ -76,6 +76,41 @@ describe('HUMO balance sync, batch queue, and phone ingest UI', () => {
     expect(await screen.findByText(uz['smart.bank.p2pHint'])).toBeInTheDocument();
   });
 
+  it('marks a message whose expense was typed by hand later that day, but not the bank’s other operation', async () => {
+    const user = userEvent.setup();
+    const mock = recordingMock({ smartSeed: true });
+    const get = async (path: string): Promise<unknown> => (await mock.fetch(new Request(`http://app.test/api/v1${path}`))).json();
+    const hid = ((await get('/me')) as { households: { id: number }[] }).households[0]!.id;
+    const card = ((await get(`/households/${hid}/accounts`)) as { items: { id: number; cardLast4: string | null }[] }).items.find((a) => a.cardLast4 === '4417')!;
+    const food = ((await get(`/households/${hid}/categories`)) as { items: { id: number; systemKey: string | null }[] }).items.find((c) => c.systemKey === 'food')!;
+    const record = async (body: object) => {
+      const res = await mock.fetch(
+        new Request(`http://app.test/api/v1/households/${hid}/transactions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'expense', accountId: card.id, categoryId: food.id, ...body }),
+        }),
+      );
+      expect(res.status).toBe(201);
+    };
+    await record({ amountMinor: 5_500_000, occurredAt: '2026-11-26T15:00:00Z' });
+    await record({ amountMinor: 10_050_000, occurredAt: '2026-11-26T09:00:00Z', statedBalanceMinor: 1, statedBalanceSource: 'bank' });
+
+    renderWithApp(<App />, mock.fetch, undefined, '/tx/bank');
+    await user.click(await screen.findByLabelText(uz['smart.bank.label']));
+    await user.paste(
+      "💸 To'lov\n➖ 55.000,00 UZS\n📍 CLICK KOMMUNAL>TASHK\n💳 HUMOCARD *4417\n🕒 09:32 26.11.2026\n💰 1.426.851,28 UZS\n\n" +
+        '💸 Amaliyot\n➖ 100.500,00 UZS\n📍 BRB P2P HUMODAN HUMO\n💳 HUMOCARD *4417\n🕒 19:46 26.11.2026\n💰 1.311.276,28 UZS',
+    );
+    await user.click(screen.getByRole('button', { name: uz['smart.bank.parse'] }));
+
+    const badge = await screen.findByText(uz['smart.batch.similar']);
+    expect(badge.closest('button')).toHaveTextContent('CLICK KOMMUNAL>TASHK');
+    await user.click(badge);
+    expect(await screen.findByText(uz['smart.bank.possibleDuplicate'])).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: uz['smart.openExisting'] })).toBeInTheDocument();
+  });
+
   it('creates, displays once, and revokes a phone ingest token', async () => {
     const user = userEvent.setup();
     const mock = recordingMock({});

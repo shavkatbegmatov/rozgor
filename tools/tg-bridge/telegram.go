@@ -28,7 +28,6 @@ type watchedBot struct {
 type bridgeStats struct {
 	mu        sync.Mutex
 	DraftSent int
-	Parsed    int
 	Duplicate int
 	Skipped   int
 	DryRun    int
@@ -45,8 +44,6 @@ func (s *bridgeStats) record(o Outcome, err error) {
 	switch o {
 	case OutcomeDraftSent:
 		s.DraftSent++
-	case OutcomeParsed:
-		s.Parsed++
 	case OutcomeDuplicate:
 		s.Duplicate++
 	case OutcomeSkipped:
@@ -152,7 +149,6 @@ func (b *Bridge) Run(ctx context.Context) error {
 			}
 			b.log.Info("one-shot sync finished",
 				"draft_sent", b.stats.DraftSent,
-				"parsed", b.stats.Parsed,
 				"duplicate", b.stats.Duplicate,
 				"skipped", b.stats.Skipped,
 				"dry_run", b.stats.DryRun,

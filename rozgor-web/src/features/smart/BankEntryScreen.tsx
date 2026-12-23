@@ -658,6 +658,12 @@ function BatchReviewView({
                         {t('smart.batch.p2pBadge')}
                       </span>
                     ) : null}
+                    {!done && draft.possibleDuplicateId !== null ? (
+                      <span className="inline-flex items-center gap-1 text-[12px] font-medium text-danger">
+                        <TriangleAlert size={13} aria-hidden="true" />
+                        {t('smart.batch.similar')}
+                      </span>
+                    ) : null}
                   </div>
                   <p className="mt-0.5 truncate text-[13px] text-ink-muted">
                     {[draft.merchant, draft.cardLast4 ? `•••• ${draft.cardLast4}` : null].filter(Boolean).join(' · ') || '—'}

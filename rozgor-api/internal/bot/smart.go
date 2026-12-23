@@ -33,6 +33,8 @@ import (
 type Smart interface {
 	DraftBankMessage(ctx context.Context, userID, householdID int64, text string) (ledger.BankDraft, error)
 	DraftBankPDF(ctx context.Context, userID, householdID int64, pdf []byte) (ledger.BankDraft, error)
+	// Entries that may be the drafted operations, written since (0: none).
+	PossibleDuplicates(ctx context.Context, userID, householdID int64, qs []ledger.DuplicateQuery) ([]int64, error)
 	DraftReceipt(ctx context.Context, userID, householdID int64, text string) (ledger.ReceiptDraft, error)
 	// Chekdagi mahsulotlar: the receipt's total and lines from the tax
 	// system, only when the user presses the button (ReceiptFetchEnabled).
@@ -48,6 +50,8 @@ var _ Smart = (*ledger.Service)(nil)
 // 19-digit account, is 52 bytes.
 //
 //	"ss:<household>:<draft>"            save
+//	"sd:<household>:<draft>:<tx>"       save although entry tx looks like the same operation
+//	"sw:<household>:<draft>"            show that entry
 //	"sv:<household>:<draft>"            back to the draft
 //	"sc:<household>:<draft>:<page>"     category picker, page n (0-based)
 //	"sk:<household>:<draft>:<category>" set the category
@@ -73,6 +77,8 @@ const (
 	cbDraftSetCashbackAcc = "sr"
 	cbDraftCancel         = "sx"
 	cbDraftFetch          = "sf"
+	cbDraftSaveAnyway     = "sd" // its argument is the similar entry the draft was shown with
+	cbDraftSimilar        = "sw"
 	draftMaxAccBtn        = 10
 )
 
@@ -80,6 +86,7 @@ func init() {
 	for op, n := range map[string]int{
 		cbDraftSave: 2, cbDraftView: 2, cbDraftCats: 3, cbDraftSetCat: 3, cbDraftAccs: 2, cbDraftSetAcc: 3,
 		cbDraftCashbackAccs: 2, cbDraftSetCashbackAcc: 3, cbDraftCancel: 2, cbDraftFetch: 2,
+		cbDraftSaveAnyway: 3, cbDraftSimilar: 2,
 	} {
 		fieldCount[op] = n
 	}
@@ -88,7 +95,7 @@ func init() {
 func isDraftOp(op string) bool {
 	switch op {
 	case cbDraftSave, cbDraftView, cbDraftCats, cbDraftSetCat, cbDraftAccs, cbDraftSetAcc,
-		cbDraftCashbackAccs, cbDraftSetCashbackAcc, cbDraftCancel, cbDraftFetch:
+		cbDraftCashbackAccs, cbDraftSetCashbackAcc, cbDraftCancel, cbDraftFetch, cbDraftSaveAnyway, cbDraftSimilar:
 		return true
 	}
 	return false
@@ -298,32 +305,56 @@ func (c *Money) smartPDF(ctx context.Context, in Incoming, locale string) (reply
 	return rep, true, err
 }
 
-// PushedBankDraft builds an interactive draft reply for a bank notification
-// received via POST /api/v1/ingest/bank (already parsed into d, no raw text).
-func (c *Money) PushedBankDraft(ctx context.Context, tgID, userID, hh int64, locale string, d ledger.BankDraft) (reply, bool, error) {
+// PushBankDraft shows a bank notification received via POST /api/v1/ingest/bank
+// (already parsed into d, no raw text) with send, as an interactive draft. A
+// draft that could not be sent is closed: its message comes again, and drafts
+// nobody has seen must not push out the ones that wait to be saved.
+func (c *Money) PushBankDraft(ctx context.Context, tgID, userID, hh int64, locale string, d ledger.BankDraft, send func(reply) error) (bool, error) {
 	if c.Smart == nil || c.Drafts == nil || tgID == 0 {
-		return reply{}, false, nil
+		return false, nil
 	}
 	m, err := c.membership(ctx, userID, hh)
 	if errors.Is(err, access.ErrNotFound) {
-		return reply{}, false, nil
+		return false, nil
 	}
 	if err != nil {
-		return reply{}, false, err
+		return false, err
 	}
 	if !(access.Membership{Role: m.Role}).Can(access.WriteWallet) {
-		return reply{}, false, nil
+		return false, nil
 	}
 	if locale == "" {
 		locale = defaultLocale
 	}
 	u := BotUser{ID: userID, Locale: locale}
 	it, lists, rep, ok, err := c.buildBankDraft(ctx, u, m, d, nil, msgBankUnreadable, locale)
-	if !ok {
-		return rep, err == nil, err
+	if err != nil {
+		return false, err
 	}
-	rep, err = c.showItem(ctx, u, m, tgID, it, lists, locale)
-	return rep, err == nil, err
+	var open smartDraft
+	switch {
+	case !ok:
+	case it.tx != 0:
+		rep, err = c.alreadyRecorded(ctx, u, m.HouseholdID, it.tx, T(locale, it.draft.alreadyKey()), locale)
+	default:
+		if open, ok, err = c.openDraftOf(ctx, u, tgID, it.draft); err == nil && ok {
+			rep = c.draftView(locale, m, open, lists.accs, lists.cats)
+		} else if err == nil {
+			rep = reply{Text: T(locale, msgDraftFull)}
+		}
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := send(rep); err != nil {
+		if open.token != 0 {
+			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_ = c.closeDraft(cctx, u, tgID, open) // else it is purged later
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 // readBank reads a bank message into a list item: its draft with the
@@ -652,10 +683,17 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 		lines = append(lines, T(locale, msgDraftCashback, esc(money(locale, d.cashback, d.currency)), esc(dest)))
 	}
 	if d.possibleDupID != 0 {
-		lines = append(lines, T(locale, msgDraftPossibleDup, d.possibleDupID))
+		lines = append(lines, T(locale, msgDraftPossibleDup))
 	}
 	lines = append(lines, "")
+	hint := msgDraftHint
+	save := models.InlineKeyboardButton{Text: T(locale, msgBtnSave), CallbackData: cbData(cbDraftSave, d.hh, d.token)}
 	var rows [][]models.InlineKeyboardButton
+	if d.possibleDupID != 0 {
+		hint = msgDraftHintDup
+		save = models.InlineKeyboardButton{Text: T(locale, msgBtnSaveAnyway), CallbackData: cbData(cbDraftSaveAnyway, d.hh, d.token, d.possibleDupID)}
+		rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnDraftSimilar), CallbackData: cbData(cbDraftSimilar, d.hh, d.token)}})
+	}
 	switch {
 	case acc != nil && d.amount > 0 && needCat:
 		lines = append(lines, T(locale, msgShopDraftHintCategory))
@@ -664,8 +702,8 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 			{Text: T(locale, msgBtnDraftAccount), CallbackData: cbData(cbDraftAccs, d.hh, d.token)},
 		})
 	case acc != nil && d.amount > 0:
-		lines = append(lines, T(locale, msgDraftHint))
-		rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnSave), CallbackData: cbData(cbDraftSave, d.hh, d.token)}})
+		lines = append(lines, T(locale, hint))
+		rows = append(rows, []models.InlineKeyboardButton{save})
 		rows = append(rows, []models.InlineKeyboardButton{
 			{Text: T(locale, msgBtnDraftCategory), CallbackData: cbData(cbDraftCats, d.hh, d.token, 0)},
 			{Text: T(locale, msgBtnDraftAccount), CallbackData: cbData(cbDraftAccs, d.hh, d.token)},
@@ -885,7 +923,31 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		v := c.draftView(locale, m, d, accs, cats)
 		return callbackResult{Toast: T(locale, msgReceiptFetched), Edit: &v}, nil
 
-	case cbDraftSave:
+	case cbDraftSimilar:
+		if d.possibleDupID == 0 {
+			return callbackResult{Toast: T(locale, msgStaleButton)}, nil
+		}
+		tx, err := c.Ledger.GetTransaction(ctx, u.ID, a.hh, d.possibleDupID)
+		if errors.Is(err, access.ErrNotFound) || errors.Is(err, access.ErrForbidden) {
+			// Deleted meanwhile: nothing to be warned about (saving looks again).
+			d.possibleDupID = 0
+			if ok, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil || !ok {
+				return gone, err
+			}
+			v := c.draftView(locale, m, d, accs, cats)
+			return callbackResult{Toast: T(locale, msgDraftSimilarGone), Edit: &v}, nil
+		}
+		if err != nil {
+			return callbackResult{}, err
+		}
+		v, err := c.view(ctx, u, a.hh, tx, locale)
+		if err != nil {
+			return callbackResult{}, err
+		}
+		v.Text = esc(T(locale, msgDraftSimilarLead)) + "\n\n" + v.Text
+		return callbackResult{Send: &v}, nil
+
+	case cbDraftSave, cbDraftSaveAnyway:
 		if d.amount <= 0 {
 			return callbackResult{Toast: T(locale, msgReceiptNeedAmount)}, nil
 		}
@@ -909,6 +971,26 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		if d.kind == draftShopping {
 			return c.saveShopping(ctx, u, m, cb.From.ID, d, accs, cats, locale)
 		}
+		// An entry written since (by hand, from the receipt) may be this very
+		// operation. The draft is shown again with it, and only the button
+		// that names it saves: a second tap on the old one does not.
+		warn := d.possibleDupID != 0 && a.arg != d.possibleDupID
+		if !warn {
+			dups, err := c.duplicates(ctx, u, a.hh, []smartDraft{d}, nil)
+			if err != nil {
+				return callbackResult{}, err
+			}
+			if dups[0] != 0 {
+				warn, d.possibleDupID = true, dups[0]
+				if ok, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil || !ok {
+					return gone, err
+				}
+			}
+		}
+		if warn {
+			v := c.draftView(locale, m, d, accs, cats)
+			return callbackResult{Toast: T(locale, msgDraftSimilarToast), Edit: &v}, nil
+		}
 		return c.saveDraft(ctx, u, m, cb.From.ID, d, cats, locale)
 	}
 	return callbackResult{Toast: T(locale, msgStaleButton)}, nil
@@ -930,6 +1012,41 @@ func receiptFetchFailed(locale string, err error) (callbackResult, error) {
 		return callbackResult{Toast: T(locale, msgReceiptFetchFailed)}, nil
 	}
 	return callbackResult{Toast: T(locale, msgInternalError)}, err
+}
+
+// duplicates looks for entries that may be the operations of ds, written after
+// the one each has been shown with (0: none). Only a bank message and a
+// receipt tell of an operation that can be known another way; except are
+// entries known to be other operations.
+func (c *Money) duplicates(ctx context.Context, u BotUser, hh int64, ds []smartDraft, except []int64) ([]int64, error) {
+	found := make([]int64, len(ds))
+	var qs []ledger.DuplicateQuery
+	var of []int
+	for i, d := range ds {
+		if d.kind != draftBank && d.kind != draftReceipt {
+			continue
+		}
+		q := ledger.DuplicateQuery{Type: d.typ, AmountMinor: d.amount, Currency: d.currency, At: c.now(),
+			BalanceAfterMinor: d.balanceAfter, ClientID: d.clientID, ReceiptRef: d.receiptRef, After: d.possibleDupID, Except: except}
+		if at := d.when(); at != nil {
+			q.At = *at
+		}
+		if d.accountID != 0 {
+			q.AccountID = &ds[i].accountID
+		}
+		qs, of = append(qs, q), append(of, i)
+	}
+	if len(qs) == 0 || c.Smart == nil {
+		return found, nil
+	}
+	ids, err := c.Smart.PossibleDuplicates(ctx, u.ID, hh, qs)
+	if err != nil {
+		return nil, err
+	}
+	for k, i := range of {
+		found[i] = ids[k]
+	}
+	return found, nil
 }
 
 // saveDraft records the draft through the ledger, as the user: the bank

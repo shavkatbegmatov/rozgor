@@ -11,6 +11,8 @@ const (
 	msgBatchDone       = "batch_done"
 	msgBatchHint       = "batch_hint"
 	msgBatchHintUnset  = "batch_hint_unset"
+	msgBatchDup        = "batch_dup"
+	msgBatchHintDup    = "batch_hint_dup"
 	msgBatchHintOpen   = "batch_hint_open"
 	msgBatchDropped    = "batch_dropped"
 	msgBatchClosed     = "batch_closed"
@@ -44,6 +46,8 @@ var bankListCatalog = map[string]map[string]string{
 		msgBatchDone:       "✅ Yozildi: %d ta. Oldin yozilgani: %d ta.",
 		msgBatchHint:       "«Hammasini yozish» %d ta xabarni koʻrsatilgan hisob va toifa bilan yozadi.",
 		msgBatchHintUnset:  "❔ belgili xabarning hisobi aniqlanmadi: raqamini bosib, hisobni tanlang.",
+		msgBatchDup:        "oʻxshash amal bor",
+		msgBatchHintDup:    "⚠️ belgili xabarga oʻxshash amal allaqachon yozilgan, shuning uchun u «Hammasini yozish» bilan yozilmaydi: raqamini bosib, tekshiring.",
 		msgBatchHintOpen:   "Raqam tugmasi xabarni alohida ochadi — tekshirish va tuzatish uchun.",
 		msgBatchDropped:    "Bitta roʻyxatga koʻpi bilan %d ta xabar sigʻadi: qolgan %d tasini keyin qayta yuboring.",
 		msgBatchClosed:     "Roʻyxat yopildi: undan boshqa hech narsa yozilmaydi. Yozilganlari joyida qoladi.",

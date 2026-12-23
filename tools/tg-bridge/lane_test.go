@@ -20,9 +20,13 @@ import (
 	"github.com/gotd/td/tg"
 )
 
-const testBot = "humocardbot"
+const (
+	testBot  = "humocardbot"
+	notShown = -1
+)
 
-// fakeRozgor answers the ingest calls: status decides per attempt (0 = accept).
+// fakeRozgor answers the ingest calls: status decides per attempt (0 = accept,
+// notShown = read, but the draft did not reach the chat).
 type fakeRozgor struct {
 	mu        sync.Mutex
 	status    func(text string) int
@@ -42,7 +46,12 @@ func (f *fakeRozgor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.attempts[body.Text]++
 	if f.status != nil {
-		if code := f.status(body.Text); code != 0 {
+		switch code := f.status(body.Text); code {
+		case 0:
+		case notShown:
+			_, _ = w.Write([]byte(`{"status":"parsed"}`))
+			return
+		default:
 			w.WriteHeader(code)
 			return
 		}
@@ -253,24 +262,44 @@ func TestRestartContinuesFromCursor(t *testing.T) {
 	wantDelivered(t, r, "one", "two", "three")
 }
 
-// A message the server cannot handle holds the later ones back only for a while.
+// A message the server cannot handle, or cannot show, holds the later ones back
+// only for a while.
 func TestRefusedMessageIsSkippedEventually(t *testing.T) {
-	r := newRig(t, Config{})
-	r.server.setStatus(func(text string) int {
-		if text == "bad" {
-			return http.StatusInternalServerError
+	for _, status := range []int{http.StatusInternalServerError, notShown} {
+		r := newRig(t, Config{})
+		r.server.setStatus(func(text string) int {
+			if text == "bad" {
+				return status
+			}
+			return 0
+		})
+		l := r.watch([]watchedBot{{Username: testBot, UserID: 1}})[0]
+		r.start(t, l)
+		l.add(1, "bad")
+		l.add(2, "good")
+		wantDelivered(t, r, "good")
+		if n, want := r.server.tries("bad"), maxRefused*(r.ingest.retries+1); n != want {
+			t.Fatalf("status %d: attempts %d, want %d", status, n, want)
 		}
-		return 0
-	})
+		waitFor(t, "cursor", func() bool { return r.state.LastID(testBot) == 2 })
+	}
+}
+
+// Right after a deploy the server reads messages before its bot can show them:
+// the message waits for the bot instead of being counted as delivered.
+func TestMessageWaitsForTheBot(t *testing.T) {
+	r := newRig(t, Config{})
+	r.server.setStatus(func(string) int { return notShown })
 	l := r.watch([]watchedBot{{Username: testBot, UserID: 1}})[0]
 	r.start(t, l)
-	l.add(1, "bad")
-	l.add(2, "good")
-	wantDelivered(t, r, "good")
-	if n, want := r.server.tries("bad"), maxRefused*(r.ingest.retries+1); n != want {
-		t.Fatalf("attempts %d, want %d", n, want)
+	l.add(1, "one")
+	l.add(2, "two")
+	waitFor(t, "a second round", func() bool { return r.server.tries("one") > r.ingest.retries+1 })
+	if r.state.LastID(testBot) != 0 || r.server.tries("two") != 0 {
+		t.Fatalf("cursor %d, tries of the next %d", r.state.LastID(testBot), r.server.tries("two"))
 	}
-	waitFor(t, "cursor", func() bool { return r.state.LastID(testBot) == 2 })
+	r.server.setStatus(nil)
+	wantDelivered(t, r, "one", "two")
 }
 
 // The live mode end to end, with gotd's own update manager: only the watched

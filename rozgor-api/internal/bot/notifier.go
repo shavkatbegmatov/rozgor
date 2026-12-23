@@ -25,14 +25,9 @@ func (b *Bot) DeliverBankDraft(ctx context.Context, telegramID, userID, househol
 	if !b.Enabled() || b.money.Smart == nil || b.money.Drafts == nil || telegramID == 0 {
 		return false, nil
 	}
-	rep, ok, err := b.money.PushedBankDraft(ctx, telegramID, userID, householdID, locale, d)
-	if err != nil || !ok {
-		return false, err
-	}
-	if err := b.sendText(ctx, telegramID, rep); err != nil {
-		return false, err
-	}
-	return true, nil
+	return b.money.PushBankDraft(ctx, telegramID, userID, householdID, locale, d, func(rep reply) error {
+		return b.sendText(ctx, telegramID, rep)
+	})
 }
 
 // Enabled implements notify.Notifier: delivery starts once Run has resolved

@@ -31,7 +31,7 @@ export const ruSmart: Record<keyof typeof uzSmart, string> = {
   'smart.bank.pdfUnrecognized':
     'Не удалось прочитать этот PDF-чек (защищён паролем, скан или незнакомый формат). Введите сумму в форму ниже вручную.',
   'smart.bank.possibleDuplicate':
-    'Внимание: в системе уже есть похожая операция на эту сумму и время. Проверьте перед сохранением, чтобы не создать дубликат.',
+    'Похожая операция на эту сумму уже записана. Посмотрите её перед сохранением, чтобы одна операция не попала дважды.',
   'smart.bank.ingestLink': 'Настроить автопересылку с телефона',
   'smart.bank.ingestHint': 'Пересылайте уведомления HUMO / банка в Telegram-бот через MacroDroid или iPhone Shortcuts.',
 
@@ -41,6 +41,7 @@ export const ruSmart: Record<keyof typeof uzSmart, string> = {
   'smart.batch.recorded': 'Уже записано',
   'smart.batch.review': 'Открыть',
   'smart.batch.p2pBadge': 'P2P',
+  'smart.batch.similar': 'есть похожая операция',
   'smart.batch.done': 'Все сообщения проверены.',
   'smart.batch.backToList': 'Назад к списку',
 

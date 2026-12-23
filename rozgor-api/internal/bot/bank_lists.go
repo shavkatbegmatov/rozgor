@@ -169,9 +169,10 @@ func (c *Money) lists(ctx context.Context, u BotUser, m Membership) ([]ledger.Ac
 }
 
 // itemReady reports whether a list item can be written as it is: not yet
-// recorded, with an account the member may use.
+// recorded, no similar entry to look at first, with an account the member may
+// use.
 func itemReady(it batchItem, accs []ledger.Account, m Membership) bool {
-	return it.tx == 0 && accountByID(usableAccounts(accs, m.MemberID, it.draft.currency), it.draft.accountID) != nil
+	return it.tx == 0 && it.draft.possibleDupID == 0 && accountByID(usableAccounts(accs, m.MemberID, it.draft.currency), it.draft.accountID) != nil
 }
 
 // itemCategory is the category a ready item is written with.
@@ -190,10 +191,11 @@ const (
 	stateWritten                  // written by this list
 	stateFound                    // found recorded before
 	stateUnset                    // no account: waits to be opened
+	stateSimilar                  // a similar entry exists: waits to be opened
 )
 
 // listCounts counts a list's items by state.
-type listCounts struct{ ready, written, found, unset int }
+type listCounts struct{ ready, written, found, unset, similar int }
 
 // listStates is the state of each item of a list and their counts.
 func listStates(d smartDraft, accs []ledger.Account, m Membership) ([]itemState, listCounts) {
@@ -207,6 +209,9 @@ func listStates(d smartDraft, accs []ledger.Account, m Membership) ([]itemState,
 		case it.tx != 0:
 			states[i] = stateFound
 			n.found++
+		case it.draft.possibleDupID != 0:
+			states[i] = stateSimilar
+			n.similar++
 		case !itemReady(it, accs, m):
 			states[i] = stateUnset
 			n.unset++
@@ -227,6 +232,8 @@ func itemLine(locale string, st itemState, line string, ready func() string) str
 		return line + " — " + T(locale, msgBatchFound)
 	case stateUnset:
 		return line + " — ❔ " + T(locale, msgBatchNoAccount)
+	case stateSimilar:
+		return line + " — ⚠️ " + T(locale, msgBatchDup)
 	}
 	return line + ready()
 }
@@ -249,6 +256,9 @@ func listFooter(locale string, d smartDraft, n listCounts, unread string, small 
 	}
 	if n.unset > 0 {
 		lines = append(lines, T(locale, k.hintUnset))
+	}
+	if n.similar > 0 {
+		lines = append(lines, T(locale, msgBatchHintDup))
 	}
 	if small {
 		lines = append(lines, T(locale, msgLinesSmall, esc(money(locale, smallSomLimit, quickentry.CurrencyUZS))))
@@ -311,8 +321,11 @@ func (c *Money) batchView(locale string, m Membership, d smartDraft, accs []ledg
 	nums := make([]models.InlineKeyboardButton, len(d.batch))
 	for i := range d.batch {
 		label := strconv.Itoa(i + 1)
-		if states[i] == stateUnset {
+		switch states[i] {
+		case stateUnset:
 			label = "❔" + label
+		case stateSimilar:
+			label = "⚠️" + label
 		}
 		nums[i] = models.InlineKeyboardButton{Text: label, CallbackData: cbData(cbBatchOpen, d.hh, d.token, int64(i+1))}
 	}
@@ -383,15 +396,36 @@ func (c *Money) bankListAction(ctx context.Context, u BotUser, a action, cb Call
 // saveBatch records every ready message (typed line) of the list, as the
 // user, each once (its clientId): one found recorded is marked, not written
 // again. What was written stays marked in the list, so a second press writes
-// nothing more. Unlike a single entry, a list teaches no phrase and adds no
-// budget lines or gift button to its answer (one answer for many entries;
-// the scheduler's budget alerts still come).
+// nothing more. A message whose operation may have been recorded another way
+// meanwhile is marked and left to be opened: all are looked up before the
+// first one is written, so the list's own entries do not count. Unlike a
+// single entry, a list teaches no phrase and adds no budget lines or gift
+// button to its answer (one answer for many entries; the scheduler's budget
+// alerts still come).
 func (c *Money) saveBatch(ctx context.Context, u BotUser, m Membership, tg int64, d smartDraft, locale string) (callbackResult, error) {
 	accs, cats, err := c.lists(ctx, u, m)
 	if err != nil {
 		return callbackResult{}, err
 	}
 	d.batch = slices.Clone(d.batch) // the stored draft changes only through Put
+	var ready []int
+	var drafts []smartDraft
+	var own []int64
+	for i, it := range d.batch {
+		switch {
+		case it.done:
+			own = append(own, it.tx)
+		case itemReady(it, accs, m):
+			ready, drafts = append(ready, i), append(drafts, it.draft)
+		}
+	}
+	dups, err := c.duplicates(ctx, u, m.HouseholdID, drafts, own)
+	if err != nil {
+		return callbackResult{}, err
+	}
+	for k, i := range ready {
+		d.batch[i].draft.possibleDupID = dups[k]
+	}
 	written := 0
 	var failed error
 	for i := range d.batch {

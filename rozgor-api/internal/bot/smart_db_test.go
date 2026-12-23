@@ -544,6 +544,7 @@ func TestDraftCallbackParse(t *testing.T) {
 		"ss:1:5": true, "sv:1:5": true, "sx:1:999999999": true, "sc:1:5:0": true, "sc:1:5:99": true,
 		"sk:1:5:7": true, "sa:1:5": true, "sb:1:5:9223372036854775807": true,
 		"sq:1:5": true, "sr:1:5:0": true, "sr:1:5:7": true,
+		"sd:1:5:7": true, "sd:1:5:0": false, "sd:1:5": false, "sw:1:5": true, "sw:1:5:7": false,
 		"ss:1:0": false, "ss:0:5": false, "ss:1:1000000000": false, "sc:1:1000000000:0": false,
 		"sc:1:5:100": false, "sk:1:5:0": false, "sb:1:5:-1": false, "ss:1:5:6": false, "ss:1:x": false,
 		"sq:1:5:1": false, "sr:1:5": false, "sr:1:5:-1": false,

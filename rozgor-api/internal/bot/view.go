@@ -92,8 +92,10 @@ func currencyLabel(locale, currency string) string {
 	return currency
 }
 
+// accountName is the account's name with its card's last digits, unless the
+// name has them already («Humo *1234»).
 func accountName(a ledger.Account) string {
-	if a.CardLast4 != nil {
+	if a.CardLast4 != nil && !strings.Contains(a.Name, *a.CardLast4) {
 		return a.Name + " ·" + *a.CardLast4
 	}
 	return a.Name

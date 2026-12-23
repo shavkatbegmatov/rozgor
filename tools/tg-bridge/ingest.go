@@ -17,10 +17,10 @@ type Outcome string
 
 const (
 	OutcomeDraftSent Outcome = "draft_sent"
-	OutcomeParsed    Outcome = "parsed"
 	OutcomeDuplicate Outcome = "duplicate"
 	OutcomeSkipped   Outcome = "skipped_unrecognized"
 	OutcomeDryRun    Outcome = "dry_run"
+	OutcomeUnknown   Outcome = "unknown" // a status this version does not know: taken as handled
 )
 
 // ErrUnauthorized means ROZGOR_INGEST_TOKEN was rejected (401) — retrying will not help.
@@ -30,6 +30,12 @@ var ErrUnauthorized = errors.New("rozgor rejected the ingest token (401 unauthor
 // as a 500). Every other error means it is away for now: no connection, a proxy
 // answering in its place during a deploy (404, 502–504), a rate limit.
 var ErrRefused = errors.New("refused")
+
+// errNotShown: the message was read, but its draft did not reach the chat
+// ("parsed"): Telegram failed, or the bot is not ready yet — the first seconds
+// after a deploy. Nothing keeps that draft, so the message is sent again; for a
+// while only, as the bot may be off or blocked by its user (ErrRefused).
+var errNotShown = fmt.Errorf("ingest %w: the draft did not reach the chat", ErrRefused)
 
 // IngestClient pushes incoming bank notifications to POST /api/v1/ingest/bank.
 // It never includes raw message text or the bearer token in returned errors.
@@ -116,11 +122,11 @@ func (c *IngestClient) doOnce(ctx context.Context, payload []byte) (Outcome, tim
 		case "draft_sent":
 			return OutcomeDraftSent, 0, false, nil
 		case "parsed":
-			return OutcomeParsed, 0, false, nil
+			return "", 0, true, errNotShown
 		case "duplicate":
 			return OutcomeDuplicate, 0, false, nil
 		default:
-			return OutcomeParsed, 0, false, nil
+			return OutcomeUnknown, 0, false, nil
 		}
 	case http.StatusUnprocessableEntity:
 		// Not a financial transaction (e.g. menu prompt, blocked card, ad, balance list).

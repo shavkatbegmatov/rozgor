@@ -44,6 +44,12 @@ const (
 	msgReceiptUnreadable  = "receipt_unreadable"
 	msgBankAlready        = "bank_already"
 	msgDraftPossibleDup   = "draft_possible_dup"
+	msgDraftHintDup       = "draft_hint_dup"
+	msgBtnSaveAnyway      = "btn_save_anyway"
+	msgBtnDraftSimilar    = "btn_draft_similar"
+	msgDraftSimilarLead   = "draft_similar_lead"
+	msgDraftSimilarGone   = "draft_similar_gone"
+	msgDraftSimilarToast  = "draft_similar_toast"
 	msgDraftCashback      = "draft_cashback"
 	msgDraftCashbackSkip  = "draft_cashback_skip"
 	msgBtnDraftCashback   = "btn_draft_cashback"
@@ -148,7 +154,13 @@ var smartCatalog = map[string]map[string]string{
 		msgReceiptUnreadable: "Bu soliq cheki havolasiga oʻxshaydi, lekin uni oʻqiy olmadim — hech narsa yozilmadi. " + // HTML
 			"QR koddagi havolani toʻliq yuboring yoki xarajatni qoʻlda yozing.",
 		msgBankAlready:        "ℹ️ Bu xabar allaqachon yozilgan — ikkinchi marta yozilmadi.",
-		msgDraftPossibleDup:   "⚠️ Diqqat: bu vaqt va summa boʻyicha tizimda oʻxshash amal bor (#%d). Dublikat boʻlmasligi uchun tekshiring.",
+		msgDraftPossibleDup:   "⚠️ Shu summadagi oʻxshash amal allaqachon yozilgan. Bitta amal ikki marta tushmasligi uchun avval uni koʻring.",
+		msgDraftHintDup:       "Bu boshqa amal boʻlsa — «Baribir saqlash». Oʻsha amalning oʻzi boʻlsa — «Bekor qilish».",
+		msgBtnSaveAnyway:      "💾 Baribir saqlash",
+		msgBtnDraftSimilar:    "🔎 Oʻxshash amalni koʻrish",
+		msgDraftSimilarLead:   "🔎 Oldin yozilgan oʻxshash amal:",
+		msgDraftSimilarGone:   "Oʻxshash amal endi yoʻq",
+		msgDraftSimilarToast:  "Oʻxshash amal bor — hali yozilmadi",
 		msgDraftCashback:      "🎁 Keshbek: <b>+%s</b> → %s", // HTML
 		msgDraftCashbackSkip:  "yozilmasin",
 		msgBtnDraftCashback:   "🎁 Keshbek hisobi",

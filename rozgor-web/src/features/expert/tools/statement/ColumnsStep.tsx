@@ -50,8 +50,11 @@ export function ColumnsStep({
 }) {
   const { t } = host;
   const [showNotData, setShowNotData] = useState(false);
+  const [showUnread, setShowUnread] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const sheet = doc.sheets[doc.sheet]!;
+  const chat = sheet.chat;
+  const accountCard = host.lookups.account(doc.accountId)?.cardLast4;
   const table = sheet.rows;
   const width = table.reduce((w, r) => Math.max(w, r.length), 0);
   const start = doc.headerRow === null ? 0 : doc.headerRow + 1;
@@ -157,6 +160,31 @@ export function ColumnsStep({
       </div>
 
       <div className="space-y-1">
+        {chat?.card && accountCard && chat.card !== accountCard ? (
+          <Note tone="danger">{t('expert.stmt.chat.otherCard', { card: chat.card, account: host.accountName(doc.accountId), accountCard })}</Note>
+        ) : chat?.card && !accountCard ? (
+          <Note tone="warning">{t('expert.stmt.chat.card', { card: chat.card, account: host.accountName(doc.accountId) })}</Note>
+        ) : null}
+        {chat && chat.unread.length > 0 ? (
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Note tone="warning">{t('expert.stmt.chat.unread', { count: chat.unread.length })}</Note>
+              <Btn size="sm" variant="ghost" aria-expanded={showUnread} onClick={() => setShowUnread((v) => !v)}>
+                {showUnread ? t('expert.stmt.hide') : t('expert.stmt.show')}
+              </Btn>
+            </div>
+            {showUnread ? (
+              <ul aria-label={t('expert.stmt.chat.unread', { count: chat.unread.length })} className="my-1 max-h-48 overflow-auto rounded-lg border border-line text-xs">
+                {chat.unread.slice(0, PAGE).map((line, i) => (
+                  <li key={i} className="border-b border-line px-2 py-1 break-words last:border-b-0">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+        {chat && chat.other > 0 ? <Note>{t('expert.stmt.chat.other', { count: chat.other })}</Note> : null}
         {sheet.truncated ? <Note tone="warning">{t('expert.stmt.truncated', { max: table.length })}</Note> : null}
         {parsed.dayOrderConflict ? <Note tone="danger">{t('expert.import.dayOrderConflict')}</Note> : null}
         {orderText ? <Note>{orderText}</Note> : null}

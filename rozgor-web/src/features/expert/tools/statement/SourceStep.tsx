@@ -8,13 +8,16 @@ import { FileUp } from 'lucide-react';
 import { Combobox } from '../../ui/Combobox';
 import { cx } from '../../ui/cx';
 import { Btn, inputClass, labelClass } from '../../ui/primitives';
-import { MAX_FILE_BYTES, readTableFile, readTableText, type ReadTableError, type TableSheet } from '../files/readTable';
+import { MAX_CHAT_BYTES, MAX_FILE_BYTES, readTableFile, readTableText, type ReadTableError, type TableSheet } from '../files/readTable';
 import type { StatementDoc } from './doc';
 import { ActionBar } from './parts';
 import type { StatementHost } from './view';
 
 const FORMATS = 'CSV, TSV, TXT, XLSX';
-const ACCEPT = '.csv,.tsv,.txt,.xlsx';
+const ACCEPT = '.csv,.tsv,.txt,.xlsx,.json';
+/** Names the texts take as they are (never transliterated). */
+const EXPORT = { app: 'Telegram Desktop', bot: 'HUMO Card', command: 'Export chat history', file: 'result.json' };
+const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
 
 type SourceError = ReadTableError | 'needAccount';
 
@@ -73,7 +76,7 @@ export function SourceStep({
   };
 
   const errorText = (e: SourceError) =>
-    e === 'needAccount' ? t('expert.stmt.needAccount') : t(`expert.stmt.err.${e}`, { max: Math.round(MAX_FILE_BYTES / 1024 / 1024), old: '.xls', new: '.xlsx' });
+    e === 'needAccount' ? t('expert.stmt.needAccount') : t(`expert.stmt.err.${e}`, { max: mb(e === 'chat_large' ? MAX_CHAT_BYTES : MAX_FILE_BYTES), old: '.xls', new: '.xlsx', ...EXPORT });
 
   return (
     <>
@@ -122,6 +125,7 @@ export function SourceStep({
               <span className="text-[0.8125rem] text-ink-muted">{t('expert.stmt.drop')}</span>
             </div>
             <p className="text-xs text-ink-muted">{t('expert.stmt.fileHint', { formats: FORMATS })}</p>
+            <p className="max-w-prose text-xs text-ink-muted">{t('expert.stmt.chatHint', EXPORT)}</p>
             <input
               ref={input}
               type="file"

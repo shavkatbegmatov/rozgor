@@ -680,6 +680,18 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   hajm ≤ 100 MiB. Eski `.xls`, parolli fayl, PDF, rasm va HTML aniq xato bilan rad etiladi — taxmin
   qilinmaydi. Son hech qachon `float` orqali oʻtmaydi (satr arifmetikasi; Excel'ning ikkilik saqlash
   qoldigʻi 15 raqamgacha yaxlitlanadi), sana — `YYYY-MM-DD` yoki `YYYY-MM-DD HH:MM:SS`.
+- **Bank boti chatining Telegram eksporti** (`files/telegram.ts`): Telegram Desktop'dagi bitta chat eksportining
+  JSON koʻrinishi (`result.json`, ≤ 50 MB) — HUMO Card boti xabarlaridan kanonik ustunli jadval yasaladi, har karta
+  alohida varaq; keyingi hamma bosqich fayl koʻchirmasiniki, alohida yoʻl yoʻq. Bu Go'dagi `ParseBank`ning nusxasi
+  **emas**: xabarlar serverga ketmasligi uchun web'da faqat bitta shakl oʻqiladi — belgilar (➖/➕ 📍 💳 🕓 💰)
+  boʻyicha. Amal — aynan bitta ➖ yoki ➕ summasi bor xabar; vaqt va qoldiq xabarning oʻzidan, oʻqilmagani katakda
+  yozilganicha qoladi (xato qator), eksport vaqtidan taxmin qilinmaydi.
+  - Hech narsa jim tashlanmaydi: summa va karta bor, lekin shakli notanish xabarlar matni bilan roʻyxatda
+    koʻrsatiladi, qolganlari (menyu, balans roʻyxati, kod, reklama, rad etilgan toʻlov) sanaladi. Yangi shakl —
+    shu modulga va `telegram.test.ts`ga (raqam, karta va doʻkon oʻylab topilgan).
+  - Tanlangan hisob kartasining (`cardLast4`) varagʻi oʻzi ochiladi, hisob almashsa — uniki; boshqa kartaning
+    varagʻi qizil ogohlantirish bilan ochiladi (karta almashgan boʻlishi mumkin, shuning uchun toʻsilmaydi).
+  - HTML eksport oʻqilmaydi (aniq maslahat bilan rad etiladi), butun akkaunt eksporti ham.
 - Koʻchirma faqat xotirada (`data/statementMemory.ts`: foydalanuvchi va xonadon kesimida, chiqishda
   tozalanadi) — brauzer xotirasiga, URL'ga va logga tushmaydi.
 - Ustunlar: sarlavha qatori birinchi 40 qatordan qidiriladi (bank fayllari sarlavha satrlari bilan
@@ -781,7 +793,7 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   - Xonadonda koʻpi bilan 500 qoida. Bot va boshqa kiritish yoʻllari qoidalarni ishlatmaydi (faqat
     koʻchirma vositasi).
 - Hali yoʻq (haqiqiy namunalar kelgach, alohida PR): bank ilovalari ekranidan tanilgan matnni va
-  PDF'ni oʻqish, bank boti chatining Telegram eksporti, HTML koʻrinishidagi `.xls`. Qaysi haqiqiy bank
+  PDF'ni oʻqish, HTML koʻrinishidagi `.xls`. Qaysi haqiqiy bank
   fayllari bilan sinalgani — `docs/HOLAT.md`.
 
 ## Muntazam toʻlovlarni tarixdan topish (ekspert rejimda)

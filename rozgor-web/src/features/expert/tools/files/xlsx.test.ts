@@ -387,6 +387,8 @@ describe('readTableFile signatures and size', () => {
     const huge = {
       size: MAX_FILE_BYTES + 1,
       name: 'big.csv',
+      // Only its first bytes are looked at (a chat export may be larger: telegram.test.ts).
+      slice: () => new Blob(['PK']),
       arrayBuffer: () => Promise.reject(new Error('must not be read')),
     } as unknown as Blob & { name: string };
     expect(await readTableFile(huge)).toEqual({ ok: false, error: 'too_large' });

@@ -62,6 +62,15 @@ export function largestSheet(sheets: readonly TableSheet[]): number {
   return best;
 }
 
+/**
+ * The sheet to open for an account whose card ends in `card`: that card's own, when the table is a bank
+ * bot's chat (one sheet per card); else the largest.
+ */
+export function sheetFor(sheets: readonly TableSheet[], card: string | null | undefined): number {
+  const own = card ? sheets.findIndex((s) => s.chat?.card === card) : -1;
+  return own >= 0 ? own : largestSheet(sheets);
+}
+
 /** The columns as found on a sheet; everything decided about rows starts over. */
 export function withSheet(doc: StatementDoc, sheet: number): StatementDoc {
   const layout = initialLayout(doc.sheets[sheet]?.rows ?? []);
@@ -83,12 +92,12 @@ export function withSheet(doc: StatementDoc, sheet: number): StatementDoc {
   };
 }
 
-export function newDoc(name: string, sheets: TableSheet[], accountId: number, defaults: StatementDoc['defaults']): StatementDoc {
+export function newDoc(name: string, sheets: TableSheet[], account: { id: number; cardLast4?: string | null }, defaults: StatementDoc['defaults']): StatementDoc {
   const base: StatementDoc = {
     name,
     sheets,
     sheet: 0,
-    accountId,
+    accountId: account.id,
     headerRow: null,
     mapping: [],
     dayOrder: null,
@@ -108,7 +117,7 @@ export function newDoc(name: string, sheets: TableSheet[], accountId: number, de
     step: 'columns',
     touched: false,
   };
-  return withSheet(base, largestSheet(sheets));
+  return withSheet(base, sheetFor(sheets, account.cardLast4));
 }
 
 /** The row's own 1-based number in the file (empty rows were dropped from the sheet, not from it). */

@@ -12,6 +12,7 @@ import type { Period } from '../../model/period';
 import { ME, NOW, TZ, accounts, categories, loaded, members, queryContext, rulesContext, tx } from '../../model/testkit';
 import type { RowKey } from '../../model/types';
 import type * as ReadTableModule from '../files/readTable';
+import type { TableSheet } from '../files/readTable';
 import StatementDialog from './StatementDialog';
 
 /**
@@ -26,6 +27,8 @@ const h = vi.hoisted(() => {
   const created = (body: { at: string; balanceMinor: number; note?: string }) => Promise.resolve({ id: 1, ...body });
   return {
     sheet: { name: 'kochirma', rows: [] as string[][], lines: [] as number[], truncated: false },
+    /** A bank bot's chat instead: a sheet per card. */
+    chat: null as TableSheet[] | null,
     created,
     create: vi.fn(created),
   };
@@ -33,7 +36,7 @@ const h = vi.hoisted(() => {
 
 vi.mock('../files/readTable', async (importOriginal) => {
   const real = await importOriginal<typeof ReadTableModule>();
-  return { ...real, readTableFile: () => Promise.resolve({ ok: true, kind: 'csv', sheets: [h.sheet] }) };
+  return { ...real, readTableFile: () => Promise.resolve({ ok: true, kind: 'csv', sheets: h.chat ?? [h.sheet] }) };
 });
 vi.mock('../../data/useCheckpoints', () => ({
   useCheckpointList: () => ({ data: [], isPending: false, isError: false }),
@@ -152,6 +155,7 @@ beforeEach(() => {
   h.create.mockReset();
   h.create.mockImplementation(h.created);
   statement([HEADER, NON, TAKSI, MAOSH]);
+  h.chat = null;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -495,5 +499,66 @@ describe('bank statement dialog', () => {
     // In the draft they count as there: nothing is new any more, nobody is asked again from here.
     expectCounts({ matched: 5, fresh: 0, onlyApp: 0, differs: 0 });
     expect(screen.queryByText(asks(2))).toBeNull();
+  });
+
+  describe('a bank bot’s chat: a sheet per card', () => {
+    const CHAT_COLUMNS = ['sana', 'vaqt', 'summa', 'valyuta', 'qoldiq', 'izoh'];
+    const chatSheet = (card: string, shops: string[], messages: { unread: string[]; other: number }): TableSheet => {
+      const rows = [CHAT_COLUMNS, ...shops.map((shop, i) => [`2026-11-0${i + 1}`, '09:00', '-10000.00', 'UZS', `${90_000 - i * 10_000}.00`, shop])];
+      return { name: `*${card}`, rows, lines: rows.map((_, i) => i + 1), truncated: false, chat: { card, ...messages } };
+    };
+    const HUMO = 6;
+    const withCards = (card: string | null) => [
+      ...accounts.map((a) => (a.id === CARD ? { ...a, cardLast4: card } : a)),
+      makeAccount({ id: HUMO, name: 'Humo', type: 'card', cardLast4: '5678', sortOrder: 6 }),
+    ];
+    const sheetPicker = () => screen.getByRole('combobox', { name: t('expert.stmt.sheet') });
+    const otherCard = (card: string, account: string, accountCard: string) => t('expert.stmt.chat.otherCard', { card, account, accountCard });
+
+    beforeEach(() => {
+      h.chat = [chatSheet('5678', ['A', 'B', 'C'], { unread: [], other: 4 }), chatSheet('1234', ['D', 'E'], { unread: [], other: 4 })];
+    });
+
+    it('opens the account’s own card, warns about another one, and follows the account', async () => {
+      const user = userEvent.setup();
+      render(<Harness server={loaded([])} accountList={withCards('1234')} />);
+      await readFile(user);
+      // The smaller sheet, as it is this card's.
+      expect(sheetPicker()).toHaveValue('1');
+      expect(screen.getByText(t('expert.stmt.counts', { live: 2, failing: 0, excluded: 0, notData: 0 }))).toBeInTheDocument();
+      expect(screen.getByText(t('expert.stmt.chat.other', { count: 4 }))).toBeInTheDocument();
+      expect(screen.queryByText(t('expert.stmt.chat.unread', { count: 0 }))).toBeNull();
+      expect(screen.queryByText(otherCard('1234', 'Karta', '1234'))).toBeNull();
+
+      await user.selectOptions(sheetPicker(), '0');
+      expect(screen.getByText(otherCard('5678', 'Karta', '1234'))).toBeInTheDocument();
+
+      // The same chat for the other account: its card opens by itself.
+      await user.selectOptions(sheetPicker(), '1');
+      await user.click(screen.getByRole('button', { name: t('expert.stmt.back') }));
+      const account = screen.getByRole('combobox', { name: t('expert.stmt.account') });
+      await user.click(account);
+      await user.click(screen.getByRole('option', { name: 'Humo' }));
+      await user.click(screen.getByRole('button', { name: t('expert.tools.stmt.continue') }));
+      expect(sheetPicker()).toHaveValue('0');
+      expect(readStatement(USER, HID)?.doc).toMatchObject({ accountId: HUMO, sheet: 0, step: 'columns' });
+      expect(screen.queryByText(otherCard('5678', 'Humo', '5678'))).toBeNull();
+      expect(screen.getByText(t('expert.stmt.counts', { live: 3, failing: 0, excluded: 0, notData: 0 }))).toBeInTheDocument();
+    });
+
+    it('an account without a card number gets the busiest card and is asked to check; unread messages are told', async () => {
+      const user = userEvent.setup();
+      const unread = ['2026-11-04 10:00 · Oplata 45 000.00 UZS', '2026-11-05 10:00 · Oplata 5 000.00 UZS'];
+      h.chat = [chatSheet('5678', ['A', 'B', 'C'], { unread, other: 0 }), chatSheet('1234', ['D', 'E'], { unread, other: 0 })];
+      render(<Harness server={loaded([])} accountList={withCards(null)} />);
+      await readFile(user);
+      expect(sheetPicker()).toHaveValue('0');
+      expect(screen.getByText(t('expert.stmt.chat.card', { card: '5678', account: 'Karta' }))).toBeInTheDocument();
+      expect(screen.getByText(t('expert.stmt.chat.unread', { count: 2 }))).toBeInTheDocument();
+      expect(screen.queryByText(t('expert.stmt.chat.other', { count: 0 }))).toBeNull();
+      expect(screen.queryByText(unread[0]!)).toBeNull();
+      await user.click(screen.getByRole('button', { name: t('expert.stmt.show') }));
+      expect(within(screen.getByRole('list', { name: t('expert.stmt.chat.unread', { count: 2 }) })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(unread);
+    });
   });
 });

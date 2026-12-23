@@ -13,7 +13,7 @@ import { Dialog } from '../../ui/Dialog';
 import { cx } from '../../ui/cx';
 import type { TableSheet } from '../files/readTable';
 import { ColumnsStep } from './ColumnsStep';
-import { newDoc, type StatementDoc, type Step } from './doc';
+import { newDoc, sheetFor, withSheet, type StatementDoc, type Step } from './doc';
 import { ReviewStep } from './ReviewStep';
 import { parseStatement } from './rows';
 import { SourceStep } from './SourceStep';
@@ -64,12 +64,19 @@ export default function StatementDialog(host: StatementHost) {
   const touch = (p: Partial<StatementDoc>) => setDoc((d) => (d ? { ...d, ...p, touched: true } : d));
 
   const open = (name: string, sheets: TableSheet[], accountId: number) => {
-    setDoc(newDoc(name, sheets, accountId, doc?.defaults ?? { expense: null, income: null }));
+    setDoc(newDoc(name, sheets, { id: accountId, cardLast4: lookups.account(accountId)?.cardLast4 }, doc?.defaults ?? { expense: null, income: null }));
     setChoosing(false);
   };
-  /** The same table for another account: what was decided against the old account's rows goes. */
+  /**
+   * The same table for another account: what was decided against the old account's rows goes. A bank
+   * bot's chat has a sheet per card: the new account's own card opens (its columns, from the start).
+   */
   const reassign = (accountId: number) => {
-    if (doc && accountId !== doc.accountId) patch({ accountId, rejected: new Set(), decisions: new Map(), touched: false });
+    if (doc && accountId !== doc.accountId) {
+      const next = { ...doc, accountId, rejected: new Set<string>(), decisions: new Map(), touched: false };
+      const own = sheet?.chat ? sheetFor(doc.sheets, lookups.account(accountId)?.cardLast4) : doc.sheet;
+      setDoc(own === doc.sheet ? next : { ...withSheet(next, own), step: 'columns' });
+    }
     setChoosing(false);
   };
 

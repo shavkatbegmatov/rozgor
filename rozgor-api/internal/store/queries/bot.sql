@@ -34,3 +34,40 @@ SELECT account_id FROM transactions
 WHERE household_id = @household_id AND created_by = @member_id AND source = 'bot'
 ORDER BY created_at DESC, id DESC
 LIMIT 1;
+
+-- Stored drafts of bank messages (0026): as the user under RLS, except the purge.
+
+-- name: InsertBotDraft :execrows
+-- 0 rows: the user has a draft with this token already.
+INSERT INTO bot_drafts (user_id, token, household_id, kind, body, created_at, expires_at)
+VALUES (@user_id, @token, @household_id, @kind, @body, @created_at, @expires_at)
+ON CONFLICT (user_id, token) DO NOTHING;
+
+-- name: TrimBotDrafts :exec
+-- Keeps the user's newest @keep drafts of a kind.
+DELETE FROM bot_drafts d
+WHERE d.user_id = @user_id AND d.kind = @kind
+  AND d.token IN (SELECT o.token FROM bot_drafts o
+                  WHERE o.user_id = @user_id AND o.kind = @kind
+                  ORDER BY o.created_at DESC, o.token DESC
+                  OFFSET @keep::int);
+
+-- name: GetBotDraft :one
+SELECT kind, body FROM bot_drafts
+WHERE user_id = @user_id AND token = @token AND household_id = @household_id
+  AND expires_at > @now::timestamptz;
+
+-- name: UpdateBotDraft :execrows
+UPDATE bot_drafts SET body = @body
+WHERE user_id = @user_id AND token = @token AND household_id = @household_id
+  AND expires_at > @now::timestamptz;
+
+-- name: DeleteBotDraft :exec
+DELETE FROM bot_drafts WHERE user_id = @user_id AND token = @token;
+
+-- name: PurgeBotDrafts :execrows
+-- System path (scheduler): expired drafts at @now, at most @max_rows per run.
+DELETE FROM bot_drafts
+WHERE (user_id, token) IN (SELECT o.user_id, o.token FROM bot_drafts o
+                           WHERE o.expires_at <= @now::timestamptz
+                           LIMIT @max_rows);

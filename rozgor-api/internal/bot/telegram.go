@@ -119,6 +119,9 @@ func New(cfg Config, svc Services, log *slog.Logger) (*Bot, error) {
 		if s, ok := svc.Ledger.(Smart); ok {
 			b.money.Smart = s
 			b.money.Drafts = NewDrafts(nil)
+			if ds, ok := svc.Data.(DraftStore); ok { // DBData does
+				b.money.Stored = ds
+			}
 			b.money.Collect = &Collector{Window: burstWindow, MaxWait: burstMaxWait, Run: b.run, Answer: b.answerBurst}
 			if b.money.Dialogs == nil {
 				b.money.Dialogs = NewDialogs(nil) // a receipt's sum is asked as a question

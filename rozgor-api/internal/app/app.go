@@ -12,6 +12,7 @@ import (
 
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/auth"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/backup"
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/bot"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/circle"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/config"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/gift"
@@ -240,8 +241,8 @@ func Housekeep(ctx context.Context, s *store.Store) (sessions, logins int64, err
 }
 
 // RunHousekeeping runs Housekeep now and then every interval until ctx is
-// done; with it, the done shopping items past their window go
-// (shopping.Purge).
+// done; with it, the done shopping items past their window (shopping.Purge)
+// and the bot's expired drafts (bot.PurgeDrafts) go.
 func RunHousekeeping(ctx context.Context, s *store.Store, log *slog.Logger, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -259,6 +260,13 @@ func RunHousekeeping(ctx context.Context, s *store.Store, log *slog.Logger, inte
 			log.Error("shopping list purge failed", "error", err)
 		case items > 0:
 			log.Info("shopping list purged", "items_deleted", items)
+		}
+		drafts, err := bot.PurgeDrafts(ctx, s, time.Now())
+		switch {
+		case err != nil && ctx.Err() == nil:
+			log.Error("bot drafts purge failed", "error", err)
+		case drafts > 0:
+			log.Info("bot drafts purged", "drafts_deleted", drafts)
 		}
 		select {
 		case <-ctx.Done():

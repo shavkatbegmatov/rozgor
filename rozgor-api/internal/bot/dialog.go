@@ -214,15 +214,17 @@ const (
 	draftShopping                      // the bought items of the shopping list, recorded as one expense (shopping.go)
 )
 
-// isList reports whether a draft of kind k stands for a list (one per user
-// and kind; dropped last when the user's drafts are too many).
+// isList reports whether a draft of kind k stands for a list (in memory: one
+// per user and kind, dropped last when the user's drafts are too many).
 func isList(k draftKind) bool { return k == draftBatch || k == draftBalances || k == draftLines }
 
 // smartDraft is a transaction the user has not saved yet, read from a bank
 // message or a receipt, typed after /sirli or typed as one line of several.
-// It holds only what was parsed (never the message's text) and lives in
-// memory for draftTTL: nothing is written before "Saqlash" (a secret
-// expense: before its date is chosen).
+// It holds only what was parsed (never the message's text): nothing is
+// written to the ledger before "Saqlash" (a secret expense: before its date
+// is chosen). A bank message's draft and a list of them are stored for
+// storedDraftTTL (draft_store.go: a new field of those goes there too); the
+// other kinds live in memory for draftTTL.
 type smartDraft struct {
 	token             int64 // random id in the buttons' callback data
 	kind              draftKind
@@ -231,7 +233,8 @@ type smartDraft struct {
 	amount            int64
 	currency          string
 	occurredAt        *time.Time
-	card              string // last four digits ("" none)
+	arrived           *time.Time // bank: when the message came, if it does not say when the money moved (when)
+	card              string     // last four digits ("" none)
 	merchant          string
 	accountID         int64 // 0: the user still has to choose
 	categoryID        int64 // 0: the catch-all of the kind when saved
@@ -283,9 +286,42 @@ type smartDraft struct {
 	listTitles []string
 }
 
-// Draft limits: a draft is kept draftTTL (time enough to check it against
-// the bank app), each user has at most draftsPerUser open at once (older
-// ones are dropped first) and at most maxDraftUsers users are tracked.
+// when is the draft's time as far as it is known: the message's own, else
+// when the message came — a draft may be saved days later, and its money did
+// not move then. nil: unknown (the moment of saving).
+func (d smartDraft) when() *time.Time {
+	if d.occurredAt != nil {
+		return d.occurredAt
+	}
+	return d.arrived
+}
+
+// writtenAt is the time the draft is recorded with at now: when, unless it is
+// in the future (nil: now).
+func (d smartDraft) writtenAt(now time.Time) *time.Time {
+	t := d.when()
+	if t == nil || t.After(now.Add(time.Hour)) {
+		return nil
+	}
+	at := *t
+	return &at
+}
+
+// shownAt is the time a draft names to the user: the message's own; the day
+// it came only once that is no longer today (loc: now's location).
+func (d smartDraft) shownAt(now time.Time) *time.Time {
+	if d.occurredAt == nil && d.arrived != nil {
+		if today, _ := dayBounds(now); !d.arrived.Before(today) {
+			return nil
+		}
+	}
+	return d.when()
+}
+
+// Limits of the drafts in memory: one is kept draftTTL (time enough to check
+// it), each user has at most draftsPerUser open at once (older ones are
+// dropped first) and at most maxDraftUsers users are tracked. The stored
+// drafts have their own (draft_store.go).
 const (
 	draftTTL      = 30 * time.Minute
 	draftsPerUser = 20
@@ -298,8 +334,10 @@ type draftEntry struct {
 	until time.Time
 }
 
-// Drafts keeps the open smart-entry drafts per Telegram user, in memory only
-// (a restart forgets them; their buttons then say the draft is gone).
+// Drafts keeps open drafts per Telegram user in memory (a restart forgets
+// them; their buttons then say the draft is gone): every kind that is not
+// stored, and all of them when there is no DraftStore. Its tokens are below
+// storedTokenMin.
 type Drafts struct {
 	now   func() time.Time
 	token func() int64
@@ -313,7 +351,7 @@ func NewDrafts(now func() time.Time) *Drafts {
 	if now == nil {
 		now = time.Now
 	}
-	return &Drafts{now: now, token: func() int64 { return mrand.Int64N(maxDraftToken-1) + 1 }, m: map[int64][]draftEntry{}}
+	return &Drafts{now: now, token: func() int64 { return mrand.Int64N(storedTokenMin-1) + 1 }, m: map[int64][]draftEntry{}}
 }
 
 // Open stores d for user under a new token and returns the stored draft;

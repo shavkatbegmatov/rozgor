@@ -4,7 +4,7 @@ Bu kichik, mustaqil Go dasturi sizning **shaxsiy Telegram akkauntingizda faqat t
 
 - **Hech narsa avtomatik yozilmaydi:** Roʻzgʻor faqat Telegram botingizga **«💾 Saqlash / 🏷 Toifa / 👛 Hisob / ✖️ Bekor qilish»** tugmali qoralama chiqaradi.
 - **Maxfiylik:** boshqa chat va guruhlar umuman oʻqilmaydi; bank xabari matni, karta raqami va summalar hech qachon logga yoki diskka yozilmaydi.
-- **Uzilishda yoʻqolmaydi:** Roʻzgʻor javob bermasa (masalan, yangilanayotganda), xabarlar navbatda kutadi va tartibi bilan qayta yuboriladi. Koʻprik oʻzi toʻxtab qolsa ham, keyingi ishga tushganda oxirgi yetkazilgan xabardan davom etadi.
+- **Uzilishda yoʻqolmaydi:** Roʻzgʻor javob bermasa (masalan, yangilanayotganda), xabarlar navbatda kutadi va tartibi bilan qayta yuboriladi. Bot qoralamani chatga yetkaza olmasa ham (yangilanishdan keyingi soniyalar, Telegram xatosi) shu xabar yarim soatgacha qayta yuboriladi. Koʻprik oʻzi toʻxtab qolsa ham, keyingi ishga tushganda oxirgi yetkazilgan xabardan davom etadi.
 - **Takroriy himoya:** ham lokal `.tg-state.json` (oxirgi `message_id`), ham Roʻzgʻorning `clientId` kaliti bitta xabarni ikki marta yubormaslikni kafolatlaydi.
 
 > ⚠️ **Xavfsizlik:** `.tg-session.json` — sizning Telegram sessiyangiz. Uni **faqat oʻz shaxsiy kompyuteringizda yoki shaxsiy serveringizda** saqlang va hech kimga bermang.

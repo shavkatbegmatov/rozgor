@@ -160,7 +160,7 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   kelganda qoralamaga oʻqiladi (matn saqlanmaydi), 2 s jimlikdan keyin (birinchisidan koʻpi bilan
   10 s) bitta javob — bittasi odatdagi qoralama, bir nechtasi roʻyxat (koʻpi bilan 25 ta) «Hammasini
   yozish» va har xabarni alohida ochadigan raqamli tugmalar bilan. Yozish — har biri oʻz `clientId`
-  bilan, bir marta; hisobi aniqlanmagani yozilmaydi (alohida ochiladi). Javob berilmagan (hali
+  bilan, bir marta; hisobi aniqlanmagani va oʻxshash amali bori (⚠️) yozilmaydi (alohida ochiladi). Javob berilmagan (hali
   yigʻilayotgan) xabarlar faqat xotirada: toʻxtashda (`Bot.Drain`) javob beriladi, avariyada yoʻqoladi
   (qayta forward qilinadi).
 - Bank xabari qoralamasi va shunday xabarlar roʻyxati **bazada** (`bot_drafts`, model
@@ -180,7 +180,19 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
     yozgan qator «eskirgan» boʻladi, xato oʻqilmaydi.
   - Qoralama kunlar oʻtib saqlanishi mumkin: vaqti aytilmagan xabar **kelgan** vaqti bilan yoziladi (`arrived`),
     bosilgan vaqti bilan emas; «Bank aytgan qoldiq» satri faqat 1 soatdan yangi amalda chiqadi; hisob va keshbek
-    hisobi saqlashda qayta tekshiriladi. Ehtimoliy dublikat esa xabar kelgandagi holat — qayta qidirilmaydi.
+    hisobi va oʻxshash amal ham saqlashda qayta tekshiriladi.
+- **Oʻxshash amal (ehtimoliy dublikat)** — qoida bitta joyda, `internal/ledger/duplicate.go` boshida: turi,
+  summasi va valyutasi bir xil, bogʻlangan komissiya yoki keshbek emas, vaqti ±5 daqiqa ichida **yoki** amal
+  kuni boshidan (xonadon vaqtida) undan 24 soat keyingacha (qoʻlda yozilgani odatda kechroq vaqt bilan
+  tushadi). Ikkinchi holatda bank aytgan boshqa qoldigʻi bor amal kirmaydi: u bankning boshqa amali (bir xil
+  yoʻl haqi). Faqat ogohlantirish: hech narsa rad etilmaydi, qarorni foydalanuvchi qiladi.
+  - Bot «Saqlash» bosilganda qayta qidiradi (qoralama kunlab kutadi, shu orada amal qoʻlda yozilgan boʻlishi
+    mumkin). Topilsa yozmaydi: «Oʻxshash amalni koʻrish» va «Baribir saqlash» chiqadi. «Baribir saqlash»
+    tugmasida koʻrsatilgan amal raqami turadi va faqat oʻsha ogohlantirishga javob — keyin yozilgan boshqa
+    oʻxshash amal yana ogohlantiradi; eski «Saqlash» tugmasi uni chetlab oʻtmaydi.
+  - Roʻyxatdagi «Hammasini yozish» ham avval hammasini qayta tekshiradi va oʻxshashi borini yozmaydi; roʻyxat
+    oʻzi yozgan amallar hisobga olinmaydi (bir roʻyxatdagi ikki teng summa — ikki amal). Soliq cheki
+    qoralamasi ham tekshiriladi (bank xabari bilan ikki marta yozilmasin).
 - Bank botining balans roʻyxati (`smartentry.ParseBalances`: kartalar va qoldiqlar) shu kartali
   hisob bilan solishtiriladi (hisob tanlash qoidasi — bank xabaridagidek) va oʻzi hech narsa yozmaydi.
   «Bankdagidek qilish» — faqat owner/adult, roʻyxat bank yuborganidan 15 daqiqa ichida (forward vaqti;
@@ -214,7 +226,9 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   soʻrovda qaytadan: bekor qilingan token, bloklangan foydalanuvchi, tugagan aʼzolik, yozmaydigan rol yoki
   arxivlangan xonadon — hammasiga bir xil `401`, sababi aytilmaydi. Keyingi ish foydalanuvchi nomidan
   (`store.WithUser`). Chegara — har IP'ga daqiqasiga 60 ta (ketma-ket 20 ta), token tekshiruvidan oldin.
-- Javob holati: `draft_sent`; `parsed` — oʻqildi, lekin chatga yetmadi (bot oʻchiq yoki yuborish xatosi);
+- Javob holati: `draft_sent`; `parsed` — oʻqildi, lekin chatga yetmadi (bot oʻchiq yoki hali tayyor emas —
+  deploydan keyingi soniyalar — yoki Telegram xatosi): hech kim koʻrmagan qoralama bazada qoldirilmaydi
+  (`PushBankDraft`), shu matnni qayta yuborish mumkin;
   `duplicate` — shu xabar allaqachon amal boʻlib yozilgan, qayta yuborilmaydi. Oʻqilmagan matn — `422`.
 - **Koʻprik** (`tools/tg-bridge`) egasining *shaxsiy* Telegram akkauntiga MTProto bilan ulanadi va faqat
   `TG_SOURCE_BOTS`dagi botlardan kelgan xabarni ishlatadi: boshqa chatlarniki oqimda darhol tashlanadi,
@@ -230,15 +244,13 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
     faqat xabar hal boʻlgandan keyin suriladi — keyingisi oldin ketsa, yetmagani abadiy yashirinardi. Server
     javob bermasa (ulanish yoʻq, `404`, `429`, `502–504` — deployda ham) navbat kutadi va 15 soniyadan 1
     daqiqagacha oraliq bilan cheksiz urinadi; kutayotgan matn faqat xotirada, qayta ishga tushganda
-    Telegram'dan olinadi. Server xabarning oʻzini rad etsa (`500` va shu kabi), 30 urinishdan (~yarim soat)
-    keyin u oʻtkazib yuboriladi va logda raqami yoziladi. Ishga tushganda va Telegram oqimi oraliqni tashlab
+    Telegram'dan olinadi. Server xabarning oʻzini rad etsa (`500` va shu kabi) yoki qoralama chatga yetmasa
+    (`parsed`), 30 urinishdan (~yarim soat) keyin u oʻtkazib yuboriladi va logda raqami yoziladi. Ishga tushganda va Telegram oqimi oraliqni tashlab
     ketganda (`OnTooLong`: kompyuter uzoq uxlagan) avval tarix oʻqiladi, jonli xabar undan keyin ketadi;
     bitta oʻqishda koʻpi bilan `TG_BACKFILL_LIMIT` ta — eskirogʻi yuborilmaydi (logda aytiladi).
-- Maʼlum cheklovlar (kod hozir shunday, tuzatilmagan):
-  - `parsed` (bot oʻchiq yoki Telegram xatosi) boʻlgan xabarni koʻprik qayta yubormaydi: uni botga qoʻlda
-    forward qilish kerak;
-  - sanasi ham, qoldigʻi ham, raqami ham yoʻq xabarning `clientId`si tasodifiy: qayta yuborilsa ikkinchi
-    qoralama chiqadi.
+- Maʼlum cheklov: sanasi ham, qoldigʻi ham, raqami ham yoʻq xabarning `clientId`si tasodifiy — qayta
+  yuborilsa ikkinchi qoralama chiqadi. Birinchisi yozilgan boʻlsa, ikkinchisini saqlashda oʻxshash amal
+  ogohlantirishi chiqadi.
 
 ## Tungi zaxira
 
@@ -634,7 +646,7 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   `POST /api/v1/households/{householdId}/bank-messages/parse-pdf` orqali sof Go PDF ajratuvchisi
   (`internal/smartentry/pdf.go`, tashqi qaramliksiz va log/saqlashsiz) matnni oʻqib `BankDraft` tuzadi;
   `existingTransactionId` (chek raqami / mazmuni boʻyicha aniq dublikat) va `possibleDuplicateId`
-  (bir xil tur/summa/valyuta ±5 daqiqa ichidagi yumshoq dublikat ogohlantirishi) qaytariladi. Yangi
+  (oʻxshash amal ogohlantirishi, qoidasi — "Bolalar rejimi va aqlli kiritish"da) qaytariladi. Yangi
   xarajatda `cashbackMinor` + `cashbackAccountId` berilsa, `cashback` (27-standart tizim toifasi)
   daromad amali `relatedId` bilan asosiy xarajatga bogʻlanadi va u bilan birga oʻchadi (`child` uchun
   `403`, `secretUntil` bilan `422`).

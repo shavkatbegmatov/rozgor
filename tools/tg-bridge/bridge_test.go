@@ -139,7 +139,17 @@ func TestIngestClientOutcomesAndRetry(t *testing.T) {
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
 			}
+			_, _ = w.Write([]byte(`{"status":"draft_sent"}`))
+		case 4:
+			if n == 1 {
+				_, _ = w.Write([]byte(`{"status":"parsed"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"draft_sent"}`))
+		case 5:
 			_, _ = w.Write([]byte(`{"status":"parsed"}`))
+		case 6:
+			_, _ = w.Write([]byte(`{"status":"something newer"}`))
 		}
 	}))
 	defer srv.Close()
@@ -166,8 +176,23 @@ func TestIngestClientOutcomesAndRetry(t *testing.T) {
 	// Transient 503 retries and succeeds.
 	calls.Store(0)
 	mode.Store(3)
-	if out, err := client.Send(ctx, "retry me"); err != nil || out != OutcomeParsed || calls.Load() != 2 {
+	if out, err := client.Send(ctx, "retry me"); err != nil || out != OutcomeDraftSent || calls.Load() != 2 {
 		t.Fatalf("503 retry: out=%q err=%v calls=%d", out, err, calls.Load())
+	}
+
+	// Read, but not shown in the chat (the bot is not ready yet): sent again.
+	calls.Store(0)
+	mode.Store(4)
+	if out, err := client.Send(ctx, "not shown"); err != nil || out != OutcomeDraftSent || calls.Load() != 2 {
+		t.Fatalf("parsed, then shown: out=%q err=%v calls=%d", out, err, calls.Load())
+	}
+	mode.Store(5)
+	if out, err := client.Send(ctx, "MAXFIY_TEXT_1234"); !errors.Is(err, ErrRefused) || out != "" || strings.Contains(err.Error(), "MAXFIY") {
+		t.Fatalf("never shown: out=%q err=%v", out, err)
+	}
+	mode.Store(6)
+	if out, err := client.Send(ctx, "newer server"); err != nil || out != OutcomeUnknown {
+		t.Fatalf("unknown status: out=%q err=%v", out, err)
 	}
 
 	// Wrong token → ErrUnauthorized, never leaks secret or message text.

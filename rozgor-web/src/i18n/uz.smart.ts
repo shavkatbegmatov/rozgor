@@ -29,7 +29,7 @@ export const uzSmart = {
   'smart.bank.pdfUnrecognized':
     'Bu PDF chekni oʻqib boʻlmadi (parollangan, skaner rasm yoki notanish shakl). Summani pastdagi shaklga qoʻlda kiriting.',
   'smart.bank.possibleDuplicate':
-    'Diqqat: bu vaqt va summa boʻyicha tizimda oʻxshash amal bor. Dublikat boʻlmasligi uchun saqlashdan oldin tekshiring.',
+    'Shu summadagi oʻxshash amal allaqachon yozilgan. Bitta amal ikki marta tushmasligi uchun saqlashdan oldin uni koʻring.',
   'smart.bank.ingestLink': 'Telefondan avtomatik qoralama yuborishni sozlash',
   'smart.bank.ingestHint': 'HUMO / bank bildirishnomalarini MacroDroid yoki iPhone Shortcuts orqali Telegram botga yuboring.',
 
@@ -39,6 +39,7 @@ export const uzSmart = {
   'smart.batch.recorded': 'Yozilgan',
   'smart.batch.review': 'Koʻrish',
   'smart.batch.p2pBadge': 'P2P',
+  'smart.batch.similar': 'oʻxshash amal bor',
   'smart.batch.done': 'Barcha xabarlar koʻrib chiqildi.',
   'smart.batch.backToList': 'Roʻyxatga qaytish',
 

@@ -2992,8 +2992,8 @@ export interface paths {
          * @description PDF chekdan (`pdfBase64`, ochilgan PDF hajmi ≤ 2 MiB) matnni ajratib, bank xabari kabi
          *     qoralama (`BankDraft`) tuzadi. Hech narsa yozilmaydi va fayl saqlanmaydi.
          *     - Dublikat tekshiruvi ikki xil: `existingTransactionId` (chek raqami / mazmuni boʻyicha
-         *       aynan shu yozuvchi kiritgan amal) va `possibleDuplicateId` (boshqa manbadan, masalan
-         *       bank SMS'idan shu sum va vaqt ±5 daqiqada tushgan oʻxshash amal).
+         *       aynan shu yozuvchi kiritgan amal) va `possibleDuplicateId` (boshqa yoʻl bilan — qoʻlda,
+         *       bank SMS'idan — yozilgan oʻxshash amal; qoidasi `BankDraft` sxemasida).
          *     - Keshbek boʻlsa `cashbackMinor` (bola uchun `null`), komissiya boʻlsa `feeMinor` toʻladi.
          *     - Kartadan kartaga oʻtkazma cheki ikki kartani nomlaydi (joʻnatuvchi va qabul qiluvchi).
          *       Odatda qoralama — joʻnatuvchi karta tomonidan: `expense`, `merchant` — qabul qiluvchi nomi.
@@ -3115,7 +3115,9 @@ export interface paths {
          * @description `Authorization: Bearer <secret>` (`createIngestToken` bergan shaxsiy token) bilan chaqiriladi.
          *     Hech qachon ledgerga avtomatik yozmaydi va xom matnni saqlamaydi yoki logga chiqarmaydi:
          *     xabarni tahlil qilib, foydalanuvchining Telegram botiga «Saqlash / Toifa / Hisob / Bekor
-         *     qilish» tugmali qoralama yuboradi (bot yoqilmagan boʻlsa `status: parsed`). Xabar allaqachon
+         *     qilish» tugmali qoralama yuboradi (`status: draft_sent`). Qoralama chatga yetmagan boʻlsa —
+         *     bot oʻchiq yoki hali tayyor emas (deploydan keyingi soniyalar), Telegram xabarni olmadi —
+         *     `status: parsed`: u saqlanmaydi, shu matnni keyinroq qayta yuborish mumkin. Xabar allaqachon
          *     yozilgan boʻlsa qayta yubormaydi (`status: duplicate`).
          */
         post: operations["ingestBankNotification"];
@@ -5896,7 +5898,15 @@ export interface components {
             clientId: string;
             /** Format: int64 */
             existingTransactionId: number | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Shu operatsiya boʻlishi mumkin boʻlgan, boshqa yoʻl bilan yozilgan amal: turi, summasi va
+             *     valyutasi bir xil va vaqti xabarnikidan ±5 daqiqa ichida — yoki shu kunning boshidan
+             *     (xonadon vaqtida) xabar vaqtidan keyingi 24 soatgacha (qoʻlda yozilgan xarajat koʻpincha
+             *     keyinroq va yozilgan vaqti bilan tushadi). Ikkinchi holda bank aytgan qoldigʻi bor va u
+             *     xabardagidan boshqa boʻlgan amal kirmaydi — u bankning boshqa operatsiyasi. Xabarda vaqt
+             *     boʻlmasa — hozirgi vaqt olinadi. Bu faqat ogohlantirish: yozishni toʻxtatmaydi.
+             */
             possibleDuplicateId: number | null;
             /** @description Kartadan kartaga (P2P) oʻtkazmaga oʻxshasa `true` */
             suggestedTransfer: boolean;

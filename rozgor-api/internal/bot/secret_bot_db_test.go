@@ -101,11 +101,7 @@ func (f *secretFx) planning(chat int64) []apiCall {
 	if _, err := f.sched.EnqueuePlanning(context.Background()); err != nil {
 		f.t.Fatal(err)
 	}
-	for range 40 {
-		if _, _, err := f.sched.Deliver(context.Background()); err != nil {
-			f.t.Fatal(err)
-		}
-	}
+	drainQueue(f.t, f.sched)
 	return f.toChat("sendMessage", chat)
 }
 

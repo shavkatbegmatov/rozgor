@@ -162,40 +162,65 @@ func (q *Queries) DeleteTransaction(ctx context.Context, arg DeleteTransactionPa
 }
 
 const findPossibleDuplicate = `-- name: FindPossibleDuplicate :one
-SELECT id
-FROM transactions
-WHERE household_id = $1
-  AND type = $2
-  AND amount_minor = $3
-  AND currency = $4
-  AND occurred_at BETWEEN $5 AND $6
-  AND related_id IS NULL
+SELECT t.id
+FROM transactions t
+WHERE t.household_id = $1
+  AND t.type = $2
+  AND t.amount_minor = $3
+  AND t.currency = $4
+  AND t.occurred_at BETWEEN $5 AND $6
+  AND t.related_id IS NULL
+  AND t.id > $7
+  AND t.id <> ALL ($8::bigint[])
+  AND ($9::text IS NULL OR t.receipt_ref IS NULL)
+  AND (t.occurred_at BETWEEN $10 AND $11
+       OR NOT EXISTS (
+         SELECT 1
+         FROM transaction_balances b
+         WHERE b.transaction_id = t.id
+           AND b.stated_source = 'bank'
+           AND b.stated_balance_minor IS DISTINCT FROM $12::bigint))
 ORDER BY
-  CASE WHEN $7::bigint IS NOT NULL AND account_id = $7::bigint THEN 0 ELSE 1 END,
-  ABS(EXTRACT(EPOCH FROM (occurred_at - $8::timestamptz))),
-  id
+  CASE WHEN $13::bigint IS NOT NULL AND t.account_id = $13::bigint THEN 0 ELSE 1 END,
+  ABS(EXTRACT(EPOCH FROM (t.occurred_at - $14::timestamptz))),
+  t.id
 LIMIT 1
 `
 
 type FindPossibleDuplicateParams struct {
-	HouseholdID int64
-	Type        string
-	AmountMinor int64
-	Currency    string
-	WindowFrom  time.Time
-	WindowTo    time.Time
-	AccountID   *int64
-	TargetAt    time.Time
+	HouseholdID  int64
+	Type         string
+	AmountMinor  int64
+	Currency     string
+	WideFrom     time.Time
+	WideTo       time.Time
+	AfterID      int64
+	ExceptIds    []int64
+	ReceiptRef   *string
+	CloseFrom    time.Time
+	CloseTo      time.Time
+	BalanceAfter *int64
+	AccountID    *int64
+	TargetAt     time.Time
 }
 
+// The rule is in internal/ledger/duplicate.go: close_from..close_to is the
+// ±5 minutes, wide_from..wide_to the hours in which a hand-written entry of
+// the same operation is expected (it includes the former).
 func (q *Queries) FindPossibleDuplicate(ctx context.Context, arg FindPossibleDuplicateParams) (int64, error) {
 	row := q.db.QueryRow(ctx, findPossibleDuplicate,
 		arg.HouseholdID,
 		arg.Type,
 		arg.AmountMinor,
 		arg.Currency,
-		arg.WindowFrom,
-		arg.WindowTo,
+		arg.WideFrom,
+		arg.WideTo,
+		arg.AfterID,
+		arg.ExceptIds,
+		arg.ReceiptRef,
+		arg.CloseFrom,
+		arg.CloseTo,
+		arg.BalanceAfter,
 		arg.AccountID,
 		arg.TargetAt,
 	)

@@ -1672,19 +1672,28 @@ export function createMockFetch(options: MockOptions = {}) {
       const knownId = distinct ? l.clientIds.get(clientId) : undefined;
       const existing = knownId === undefined ? undefined : l.txs.find((x) => x.id === knownId && x.createdBy === h.myMemberId);
       let possibleDuplicateId: number | null = null;
-      if (!existing && p.occurredAt !== null) {
-        const targetMs = Date.parse(p.occurredAt);
-        const candidates = l.txs.filter(
-          (x) =>
-            x.type === p.type &&
-            x.amountMinor === p.amountMinor &&
-            x.currency === p.currency &&
-            x.relatedId === null &&
-            visible(x) &&
-            Math.abs(Date.parse(x.occurredAt) - targetMs) <= 5 * 60_000,
-        );
-        const preferred = (account ? candidates.find((x) => x.accountId === account.id) : undefined) ?? candidates[0];
-        if (preferred) possibleDuplicateId = preferred.id;
+      if (!existing) {
+        // The server's rule (internal/ledger/duplicate.go): within 5 minutes, or from the start of the
+        // operation's day to 24 hours after it unless the entry has another balance from the bank.
+        const target = p.occurredAt !== null ? new Date(p.occurredAt) : clock();
+        const distance = (x: S['Transaction']) => Math.abs(Date.parse(x.occurredAt) - target.getTime());
+        const otherOperation = (x: S['Transaction']) =>
+          !child && [...l.txBalances].some(([key, b]) => key.startsWith(`${x.id}:`) && b.statedSource === 'bank' && b.statedBalanceMinor !== p.balanceAfterMinor);
+        const candidates = l.txs
+          .filter(
+            (x) =>
+              x.type === p.type &&
+              x.amountMinor === p.amountMinor &&
+              x.currency === p.currency &&
+              x.relatedId === null &&
+              visible(x) &&
+              (distance(x) <= 5 * 60_000 ||
+                (dayKey(x.occurredAt, h.timezone) >= dayKey(target, h.timezone) &&
+                  Date.parse(x.occurredAt) - target.getTime() <= 24 * 3_600_000 &&
+                  !otherOperation(x))),
+          )
+          .sort((a, b) => Number(b.accountId === account?.id) - Number(a.accountId === account?.id) || distance(a) - distance(b) || a.id - b.id);
+        possibleDuplicateId = candidates[0]?.id ?? null;
       }
       const remembered = p.merchant ? l.phrases.get(p.merchant.toLowerCase()) : undefined;
       const category = l.categories.find((c) => c.id === remembered && c.kind === p.type && !c.archived);

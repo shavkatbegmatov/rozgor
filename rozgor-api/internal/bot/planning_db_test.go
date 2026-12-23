@@ -81,15 +81,26 @@ func (pf *planDBFx) expense(cat string, amount int64, acc int64, at string) {
 	}
 }
 
-// drain delivers what is due in both lanes (documents go one per claim;
-// other tests of the package may have rows waiting too).
 func (pf *planDBFx) drain() {
 	pf.t.Helper()
-	for range 40 {
-		if _, _, err := pf.sched.Deliver(context.Background()); err != nil {
-			pf.t.Fatal(err)
+	drainQueue(pf.t, pf.sched)
+}
+
+// drainQueue delivers in both lanes until nothing is due, however much that
+// is: the package's tests share one database, so every household they opened
+// gets its rows too, and documents go out one per round.
+func drainQueue(t *testing.T, s *notify.Scheduler) {
+	t.Helper()
+	for range 2000 {
+		sent, failed, err := s.Deliver(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sent+failed == 0 {
+			return
 		}
 	}
+	t.Fatal("the queue never empties")
 }
 
 // run enqueues the planning rows due now and delivers them; it returns the

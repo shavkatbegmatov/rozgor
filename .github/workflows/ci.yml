@@ -19,9 +19,10 @@ on:
 
 # A commit or PR that changes only Markdown (CLAUDE.md, DEPLOY.md, docs/*.md) starts no run:
 # no test reads those files and the image does not embed them (webui dist, migrations,
-# translit.json), so the result would be the same as for the previous commit. This saves the
-# account's Actions minutes (private repos share one monthly quota). docs/openapi.yaml is not
-# Markdown: the Go tests read it. Merging a Markdown-only PR therefore deploys nothing.
+# translit.json), so the result would be the same as for the previous commit. (The repo is public
+# since 2026-12-23, so its minutes are free; before that they came out of a monthly quota.)
+# docs/openapi.yaml is not Markdown: the Go tests read it. Merging a Markdown-only PR therefore
+# deploys nothing.
 #
 # The rest of the minutes (each job is billed rounded up to a whole minute):
 # - A test job first asks whether its exact inputs already passed (.github/ci-scope.sh, the

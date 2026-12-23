@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/quickentry"
 )
 
 // MaxBalanceText and MaxBalanceSummaryCards bound ParseBankBalances.
@@ -41,6 +43,13 @@ func isTelegramCopyHeader(line string) bool {
 
 var batchStartEmoji = []rune{'💸', '🎉', '🔴', '🟢', '📥', '📤'}
 
+// isChangedTitle: "ℹ️ Karta hisobi oʻzgardi", the title above a 💸 line of the
+// same alert (changedKeys).
+func isChangedTitle(line string) bool {
+	first, _ := utf8.DecodeRuneInString(strings.TrimSpace(line))
+	return first == 'ℹ' && hasKey(strings.Fields(quickentry.Normalize(line)), changedKeys)
+}
+
 // SplitBankMessages splits a pasted block of one or more bank notifications
 // into individual notification texts (capped at MaxBankBatchItems). It handles
 // blank-line separation, Telegram copy-paste headers ("Bot, [26.11.2026 09:32]"),
@@ -75,7 +84,9 @@ func SplitBankMessages(text string) []string {
 			flush()
 		default:
 			if len(cur) > 0 {
-				if first, _ := utf8.DecodeRuneInString(lt); slices.Contains(batchStartEmoji, first) {
+				first, _ := utf8.DecodeRuneInString(lt)
+				titled := len(cur) == 1 && isChangedTitle(cur[0]) // its own 💸 line
+				if isChangedTitle(lt) || (slices.Contains(batchStartEmoji, first) && !titled) {
 					flush()
 				}
 			}

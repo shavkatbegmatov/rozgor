@@ -585,6 +585,14 @@ func TestParseBankBatchAndBalancesAPI(t *testing.T) {
 		"💸 Amaliyot\n➖ 100.500,00 UZS\n📍 BRB P2P HUMODAN HUMO\n💳 HUMOCARD *1234\n🕒 19:46 26.11.2026\n💰 1.311.276,28 UZS\n\n" +
 		"Salom bu xabar emas"
 
+	// Only the message that does not say the direction is marked.
+	changed := "ℹ️ Karta hisobi o'zgardi\n💸 300.000,00 UZS\n💳 HUMO-CARD *1234\n🕘 11:05 15.11.2026"
+	rc := o.do("POST", w.pa+"/bank-messages/parse", map[string]any{"text": changed}, nil)
+	expect(t, "parse changed", rc, 200, "")
+	if rc.body["type"] != "income" || rc.body["directionAssumed"] != true || num(rc, "amountMinor") != 30_000_000 || num(rc, "accountId") != w.parentCard {
+		t.Fatalf("changed: %s", rc.raw)
+	}
+
 	r := o.do("POST", w.pa+"/bank-messages/parse-batch", map[string]any{"text": batchText}, nil)
 	expect(t, "parse batch", r, 200, "")
 	items, _ := r.body["items"].([]any)
@@ -593,7 +601,7 @@ func TestParseBankBatchAndBalancesAPI(t *testing.T) {
 	}
 	first := items[0].(map[string]any)
 	second := items[1].(map[string]any)
-	if first["suggestedTransfer"] != false || second["suggestedTransfer"] != true || int64(second["amountMinor"].(float64)) != 10_050_000 {
+	if first["directionAssumed"] != false || first["suggestedTransfer"] != false || second["suggestedTransfer"] != true || int64(second["amountMinor"].(float64)) != 10_050_000 {
 		t.Fatalf("batch items: %s", r.raw)
 	}
 	expect(t, "viewer batch", w.roles["viewer"].do("POST", w.pa+"/bank-messages/parse-batch", map[string]any{"text": batchText}, nil), 403, httpx.CodeForbidden)

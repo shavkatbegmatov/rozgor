@@ -16,7 +16,7 @@ func fullBankDraft() smartDraft {
 	return smartDraft{
 		token: storedTokenMin + 7, kind: draftBank, hh: 5, typ: "expense", amount: 9_007_199_254_740_995, currency: "UZS",
 		occurredAt: &at, arrived: &came, card: "1234", merchant: "«Doʻkon» <A&B>", accountID: 11, categoryID: 12,
-		learned: true, picked: true, balanceAfter: &bal, suggestedTransfer: true, cashback: 13, cashbackAccountID: 14,
+		learned: true, picked: true, balanceAfter: &bal, suggestedTransfer: true, assumed: true, cashback: 13, cashbackAccountID: 14,
 		possibleDupID: 15, clientID: "0b6f7c1e-2d3a-4b5c-8d9e-1f2a3b4c5d6e",
 	}
 }

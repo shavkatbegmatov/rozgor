@@ -83,6 +83,16 @@ var directionKeys = []dirKey{
 	{words: []string{"cancel"}, dir: Income, prio: 3},
 }
 
+// changedKeys: "Karta hisobi oʻzgardi" / "Hisobingiz oʻzgardi" (HUMO Card bot),
+// a sum with neither a sign, a word for the direction nor a balance. In a real
+// history of several years every one of them that lies between two balances is
+// money that came in, so such a message is read as income and marked
+// (Bank.DirectionAssumed). It needs a card and a time, and any word or sign for
+// the direction outranks it.
+var changedKeys = [][]string{
+	{"hisob", "ozgar"},
+}
+
 // balanceKeys mark the amount that follows them as the balance after the
 // operation ("Balans", "Остаток", "Qoldiq", "Доступно", "Available").
 var balanceKeys = [][]string{

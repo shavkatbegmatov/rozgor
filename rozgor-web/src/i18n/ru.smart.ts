@@ -20,6 +20,7 @@ export const ruSmart: Record<keyof typeof uzSmart, string> = {
   'smart.bank.another': 'Другое сообщение',
   'smart.bank.cardHint': 'Карта в сообщении: •••• {last4}. Выберите, к какому счёту она относится.',
   'smart.bank.p2pHint': 'Похоже на перевод с карты на карту (P2P) — если это между своими картами, выберите «Перевод» выше.',
+  'smart.bank.assumedHint': 'Банк не указал в этом сообщении, приход это или расход. Обычно так приходит пополнение — проверьте перед сохранением.',
   'smart.bank.balanceMore': 'Остаток в банке на {amount} больше, чем в Roʻzgʻor.',
   'smart.bank.balanceLess': 'Остаток в банке на {amount} меньше, чем в Roʻzgʻor.',
   'smart.bank.openAccount': 'Перейти к счёту',

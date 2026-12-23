@@ -36,6 +36,7 @@ const (
 	msgDraftFull          = "draft_full"
 	msgDraftRemembered    = "draft_remembered"
 	msgDraftP2PHint       = "draft_p2p_hint"
+	msgDraftAssumed       = "draft_assumed"
 
 	// Smart entry: outcomes.
 	msgBankUnreadable     = "bank_unreadable"
@@ -144,6 +145,7 @@ var smartCatalog = map[string]map[string]string{
 		msgDraftChooseFirst:   "Avval hisobni tanlang.",
 		msgDraftFull:          "Ochiq qoralamalar juda koʻp. Birozdan keyin qayta yuboring yoki qoʻlda yozing.",
 		msgDraftRemembered:    "🧠 «%s» bundan keyin «%s» toifasiga tushadi.", // HTML
+		msgDraftAssumed:       "ℹ️ Bank bu xabarda kirim yoki chiqim ekanini yozmagan. Bunday xabar odatda kirim — saqlashdan oldin tekshiring.",
 		msgDraftP2PHint:       "↔️ Kartadan kartaga (P2P) oʻtkazmaga oʻxshaydi — oʻz kartalaringiz orasida boʻlsa, ilovada «Oʻtkazma» qilib yozing.",
 
 		msgBankUnreadable: "Bu bank xabariga oʻxshaydi, lekin uni oʻqiy olmadim — hech narsa yozilmadi. " + // HTML

@@ -48,6 +48,10 @@ type Bank struct {
 	// transfer (e.g., "BRB P2P HUMODAN HUMO"), so the caller can offer
 	// switching to a transfer between own accounts.
 	SuggestedTransfer bool
+	// DirectionAssumed is true when the message does not say which way the
+	// money went and Income is what such a message has always meant
+	// (changedKeys).
+	DirectionAssumed bool
 	// Transfer is the other side of a receipt that names both the sending and
 	// the receiving card; nil otherwise. Received is the draft from that side.
 	Transfer *CardTransfer
@@ -70,8 +74,8 @@ func (b Bank) OccurredIn(loc *time.Location) *time.Time {
 }
 
 // ParseBank reads a bank card notification. ok is false when the text is not
-// recognised: no amount with a currency, no clear direction, keywords and
-// signs that contradict each other, a message that moves no money (a
+// recognised: no amount with a currency, no clear direction (but see
+// changedKeys), keywords and signs that contradict each other, a message that moves no money (a
 // declined or failed operation, a confirmation code, a promotion), or
 // several amounts in different currencies of which none is clearly the one
 // debited. A fee is never the main amount. Dates are read in loc (nil: UTC).
@@ -149,11 +153,18 @@ func parseBankWithLimit(text string, loc *time.Location, maxRunes int, receipt b
 	if transfer || (receipt && p.from != "" && prio == 0) {
 		dir, ok = Expense, true
 	}
+	rs, segs := d.rs, d.segs
+	card, when := findCard(rs, segs), findTime(string(rs))
+	// "The account has changed" (changedKeys): the bot leaves the direction
+	// out only when money came in.
+	assumed := !ok && !receipt && prio == 0 && balance == nil && card != "" && when != nil && hasKey(d.ws, changedKeys)
+	if assumed {
+		dir, ok = Income, true
+	}
 	if !ok {
 		return Bank{}, false
 	}
-	rs, segs := d.rs, d.segs
-	out := Bank{Direction: dir, AmountMinor: main.minor, Currency: main.currency}
+	out := Bank{Direction: dir, AmountMinor: main.minor, Currency: main.currency, DirectionAssumed: assumed}
 	if balance != nil && balance.currency == main.currency {
 		v := balance.minor
 		if balance.sign < 0 {
@@ -171,10 +182,10 @@ func parseBankWithLimit(text string, loc *time.Location, maxRunes int, receipt b
 		v := fee.minor
 		out.FeeMinor = &v
 	}
-	out.CardLast4 = findCard(rs, segs)
+	out.CardLast4 = card
 	out.Merchant = findMerchant(d, amounts, dir)
 	out.Reference = findReference(rs, segs)
-	out.When = findTime(string(rs))
+	out.When = when
 	out.OccurredAt = out.OccurredIn(loc)
 	out.SuggestedTransfer = transfer || hasKey(d.ws, p2pKeys)
 	if transfer {

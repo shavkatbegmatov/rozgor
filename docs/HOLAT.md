@@ -353,7 +353,7 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 sinamagan. Shu kuni egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
-**2026-12-24: «Bank koʻchirmasi» HUMO Card boti chatining butun tarixini oʻqiydi** (PR #92, prod'da — `1578fa0`;
+**2026-12-24: «Bank koʻchirmasi» HUMO Card boti chatining butun tarixini oʻqiydi** (PR #92 va #93, prod'da — `c5ef293`;
 faqat web, migratsiya yoʻq): Telegram Desktop'dan chat JSON qilib eksport qilinadi va `result.json` vositada ochiladi.
 Har karta alohida varaq, hisobning kartasi oʻzi tanlanadi, qolgani fayl koʻchirmasidagidek (zanjir, solishtirish,
 qoralama). Shu kuni **egasining haqiqiy eksporti bilan sinaldi** (bir necha yillik, bir necha karta) va shunga
@@ -362,6 +362,12 @@ kelgan xabarlar tartibi qoldiqlardan aniqlanadi. Oʻqilmagan xabarlar 254 tadan 
 SMS shakli), zanjir uzilishlari 3,7 marta kamaydi; qolganlari — bot xabar yubormagan amallar. **Navbat egasida:**
 `/expert` da shu faylni ochib, amallarni davrma-davr (≤ 400 kun) qoʻshish. Maqsad — 1-yanvardagi yil hisoboti,
 prognoz va taklif toʻliqroq tarixga tayansin.
+
+**2026-12-24: bot ham «Karta hisobi oʻzgardi» xabarini oʻqiydi** (migratsiya yoʻq): shu paytgacha bunday xabar
+forward qilinsa yoki koʻprikdan kelsa, qoralama chiqmasdi. Endi kirim qoralamasi chiqadi va unda yoʻnalishni bank
+yozmagani aytiladi; ilovadagi «Bank xabaridan» ham shunday. Bank bitta kirim haqida ikkita xabar yuborgan boʻlsa,
+roʻyxat bittasini yozadi. Egasining haqiqiy eksportidagi 247 ta shunday xabarning hammasi oʻqildi, boshqa birorta
+xabar taxminga tushmadi (lokalda, faqat sonlar). Haqiqiy Telegram'da hali sinalmagan.
 
 **2026-12-24: bitta xarajat ikki marta tushmasligi uchun himoya kuchaytirildi** (PR #91, prod'da — `f8e0832`; migratsiya yoʻq). Oʻxshash amal avval faqat
 ±5 daqiqa ichida qidirilardi va qoʻlda (odatda keyinroq) yozilgan xarajatni topmasdi, saqlashda esa qayta
@@ -445,8 +451,7 @@ kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan
        yoʻq — qoldiq zanjiri va nazorat nuqtasi takliflari qoldiqli koʻchirma (bank ilovasidagi toʻliq
        koʻchirma) kelganda sinaladi. Keyingi bank fayli kutilgandek oʻqilmasa — u ham namuna boʻladi.
      - *Bank boti chatining Telegram eksporti — yozildi va haqiqiy eksportga moslandi (2026-12-24;
-       yuqorida, "Hozirgi nuqta").* Botning oʻzi (Go, `ParseBank`) yoʻnalishsiz «Karta hisobi oʻzgardi» xabarini
-       hali oʻqimaydi: forward qilinsa yoki koʻprikdan kelsa, qoralama chiqmaydi.
+       yuqorida, "Hozirgi nuqta").* Yoʻnalishsiz «Karta hisobi oʻzgardi» xabarini bot ham oʻqiydi.
      - *Qolgan manbalar — boshlanmagan*, haqiqiy namunalarni kutadi (egasi
        `D:\Projects\ROZGOR\namunalar` ga tashlaydi; repozitoriyga tushmaydi): har bank ilovasi ekranidan
        tanilgan matnni oʻqish, PDF koʻchirma (bitta amalli PDF *cheklar* 2026-12-22 da haqiqiy

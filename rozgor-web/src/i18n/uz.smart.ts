@@ -18,6 +18,7 @@ export const uzSmart = {
   'smart.bank.another': 'Boshqa xabar',
   'smart.bank.cardHint': 'Xabardagi karta: •••• {last4}. Qaysi hisobga tegishli ekanini tanlang.',
   'smart.bank.p2pHint': 'Kartadan kartaga (P2P) oʻtkazmaga oʻxshaydi — agar oʻz kartalaringiz orasida boʻlsa, yuqoridan «Oʻtkazma»ni tanlang.',
+  'smart.bank.assumedHint': 'Bank bu xabarda kirim yoki chiqim ekanini yozmagan. Bunday xabar odatda kirim — saqlashdan oldin tekshiring.',
   'smart.bank.balanceMore': 'Bankdagi qoldiq Roʻzgʻordagidan {amount} koʻp.',
   'smart.bank.balanceLess': 'Bankdagi qoldiq Roʻzgʻordagidan {amount} kam.',
   'smart.bank.openAccount': 'Hisobni ochish',

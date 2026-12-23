@@ -156,6 +156,15 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   (`internal/smartentry`), haqiqiy namunalar kelganda jadval testlariga qoʻshiladi.
 - Bitta chek — bitta amal (`transactions.receipt_ref`, noyob indeks); bitta bank xabari — bitta
   amal (mazmundan hosil qilingan `clientId`).
+- **Yoʻnalishi yozilmagan xabar taxmin qilinmaydi**, bitta istisno bilan: HUMO Card botining «Karta hisobi
+  oʻzgardi» / «Hisobingiz oʻzgardi» xabari (`changedKeys`, `bank_tables.go`) — summa, karta va vaqt bor, ishora,
+  yoʻnalish soʻzi va qoldiq yoʻq. U **kirim** deb olinadi (haqiqiy chat tarixida ikki yonidagi qoldiqlar solishtirib
+  boʻladigan hamma joyda shuncha oshgan) va `directionAssumed` bilan belgilanadi: botdagi qoralama, roʻyxat va web
+  formasi buni saqlashdan **oldin** aytadi. Xabarda ishora yoki yoʻnalish soʻzi boʻlsa, oʻsha hal qiladi. PDF chekka
+  tegishli emas. Qoidaning web nusxasi — chat eksporti oʻquvchisi (`tools/files/telegram.ts`).
+  - Bank bitta kirim haqida ikkita xabar yuborishi mumkin (➕ va «oʻzgardi»). Bot roʻyxatida shu karta va
+    summadagi ➕ xabari ±2 daqiqa ichida boʻlsa, «oʻzgardi» xabari ⚠️ bilan turadi va «Hammasini yozish» uni
+    yozmaydi (`isTwin`, `bank_lists.go`); alohida kelgani saqlashda oʻxshash amal tekshiruvidan oʻtadi.
 - Birga forward qilingan bank xabarlari (`internal/bot/bank_collect.go`, `bank_lists.go`): har biri
   kelganda qoralamaga oʻqiladi (matn saqlanmaydi), 2 s jimlikdan keyin (birinchisidan koʻpi bilan
   10 s) bitta javob — bittasi odatdagi qoralama, bir nechtasi roʻyxat (koʻpi bilan 25 ta) «Hammasini

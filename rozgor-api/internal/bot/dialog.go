@@ -242,6 +242,7 @@ type smartDraft struct {
 	picked            bool  // the user chose the category: the merchant is remembered
 	balanceAfter      *int64
 	suggestedTransfer bool
+	assumed           bool // bank: the message does not say the direction, typ is what it usually means
 	cashback          int64
 	cashbackAccountID int64 // 0: skip cashback income on save
 	possibleDupID     int64

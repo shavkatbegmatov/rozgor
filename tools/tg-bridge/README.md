@@ -4,6 +4,7 @@ Bu kichik, mustaqil Go dasturi sizning **shaxsiy Telegram akkauntingizda faqat t
 
 - **Hech narsa avtomatik yozilmaydi:** Roʻzgʻor faqat Telegram botingizga **«💾 Saqlash / 🏷 Toifa / 👛 Hisob / ✖️ Bekor qilish»** tugmali qoralama chiqaradi.
 - **Maxfiylik:** boshqa chat va guruhlar umuman oʻqilmaydi; bank xabari matni, karta raqami va summalar hech qachon logga yoki diskka yozilmaydi.
+- **Uzilishda yoʻqolmaydi:** Roʻzgʻor javob bermasa (masalan, yangilanayotganda), xabarlar navbatda kutadi va tartibi bilan qayta yuboriladi. Koʻprik oʻzi toʻxtab qolsa ham, keyingi ishga tushganda oxirgi yetkazilgan xabardan davom etadi.
 - **Takroriy himoya:** ham lokal `.tg-state.json` (oxirgi `message_id`), ham Roʻzgʻorning `clientId` kaliti bitta xabarni ikki marta yubormaslikni kafolatlaydi.
 
 > ⚠️ **Xavfsizlik:** `.tg-session.json` — sizning Telegram sessiyangiz. Uni **faqat oʻz shaxsiy kompyuteringizda yoki shaxsiy serveringizda** saqlang va hech kimga bermang.
@@ -55,10 +56,11 @@ go build -o tg-bridge.exe .
 
 ## Docker (shaxsiy VPS uchun)
 
-Avval lokalda `.tg-session.json` yaratib oling (yoki `docker run -it` bilan interaktiv kiring), soʻng doimiy ishga tushiring:
+Konteyner oddiy foydalanuvchi (65532) nomidan yuradi, shuning uchun `tg-bridge-data` papkasi oʻshaniki boʻlishi kerak. Birinchi marta `docker run -it --rm …` bilan ishga tushirib Telegram'ga kiring (sessiya shu papkada qoladi), soʻng doimiy ishga tushiring:
 
 ```bash
 docker build -t rozgor-tg-bridge ./tools/tg-bridge
+mkdir -p tg-bridge-data && sudo chown 65532:65532 tg-bridge-data
 docker run -d --name rozgor-tg-bridge --restart unless-stopped \
   --env-file ./tools/tg-bridge/.env \
   -v $(pwd)/tg-bridge-data:/data \

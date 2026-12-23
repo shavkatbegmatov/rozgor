@@ -16,15 +16,20 @@ import (
 type Outcome string
 
 const (
-	OutcomeDraftSent  Outcome = "draft_sent"
-	OutcomeParsed     Outcome = "parsed"
-	OutcomeDuplicate  Outcome = "duplicate"
-	OutcomeSkipped    Outcome = "skipped_unrecognized"
-	OutcomeDryRun     Outcome = "dry_run"
+	OutcomeDraftSent Outcome = "draft_sent"
+	OutcomeParsed    Outcome = "parsed"
+	OutcomeDuplicate Outcome = "duplicate"
+	OutcomeSkipped   Outcome = "skipped_unrecognized"
+	OutcomeDryRun    Outcome = "dry_run"
 )
 
 // ErrUnauthorized means ROZGOR_INGEST_TOKEN was rejected (401) — retrying will not help.
 var ErrUnauthorized = errors.New("rozgor rejected the ingest token (401 unauthorized)")
+
+// ErrRefused means the server answered, but could not handle this message (such
+// as a 500). Every other error means it is away for now: no connection, a proxy
+// answering in its place during a deploy (404, 502–504), a rate limit.
+var ErrRefused = errors.New("refused")
 
 // IngestClient pushes incoming bank notifications to POST /api/v1/ingest/bank.
 // It never includes raw message text or the bearer token in returned errors.
@@ -125,9 +130,10 @@ func (c *IngestClient) doOnce(ctx context.Context, payload []byte) (Outcome, tim
 	case http.StatusTooManyRequests:
 		wait := parseRetryAfter(resp.Header.Get("Retry-After"))
 		return "", wait, true, errors.New("ingest rate limited (429)")
+	case http.StatusNotFound, http.StatusRequestTimeout, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return "", 0, resp.StatusCode >= 500, fmt.Errorf("ingest unavailable: HTTP status %d", resp.StatusCode)
 	default:
-		retry := resp.StatusCode >= 500
-		return "", 0, retry, fmt.Errorf("ingest unexpected HTTP status %d", resp.StatusCode)
+		return "", 0, resp.StatusCode >= 500, fmt.Errorf("ingest %w: HTTP status %d", ErrRefused, resp.StatusCode)
 	}
 }
 

@@ -18,6 +18,10 @@ const message = (o: { title?: string; sign?: string; amount?: string; shop?: str
     `💰 ${o.balance ?? '1.426.851,28 UZS'}`,
   ].join('\n');
 
+/** "The account changed": the bot's message with neither a direction nor a balance. */
+const changed = (o: { amount?: string; card?: string; when?: string; title?: string } = {}) =>
+  [`ℹ️ ${o.title ?? "Karta hisobi o'zgardi"}`, `💸 ${o.amount ?? '300.000,00 UZS'}`, `💳 HUMO-Card *${o.card ?? '1234'}`, `🕘 ${o.when ?? '09:40 26.11.2026'}`].join('\n');
+
 const chat = (texts: unknown[], extra: Record<string, unknown> = {}) => ({
   name: 'HUMO Card',
   type: 'bot_chat',
@@ -61,6 +65,8 @@ describe('one message', () => {
     ['no balance', message().split('\n').slice(0, 5).join('\n'), ['2026-11-26', '09:32', '-55000.00', 'UZS', '', 'CLICK KOMMUNAL>TASHK']],
     ['no time: the cells stay empty, not guessed', message().replace(/🕒.*\n/u, ''), ['', '', '-55000.00', 'UZS', '1426851.28', 'CLICK KOMMUNAL>TASHK']],
     ['an unreadable balance stays as written', message({ balance: 'yashirin' }), ['2026-11-26', '09:32', '-55000.00', 'UZS', 'yashirin', 'CLICK KOMMUNAL>TASHK']],
+    ['the account changed, no direction: money in', changed(), ['2026-11-26', '09:40', '300000.00', 'UZS', '', "Karta hisobi o'zgardi"]],
+    ['the same by its older title', changed({ title: 'Hisobingiz oʻzgardi' }), ['2026-11-26', '09:40', '300000.00', 'UZS', '', "Hisobingiz o'zgardi"]],
   ])('%s', (_, text, want) => {
     expect(cells(text)).toEqual(want);
   });
@@ -74,6 +80,10 @@ describe('one message', () => {
     ['a sign as a bullet', '➕ Yangi karta qoʻshish\n➖ Kartani oʻchirish', 'other'],
     ['nothing', '', 'other'],
     ['an operation in another shape', 'Oplata 45 000.00 UZS, KORZINKA, karta *1234, 14:32 15.11.2026', 'unread'],
+    ['no direction and not "changed": never guessed', changed({ title: 'Karta amaliyoti' }), 'unread'],
+    ['changed, without a time', changed().replace(/\n🕘.*/u, ''), 'unread'],
+    ['changed, without a card', changed().replace(/\n💳.*/u, ''), 'other'],
+    ['changed, but declined', `${changed()}\n❌ Rad etildi`, 'other'],
     ['two amounts', message().replace('📍', '➖ 1.000,00 UZS\n📍'), 'unread'],
   ])('no row: %s', (_, text, want) => {
     expect(readChatMessage(text)).toBe(want);
@@ -97,8 +107,8 @@ describe('a chat', () => {
     ]);
     const unread = ['2026-11-26 09:32 · Oplata 45 000.00 UZS, karta *1234'];
     expect(sheets.map((s) => [s.name, s.chat, s.truncated])).toEqual([
-      ['*1234', { card: '1234', unread, other: 1 }, false],
-      ['*5678', { card: '5678', unread, other: 1 }, false],
+      ['*1234', { card: '1234', unread, other: 1, signless: 0, repeated: 0 }, false],
+      ['*5678', { card: '5678', unread, other: 1, signless: 0, repeated: 0 }, false],
     ]);
     expect(sheets[0]!.rows[0]).toEqual(CHAT_HEADER);
     expect(sheets[0]!.rows.slice(1).map((r) => r[5])).toEqual(['BIRINCHI', 'IKKINCHI', 'UCHINCHI']);
@@ -111,13 +121,72 @@ describe('a chat', () => {
     expect(read).toEqual({
       ok: true,
       kind: 'chat',
-      sheets: [{ name: '*1234', rows: [CHAT_HEADER, ['2026-11-26', '09:32', '-55000.00', 'UZS', '1426851.28', 'CLICK.UZ']], lines: [1, 2], truncated: false, chat: { card: '1234', unread: [], other: 0 } }],
+      sheets: [{ name: '*1234', rows: [CHAT_HEADER, ['2026-11-26', '09:32', '-55000.00', 'UZS', '1426851.28', 'CLICK.UZ']], lines: [1, 2], truncated: false, chat: { card: '1234', unread: [], other: 0, signless: 0, repeated: 0 } }],
     });
   });
 
   it('a row without a time stays where it came', async () => {
     const [sheet] = await sheetsOf([message({ shop: 'A' }), message({ shop: 'B' }).replace(/🕒.*\n/u, ''), message({ shop: 'C', when: '10:00 27.11.2026' })]);
     expect(sheet!.rows.slice(1).map((r) => r[5])).toEqual(['A', 'B', 'C']);
+  });
+
+  const shops = (sheet: TableSheet | undefined) => sheet!.rows.slice(1).map((r) => r[5]);
+
+  it('takes a message sent twice once, but two operations that only look alike without a balance twice', async () => {
+    const noBalance = message({ shop: 'AVTOBUS' }).split('\n').slice(0, 5).join('\n');
+    const [sheet] = await sheetsOf([message(), message(), noBalance, noBalance, message({ balance: '1.371.851,28 UZS' })]);
+    expect(shops(sheet)).toEqual(['CLICK KOMMUNAL>TASHK', 'AVTOBUS', 'AVTOBUS', 'CLICK KOMMUNAL>TASHK']);
+    expect(sheet!.chat).toMatchObject({ signless: 0, repeated: 1 });
+  });
+
+  it('a signless message beside a ➕ of the same amount is the same money, one for one', async () => {
+    const credit = (when: string, balance: string) => message({ sign: '➕', amount: '300.000,00 UZS', shop: 'P2P', when, balance });
+    const [sheet, other] = await sheetsOf([
+      changed({ when: '09:40 26.11.2026' }),
+      credit('09:41 26.11.2026', '900.000,00 UZS'),
+      changed({ when: '09:42 26.11.2026' }), // the one ➕ is taken already
+      changed({ when: '09:44 26.11.2026' }), // too far from it anyway
+      changed({ when: '09:41 26.11.2026', amount: '300.000,01 UZS' }),
+      changed({ when: '09:41 26.11.2026', card: '5678' }),
+    ]);
+    expect(sheet!.rows.slice(1).map((r) => [r[1], r[2], r[5]])).toEqual([
+      ['09:41', '300000.00', 'P2P'],
+      ['09:41', '300000.01', "Karta hisobi o'zgardi"],
+      ['09:42', '300000.00', "Karta hisobi o'zgardi"],
+      ['09:44', '300000.00', "Karta hisobi o'zgardi"],
+    ]);
+    expect(sheet!.chat).toMatchObject({ card: '1234', signless: 3, repeated: 1 });
+    expect(other!.chat).toMatchObject({ card: '5678', signless: 1, repeated: 0 });
+  });
+
+  it('a ➕ of the same amount three minutes away is other money', async () => {
+    const [sheet] = await sheetsOf([changed({ when: '09:40 26.11.2026' }), message({ sign: '➕', amount: '300.000,00 UZS', when: '09:43 26.11.2026' })]);
+    expect(sheet!.chat).toMatchObject({ signless: 1, repeated: 0 });
+  });
+
+  it('a payment of the same amount beside it is other money', async () => {
+    const [sheet] = await sheetsOf([message({ amount: '300.000,00 UZS', when: '09:40 26.11.2026' }), changed()]);
+    expect(sheet!.chat).toMatchObject({ signless: 1, repeated: 0 });
+  });
+
+  it('keeps the order the messages came in when the balances follow it: one came hours late', async () => {
+    const [sheet] = await sheetsOf([
+      message({ shop: 'A', amount: '10.000,00 UZS', when: '18:00 01.11.2026', balance: '90.000,00 UZS' }),
+      message({ shop: 'B', amount: '10.000,00 UZS', when: '20:00 01.11.2026', balance: '80.000,00 UZS' }),
+      message({ shop: 'KECH', amount: '5.000,00 UZS', when: '19:00 01.11.2026', balance: '75.000,00 UZS' }),
+      message({ shop: 'C', amount: '10.000,00 UZS', when: '12:00 02.11.2026', balance: '65.000,00 UZS' }),
+    ]);
+    expect(shops(sheet)).toEqual(['A', 'B', 'KECH', 'C']);
+  });
+
+  it('goes by time when the balances follow that: a message overtook another', async () => {
+    const [sheet] = await sheetsOf([
+      message({ shop: 'A', amount: '10.000,00 UZS', when: '18:00 01.11.2026', balance: '90.000,00 UZS' }),
+      message({ shop: 'C', amount: '10.000,00 UZS', when: '18:10 01.11.2026', balance: '75.000,00 UZS' }),
+      message({ shop: 'B', amount: '5.000,00 UZS', when: '18:05 01.11.2026', balance: '85.000,00 UZS' }),
+      message({ shop: 'D', amount: '5.000,00 UZS', when: '18:20 01.11.2026', balance: '70.000,00 UZS' }),
+    ]);
+    expect(shops(sheet)).toEqual(['A', 'B', 'C', 'D']);
   });
 
   it('is read by the statement’s own rules without a choice to make', async () => {
@@ -144,7 +213,7 @@ describe('a chat', () => {
   });
 
   it('cuts at the row limit and says so', async () => {
-    const [sheet] = await sheetsOf(Array.from({ length: MAX_TABLE_ROWS + 5 }, () => message()));
+    const [sheet] = await sheetsOf(Array.from({ length: MAX_TABLE_ROWS + 5 }, (_, i) => message({ amount: `${i + 1},00 UZS` })));
     expect(sheet!.rows).toHaveLength(MAX_TABLE_ROWS);
     expect(sheet!.truncated).toBe(true);
   });

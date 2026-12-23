@@ -230,9 +230,9 @@ function CheckpointActions({ host, doc, parsed, rv, onPatch }: { host: Statement
   const proposals = useMemo(
     () =>
       usable && list.data
-        ? proposeCheckpoints({ rows: rv.inPeriod, after: rv.chain.after, timed: parsed.timed, monthStarts, timezone, now, existing: list.data })
+        ? proposeCheckpoints({ rows: rv.inPeriod, live: rv.live, after: rv.chain.after, timed: parsed.timed, monthStarts, timezone, now, existing: list.data })
         : [],
-    [usable, list.data, rv.inPeriod, rv.chain.after, parsed.timed, monthStarts, timezone, now],
+    [usable, list.data, rv.inPeriod, rv.live, rv.chain.after, parsed.timed, monthStarts, timezone, now],
   );
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [phase, setPhase] = useState<'idle' | 'confirm' | 'writing' | 'done'>('idle');

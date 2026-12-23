@@ -14,6 +14,8 @@
  *              so no received amount: as for a new transfer row in the workbench, it is the amount.
  *              A transfer comes only from the user's own decision — a pick, or a rule they saved;
  *              history and the defaults never name one (see `planNewRow`).
+ *   balance    the balance the bank states after the row goes along (a control figure of the ledger's
+ *              own, `statedBalanceMinor`), except where the bank's order is not the order in time.
  *   edits      a matched row's moment or a decided amount, through the same rules as a cell edit
  *              (`checkValue`). Left out, counted by reason: a secret sealed for me, a row of a split or
  *              merge (it changes whole or not at all), a conflict (the row changed elsewhere and waits
@@ -62,6 +64,8 @@ export interface NewRowOptions {
   /** The household's saved rules, indexed for this statement (rules.ts); none when absent. */
   rules?: Pick<RuleIndex, 'resolve'> | null;
   defaults: { expense: number | null; income: number | null };
+  /** Rows whose stated balance is not the one at their time (review.ts); none when absent. */
+  outOfTime?: ReadonlySet<number>;
 }
 
 /** The member a new row is written for: the account's owner while a member, else me. */
@@ -101,6 +105,7 @@ export function planNewRow(row: LiveRow, o: NewRowOptions): NewRowPlan {
     memberId: memberFor(o.account, o.myMemberId, o.isMember),
     note: row.note,
   };
+  const stated = row.balance === null || o.outOfTime?.has(row.source) ? null : Number(row.balance);
   let values: NewValues;
   if (target?.kind === 'transfer') {
     const out = kind === 'expense';
@@ -109,10 +114,10 @@ export function planNewRow(row: LiveRow, o: NewRowOptions): NewRowPlan {
       ...common,
       accountId: out ? o.account.id : target.accountId,
       toAccountId: out ? target.accountId : o.account.id,
-      ...(row.balance !== null
+      ...(stated !== null
         ? out
-          ? { statedBalanceMinor: Number(row.balance), statedBalanceSource: 'bank' as const }
-          : { toStatedBalanceMinor: Number(row.balance), statedBalanceSource: 'bank' as const }
+          ? { statedBalanceMinor: stated, statedBalanceSource: 'bank' as const }
+          : { toStatedBalanceMinor: stated, statedBalanceSource: 'bank' as const }
         : {}),
     };
   } else {
@@ -121,7 +126,7 @@ export function planNewRow(row: LiveRow, o: NewRowOptions): NewRowPlan {
       ...common,
       accountId: o.account.id,
       ...(target ? { categoryId: target.id } : {}),
-      ...(row.balance !== null ? { statedBalanceMinor: Number(row.balance), statedBalanceSource: 'bank' as const } : {}),
+      ...(stated !== null ? { statedBalanceMinor: stated, statedBalanceSource: 'bank' as const } : {}),
     };
   }
   return { source: row.source, kind, values, target, from, ...(from === 'rule' && rule ? { ruleId: rule.id } : {}) };

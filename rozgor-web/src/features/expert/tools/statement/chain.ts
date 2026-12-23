@@ -97,6 +97,27 @@ export function buildChain(rows: readonly ChainRow[]): Chain {
   return { present: true, links, held, breaks, usable: isChainUsable(links, breaks.length), opening, closing: running, after };
 }
 
+/**
+ * The rows (in bank order) that do not stand in the same place by time: the bank booked one later than
+ * it happened, or it happened while such a row was waiting. The ledger goes by time, so the balance the
+ * bank states after such a row is not the ledger's balance after it, though both are right.
+ */
+export function outOfTime(rows: readonly { source: number; at: number }[]): Set<number> {
+  const out = new Set<number>();
+  let latest = -Infinity;
+  for (const r of rows) {
+    if (r.at < latest) out.add(r.source);
+    latest = Math.max(latest, r.at);
+  }
+  let earliest = Infinity;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i]!;
+    if (r.at > earliest) out.add(r.source);
+    earliest = Math.min(earliest, r.at);
+  }
+  return out;
+}
+
 /** Links that hold when the rows are read in this order (for telling which way a file runs). */
 export function heldLinks(rows: readonly { delta: bigint; balance: bigint | null }[]): number {
   let held = 0;

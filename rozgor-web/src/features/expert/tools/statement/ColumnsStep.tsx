@@ -184,6 +184,8 @@ export function ColumnsStep({
             ) : null}
           </div>
         ) : null}
+        {chat && chat.signless > 0 ? <Note>{t('expert.stmt.chat.signless', { count: chat.signless })}</Note> : null}
+        {chat && chat.repeated > 0 ? <Note>{t('expert.stmt.chat.repeated', { count: chat.repeated })}</Note> : null}
         {chat && chat.other > 0 ? <Note>{t('expert.stmt.chat.other', { count: chat.other })}</Note> : null}
         {sheet.truncated ? <Note tone="warning">{t('expert.stmt.truncated', { max: table.length })}</Note> : null}
         {parsed.dayOrderConflict ? <Note tone="danger">{t('expert.import.dayOrderConflict')}</Note> : null}

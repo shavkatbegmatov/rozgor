@@ -689,9 +689,21 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   - Hech narsa jim tashlanmaydi: summa va karta bor, lekin shakli notanish xabarlar matni bilan roʻyxatda
     koʻrsatiladi, qolganlari (menyu, balans roʻyxati, kod, reklama, rad etilgan toʻlov) sanaladi. Yangi shakl —
     shu modulga va `telegram.test.ts`ga (raqam, karta va doʻkon oʻylab topilgan).
+  - «Karta hisobi oʻzgardi» xabarida summa bor, yoʻnalish va qoldiq yoʻq: **kirim** deb olinadi (haqiqiy eksportda
+    ikki yonidagi qoldiqlar solishtirib boʻladigan hamma joyda shuncha oshgan) va nechtaligi ekranda aytiladi.
+    Boshqa yoʻnalishsiz xabar taxmin qilinmaydi — oʻqilmaganlar roʻyxatida. Shu summadagi ➕ xabari 2 daqiqa ichida
+    ham bor boʻlsa, u takror (bittaga bitta). Hamma maydoni, qoldigʻi ham bir xil ikkinchi xabar ham takror;
+    qoldiqsiz bir xil ikki xabar — ikki amal. Takrorlar soni ham ekranda.
+  - Tartib — bankniki: xabar amaldan soatlab keyin kelishi mumkin va undagi qoldiq *kelgan* paytniki. Shuning
+    uchun har kartada chat tartibi va vaqt tartibidan qaysi birida koʻproq qoldiq bir-biridan kelib chiqsa, oʻsha
+    olinadi (`heldLinks`; teng boʻlsa — vaqt).
   - Tanlangan hisob kartasining (`cardLast4`) varagʻi oʻzi ochiladi, hisob almashsa — uniki; boshqa kartaning
     varagʻi qizil ogohlantirish bilan ochiladi (karta almashgan boʻlishi mumkin, shuning uchun toʻsilmaydi).
   - HTML eksport oʻqilmaydi (aniq maslahat bilan rad etiladi), butun akkaunt eksporti ham.
+- Bank tartibi vaqt tartibidan farq qilsa (kech oʻtkazilgan amal, `chain.ts` `outOfTime`), shu qator va u kutgan
+  paytdagi qatorlarga bank qoldigʻi (`statedBalanceMinor`) **yozilmaydi**: ilova vaqt boʻyicha hisoblaydi, ikkala
+  raqam toʻgʻri boʻlsa ham «Farq bor» chiqardi. Nazorat nuqtasi ham faqat hamma qatorni toza ikkiga boʻladigan
+  lahzaga taklif qilinadi (davrdan tashqaridagi qatorlar ham hisobga olinadi).
 - Koʻchirma faqat xotirada (`data/statementMemory.ts`: foydalanuvchi va xonadon kesimida, chiqishda
   tozalanadi) — brauzer xotirasiga, URL'ga va logga tushmaydi.
 - Ustunlar: sarlavha qatori birinchi 40 qatordan qidiriladi (bank fayllari sarlavha satrlari bilan

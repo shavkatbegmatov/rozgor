@@ -31,7 +31,7 @@ import type { Period } from '../../model/period';
 import { isCrossCurrency, isFeeRow, isSealed } from '../../model/rules';
 import type { RowKey } from '../../model/types';
 import { accountRows, draftDelta } from '../reconcile';
-import { buildChain, type Chain } from './chain';
+import { buildChain, outOfTime, type Chain } from './chain';
 import { amountPairs, matchStatement, rejectKey, type LedgerItem, type Match, type StmtItem, type Window } from './match';
 import { isLive, type LiveRow, type ParsedStatement } from './rows';
 
@@ -63,6 +63,8 @@ export interface Review {
   /** Every live row (bank order). */
   live: LiveRow[];
   chain: Chain;
+  /** Live rows whose stated balance the ledger, which goes by time, cannot be held to (chain.ts). */
+  outOfTime: ReadonlySet<number>;
   inPeriod: LiveRow[];
   /** Live rows outside the period, by month ("YYYY-MM"), in order. */
   outside: { month: string; count: number }[];
@@ -156,6 +158,7 @@ export function review(input: ReviewInput): Review {
   return {
     live,
     chain,
+    outOfTime: outOfTime(live),
     inPeriod,
     outside,
     span,

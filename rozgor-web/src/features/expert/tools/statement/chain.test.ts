@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildChain, heldLinks, isChainUsable, type ChainRow } from './chain';
+import { buildChain, heldLinks, isChainUsable, outOfTime, type ChainRow } from './chain';
 
 const row = (source: number, delta: bigint, balance: bigint | null): ChainRow => ({ source, delta, balance });
 
@@ -45,6 +45,19 @@ describe('buildChain', () => {
     expect(isChainUsable(10, 4)).toBe(false);
     expect(isChainUsable(100, 20)).toBe(true);
     expect(isChainUsable(100, 21)).toBe(false);
+  });
+});
+
+describe('outOfTime', () => {
+  const at = (...times: number[]) => [...outOfTime(times.map((t, i) => ({ source: i + 1, at: t })))].sort((a, b) => a - b);
+
+  it('names a row booked late and the ones that happened while it waited', () => {
+    expect(at(10, 20, 30, 15, 40)).toEqual([2, 3, 4]);
+  });
+
+  it('names nothing in a file in time order, equal moments included', () => {
+    expect(at(10, 20, 20, 30)).toEqual([]);
+    expect(at()).toEqual([]);
   });
 });
 

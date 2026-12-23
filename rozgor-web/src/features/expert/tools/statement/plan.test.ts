@@ -207,6 +207,18 @@ describe('planNewRow: a saved rule', () => {
   });
 });
 
+describe('planNewRow: the bank’s order is not the order in time', () => {
+  it('leaves out the stated balance of such a row only, whatever the row becomes', () => {
+    const row = { ...live(4, -100_000n, 'P2P Naqd'), balance: 450_000n };
+    for (const rowPicks of [new Map(), new Map([[4, move(1)]])]) {
+      expect(planNewRow(row, options({ rowPicks, outOfTime: new Set([5]) })).values).toMatchObject({ statedBalanceMinor: 450_000, statedBalanceSource: 'bank' });
+      const { values } = planNewRow(row, options({ rowPicks, outOfTime: new Set([4]) }));
+      expect(Object.keys(values).filter((k) => /stated/i.test(k))).toEqual([]);
+      expect(values).toMatchObject({ amountMinor: 100_000, accountId: 2 });
+    }
+  });
+});
+
 describe('buildStatementEdits', () => {
   const plain = tx({ type: 'expense', accountId: 2, occurredAt: '2026-11-03T05:00:00Z' });
   const sealed = tx({ type: 'expense', accountId: 2, secret: true, createdBy: 2 });

@@ -207,15 +207,20 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   - Xabardan diskka faqat raqami, logga faqat bot nomi, raqami, uzunligi va natijasi yoziladi; serverga
     yuborishdagi tarmoq xatosining matni ham chiqarilmaydi (`%T`). Yangi log qatori shundan chiqmaydi.
   - Prod manzili — `https://rozgor.noesis.uz`: `http://`da token ochiq ketadi (kod buni rad etmaydi).
+  - Xabarlar har bot boʻyicha qatʼiy tartibda yetkaziladi (`lane.go`): kursor (`.tg-state.json`, bitta raqam)
+    faqat xabar hal boʻlgandan keyin suriladi — keyingisi oldin ketsa, yetmagani abadiy yashirinardi. Server
+    javob bermasa (ulanish yoʻq, `404`, `429`, `502–504` — deployda ham) navbat kutadi va 15 soniyadan 1
+    daqiqagacha oraliq bilan cheksiz urinadi; kutayotgan matn faqat xotirada, qayta ishga tushganda
+    Telegram'dan olinadi. Server xabarning oʻzini rad etsa (`500` va shu kabi), 30 urinishdan (~yarim soat)
+    keyin u oʻtkazib yuboriladi va logda raqami yoziladi. Ishga tushganda va Telegram oqimi oraliqni tashlab
+    ketganda (`OnTooLong`: kompyuter uzoq uxlagan) avval tarix oʻqiladi, jonli xabar undan keyin ketadi;
+    bitta oʻqishda koʻpi bilan `TG_BACKFILL_LIMIT` ta — eskirogʻi yuborilmaydi (logda aytiladi).
 - Maʼlum cheklovlar (kod hozir shunday, tuzatilmagan):
   - bot qoralamasi faqat xotirada: 30 daqiqa turadi, foydalanuvchiga 20 tadan ortigʻi eskisini siqib
     chiqaradi, deployda yoʻqoladi (`Drafts`, `internal/bot/dialog.go`) — kech ochilgan yoki koʻp kunlik
     `-backfill-days` xabarlarini botga qoʻlda forward qilish kerak;
-  - koʻprik jonli rejimda uch marta (jami ~7 s) qayta urinadi, deploy esa 20–40 s: yetmagan xabardan keyin
-    boshqasi yetib borsa, kursor oʻtib ketadi va birinchisi qayta yuborilmaydi (tarixni yuklashda — toʻxtaydi);
   - sanasi ham, qoldigʻi ham, raqami ham yoʻq xabarning `clientId`si tasodifiy: qayta yuborilsa ikkinchi
-    qoralama chiqadi;
-  - koʻprikning `Dockerfile`i Go 1.25 bilan, `go.mod` esa 1.26 talab qiladi — image yigʻilmasligi kutiladi.
+    qoralama chiqadi.
 
 ## Tungi zaxira
 

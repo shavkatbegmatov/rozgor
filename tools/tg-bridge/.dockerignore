@@ -1,0 +1,7 @@
+# Secrets and the Telegram session never enter the build
+.env
+.env.*
+.tg-*
+tg-bridge-data
+*.exe
+tg-bridge

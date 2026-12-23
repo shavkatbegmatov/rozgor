@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -64,76 +63,58 @@ type Bridge struct {
 	log    *slog.Logger
 	stats  bridgeStats
 
-	mu      sync.RWMutex
-	watched map[int64]watchedBot // telegram user_id -> watched bot
+	retryMin, retryMax time.Duration // see runLane
+
+	mu    sync.RWMutex
+	lanes map[int64]*lane // telegram user_id -> the bot's delivery queue
 }
 
 func newBridge(cfg Config, state *State, ingest *IngestClient, log *slog.Logger) *Bridge {
+	if cfg.DryRun {
+		state.path = "" // the cursor moves in memory only
+	}
 	return &Bridge{
-		cfg:     cfg,
-		state:   state,
-		ingest:  ingest,
-		log:     log,
-		watched: map[int64]watchedBot{},
+		cfg:      cfg,
+		state:    state,
+		ingest:   ingest,
+		log:      log,
+		retryMin: defaultRetryMin,
+		retryMax: defaultRetryMax,
+		lanes:    map[int64]*lane{},
 	}
 }
 
-func (b *Bridge) lookupWatched(userID int64) (watchedBot, bool) {
+func (b *Bridge) lane(userID int64) (*lane, bool) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	w, ok := b.watched[userID]
-	return w, ok
+	l, ok := b.lanes[userID]
+	return l, ok
 }
 
-func (b *Bridge) setWatched(list []watchedBot) {
+// watch opens a delivery queue for each bot: from now on its live messages are kept.
+func (b *Bridge) watch(bots []watchedBot) []*lane {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	m := make(map[int64]watchedBot, len(list))
-	for _, w := range list {
-		m[w.UserID] = w
+	out := make([]*lane, 0, len(bots))
+	for _, w := range bots {
+		l := newLane(w)
+		b.lanes[w.UserID] = l
+		out = append(out, l)
 	}
-	b.watched = m
+	return out
 }
 
 // Run authenticates the user's Telegram session, resolves configured bank bots,
 // catches up or backfills messages, and (unless -once) listens in real time.
 func (b *Bridge) Run(ctx context.Context) error {
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	d := tg.NewUpdateDispatcher()
-	gaps := updates.New(updates.Config{Handler: d})
-
-	d.OnNewMessage(func(uctx context.Context, _ tg.Entities, u *tg.UpdateNewMessage) error {
-		msg, ok := u.Message.(*tg.Message)
-		if !ok || msg.Out || strings.TrimSpace(msg.Message) == "" {
-			return nil
-		}
-		peer, ok := msg.PeerID.(*tg.PeerUser)
-		if !ok {
-			return nil
-		}
-		bot, ok := b.lookupWatched(peer.UserID)
-		if !ok {
-			return nil
-		}
-		if err := b.handleMessage(uctx, bot.Username, msg.ID, msg.Message); err != nil {
-			if errors.Is(err, ErrUnauthorized) {
-				b.log.Error("ingest token rejected by Roʻzgʻor (401) — stopping", "bot", bot.Username)
-				cancel()
-				return err
-			}
-			b.log.Warn("failed to forward message", "bot", bot.Username, "msg_id", msg.ID, "error", err)
-		}
-		return nil
-	})
+	gaps := b.stream()
 
 	client := telegram.NewClient(b.cfg.APIID, b.cfg.APIHash, telegram.Options{
 		SessionStorage: &session.FileStorage{Path: b.cfg.SessionFile},
 		UpdateHandler:  gaps,
 	})
 
-	return client.Run(runCtx, func(ctx context.Context) error {
+	return client.Run(ctx, func(ctx context.Context) error {
 		flow := auth.NewFlow(&termAuth{phone: b.cfg.Phone}, auth.SendCodeOptions{})
 		if err := client.Auth().IfNecessary(ctx, flow); err != nil {
 			return fmt.Errorf("telegram auth: %w", err)
@@ -149,19 +130,26 @@ func (b *Bridge) Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		b.setWatched(bots)
-
-		// Catch-up missed messages or backfill the requested number of days.
+		// The baselines come before the queues and the stream, so a message that
+		// arrives in between is newer than the cursor and catchUp finds it.
 		for _, bot := range bots {
-			if err := b.syncHistory(ctx, api, bot); err != nil {
+			if err := b.baseline(ctx, api, bot); err != nil {
+				return fmt.Errorf("starting point of @%s: %w", bot.Username, err)
+			}
+		}
+		lanes := b.watch(bots)
+
+		if b.cfg.Once {
+			for _, l := range lanes {
+				err := b.sync(ctx, api, l)
 				if errors.Is(err, ErrUnauthorized) {
 					return err
 				}
-				b.log.Warn("history sync warning", "bot", bot.Username, "error", err)
+				if err != nil {
+					// The cursor stays before the failed message: the next run sends it.
+					b.log.Warn("history sync warning", "bot", "@"+l.bot.Username, "error", err)
+				}
 			}
-		}
-
-		if b.cfg.Once {
 			b.log.Info("one-shot sync finished",
 				"draft_sent", b.stats.DraftSent,
 				"parsed", b.stats.Parsed,
@@ -174,12 +162,62 @@ func (b *Bridge) Run(ctx context.Context) error {
 		}
 
 		b.log.Info("listening for new bank bot notifications (Ctrl+C to stop)")
-		return gaps.Run(ctx, api, self.ID, updates.AuthOptions{
-			OnStart: func(context.Context) {
-				b.log.Info("MTProto update stream active")
-			},
-		})
+		return b.listen(ctx, gaps, api, self.ID, lanes)
 	})
+}
+
+// stream puts the watched bots' new messages into their queues. They are only
+// queued here: runLane delivers in order, and the update stream never waits for
+// Roʻzgʻor.
+func (b *Bridge) stream() *updates.Manager {
+	d := tg.NewUpdateDispatcher()
+	d.OnNewMessage(func(_ context.Context, _ tg.Entities, u *tg.UpdateNewMessage) error {
+		msg, ok := u.Message.(*tg.Message)
+		if !ok || msg.Out || strings.TrimSpace(msg.Message) == "" {
+			return nil
+		}
+		peer, ok := msg.PeerID.(*tg.PeerUser)
+		if !ok {
+			return nil
+		}
+		if l, ok := b.lane(peer.UserID); ok {
+			l.add(msg.ID, msg.Message)
+		}
+		return nil
+	})
+	return updates.New(updates.Config{Handler: d, OnTooLong: func() {
+		// Telegram skipped updates (the computer slept for long): the messages
+		// among them are only in the history.
+		b.log.Warn("the update stream skipped a gap, reading the history")
+		b.mu.RLock()
+		defer b.mu.RUnlock()
+		for _, l := range b.lanes {
+			l.fallBehind()
+		}
+	}})
+}
+
+// listen follows the update stream and delivers until ctx ends or Roʻzgʻor
+// rejects the token.
+func (b *Bridge) listen(ctx context.Context, gaps *updates.Manager, api *tg.Client, selfID int64, lanes []*lane) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	var wg sync.WaitGroup
+	err := gaps.Run(ctx, api, selfID, updates.AuthOptions{
+		// The stream's position is fixed by now: what is older is in the
+		// history (catchUp), what is newer will come as an update.
+		OnStart: func(ctx context.Context) {
+			b.log.Info("MTProto update stream active")
+			for _, l := range lanes {
+				wg.Go(func() { stop(b.runLane(ctx, api, l)) })
+			}
+		},
+	})
+	stop(nil)
+	wg.Wait()
+	if errors.Is(context.Cause(ctx), ErrUnauthorized) {
+		return ErrUnauthorized
+	}
+	return err
 }
 
 func (b *Bridge) resolveBots(ctx context.Context, api *tg.Client) ([]watchedBot, error) {
@@ -210,100 +248,77 @@ func (b *Bridge) resolveBots(ctx context.Context, api *tg.Client) ([]watchedBot,
 	return out, nil
 }
 
-// syncHistory fetches either:
-//   - messages from the last BackfillDays (when configured),
-//   - messages missed since the last saved cursor (state.LastID), or
-//   - records the latest message ID as a baseline on first run (when BackfillDays == 0).
-func (b *Bridge) syncHistory(ctx context.Context, api *tg.Client, bot watchedBot) error {
-	lastID := b.state.LastID(bot.Username)
-	peer := &tg.InputPeerUser{UserID: bot.UserID, AccessHash: bot.AccessHash}
-
-	// First run with no backfill requested: record current tip so restarts don't miss future messages.
-	if lastID == 0 && b.cfg.BackfillDays == 0 {
-		msgs, err := fetchHistoryPage(ctx, api, peer, 0, 0, 1)
-		if err != nil {
-			return err
-		}
-		if len(msgs) > 0 && !b.cfg.DryRun {
-			if err := b.state.Mark(bot.Username, msgs[0].ID); err != nil {
-				return err
-			}
-			b.log.Info("initialized baseline cursor", "bot", "@"+bot.Username, "last_msg_id", msgs[0].ID)
-		}
+// baseline records the newest message as the starting point on the first run
+// without a backfill: only later messages are sent.
+func (b *Bridge) baseline(ctx context.Context, api *tg.Client, bot watchedBot) error {
+	if b.state.LastID(bot.Username) != 0 || b.cfg.BackfillDays > 0 {
 		return nil
 	}
+	page, err := fetchHistoryPage(ctx, api, bot, 0, 0, 1)
+	if err != nil || len(page) == 0 {
+		return err
+	}
+	b.log.Info("initialized baseline cursor", "bot", "@"+bot.Username, "last_msg_id", page[0].GetID())
+	return b.state.Mark(bot.Username, page[0].GetID())
+}
 
+// catchUp queues the messages Telegram has after the cursor (state.LastID), not
+// older than BackfillDays when configured and at most BackfillLimit of them.
+func (b *Bridge) catchUp(ctx context.Context, api *tg.Client, l *lane) error {
+	lastID := b.state.LastID(l.bot.Username)
 	var cutoff int
 	if b.cfg.BackfillDays > 0 {
 		cutoff = int(time.Now().AddDate(0, 0, -b.cfg.BackfillDays).Unix())
 	}
 
-	var collected []*tg.Message
+	var found []queued
 	offsetID := 0
-	for len(collected) < b.cfg.BackfillLimit {
-		need := min(100, b.cfg.BackfillLimit-len(collected))
-		page, err := fetchHistoryPage(ctx, api, peer, offsetID, lastID, need)
+pages:
+	for {
+		page, err := fetchHistoryPage(ctx, api, l.bot, offsetID, lastID, min(100, b.cfg.BackfillLimit-len(found)))
 		if err != nil {
 			return err
 		}
 		if len(page) == 0 {
 			break
 		}
-		stop := false
-		for _, m := range page {
-			if m.ID <= lastID {
-				stop = true
-				break
+		for _, mc := range page { // newest first
+			if mc.GetID() <= lastID {
+				break pages
+			}
+			m, ok := mc.(*tg.Message)
+			if !ok {
+				continue // a service message
 			}
 			if cutoff > 0 && m.Date < cutoff {
-				stop = true
-				break
+				break pages
 			}
-			collected = append(collected, m)
-			if len(collected) >= b.cfg.BackfillLimit {
-				stop = true
-				break
+			q := queued{id: m.ID, text: m.Message}
+			if m.Out || strings.TrimSpace(m.Message) == "" {
+				q.text = ""
+			}
+			found = append(found, q)
+			if len(found) >= b.cfg.BackfillLimit {
+				b.log.Warn("TG_BACKFILL_LIMIT reached: older messages, if any, are not sent", "bot", "@"+l.bot.Username, "limit", b.cfg.BackfillLimit)
+				break pages
 			}
 		}
-		offsetID = page[len(page)-1].ID
-		if stop || len(page) < need {
-			break
-		}
+		offsetID = page[len(page)-1].GetID()
 	}
 
-	if len(collected) == 0 {
-		return nil
+	if len(found) > 0 {
+		b.log.Info("syncing history messages", "bot", "@"+l.bot.Username, "count", len(found))
 	}
-	// Process oldest-first so the cursor advances cleanly in chronological order.
-	slices.Reverse(collected)
-	b.log.Info("syncing history messages", "bot", "@"+bot.Username, "count", len(collected))
-	for i, m := range collected {
-		if m.Out || strings.TrimSpace(m.Message) == "" {
-			if !b.cfg.DryRun {
-				_ = b.state.Mark(bot.Username, m.ID)
-			}
-			continue
-		}
-		if err := b.handleMessage(ctx, bot.Username, m.ID, m.Message); err != nil {
-			if errors.Is(err, ErrUnauthorized) {
-				return err
-			}
-			b.log.Warn("history message failed", "bot", "@"+bot.Username, "msg_id", m.ID, "error", err)
-			// Do not advance cursor past a transient failure so the next run retries it.
-			return err
-		}
-		if i+1 < len(collected) && b.cfg.Delay > 0 {
-			if err := sleepCtx(ctx, b.cfg.Delay); err != nil {
-				return err
-			}
-		}
+	for _, q := range found {
+		l.add(q.id, q.text)
 	}
 	return nil
 }
 
-func fetchHistoryPage(ctx context.Context, api *tg.Client, peer tg.InputPeerClass, offsetID, minID, limit int) ([]*tg.Message, error) {
+// fetchHistoryPage returns a page of the chat with the bot, newest first.
+func fetchHistoryPage(ctx context.Context, api *tg.Client, bot watchedBot, offsetID, minID, limit int) ([]tg.MessageClass, error) {
 	raw, err := api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
-		Peer:     peer,
+		Peer:     &tg.InputPeerUser{UserID: bot.UserID, AccessHash: bot.AccessHash},
 		OffsetID: offsetID,
 		MinID:    minID,
 		Limit:    limit,
@@ -311,24 +326,16 @@ func fetchHistoryPage(ctx context.Context, api *tg.Client, peer tg.InputPeerClas
 	if err != nil {
 		return nil, err
 	}
-	var list []tg.MessageClass
 	switch v := raw.(type) {
 	case *tg.MessagesMessages:
-		list = v.Messages
+		return v.Messages, nil
 	case *tg.MessagesMessagesSlice:
-		list = v.Messages
+		return v.Messages, nil
 	case *tg.MessagesChannelMessages:
-		list = v.Messages
+		return v.Messages, nil
 	default:
 		return nil, nil
 	}
-	out := make([]*tg.Message, 0, len(list))
-	for _, mc := range list {
-		if m, ok := mc.(*tg.Message); ok {
-			out = append(out, m)
-		}
-	}
-	return out, nil
 }
 
 // handleMessage forwards one incoming bank bot message to Roʻzgʻor.
@@ -337,10 +344,13 @@ func (b *Bridge) handleMessage(ctx context.Context, botUsername string, msgID in
 	if msgID <= b.state.LastID(botUsername) {
 		return nil
 	}
+	if text == "" {
+		return b.state.Mark(botUsername, msgID)
+	}
 	if b.cfg.DryRun {
 		b.stats.record(OutcomeDryRun, nil)
 		b.log.Info("dry-run message", "bot", "@"+botUsername, "msg_id", msgID, "chars", len([]rune(text)))
-		return nil
+		return b.state.Mark(botUsername, msgID)
 	}
 	outcome, err := b.ingest.Send(ctx, text)
 	b.stats.record(outcome, err)

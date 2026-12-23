@@ -2968,6 +2968,9 @@ export interface paths {
          *       tasdiqlash kodi (OTP), reklama va aksiya. Bekor qilingan xarid (pul qaytdi) — kirim.
          *     - Komissiya summasi asosiy summa emas. Xabarda turli valyutadagi bir nechta summa boʻlib,
          *       qaysi biri kartadan yechilgani aniq boʻlmasa — tanilmaydi (taxmin qilinmaydi).
+         *     - Yoʻnalishi yozilmagan xabar ham tanilmaydi. Yagona istisno — HUMO Card botining «Karta
+         *       hisobi oʻzgardi» xabari (summa, karta va vaqt bor, qoldiq yoʻq): kirim deb olinadi va
+         *       `directionAssumed: true` bilan belgilanadi — mijoz buni foydalanuvchiga aytadi.
          *     - Xabarda vaqt ham, qoldiq ham boʻlmasa, uni xuddi shunday ikkinchi xariddan ajratib
          *       boʻlmaydi: `clientId` tasodifiy boʻladi va `existingTransactionId` har doim `null`.
          */
@@ -5910,6 +5913,11 @@ export interface components {
             possibleDuplicateId: number | null;
             /** @description Kartadan kartaga (P2P) oʻtkazmaga oʻxshasa `true` */
             suggestedTransfer: boolean;
+            /**
+             * @description Xabarda kirim yoki chiqim ekani yozilmagan («Karta hisobi oʻzgardi»), `type: income` —
+             *     taxmin. Saqlashdan oldin foydalanuvchiga aytiladi. Boshqa hamma xabarda `false`.
+             */
+            directionAssumed: boolean;
         };
         BankDraftBatch: {
             items: components["schemas"]["BankDraft"][];

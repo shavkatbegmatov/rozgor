@@ -168,11 +168,27 @@ func (c *Money) lists(ctx context.Context, u BotUser, m Membership) ([]ledger.Ac
 	return accs, cats, err
 }
 
-// itemReady reports whether a list item can be written as it is: not yet
-// recorded, no similar entry to look at first, with an account the member may
-// use.
-func itemReady(it batchItem, accs []ledger.Account, m Membership) bool {
-	return it.tx == 0 && it.draft.possibleDupID == 0 && accountByID(usableAccounts(accs, m.MemberID, it.draft.currency), it.draft.accountID) != nil
+// twinWithin: a bank that tells about one operation twice does it at once.
+const twinWithin = 2 * time.Minute
+
+// isTwin reports whether item i of a list is a second message about the money
+// of another one: it does not say the direction (smartDraft.assumed), and a
+// message that does has the same card, sum and currency at the same time.
+func isTwin(items []batchItem, i int) bool {
+	d := items[i].draft
+	return d.assumed && d.occurredAt != nil && slices.ContainsFunc(items, func(it batchItem) bool {
+		o := it.draft
+		return !o.assumed && o.occurredAt != nil && o.typ == d.typ && o.amount == d.amount && o.currency == d.currency &&
+			o.card == d.card && o.occurredAt.Sub(*d.occurredAt).Abs() <= twinWithin
+	})
+}
+
+// itemReady reports whether item i of a list can be written as it is: not yet
+// recorded, no similar entry to look at first, not a second message about the
+// same money, with an account the member may use.
+func itemReady(items []batchItem, i int, accs []ledger.Account, m Membership) bool {
+	it := items[i]
+	return it.tx == 0 && it.draft.possibleDupID == 0 && !isTwin(items, i) && accountByID(usableAccounts(accs, m.MemberID, it.draft.currency), it.draft.accountID) != nil
 }
 
 // itemCategory is the category a ready item is written with.
@@ -192,10 +208,12 @@ const (
 	stateFound                    // found recorded before
 	stateUnset                    // no account: waits to be opened
 	stateSimilar                  // a similar entry exists: waits to be opened
+	stateTwin                     // a second message about another item's money (isTwin)
 )
 
-// listCounts counts a list's items by state.
-type listCounts struct{ ready, written, found, unset, similar int }
+// listCounts counts a list's items by state; assumed: the ready ones whose
+// message does not say the direction.
+type listCounts struct{ ready, written, found, unset, similar, twin, assumed int }
 
 // listStates is the state of each item of a list and their counts.
 func listStates(d smartDraft, accs []ledger.Account, m Membership) ([]itemState, listCounts) {
@@ -212,11 +230,17 @@ func listStates(d smartDraft, accs []ledger.Account, m Membership) ([]itemState,
 		case it.draft.possibleDupID != 0:
 			states[i] = stateSimilar
 			n.similar++
-		case !itemReady(it, accs, m):
+		case isTwin(d.batch, i):
+			states[i] = stateTwin
+			n.twin++
+		case !itemReady(d.batch, i, accs, m):
 			states[i] = stateUnset
 			n.unset++
 		default:
 			n.ready++
+			if it.draft.assumed {
+				n.assumed++
+			}
 		}
 	}
 	return states, n
@@ -234,6 +258,8 @@ func itemLine(locale string, st itemState, line string, ready func() string) str
 		return line + " — ❔ " + T(locale, msgBatchNoAccount)
 	case stateSimilar:
 		return line + " — ⚠️ " + T(locale, msgBatchDup)
+	case stateTwin:
+		return line + " — ⚠️ " + T(locale, msgBatchTwin)
 	}
 	return line + ready()
 }
@@ -254,11 +280,17 @@ func listFooter(locale string, d smartDraft, n listCounts, unread string, small 
 	if n.ready > 0 {
 		lines = append(lines, T(locale, k.hint, n.ready))
 	}
+	if n.assumed > 0 {
+		lines = append(lines, T(locale, msgBatchAssumed, n.assumed))
+	}
 	if n.unset > 0 {
 		lines = append(lines, T(locale, k.hintUnset))
 	}
 	if n.similar > 0 {
 		lines = append(lines, T(locale, msgBatchHintDup))
+	}
+	if n.twin > 0 {
+		lines = append(lines, T(locale, msgBatchHintTwin))
 	}
 	if small {
 		lines = append(lines, T(locale, msgLinesSmall, esc(money(locale, smallSomLimit, quickentry.CurrencyUZS))))
@@ -324,7 +356,7 @@ func (c *Money) batchView(locale string, m Membership, d smartDraft, accs []ledg
 		switch states[i] {
 		case stateUnset:
 			label = "❔" + label
-		case stateSimilar:
+		case stateSimilar, stateTwin:
 			label = "⚠️" + label
 		}
 		nums[i] = models.InlineKeyboardButton{Text: label, CallbackData: cbData(cbBatchOpen, d.hh, d.token, int64(i+1))}
@@ -415,7 +447,7 @@ func (c *Money) saveBatch(ctx context.Context, u BotUser, m Membership, tg int64
 		switch {
 		case it.done:
 			own = append(own, it.tx)
-		case itemReady(it, accs, m):
+		case itemReady(d.batch, i, accs, m):
 			ready, drafts = append(ready, i), append(drafts, it.draft)
 		}
 	}
@@ -430,7 +462,7 @@ func (c *Money) saveBatch(ctx context.Context, u BotUser, m Membership, tg int64
 	var failed error
 	for i := range d.batch {
 		it := &d.batch[i]
-		if !itemReady(*it, accs, m) {
+		if !itemReady(d.batch, i, accs, m) {
 			continue
 		}
 		dr := it.draft

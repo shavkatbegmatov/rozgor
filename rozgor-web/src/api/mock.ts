@@ -1715,6 +1715,7 @@ export function createMockFetch(options: MockOptions = {}) {
         existingTransactionId: existing?.id ?? null,
         possibleDuplicateId,
         suggestedTransfer: p.suggestedTransfer,
+        directionAssumed: p.directionAssumed,
       };
     };
     const draftFromParsed = (p: ParsedBank, keySource: string | null) => json(200, buildBankDraft(p, keySource));

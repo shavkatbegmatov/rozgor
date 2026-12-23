@@ -24,6 +24,7 @@ export interface ParsedBank {
   feeMinor?: number | null;
   reference?: string | null;
   suggestedTransfer: boolean;
+  directionAssumed: boolean;
 }
 
 export interface ParsedCardBalance {
@@ -44,6 +45,8 @@ export const BANK_SAMPLES = {
   income: 'HUMO\nPopolnenie: 500 000.00 UZS\nKarta: *4417\n13.11.26 10:05\nBalans: 3 580 000.00 UZS',
   /** Already recorded in the seed with this message's clientId. */
   recorded: 'HUMO\nTolov: 64 000.00 UZS\nEVOS MAGIC CITY\nKarta: *4417\n12.11.26 13:20\nBalans: 3 600 000.00 UZS',
+  /** The bank does not say which way the money went (card 4417): read as income and marked. */
+  changed: "ℹ️ Karta hisobi o'zgardi\n💸 300.000,00 UZS\n💳 HUMO-CARD *4417\n🕘 11:05 14.11.2026",
   unrecognized: 'Assalomu alaykum! Ertaga soat 10 da uchrashamiz.',
   /** No money moved: a declined payment, a one-time code, an advert — not drafts (contract). */
   declined: 'HUMO\nOtkaz: 125 000.00 UZS\nKORZINKA CHILONZOR\nKarta: *4417\nNedostatochno sredstv',
@@ -62,6 +65,8 @@ const CARD = /(?:karta|card|карта)[:\s]*\*{0,4}(\d{4})\b|\*{1,4}(\d{4})\b/i
 const DATE = /(\d{2})\.(\d{2})\.(\d{4}|\d{2})\s+(\d{2}):(\d{2})/;
 const TIME_DATE = /(\d{2}):(\d{2})\s+(\d{2})\.(\d{2})\.(\d{4}|\d{2})/;
 const P2P = /\b(p2p|c2c|humodan humo|humodan uzca|uzcarddan humo|uzcarddan uzca)\b/i;
+/** "Karta hisobi oʻzgardi", the title above a 💸 line of the same alert. */
+const CHANGED = /hisob\S*\s+o['ʻʼ’]zgar/i;
 const NOT_MERCHANT = /^(humo|uzcard|visa|mastercard|karta|card|balans|dostupno|tolov|pokupka|popolnenie|oplata|amaliyot)\b/i;
 
 function currencyOf(raw: string): string {
@@ -108,8 +113,10 @@ export function parseBankText(raw: string): ParsedBank | null {
       .map((s) => s.trim())
       .find((s) => /^[A-Z][A-Z0-9 .&'-]{2,79}$/.test(s) && (s.match(/[A-Z]/g)?.length ?? 0) >= 3 && !NOT_MERCHANT.test(s)) ??
     null;
+  const directionAssumed =
+    CHANGED.test(text) && !/[➖➕]/u.test(text) && card !== null && occurredAt !== null && balanceAfterMinor === null;
   return {
-    type: INCOME.test(text) ? 'income' : 'expense',
+    type: directionAssumed || INCOME.test(text) ? 'income' : 'expense',
     amountMinor,
     currency: currencyOf(first[3]!),
     occurredAt,
@@ -120,6 +127,7 @@ export function parseBankText(raw: string): ParsedBank | null {
     feeMinor: null,
     reference: null,
     suggestedTransfer: P2P.test(text),
+    directionAssumed,
   };
 }
 
@@ -138,7 +146,8 @@ export function splitBankMessagesMock(raw: string): string[] {
     if (!t || /^.+?,\s*\[\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\s+\d{1,2}:\d{2}/.test(t)) {
       flush();
     } else {
-      if (cur.length > 0 && /^[💸🎉🔴🟢📥📤]/u.test(t)) flush();
+      const titled = cur.length === 1 && CHANGED.test(cur[0]!);
+      if (cur.length > 0 && (CHANGED.test(t) || (/^[💸🎉🔴🟢📥📤]/u.test(t) && !titled))) flush();
       cur.push(line);
     }
   }
@@ -243,6 +252,7 @@ export function parseBankPdfBytes(raw: Uint8Array): ParsedBank | null {
     feeMinor,
     reference,
     suggestedTransfer: P2P.test(text),
+    directionAssumed: false,
   };
 }
 

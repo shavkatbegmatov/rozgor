@@ -13,6 +13,9 @@ const (
 	msgBatchHintUnset  = "batch_hint_unset"
 	msgBatchDup        = "batch_dup"
 	msgBatchHintDup    = "batch_hint_dup"
+	msgBatchTwin       = "batch_twin"
+	msgBatchHintTwin   = "batch_hint_twin"
+	msgBatchAssumed    = "batch_assumed"
 	msgBatchHintOpen   = "batch_hint_open"
 	msgBatchDropped    = "batch_dropped"
 	msgBatchClosed     = "batch_closed"
@@ -48,6 +51,9 @@ var bankListCatalog = map[string]map[string]string{
 		msgBatchHintUnset:  "❔ belgili xabarning hisobi aniqlanmadi: raqamini bosib, hisobni tanlang.",
 		msgBatchDup:        "oʻxshash amal bor",
 		msgBatchHintDup:    "⚠️ belgili xabarga oʻxshash amal allaqachon yozilgan, shuning uchun u «Hammasini yozish» bilan yozilmaydi: raqamini bosib, tekshiring.",
+		msgBatchTwin:       "shu pulning ikkinchi xabari",
+		msgBatchHintTwin:   "Bank bitta kirim haqida ikkita xabar yuborgan: ⚠️ belgilisi «Hammasini yozish» bilan yozilmaydi.",
+		msgBatchAssumed:    "ℹ️ %d ta xabarda bank kirim yoki chiqim ekanini yozmagan: odatdagidek kirim deb olindi.",
 		msgBatchHintOpen:   "Raqam tugmasi xabarni alohida ochadi — tekshirish va tuzatish uchun.",
 		msgBatchDropped:    "Bitta roʻyxatga koʻpi bilan %d ta xabar sigʻadi: qolgan %d tasini keyin qayta yuboring.",
 		msgBatchClosed:     "Roʻyxat yopildi: undan boshqa hech narsa yozilmaydi. Yozilganlari joyida qoladi.",

@@ -750,6 +750,13 @@ function DraftForm({
       </button>,
     );
   }
+  if (draft.directionAssumed) {
+    notices.push(
+      <Notice key="assumed" icon={<Info size={18} aria-hidden="true" />}>
+        {t('smart.bank.assumedHint')}
+      </Notice>,
+    );
+  }
   if (draft.suggestedTransfer && !isChild) {
     notices.push(
       <Notice key="p2p" icon={<ArrowLeftRight size={18} aria-hidden="true" />}>
@@ -847,6 +854,7 @@ function ManualForm({ notices }: { notices: ReactNode }) {
         existingTransactionId: null,
         possibleDuplicateId: null,
         suggestedTransfer: false,
+        directionAssumed: false,
       },
       { accounts: lookups.accounts, categories: lookups.categories, timezone, myMemberId: household.myMemberId },
     ),

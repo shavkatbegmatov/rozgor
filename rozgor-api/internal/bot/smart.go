@@ -374,7 +374,7 @@ func (c *Money) buildBankDraft(ctx context.Context, u BotUser, m Membership, d l
 	draft := smartDraft{
 		kind: draftBank, hh: m.HouseholdID, typ: d.Type, amount: d.AmountMinor, currency: d.Currency,
 		occurredAt: d.OccurredAt, balanceAfter: d.BalanceAfterMinor, suggestedTransfer: d.SuggestedTransfer,
-		clientID: d.ClientID,
+		assumed: d.DirectionAssumed, clientID: d.ClientID,
 	}
 	if d.OccurredAt == nil {
 		at := c.now()
@@ -620,6 +620,9 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 		amountKey = msgDraftIncome
 	}
 	lines := []string{T(locale, title, esc(m.HouseholdName)), "", T(locale, amountKey, esc(money(locale, d.amount, d.currency)))}
+	if d.assumed {
+		lines = append(lines, T(locale, msgDraftAssumed))
+	}
 	if d.kind == draftTyped && d.small {
 		lines = append(lines, T(locale, msgTypedSmall, esc(money(locale, d.amount, d.currency)), esc(money(locale, d.amount*slipFactor, d.currency))))
 	}

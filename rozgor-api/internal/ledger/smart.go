@@ -47,6 +47,7 @@ type BankDraft struct {
 	ExistingTransactionID *int64     `json:"existingTransactionId"`
 	PossibleDuplicateID   *int64     `json:"possibleDuplicateId"`
 	SuggestedTransfer     bool       `json:"suggestedTransfer"`
+	DirectionAssumed      bool       `json:"directionAssumed"`
 }
 
 // BankDraftBatch is the contract's BankDraftBatch schema.
@@ -285,7 +286,7 @@ func (s *Service) bankDraft(ctx context.Context, tx *store.Tx, m access.Membersh
 	}
 	out := BankDraft{Type: b.Direction, AmountMinor: b.AmountMinor, Currency: b.Currency, OccurredAt: b.OccurredAt,
 		BalanceAfterMinor: b.BalanceAfterMinor, FeeMinor: b.FeeMinor, ClientID: clientID, SuggestedTransfer: b.SuggestedTransfer,
-		AccountID: accountID}
+		DirectionAssumed: b.DirectionAssumed, AccountID: accountID}
 	if !m.IsChild() {
 		out.CashbackMinor = b.CashbackMinor
 	}

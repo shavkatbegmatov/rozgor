@@ -19,6 +19,7 @@ func FuzzParseBank(f *testing.F) {
 		"Purchase USD 12.50 at X, card *4444, 15/11/2026 08:01. Available balance USD 1,020.75",
 		"Otmena pokupki: 45 000.00 UZS", "+99999999999.99 UZS kirim", "1.234.567,89 EUR spisanie",
 		"", "➖", "*", "xx", "15.11.26", "14:32:", "9999999999999999999999 UZS oplata",
+		changedCard, changedAccount,
 		brbReceipt, chequeReceipt, kvitReceipt, kvitServiceReceipt, senderReceipt, narrowReceipt,
 	} {
 		f.Add(s)
@@ -39,6 +40,9 @@ func FuzzParseBank(f *testing.F) {
 		}
 		if v := b.BalanceAfterMinor; v != nil && (*v > MaxBalanceMinor || *v < -MaxBalanceMinor) {
 			t.Fatalf("balance %d for %q", *v, s)
+		}
+		if b.DirectionAssumed && (b.Direction != Income || b.CardLast4 == "" || b.When == nil || b.BalanceAfterMinor != nil || b.Transfer != nil) {
+			t.Fatalf("assumed %+v for %q", b, s)
 		}
 	}
 	f.Fuzz(func(t *testing.T, s string) {

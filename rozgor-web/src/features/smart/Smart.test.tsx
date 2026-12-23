@@ -94,6 +94,33 @@ describe('smart entry: a bank message', () => {
     expect(screen.queryByText(/Bankdagi qoldiq/)).not.toBeInTheDocument();
   });
 
+  it('a message that does not say the direction: an income, and the form says it is a guess', async () => {
+    const { user, mock } = await pasteBank(BANK_SAMPLES.changed);
+    expect(await screen.findByLabelText(uz['tx.amount'])).toHaveValue('300 000');
+    expect(screen.getByText(uz['smart.bank.assumedHint'])).toBeInTheDocument();
+    expect(within(screen.getByRole('radiogroup', { name: uz['tx.account'] })).getByRole('radio', { checked: true })).toHaveTextContent('Humo karta');
+    await user.click(screen.getByRole('radio', { name: 'Ish haqi' }));
+    await user.click(screen.getByRole('button', { name: uz['common.save'] }));
+    await waitFor(() => expect(posts(mock)[0]?.status).toBe(201));
+    expect(posts(mock)[0]!.body).toMatchObject({ type: 'income', amountMinor: 30_000_000, clientId: bankClientId(BANK_SAMPLES.changed) });
+  });
+
+  it('a message that says the direction carries no such note', async () => {
+    await pasteBank(BANK_SAMPLES.income);
+    expect(await screen.findByLabelText(uz['tx.amount'])).toHaveValue('500 000');
+    expect(screen.queryByText(uz['smart.bank.assumedHint'])).not.toBeInTheDocument();
+  });
+
+  it('two such messages pasted together are two, not four pieces', async () => {
+    const second = BANK_SAMPLES.changed.replace('300.000', '70.000').replace('11:05', '12:10');
+    const { mock } = await pasteBank(`${BANK_SAMPLES.changed}\n${second}`);
+    expect(await screen.findByText(fill(uz['smart.batch.title'], { count: '2' }))).toBeInTheDocument();
+    expect(mock.find('POST', /bank-messages\/parse-batch$/)[0]!.response).toMatchObject({
+      unrecognized: 0,
+      items: [{ amountMinor: 30_000_000, directionAssumed: true }, { amountMinor: 7_000_000, directionAssumed: true }],
+    });
+  });
+
   it('a message already recorded: says so and links to it, nothing to save', async () => {
     const { mock } = await pasteBank(BANK_SAMPLES.recorded);
     expect(await screen.findByText(uz['smart.bank.already'])).toBeInTheDocument();

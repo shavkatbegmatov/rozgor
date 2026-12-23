@@ -851,6 +851,9 @@ export const uzExpert = {
   'expert.stmt.chat.otherCard': 'Bu varaq *{card} kartasiniki, «{account}» hisobining kartasi esa *{accountCard}. Varaqni yoki hisobni almashtiring.',
   'expert.stmt.chat.card': 'Bu varaq *{card} kartasiniki. «{account}» hisobida karta raqami yozilmagan: aynan shu karta ekanini tekshiring.',
   'expert.stmt.chat.unread': 'Chatdagi {count} ta xabarda summa va karta bor, lekin ular oʻqilmadi: ayrim amallar yetishmasligi mumkin.',
+  'expert.stmt.chat.signless':
+    'Shu kartaning {count} ta xabarida faqat «hisobi oʻzgardi» deyilgan, yoʻnalishi yozilmagan: ular kirim deb olindi. Bu xato boʻlsa, qoldiqlar mos kelmaydi.',
+  'expert.stmt.chat.repeated': 'Shu kartaning {count} ta xabari takror kelgan (bitta amal haqida ikkinchi xabar): har amal bir marta olindi.',
   'expert.stmt.chat.other': 'Chatdagi {count} ta xabar amal emas (menyu, qoldiq, kod, reklama, rad etilgan toʻlov): ular olinmadi.',
   'expert.stmt.truncated': 'Varaqda qator juda koʻp: faqat birinchi {max} tasi oʻqildi.',
   'expert.stmt.replaceAsk': 'Oldingi koʻchirma bilan boshlangan ish unutiladi.',

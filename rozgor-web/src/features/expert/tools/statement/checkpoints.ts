@@ -3,13 +3,16 @@
  * and "now" are parameters. Only offered when the balance chain is usable and has no open break, so
  * every balance below is the bank's word (carried through rows with an empty balance cell).
  *
- *   opening   the balance before the first statement row in the period, at that row's moment (a
+ *   opening   the balance before the earliest statement row in the period, at that row's moment (a
  *             checkpoint counts the rows strictly before its instant); without times, at 00:00 of
  *             its day — the made-up noon moment would cut the day's ledger rows in two.
  *   months    optionally, at 00:00 of each 1st inside the span (household zone): the balance after
- *             the last row before it — only where the rows fall wholly on either side of it.
- *   closing   the balance after the last row: at its moment + 1 s with times, else 00:00 of the next
+ *             the last row before it.
+ *   closing   the balance after the latest row: at its moment + 1 s with times, else 00:00 of the next
  *             day; never later than now (then: now, when that is still after the row).
+ *   clean     each only where the statement's rows — those outside the period too — fall wholly on
+ *             either side of the instant: with a row booked later than it happened across it, the
+ *             bank's balance there and the ledger's, which goes by time, are two different figures.
  * Nothing is proposed later than now. An existing checkpoint at the same instant is "exists" when its
  * balance agrees and a conflict when it does not; neither is ever written over.
  */
@@ -33,6 +36,8 @@ export interface CheckpointProposal {
 export interface ProposalInput {
   /** Live statement rows inside the period, in bank order. */
   rows: readonly { source: number; at: number; delta: bigint }[];
+  /** Every live statement row, in bank order. */
+  live: readonly { source: number; at: number; delta: bigint }[];
   /** Each row's balance after it (the chain's). */
   after: ReadonlyMap<number, bigint>;
   timed: boolean;
@@ -59,43 +64,45 @@ const midnight = (day: string, timezone: string) => {
 };
 
 export function proposeCheckpoints(input: ProposalInput): CheckpointProposal[] {
-  const { rows, after, timezone } = input;
+  const { rows, live, after, timezone } = input;
   if (rows.length === 0) return [];
   const now = Math.floor(input.now.getTime() / 1000) * 1000;
   const raw: { kind: ProposalKind; at: number; balance: bigint }[] = [];
-  const first = rows[0]!;
-  const last = rows[rows.length - 1]!;
-  const afterOf = (source: number) => after.get(source);
+  const first = rows.reduce((a, r) => Math.min(a, r.at), Infinity);
+  const last = rows.reduce((a, r) => Math.max(a, r.at), -Infinity);
+  /** The bank's balance at an instant; undefined where the rows do not fall wholly on either side. */
+  const balanceAt = (at: number): bigint | undefined => {
+    const found = live.findIndex((r) => r.at >= at);
+    const k = found < 0 ? live.length : found;
+    if (live.slice(k).some((r) => r.at < at)) return undefined;
+    if (k > 0) return after.get(live[k - 1]!.source);
+    const next = after.get(live[0]!.source);
+    return next === undefined ? undefined : next - live[0]!.delta;
+  };
+  const add = (kind: ProposalKind, at: number) => {
+    const balance = balanceAt(at);
+    if (balance !== undefined) raw.push({ kind, at, balance });
+  };
 
   // Without times a row's moment is made up (noon and a second per row): the day boundary is the
   // honest instant, the same one the closing and month starts use.
-  const openingAfter = afterOf(first.source);
-  const openingAt = input.timed ? first.at : midnight(dayKey(new Date(first.at), timezone), timezone);
-  if (openingAfter !== undefined) raw.push({ kind: 'opening', at: openingAt, balance: openingAfter - first.delta });
+  add('opening', input.timed ? first : midnight(dayKey(new Date(first), timezone), timezone));
 
   if (input.monthStarts) {
-    const firstDay = dayKey(new Date(first.at), timezone);
-    const lastDay = dayKey(new Date(last.at), timezone);
+    const firstDay = dayKey(new Date(first), timezone);
+    const lastDay = dayKey(new Date(last), timezone);
     const p = parseDayKey(firstDay)!;
     for (let m = p.month + 1; ; m++) {
       const day = monthStart(p.year, m);
       if (day > lastDay) break;
       const at = midnight(day, timezone);
-      if (at <= first.at || at > last.at) continue;
-      // The rows must fall wholly on either side of the instant (a file out of time order does not).
-      const k = rows.findIndex((r) => r.at >= at);
-      if (k <= 0 || rows.slice(0, k).some((r) => r.at >= at) || rows.slice(k).some((r) => r.at < at)) continue;
-      const balance = afterOf(rows[k - 1]!.source);
-      if (balance !== undefined) raw.push({ kind: 'month', at, balance });
+      if (at > first && at <= last) add('month', at);
     }
   }
 
-  const closingBalance = afterOf(last.source);
-  if (closingBalance !== undefined) {
-    let at = input.timed ? last.at + 1000 : midnight(shiftDay(dayKey(new Date(last.at), timezone), 1), timezone);
-    if (at > now) at = now > last.at ? now : Number.NaN;
-    if (!Number.isNaN(at)) raw.push({ kind: 'closing', at, balance: closingBalance });
-  }
+  const closing = input.timed ? last + 1000 : midnight(shiftDay(dayKey(new Date(last), timezone), 1), timezone);
+  if (closing <= now) add('closing', closing);
+  else if (now > last) add('closing', now);
 
   const byAt = new Map(input.existing.map((c) => [Date.parse(c.at), c] as const));
   const seen = new Set<number>();

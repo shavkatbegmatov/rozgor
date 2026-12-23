@@ -6,7 +6,7 @@ const at = (s: string) => Date.parse(s);
 const NOW = new Date('2026-11-20T09:00:00Z');
 
 function input(patch: Partial<ProposalInput>): ProposalInput {
-  return { rows: [], after: new Map(), timed: true, monthStarts: false, timezone: TZ, now: NOW, existing: [], ...patch };
+  return { rows: [], live: patch.rows ?? [], after: new Map(), timed: true, monthStarts: false, timezone: TZ, now: NOW, existing: [], ...patch };
 }
 
 // Three rows over two months; the balance after each.
@@ -73,6 +73,40 @@ describe('proposeCheckpoints', () => {
       ['exists', 7],
       ['conflict', 8],
     ]);
+  });
+
+  describe('a row booked later than it happened', () => {
+    // Bank order: 1, 2, late, 3 — "late" happened before 2.
+    const late = { source: 9, at: at('2026-10-14T05:00:00Z'), delta: -10n };
+    const live = [rows[0]!, rows[1]!, late, rows[2]!];
+    const balances = new Map([
+      [1, 900n],
+      [2, 950n],
+      [9, 940n],
+      [3, 920n],
+    ]);
+    const propose = (patch: Partial<ProposalInput>) => proposeCheckpoints(input({ rows: live, live, after: balances, ...patch })).map((p) => [p.kind, p.at, p.balance]);
+
+    it('changes nothing at an instant it does not cross', () => {
+      expect(propose({ monthStarts: true })).toEqual([
+        ['opening', '2026-09-30T05:00:00.000Z', 1000n],
+        ['month', '2026-09-30T19:00:00.000Z', 900n],
+        ['month', '2026-10-31T19:00:00.000Z', 940n],
+        ['closing', '2026-11-02T05:00:01.000Z', 920n],
+      ]);
+    });
+
+    it('closes after the latest row, not after the last one listed', () => {
+      expect(propose({ rows: live.slice(0, 3), live: live.slice(0, 3) })).toEqual([
+        ['opening', '2026-09-30T05:00:00.000Z', 1000n],
+        ['closing', '2026-10-15T05:00:01.000Z', 940n],
+      ]);
+    });
+
+    it('proposes nothing at an instant it crosses: the period’s edge falls between it and its booking', () => {
+      // The period starts on 15 October: the late row of the 14th is outside, its effect is inside.
+      expect(propose({ rows: [rows[1]!, rows[2]!] })).toEqual([['closing', '2026-11-02T05:00:01.000Z', 920n]]);
+    });
   });
 
   it('is on by default for spans over 45 days', () => {

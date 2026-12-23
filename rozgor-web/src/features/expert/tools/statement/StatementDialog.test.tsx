@@ -501,11 +501,36 @@ describe('bank statement dialog', () => {
     expect(screen.queryByText(asks(2))).toBeNull();
   });
 
+  it('a row the bank booked late: new rows carry the bank’s balance only where the ledger can be held to it', async () => {
+    const user = userEvent.setup();
+    statement([
+      HEADER,
+      ['02.11.2026', '10:00', '-100 000,00', '900 000,00', 'Taksi'],
+      ['03.11.2026', '14:30', '-120 000,00', '780 000,00', 'Taksi'],
+      ['03.11.2026', '09:00', '-80 000,00', '700 000,00', 'Taksi'], // happened before the one above
+      ['04.11.2026', '11:00', '-200 000,00', '500 000,00', 'Taksi'],
+    ]);
+    const probe: { draft?: DraftState } = {};
+    const keep = (d: DraftState) => {
+      probe.draft = d;
+    };
+    render(<Harness server={loaded(history())} onDraft={keep} />);
+    await toReview(user);
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.result.add', { count: 4 }) }));
+    const added = [...probe.draft!.entries.values()].flatMap((e) => (e.kind === 'new' ? [e.values] : []));
+    expect(added.map((v) => [v.amountMinor, 'statedBalanceMinor' in v ? v.statedBalanceMinor : null])).toEqual([
+      [10_000_000, 90_000_000],
+      [12_000_000, null],
+      [8_000_000, null],
+      [20_000_000, 50_000_000],
+    ]);
+  });
+
   describe('a bank bot’s chat: a sheet per card', () => {
     const CHAT_COLUMNS = ['sana', 'vaqt', 'summa', 'valyuta', 'qoldiq', 'izoh'];
-    const chatSheet = (card: string, shops: string[], messages: { unread: string[]; other: number }): TableSheet => {
+    const chatSheet = (card: string, shops: string[], messages: { unread: string[]; other: number; signless?: number; repeated?: number }): TableSheet => {
       const rows = [CHAT_COLUMNS, ...shops.map((shop, i) => [`2026-11-0${i + 1}`, '09:00', '-10000.00', 'UZS', `${90_000 - i * 10_000}.00`, shop])];
-      return { name: `*${card}`, rows, lines: rows.map((_, i) => i + 1), truncated: false, chat: { card, ...messages } };
+      return { name: `*${card}`, rows, lines: rows.map((_, i) => i + 1), truncated: false, chat: { card, signless: 0, repeated: 0, ...messages } };
     };
     const HUMO = 6;
     const withCards = (card: string | null) => [
@@ -544,6 +569,20 @@ describe('bank statement dialog', () => {
       expect(readStatement(USER, HID)?.doc).toMatchObject({ accountId: HUMO, sheet: 0, step: 'columns' });
       expect(screen.queryByText(otherCard('5678', 'Humo', '5678'))).toBeNull();
       expect(screen.getByText(t('expert.stmt.counts', { live: 3, failing: 0, excluded: 0, notData: 0 }))).toBeInTheDocument();
+    });
+
+    it('tells what it read as money in and what it took once, for this card only', async () => {
+      const user = userEvent.setup();
+      h.chat = [chatSheet('5678', ['A', 'B', 'C'], { unread: [], other: 0, signless: 7, repeated: 3 }), chatSheet('1234', ['D', 'E'], { unread: [], other: 0 })];
+      render(<Harness server={loaded([])} accountList={withCards('5678')} />);
+      await readFile(user);
+      expect(screen.getByText(t('expert.stmt.chat.signless', { count: 7 }))).toBeInTheDocument();
+      expect(screen.getByText(t('expert.stmt.chat.repeated', { count: 3 }))).toBeInTheDocument();
+      await user.selectOptions(sheetPicker(), '1');
+      for (const count of [0, 3, 7]) {
+        expect(screen.queryByText(t('expert.stmt.chat.signless', { count }))).toBeNull();
+        expect(screen.queryByText(t('expert.stmt.chat.repeated', { count }))).toBeNull();
+      }
     });
 
     it('an account without a card number gets the busiest card and is asked to check; unread messages are told', async () => {

@@ -102,9 +102,10 @@ export function ReviewStep({
           notePicks: doc.notePicks,
           rules: ruleIndex,
           defaults: doc.defaults,
+          outOfTime: rv.outOfTime,
         }),
       ),
-    [rv.fresh, account, host.myMemberId, lookups, index, doc.rowPicks, doc.notePicks, ruleIndex, doc.defaults],
+    [rv.fresh, rv.outOfTime, account, host.myMemberId, lookups, index, doc.rowPicks, doc.notePicks, ruleIndex, doc.defaults],
   );
   // Rows are planned with the rules: until they are in, as while the period's rows load.
   const loading = host.loading || rulesPending;

@@ -353,11 +353,15 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 sinamagan. Shu kuni egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
-**2026-12-24: «Bank koʻchirmasi» HUMO Card boti chatining butun tarixini oʻqiydi** (faqat web, migratsiya yoʻq):
-Telegram Desktop'dan chat JSON qilib eksport qilinadi va `result.json` vositada ochiladi. Har karta alohida varaq,
-hisobning kartasi oʻzi tanlanadi, qolgani fayl koʻchirmasidagidek (zanjir, solishtirish, qoralama). Haqiqiy eksport
-bilan hali sinalmagan — **navbat egasida:** chatni eksport qilib, `/expert` da ochish; «oʻqilmadi» roʻyxatida xabar
-chiqsa, uning shakli qoʻshiladi. Maqsad — 1-yanvardagi yil hisoboti, prognoz va taklif toʻliqroq tarixga tayansin.
+**2026-12-24: «Bank koʻchirmasi» HUMO Card boti chatining butun tarixini oʻqiydi** (PR #92, prod'da — `1578fa0`;
+faqat web, migratsiya yoʻq): Telegram Desktop'dan chat JSON qilib eksport qilinadi va `result.json` vositada ochiladi.
+Har karta alohida varaq, hisobning kartasi oʻzi tanlanadi, qolgani fayl koʻchirmasidagidek (zanjir, solishtirish,
+qoralama). Shu kuni **egasining haqiqiy eksporti bilan sinaldi** (bir necha yillik, bir necha karta) va shunga
+moslandi: yoʻnalishsiz «Karta hisobi oʻzgardi» xabari kirim boʻldi, ikki marta kelgan xabar bir marta olinadi, kech
+kelgan xabarlar tartibi qoldiqlardan aniqlanadi. Oʻqilmagan xabarlar 254 tadan 7 taga (5 tasi — kunlik jamlanma, 2 tasi — eski
+SMS shakli), zanjir uzilishlari 3,7 marta kamaydi; qolganlari — bot xabar yubormagan amallar. **Navbat egasida:**
+`/expert` da shu faylni ochib, amallarni davrma-davr (≤ 400 kun) qoʻshish. Maqsad — 1-yanvardagi yil hisoboti,
+prognoz va taklif toʻliqroq tarixga tayansin.
 
 **2026-12-24: bitta xarajat ikki marta tushmasligi uchun himoya kuchaytirildi** (PR #91, prod'da — `f8e0832`; migratsiya yoʻq). Oʻxshash amal avval faqat
 ±5 daqiqa ichida qidirilardi va qoʻlda (odatda keyinroq) yozilgan xarajatni topmasdi, saqlashda esa qayta
@@ -440,8 +444,9 @@ kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan
        nechtaligini oldindan aytadi. Bu faylda qoldiq ustuni
        yoʻq — qoldiq zanjiri va nazorat nuqtasi takliflari qoldiqli koʻchirma (bank ilovasidagi toʻliq
        koʻchirma) kelganda sinaladi. Keyingi bank fayli kutilgandek oʻqilmasa — u ham namuna boʻladi.
-     - *Bank boti chatining Telegram eksporti — yozildi (2026-12-24)*, haqiqiy eksport bilan sinash qoldi
-       (yuqorida, "Hozirgi nuqta").
+     - *Bank boti chatining Telegram eksporti — yozildi va haqiqiy eksportga moslandi (2026-12-24;
+       yuqorida, "Hozirgi nuqta").* Botning oʻzi (Go, `ParseBank`) yoʻnalishsiz «Karta hisobi oʻzgardi» xabarini
+       hali oʻqimaydi: forward qilinsa yoki koʻprikdan kelsa, qoralama chiqmaydi.
      - *Qolgan manbalar — boshlanmagan*, haqiqiy namunalarni kutadi (egasi
        `D:\Projects\ROZGOR\namunalar` ga tashlaydi; repozitoriyga tushmaydi): har bank ilovasi ekranidan
        tanilgan matnni oʻqish, PDF koʻchirma (bitta amalli PDF *cheklar* 2026-12-22 da haqiqiy
@@ -492,7 +497,7 @@ kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan
 | Telegram bot: Mini App `initData`, guruh xabarlari, rasm, tasdiqlash tugmalari | webhook va `/start` prod'da ishladi; qolgani faqat testlarda (soxta Telegram) | real ishlatishda |
 | Bank xabarlarini tahlil qilish | HUMO Card botining toʻlov xabari va balans roʻyxati — haqiqiy xabar shaklida (2026-12-06, raqamlar oʻzgartirilgan, #42); boshqa banklar — oʻylab topilgan namunalar bilan. Koʻp xabarni birdaniga forward qilish va balansni solishtirish — haqiqiy baza bilan, soxta Telegram'da (webhook orqali) | haqiqiy Telegram'da forward qilib; boshqa banklarning xabar matnlari kelganda — `internal/smartentry` jadval testlariga qoʻshiladi |
 | Bank PDF cheklari | toʻrt bank ilovasining 86 ta haqiqiy cheki lokalda oʻqildi (2026-12-22: yoʻnalish, ikkala karta, ism, sana toʻgʻri); testlarda shu shakllar oʻylab topilgan maʼlumot bilan, haqiqiy baza bilan — API va bot (soxta Telegram: joʻnatilgan pul «Chiqim», kelgani «Kirim») orqali; oddiy bank xabarlari (688 ta namuna) eski va yangi kodda bir xil oʻqilgan. Prod'da 2026-12-22 dan (PR #85) | botga yoki prod'dagi «PDF chek yuklash»ga haqiqiy chek yuborib |
-| Bank boti chatining Telegram eksporti (2026-12-24) | oʻylab topilgan eksport (HUMO Card botining maʼlum xabar shakllari, ikki karta, menyu va notanish xabar bilan): testlar va soxta server bilan brauzerda — varaq tanlash, zanjir, solishtirish, boshqa karta ogohlantirishi | egasining haqiqiy `result.json` fayli bilan: JSON tuzilishi, eski yillardagi xabar shakllari, hajmi |
+| Bank boti chatining Telegram eksporti (2026-12-24) | egasining haqiqiy eksporti (15 MB) lokalda, faqat oʻquvchi va hisob-kitob modullari bilan: JSON tuzilishi, 2022-yildan beri hamma xabar shakli, qoldiq zanjiri; amalga yoziladigan hamma bank qoldigʻi ilovaning vaqt boʻyicha hisobiga teng (farqi 0 ta). Oʻylab topilgan eksport bilan — testlar va soxta server bilan brauzerda: varaq tanlash, solishtirish, ogohlantirishlar | prod'da haqiqiy fayl bilan: ilovadagi amallar bilan solishtirish, qoralamaga qoʻshish va saqlash; boshqa bank botlarining chati |
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
 | Bot qoralamalari bazada (`bot_drafts`, 2026-12-23) | lokalda: haqiqiy baza, soxta Telegram (webhook orqali) — xotira tozalangandan (qayta ishga tushish) va bir necha kundan keyin saqlash, ikki marta va bir vaqtda bosish, muddat, chegara, izolyatsiya (boshliq, boshqa aʼzo, begona xonadon, chiqib ketgan aʼzo), baza xatosi, arxivlangan hisob; migratsiya mavjud dev bazaga qoʻllandi. CI (PostgreSQL 16) yashil; prod'da 2026-12-23 dan (PR #89; tashqaridan: `/healthz` versiyasi) | prod'da — xabar forward qilib, deploydan yoki bir kundan keyin «Saqlash»ni bosib |
 | Oʻxshash amal ogohlantirishi (2026-12-24) | haqiqiy baza, soxta Telegram: qoʻlda yozilgan xarajat keyinroq vaqt bilan, qoralama kutayotganda yozilgan amal, roʻyxat, soliq cheki, bir xil yoʻl haqi, izolyatsiya; web — soxta server bilan brauzerda | prod'da: xarajatni qoʻlda yozib, keyin shu toʻlovning bank xabarini forward qilib |

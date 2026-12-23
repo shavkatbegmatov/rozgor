@@ -45,6 +45,8 @@ Birinchi marta ishga tushganda terminalda Telegram tasdiqlash kodi (va agar 2FA 
 go run . -backfill-days 7 -once
 ```
 
+Qoralamalar botda 14 kun kutadi (koʻpi bilan 500 ta, ortigʻi eskisini siqib chiqaradi): hammasini shu zahoti saqlash shart emas.
+
 ### Doimiy (24/7 real vaqt) rejimda ishlatish
 
 ```powershell

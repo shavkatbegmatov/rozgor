@@ -117,9 +117,13 @@ type Money struct {
 	// after a quick entry.
 	Gifts Gifts
 	// Smart (6-bosqich): drafts from bank messages and receipts, kept in
-	// Drafts until saved. nil: such texts are treated as quick entries.
+	// Stored (bank messages) or Drafts (the rest) until saved. nil: such
+	// texts are treated as quick entries.
 	Smart  Smart
 	Drafts *Drafts
+	// Stored keeps bank messages' drafts across restarts (draft_store.go).
+	// nil: they are in Drafts too.
+	Stored DraftStore
 	// Collect gathers forwarded bank messages that arrive together into one
 	// answer (bank_collect.go). nil: each is answered at once.
 	Collect *Collector

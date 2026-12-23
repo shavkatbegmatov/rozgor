@@ -145,7 +145,10 @@ func (c *Money) openBatch(ctx context.Context, u BotUser, m Membership, tg int64
 		}
 		return cmp.Compare(a.msgID, b.msgID)
 	})
-	d, ok := c.Drafts.Open(tg, smartDraft{kind: draftBatch, hh: m.HouseholdID, batch: items, dropped: p.dropped})
+	d, ok, err := c.openDraftOf(ctx, u, tg, smartDraft{kind: draftBatch, hh: m.HouseholdID, batch: items, dropped: p.dropped})
+	if err != nil {
+		return internalReply(locale), err
+	}
 	if !ok {
 		return reply{Text: T(locale, msgDraftFull)}, nil
 	}
@@ -279,13 +282,13 @@ func (c *Money) batchView(locale string, m Membership, d smartDraft, accs []ledg
 	if d.kind == draftLines {
 		text = c.linesText(locale, m, d, states, n, accs, cats)
 	} else {
-		loc := location(m.Timezone)
+		now := c.now().In(location(m.Timezone))
 		lines := []string{T(locale, msgBatchTitle, esc(m.HouseholdName), len(d.batch)), ""}
 		for i, it := range d.batch {
 			dr := it.draft
 			when := "—"
-			if dr.occurredAt != nil {
-				when = dr.occurredAt.In(loc).Format("02.01 15:04")
+			if at := dr.shownAt(now); at != nil {
+				when = at.In(now.Location()).Format("02.01 15:04")
 			}
 			line := strconv.Itoa(i+1) + ". " + when + " · " + signOf(dr.typ) + " " + esc(money(locale, dr.amount, dr.currency))
 			if dr.merchant != "" {
@@ -335,15 +338,17 @@ func signOf(typ string) string {
 func (c *Money) bankListAction(ctx context.Context, u BotUser, a action, cb Callback, locale string) (callbackResult, error) {
 	tg := cb.From.ID
 	gone := callbackResult{Toast: T(locale, msgDraftGone), Edit: &reply{Text: T(locale, msgDraftGone)}}
-	d, ok := c.Drafts.Get(tg, a.hh, a.id)
+	d, ok, err := c.getDraft(ctx, u, tg, a.hh, a.id)
+	if err != nil {
+		return callbackResult{}, err
+	}
 	balances := a.op == cbBalanceView || a.op == cbBalanceFix
 	if !ok || balances != (d.kind == draftBalances) || (!balances && d.kind != draftBatch && d.kind != draftLines) {
 		return gone, nil
 	}
 	m, err := c.membership(ctx, u.ID, a.hh)
 	if errors.Is(err, access.ErrNotFound) {
-		c.Drafts.Close(tg, d.token)
-		return gone, nil
+		return gone, c.closeDraft(ctx, u, tg, d)
 	}
 	if err != nil {
 		return callbackResult{Toast: T(locale, msgInternalError)}, err
@@ -353,7 +358,9 @@ func (c *Money) bankListAction(ctx context.Context, u BotUser, a action, cb Call
 	}
 	switch a.op {
 	case cbBatchClose:
-		c.Drafts.Close(tg, d.token)
+		if err := c.closeDraft(ctx, u, tg, d); err != nil {
+			return callbackResult{}, err
+		}
 		return callbackResult{Toast: T(locale, msgDraftCancelToast), Edit: &reply{Text: T(locale, msgBatchClosed)}}, nil
 	case cbBatchOpen:
 		i := int(a.arg) - 1
@@ -404,10 +411,7 @@ func (c *Money) saveBatch(ctx context.Context, u BotUser, m Membership, tg int64
 		if l := dr.linkFor(cat); l != nil {
 			in.UtilityServiceID = l.ID
 		}
-		if dr.occurredAt != nil && !dr.occurredAt.After(c.now().Add(time.Hour)) {
-			at := *dr.occurredAt
-			in.OccurredAt = &at
-		}
+		in.OccurredAt = dr.writtenAt(c.now())
 		if dr.balanceAfter != nil && m.Role != access.RoleChild {
 			bal := *dr.balanceAfter
 			in.StatedBalanceMinor = &bal
@@ -430,7 +434,9 @@ func (c *Money) saveBatch(ctx context.Context, u BotUser, m Membership, tg int64
 			break
 		}
 	}
-	if !c.Drafts.Put(tg, d) && failed == nil {
+	// Marks that could not be stored (perr) change nothing: what was written
+	// is written, and the next press finds it by its clientId.
+	if ok, perr := c.putDraft(ctx, u, tg, d); !ok && perr == nil && failed == nil {
 		return callbackResult{Toast: T(locale, msgDraftGone), Edit: &reply{Text: T(locale, msgDraftGone)}}, nil
 	}
 	if failed != nil {

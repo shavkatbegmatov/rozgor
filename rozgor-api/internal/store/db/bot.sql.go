@@ -27,6 +27,50 @@ func (q *Queries) ClearDefaultHousehold(ctx context.Context, arg ClearDefaultHou
 	return err
 }
 
+const deleteBotDraft = `-- name: DeleteBotDraft :exec
+DELETE FROM bot_drafts WHERE user_id = $1 AND token = $2
+`
+
+type DeleteBotDraftParams struct {
+	UserID int64
+	Token  int64
+}
+
+func (q *Queries) DeleteBotDraft(ctx context.Context, arg DeleteBotDraftParams) error {
+	_, err := q.db.Exec(ctx, deleteBotDraft, arg.UserID, arg.Token)
+	return err
+}
+
+const getBotDraft = `-- name: GetBotDraft :one
+SELECT kind, body FROM bot_drafts
+WHERE user_id = $1 AND token = $2 AND household_id = $3
+  AND expires_at > $4::timestamptz
+`
+
+type GetBotDraftParams struct {
+	UserID      int64
+	Token       int64
+	HouseholdID int64
+	Now         time.Time
+}
+
+type GetBotDraftRow struct {
+	Kind string
+	Body []byte
+}
+
+func (q *Queries) GetBotDraft(ctx context.Context, arg GetBotDraftParams) (GetBotDraftRow, error) {
+	row := q.db.QueryRow(ctx, getBotDraft,
+		arg.UserID,
+		arg.Token,
+		arg.HouseholdID,
+		arg.Now,
+	)
+	var i GetBotDraftRow
+	err := row.Scan(&i.Kind, &i.Body)
+	return i, err
+}
+
 const getBotUser = `-- name: GetBotUser :one
 
 SELECT id, default_household_id, blocked_at FROM users WHERE telegram_id = $1
@@ -46,6 +90,41 @@ func (q *Queries) GetBotUser(ctx context.Context, telegramID int64) (GetBotUserR
 	var i GetBotUserRow
 	err := row.Scan(&i.ID, &i.DefaultHouseholdID, &i.BlockedAt)
 	return i, err
+}
+
+const insertBotDraft = `-- name: InsertBotDraft :execrows
+
+INSERT INTO bot_drafts (user_id, token, household_id, kind, body, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (user_id, token) DO NOTHING
+`
+
+type InsertBotDraftParams struct {
+	UserID      int64
+	Token       int64
+	HouseholdID int64
+	Kind        string
+	Body        []byte
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+}
+
+// Stored drafts of bank messages (0026): as the user under RLS, except the purge.
+// 0 rows: the user has a draft with this token already.
+func (q *Queries) InsertBotDraft(ctx context.Context, arg InsertBotDraftParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertBotDraft,
+		arg.UserID,
+		arg.Token,
+		arg.HouseholdID,
+		arg.Kind,
+		arg.Body,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const lastBotAccount = `-- name: LastBotAccount :one
@@ -68,6 +147,27 @@ func (q *Queries) LastBotAccount(ctx context.Context, arg LastBotAccountParams) 
 	return account_id, err
 }
 
+const purgeBotDrafts = `-- name: PurgeBotDrafts :execrows
+DELETE FROM bot_drafts
+WHERE (user_id, token) IN (SELECT o.user_id, o.token FROM bot_drafts o
+                           WHERE o.expires_at <= $1::timestamptz
+                           LIMIT $2)
+`
+
+type PurgeBotDraftsParams struct {
+	Now     time.Time
+	MaxRows int32
+}
+
+// System path (scheduler): expired drafts at @now, at most @max_rows per run.
+func (q *Queries) PurgeBotDrafts(ctx context.Context, arg PurgeBotDraftsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeBotDrafts, arg.Now, arg.MaxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setDefaultHousehold = `-- name: SetDefaultHousehold :exec
 UPDATE users SET default_household_id = $1::bigint WHERE id = $2
 `
@@ -80,6 +180,55 @@ type SetDefaultHouseholdParams struct {
 func (q *Queries) SetDefaultHousehold(ctx context.Context, arg SetDefaultHouseholdParams) error {
 	_, err := q.db.Exec(ctx, setDefaultHousehold, arg.HouseholdID, arg.ID)
 	return err
+}
+
+const trimBotDrafts = `-- name: TrimBotDrafts :exec
+DELETE FROM bot_drafts d
+WHERE d.user_id = $1 AND d.kind = $2
+  AND d.token IN (SELECT o.token FROM bot_drafts o
+                  WHERE o.user_id = $1 AND o.kind = $2
+                  ORDER BY o.created_at DESC, o.token DESC
+                  OFFSET $3::int)
+`
+
+type TrimBotDraftsParams struct {
+	UserID int64
+	Kind   string
+	Keep   int32
+}
+
+// Keeps the user's newest @keep drafts of a kind.
+func (q *Queries) TrimBotDrafts(ctx context.Context, arg TrimBotDraftsParams) error {
+	_, err := q.db.Exec(ctx, trimBotDrafts, arg.UserID, arg.Kind, arg.Keep)
+	return err
+}
+
+const updateBotDraft = `-- name: UpdateBotDraft :execrows
+UPDATE bot_drafts SET body = $1
+WHERE user_id = $2 AND token = $3 AND household_id = $4
+  AND expires_at > $5::timestamptz
+`
+
+type UpdateBotDraftParams struct {
+	Body        []byte
+	UserID      int64
+	Token       int64
+	HouseholdID int64
+	Now         time.Time
+}
+
+func (q *Queries) UpdateBotDraft(ctx context.Context, arg UpdateBotDraftParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateBotDraft,
+		arg.Body,
+		arg.UserID,
+		arg.Token,
+		arg.HouseholdID,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertEntryAlias = `-- name: UpsertEntryAlias :exec

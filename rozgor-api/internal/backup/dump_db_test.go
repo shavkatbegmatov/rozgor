@@ -233,6 +233,10 @@ func fill(t *testing.T, st *store.Store, name string) {
 	ex(`UPDATE users SET evening_reminder_hour = 21 WHERE id = $1`, users[0])
 	// 0025: a personal phone notification ingest token.
 	ex(`INSERT INTO ingest_tokens (household_id, user_id, label, token_hash, token_prefix) VALUES ($1, $2, 'Android MacroDroid', '\xcc01', 'rzi_test01')`, hh, users[0])
+	// 0026: a bank message's draft waiting in the bot (JSONB with awkward text and a large integer).
+	ex(`INSERT INTO bot_drafts (user_id, token, household_id, kind, body, created_at, expires_at)
+		VALUES ($1, 500000001, $2, 'bank', jsonb_build_object('v', 1, 'amount', 9007199254740993, 'merchant', $3::text),
+		'2026-11-15T08:00:00.123456Z', '2026-11-29T08:00:00Z')`, users[0], hh, awkward[4])
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

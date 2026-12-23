@@ -60,6 +60,16 @@ type BackupLog struct {
 	RowCount   int64
 }
 
+type BotDraft struct {
+	UserID      int64
+	Token       int64
+	HouseholdID int64
+	Kind        string
+	Body        []byte
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+}
+
 type Budget struct {
 	ID           int64
 	HouseholdID  int64
@@ -336,6 +346,18 @@ type HouseholdInvite struct {
 	ExpiresAt   time.Time
 	MaxUses     int32
 	UsedCount   int32
+	RevokedAt   *time.Time
+}
+
+type IngestToken struct {
+	ID          int64
+	HouseholdID int64
+	UserID      int64
+	Label       string
+	TokenHash   []byte
+	TokenPrefix string
+	CreatedAt   time.Time
+	LastUsedAt  *time.Time
 	RevokedAt   *time.Time
 }
 

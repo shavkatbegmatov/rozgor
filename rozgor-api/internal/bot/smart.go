@@ -22,10 +22,11 @@ import (
 // A bank notification (an SMS pasted, or a bank bot's message forwarded) or a
 // fiscal receipt's QR link becomes a draft: the bot shows what it understood
 // and records nothing until "Saqlash". The draft (smartDraft) keeps only the
-// parsed fields, in memory; the message's text is never stored, logged or
-// put into an error — the only things that reach the ledger are the amount,
-// the account, the category, the time, the merchant as the note and the
-// content-derived clientId / receiptRef.
+// parsed fields — a bank message's in bot_drafts (draft_store.go), a
+// receipt's in memory; the message's text is never stored, logged or put
+// into an error. What reaches the ledger is the amount, the account, the
+// category, the time, the merchant as the note and the content-derived
+// clientId / receiptRef.
 
 // Smart is the part of ledger.Service that reads drafts (6-bosqich). It runs
 // as the user (a child: its own wallet), like Ledger.
@@ -55,8 +56,8 @@ var _ Smart = (*ledger.Service)(nil)
 //	"sx:<household>:<draft>"            cancel (nothing is written)
 //	"sf:<household>:<draft>"            a receipt's total and lines from the tax system
 //
-// A draft is found only among the pressing Telegram user's own drafts, by
-// token and household together, so a forged or foreign token is "gone". A
+// A draft is found only among the pressing user's own drafts, by token and
+// household together, so a forged or foreign token is "gone". A
 // category or account id is accepted only from what the pressing user sees
 // (ListCategories / ListAccounts as that user, an account further limited to
 // their own and the shared ones in the draft's currency — a child's only to
@@ -344,6 +345,10 @@ func (c *Money) buildBankDraft(ctx context.Context, u BotUser, m Membership, d l
 		occurredAt: d.OccurredAt, balanceAfter: d.BalanceAfterMinor, suggestedTransfer: d.SuggestedTransfer,
 		clientID: d.ClientID,
 	}
+	if d.OccurredAt == nil {
+		at := c.now()
+		draft.arrived = &at
+	}
 	if d.CashbackMinor != nil && *d.CashbackMinor > 0 && d.Type == ledger.TypeExpense && m.Role != access.RoleChild {
 		draft.cashback = *d.CashbackMinor
 	}
@@ -555,7 +560,10 @@ func (c *Money) receiptCategory(ctx context.Context, u BotUser, m Membership, ca
 // ── The draft ───────────────────────────────────────────────────────────────
 
 func (c *Money) openDraft(ctx context.Context, u BotUser, m Membership, tg int64, d smartDraft, accs []ledger.Account, cats []ledger.Category, locale string) (reply, error) {
-	d, ok := c.Drafts.Open(tg, d)
+	d, ok, err := c.openDraftOf(ctx, u, tg, d)
+	if err != nil {
+		return internalReply(locale), err
+	}
 	if !ok {
 		return reply{Text: T(locale, msgDraftFull)}, nil
 	}
@@ -629,8 +637,8 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	if l := d.linkFor(itemCategory(d, cats)); l != nil {
 		lines = append(lines, T(locale, msgTypedLink, esc(l.Name)))
 	}
-	if d.occurredAt != nil {
-		t := d.occurredAt.In(loc)
+	if at := d.shownAt(now); at != nil {
+		t := at.In(loc)
 		lines = append(lines, T(locale, msgDraftTime, dayLabel(locale, t, now)+", "+t.Format("15:04")))
 	}
 	if d.suggestedTransfer && m.Role != access.RoleChild {
@@ -723,15 +731,17 @@ func fallbackCategory(cats []ledger.Category, kind string) *ledger.Category {
 // draftAction runs a draft button for the pressing Telegram user.
 func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callback, locale string) (callbackResult, error) {
 	gone := callbackResult{Toast: T(locale, msgDraftGone), Edit: &reply{Text: T(locale, msgDraftGone)}}
-	d, ok := c.Drafts.Get(cb.From.ID, a.hh, a.id)
+	d, ok, err := c.getDraft(ctx, u, cb.From.ID, a.hh, a.id)
+	if err != nil {
+		return callbackResult{}, err
+	}
 	// A secret is saved only sealed (secret.go), a list by its own buttons.
 	if !ok || (d.kind != draftBank && d.kind != draftReceipt && d.kind != draftTyped && d.kind != draftShopping) {
 		return gone, nil
 	}
 	m, err := c.membership(ctx, u.ID, a.hh)
 	if errors.Is(err, access.ErrNotFound) {
-		c.Drafts.Close(cb.From.ID, d.token)
-		return gone, nil
+		return gone, c.closeDraft(ctx, u, cb.From.ID, d)
 	}
 	if err != nil {
 		return callbackResult{Toast: T(locale, msgInternalError)}, err
@@ -745,7 +755,9 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		return callbackResult{Toast: T(locale, msgShopAlready), Edit: &v}, err
 	}
 	if a.op == cbDraftCancel {
-		c.Drafts.Close(cb.From.ID, d.token)
+		if err := c.closeDraft(ctx, u, cb.From.ID, d); err != nil {
+			return callbackResult{}, err
+		}
 		return callbackResult{Toast: T(locale, msgDraftCancelToast), Edit: &reply{Text: T(locale, msgDraftCancelled)}}, nil
 	}
 	accs, err := c.Ledger.ListAccounts(ctx, u.ID, a.hh, false)
@@ -775,8 +787,8 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 			return callbackResult{Toast: T(locale, msgStaleButton)}, nil
 		}
 		d.categoryID, d.learned, d.picked = cat.ID, false, true
-		if !c.Drafts.Put(cb.From.ID, d) {
-			return gone, nil
+		if ok, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil || !ok {
+			return gone, err
 		}
 		v := c.draftView(locale, m, d, accs, cats)
 		return callbackResult{Toast: T(locale, msgCategoryChanged, cat.Name), Edit: &v}, nil
@@ -796,8 +808,8 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 			return callbackResult{Toast: T(locale, msgStaleButton)}, nil
 		}
 		d.accountID = acc.ID
-		if !c.Drafts.Put(cb.From.ID, d) {
-			return gone, nil
+		if ok, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil || !ok {
+			return gone, err
 		}
 		v := c.draftView(locale, m, d, accs, cats)
 		return callbackResult{Toast: T(locale, msgAccountChanged, accountName(*acc)), Edit: &v}, nil
@@ -842,8 +854,8 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 			d.cashbackAccountID = acc.ID
 			toast = T(locale, msgCashbackAccChanged, accountName(*acc))
 		}
-		if !c.Drafts.Put(cb.From.ID, d) {
-			return gone, nil
+		if ok, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil || !ok {
+			return gone, err
 		}
 		v := c.draftView(locale, m, d, accs, cats)
 		return callbackResult{Toast: toast, Edit: &v}, nil
@@ -863,8 +875,8 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		if content.Merchant != nil {
 			d.shop = *content.Merchant
 		}
-		if !c.Drafts.Put(cb.From.ID, d) {
-			return gone, nil
+		if ok, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil || !ok {
+			return gone, err
 		}
 		// The sum is answered: the question about it closes.
 		if q, st := c.Dialogs.Get(cb.From.ID); st == dialogOpen && q.kind == askReceiptAmount && q.target == d.token {
@@ -879,9 +891,20 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		}
 		if accountByID(options, d.accountID) == nil {
 			d.accountID = 0
-			c.Drafts.Put(cb.From.ID, d)
+			if _, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil {
+				return callbackResult{}, err
+			}
 			v := c.draftView(locale, m, d, accs, cats)
 			return callbackResult{Toast: T(locale, msgDraftChooseFirst), Edit: &v}, nil
+		}
+		if d.cashbackAccountID != 0 && accountByID(options, d.cashbackAccountID) == nil {
+			// The cashback's account went away since: shown without it first.
+			d.cashbackAccountID = 0
+			if _, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil {
+				return callbackResult{}, err
+			}
+			v := c.draftView(locale, m, d, accs, cats)
+			return callbackResult{Toast: T(locale, msgCashbackSkipped), Edit: &v}, nil
 		}
 		if d.kind == draftShopping {
 			return c.saveShopping(ctx, u, m, cb.From.ID, d, accs, cats, locale)
@@ -926,10 +949,7 @@ func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64
 	if l := d.linkFor(cat); l != nil {
 		in.UtilityServiceID = l.ID
 	}
-	if d.occurredAt != nil && !d.occurredAt.After(c.now().Add(time.Hour)) {
-		at := *d.occurredAt
-		in.OccurredAt = &at
-	}
+	in.OccurredAt = d.writtenAt(c.now())
 	if d.balanceAfter != nil && m.Role != access.RoleChild {
 		bal := *d.balanceAfter
 		in.StatedBalanceMinor = &bal
@@ -955,7 +975,7 @@ func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64
 	var dup *access.DuplicateReceiptError
 	switch {
 	case errors.As(err, &dup):
-		c.Drafts.Close(tg, d.token)
+		c.Drafts.Close(tg, d.token) // a receipt's: in memory
 		if dup.TransactionID == nil {
 			return callbackResult{Toast: T(locale, msgReceiptAlreadyElse), Edit: &reply{Text: T(locale, msgReceiptAlreadyElse)}}, nil
 		}
@@ -971,7 +991,9 @@ func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64
 		}
 		return callbackResult{}, err
 	}
-	c.Drafts.Close(tg, d.token)
+	// The entry is recorded: a draft that could not be closed changes nothing
+	// (its next "Saqlash" finds the entry by clientId) and is purged later.
+	_ = c.closeDraft(ctx, u, tg, d)
 	var extra []string
 	toast := T(locale, msgDraftSavedToast)
 	if !created {
@@ -996,11 +1018,17 @@ func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64
 	return callbackResult{Toast: toast, Edit: &v}, nil
 }
 
+// balanceLineFresh: how old an operation may be for balanceDiffLine.
+const balanceLineFresh = time.Hour
+
 // balanceDiffLine compares the balance the bank reported after the operation
 // with the account's balance now that it is recorded: one quiet line when
-// they differ. Nothing is adjusted.
+// they differ. Nothing is adjusted. Only for a fresh operation: a draft may be
+// saved days later, when the balance now has moved on and setting it to the
+// bank's old figure would be wrong (the view's own balance line still says
+// whether the entry agrees with the bank).
 func (c *Money) balanceDiffLine(ctx context.Context, u BotUser, m Membership, tx ledger.Transaction, d smartDraft, locale string) (string, error) {
-	if d.balanceAfter == nil {
+	if at := d.when(); d.balanceAfter == nil || (at != nil && c.now().Sub(*at) > balanceLineFresh) {
 		return "", nil
 	}
 	accs, err := c.Ledger.ListAccounts(ctx, u.ID, m.HouseholdID, false)

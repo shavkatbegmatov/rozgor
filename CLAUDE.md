@@ -160,8 +160,27 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   kelganda qoralamaga oʻqiladi (matn saqlanmaydi), 2 s jimlikdan keyin (birinchisidan koʻpi bilan
   10 s) bitta javob — bittasi odatdagi qoralama, bir nechtasi roʻyxat (koʻpi bilan 25 ta) «Hammasini
   yozish» va har xabarni alohida ochadigan raqamli tugmalar bilan. Yozish — har biri oʻz `clientId`
-  bilan, bir marta; hisobi aniqlanmagani yozilmaydi (alohida ochiladi). Kutayotgan xabarlar faqat
-  xotirada: toʻxtashda (`Bot.Drain`) javob beriladi, avariyada yoʻqoladi (qayta forward qilinadi).
+  bilan, bir marta; hisobi aniqlanmagani yozilmaydi (alohida ochiladi). Javob berilmagan (hali
+  yigʻilayotgan) xabarlar faqat xotirada: toʻxtashda (`Bot.Drain`) javob beriladi, avariyada yoʻqoladi
+  (qayta forward qilinadi).
+- Bank xabari qoralamasi va shunday xabarlar roʻyxati **bazada** (`bot_drafts`, model
+  `rozgor-api/migrations/0026_bot_drafts.sql` boshida, kod — `internal/bot/draft_store.go`): 14 kun turadi,
+  deploydan keyin ham tugmalari ishlaydi; foydalanuvchiga koʻpi bilan 500 qoralama va 20 roʻyxat (ortigʻi
+  eskisini siqib chiqaradi). Saqlangan yoki bekor qilinganining qatori oʻchiriladi, muddati tugaganini
+  rejalashtirgichning soatlik ishi oʻchiradi (`bot.PurgeDrafts`, tizim yoʻli).
+  - Qatorda faqat xabardan oʻqilgan maydonlar va foydalanuvchi tanlagani (`storedBank`) — xom matn yoʻq.
+    Uni faqat egasi koʻradi (RLS: `user_id`), xonadon boshligʻi ham emas; xonadondan chiqqan — koʻrmaydi.
+  - **Boshqa turlar bazaga tushmaydi** (`storedKinds`): sirli xarajat, chek, yozilgan qatorlar roʻyxati, balans
+    roʻyxati va xarid avvalgidek xotirada (`Drafts`: 30 daqiqa, 20 ta). Yangi tur faqat maxfiylik jihatdan
+    oʻylab qoʻshiladi. Tokenlar ajratilgan: 500 000 000 dan boshlab — bazadagi, undan kichigi — xotiradagi.
+  - Ikki turga ham tegadigan kod `openDraftOf`, `getDraft`, `putDraft`, `closeDraft` orqali ishlaydi. Baza xatosi
+    «qoralama eskirgan» deb koʻrsatilmaydi: tugmalar qoladi, qayta bosish mumkin.
+  - `smartDraft`ga maydon qoʻshilsa, u `storedBank`ga ham qoʻshiladi yoki testdagi «saqlanmaydi» roʻyxatiga
+    yoziladi (`TestStoredDraftFields`). Maydon maʼnosi oʻzgarsa — `storedDraftVersion` oshiriladi: boshqa versiya
+    yozgan qator «eskirgan» boʻladi, xato oʻqilmaydi.
+  - Qoralama kunlar oʻtib saqlanishi mumkin: vaqti aytilmagan xabar **kelgan** vaqti bilan yoziladi (`arrived`),
+    bosilgan vaqti bilan emas; «Bank aytgan qoldiq» satri faqat 1 soatdan yangi amalda chiqadi; hisob va keshbek
+    hisobi saqlashda qayta tekshiriladi. Ehtimoliy dublikat esa xabar kelgandagi holat — qayta qidirilmaydi.
 - Bank botining balans roʻyxati (`smartentry.ParseBalances`: kartalar va qoldiqlar) shu kartali
   hisob bilan solishtiriladi (hisob tanlash qoidasi — bank xabaridagidek) va oʻzi hech narsa yozmaydi.
   «Bankdagidek qilish» — faqat owner/adult, roʻyxat bank yuborganidan 15 daqiqa ichida (forward vaqti;
@@ -216,9 +235,8 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
     ketganda (`OnTooLong`: kompyuter uzoq uxlagan) avval tarix oʻqiladi, jonli xabar undan keyin ketadi;
     bitta oʻqishda koʻpi bilan `TG_BACKFILL_LIMIT` ta — eskirogʻi yuborilmaydi (logda aytiladi).
 - Maʼlum cheklovlar (kod hozir shunday, tuzatilmagan):
-  - bot qoralamasi faqat xotirada: 30 daqiqa turadi, foydalanuvchiga 20 tadan ortigʻi eskisini siqib
-    chiqaradi, deployda yoʻqoladi (`Drafts`, `internal/bot/dialog.go`) — kech ochilgan yoki koʻp kunlik
-    `-backfill-days` xabarlarini botga qoʻlda forward qilish kerak;
+  - `parsed` (bot oʻchiq yoki Telegram xatosi) boʻlgan xabarni koʻprik qayta yubormaydi: uni botga qoʻlda
+    forward qilish kerak;
   - sanasi ham, qoldigʻi ham, raqami ham yoʻq xabarning `clientId`si tasodifiy: qayta yuborilsa ikkinchi
     qoralama chiqadi.
 

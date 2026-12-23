@@ -348,9 +348,11 @@ Har kompyuterda boshlashdan oldin: `git switch master && git pull && git fetch -
 (boshqa joyda nima ochiq ekanini koʻrish uchun), kerak boʻlsa lokal bazani ishga tushirish (pastda,
 "Yangi kompyuterda boshlash").
 
-**Hozirgi nuqta** (2026-12-23). **Bot qoralamalari bazada — prod'da** (PR #89, versiya `189df7b`, migratsiya
-`0026`): bank xabari qoralamasi 30 daqiqa oʻrniga 14 kun turadi va deploydan keyin ham saqlanadi; egasi hali
-sinamagan. Shu kuni egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
+**Hozirgi nuqta** (2026-12-24). **Bot qoralamalari bazada — prod'da** (PR #89, versiya `189df7b`, migratsiya
+`0026`): bank xabari qoralamasi 30 daqiqa oʻrniga 14 kun turadi va deploydan keyin ham saqlanadi. **Haqiqiy
+Telegram'da sinaldi** (2026-12-24): forward qilingan xabarning «Saqlash» tugmasi uch soat va bir necha deploydan keyin
+bosildi — bitta xarajat yozildi, xabarning oʻz vaqti bilan, tugma yoʻqoldi, tarixda ham bitta.
+23-dekabrda egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
 **2026-12-24: «Bank koʻchirmasi» HUMO Card boti chatining butun tarixini oʻqiydi** (PR #92 va #93, prod'da — `c5ef293`;
@@ -363,7 +365,7 @@ SMS shakli), zanjir uzilishlari 3,7 marta kamaydi; qolganlari — bot xabar yubo
 `/expert` da shu faylni ochib, amallarni davrma-davr (≤ 400 kun) qoʻshish. Maqsad — 1-yanvardagi yil hisoboti,
 prognoz va taklif toʻliqroq tarixga tayansin.
 
-**2026-12-24: bot ham «Karta hisobi oʻzgardi» xabarini oʻqiydi** (migratsiya yoʻq): shu paytgacha bunday xabar
+**2026-12-24: bot ham «Karta hisobi oʻzgardi» xabarini oʻqiydi** (PR #94, prod'da — `9a77c2e`; migratsiya yoʻq): shu paytgacha bunday xabar
 forward qilinsa yoki koʻprikdan kelsa, qoralama chiqmasdi. Endi kirim qoralamasi chiqadi va unda yoʻnalishni bank
 yozmagani aytiladi; ilovadagi «Bank xabaridan» ham shunday. Bank bitta kirim haqida ikkita xabar yuborgan boʻlsa,
 roʻyxat bittasini yozadi. Egasining haqiqiy eksportidagi 247 ta shunday xabarning hammasi oʻqildi, boshqa birorta
@@ -504,7 +506,7 @@ kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan
 | Bank PDF cheklari | toʻrt bank ilovasining 86 ta haqiqiy cheki lokalda oʻqildi (2026-12-22: yoʻnalish, ikkala karta, ism, sana toʻgʻri); testlarda shu shakllar oʻylab topilgan maʼlumot bilan, haqiqiy baza bilan — API va bot (soxta Telegram: joʻnatilgan pul «Chiqim», kelgani «Kirim») orqali; oddiy bank xabarlari (688 ta namuna) eski va yangi kodda bir xil oʻqilgan. Prod'da 2026-12-22 dan (PR #85) | botga yoki prod'dagi «PDF chek yuklash»ga haqiqiy chek yuborib |
 | Bank boti chatining Telegram eksporti (2026-12-24) | egasining haqiqiy eksporti (15 MB) lokalda, faqat oʻquvchi va hisob-kitob modullari bilan: JSON tuzilishi, 2022-yildan beri hamma xabar shakli, qoldiq zanjiri; amalga yoziladigan hamma bank qoldigʻi ilovaning vaqt boʻyicha hisobiga teng (farqi 0 ta). Oʻylab topilgan eksport bilan — testlar va soxta server bilan brauzerda: varaq tanlash, solishtirish, ogohlantirishlar | prod'da haqiqiy fayl bilan: ilovadagi amallar bilan solishtirish, qoralamaga qoʻshish va saqlash; boshqa bank botlarining chati |
 | Soliq cheki QR kodi | hujjatlar boʻyicha, haqiqiy chek skanerlanmagan | haqiqiy chek bilan |
-| Bot qoralamalari bazada (`bot_drafts`, 2026-12-23) | lokalda: haqiqiy baza, soxta Telegram (webhook orqali) — xotira tozalangandan (qayta ishga tushish) va bir necha kundan keyin saqlash, ikki marta va bir vaqtda bosish, muddat, chegara, izolyatsiya (boshliq, boshqa aʼzo, begona xonadon, chiqib ketgan aʼzo), baza xatosi, arxivlangan hisob; migratsiya mavjud dev bazaga qoʻllandi. CI (PostgreSQL 16) yashil; prod'da 2026-12-23 dan (PR #89; tashqaridan: `/healthz` versiyasi) | prod'da — xabar forward qilib, deploydan yoki bir kundan keyin «Saqlash»ni bosib |
+| Bot qoralamalari bazada (`bot_drafts`, 2026-12-23) | lokalda: haqiqiy baza, soxta Telegram (webhook orqali) — xotira tozalangandan (qayta ishga tushish) va bir necha kundan keyin saqlash, ikki marta va bir vaqtda bosish, muddat, chegara, izolyatsiya (boshliq, boshqa aʼzo, begona xonadon, chiqib ketgan aʼzo), baza xatosi, arxivlangan hisob; migratsiya mavjud dev bazaga qoʻllandi. CI (PostgreSQL 16) yashil; prod'da 2026-12-23 dan (PR #89). **Haqiqiy Telegram'da** (2026-12-24): bitta xabar, uch soat va bir necha deploydan keyin «Saqlash» — bitta amal, vaqti toʻgʻri | bir nechta xabarning «Hammasini yozish» roʻyxati, bir necha kunlik qoralama, oʻxshash amal ogohlantirishi, «Karta hisobi oʻzgardi» xabari — real ishlatishda |
 | Oʻxshash amal ogohlantirishi (2026-12-24) | haqiqiy baza, soxta Telegram: qoʻlda yozilgan xarajat keyinroq vaqt bilan, qoralama kutayotganda yozilgan amal, roʻyxat, soliq cheki, bir xil yoʻl haqi, izolyatsiya; web — soxta server bilan brauzerda | prod'da: xarajatni qoʻlda yozib, keyin shu toʻlovning bank xabarini forward qilib |
 | Avto-yuborish: telefon tokeni va `tools/tg-bridge` koʻprigi | server prod'da (PR #84, 2026-12-21), egasi hali sinamagan. Koʻprik haqiqiy Telegram akkaunti bilan hech qachon yurgizilmagan: testlarda — soxta Telegram va soxta server, jonli oqim `gotd`ning oʻz boshqaruvchisi orqali (uzilishda tartib, qayta ishga tushish, oqim tashlab ketgan oraliq, rad etilgan xabar, bekor qilingan token). Docker image bu kompyuterda yigʻilmagan (Docker ishlamaydi); shu buyruq bilan Linux uchun yigʻilgan fayl WSL'da ishga tushdi | egasi koʻprikni oʻz akkaunti bilan ishga tushirganda |
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |

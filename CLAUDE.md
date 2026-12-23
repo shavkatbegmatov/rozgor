@@ -1183,7 +1183,11 @@ CI kutish va `master`ga squash-merge bilan deploy qilinadi (`/healthz` bilan tek
 narsa deploy qilmaydi (PR'da filtr butun PR farqiga qaraladi: kodli PR'ga keyin qoʻshilgan hujjat
 commit'i CI'ni oʻchirmaydi). Prod holati va oʻlchovlar — `docs/HOLAT.md`, "Prod".
 
-Actions daqiqalari hisobdagi hamma private repozitoriylar uchun umumiy, shuning uchun test job'i avval
+**Repozitoriy 2026-12-23 dan public** (egasining qarori): commit, PR matni, CI logi va hujjatlar hammaga va
+butunlay koʻrinadi. Sir, shaxsiy maʼlumot, haqiqiy bank namunasi va boshqa loyihalarning ichki tafsiloti hech
+biriga yozilmaydi. Begona fork PR'iga sir ochadigan narsa (`pull_request_target`) workflow'ga qoʻshilmaydi.
+
+CI isrof boʻlmasligi uchun (repozitoriy private paytida daqiqalar cheklangan edi) test job'i avval
 aynan shu kirish fayllari bilan oʻtgan-oʻtmaganini tekshiradi (`.github/ci-scope.sh`). Oʻtgan boʻlsa,
 testlar yurmaydi: PR'da sinalgan kod `master`da qayta sinalmaydi, faqat Go oʻzgargan PR'da web testlari
 yurmaydi va aksincha. Kirishlar roʻyxati `ci.yml` da har job yonida turadi. **Job oʻz papkasidan

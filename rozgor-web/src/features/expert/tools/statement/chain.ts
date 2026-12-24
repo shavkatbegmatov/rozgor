@@ -118,6 +118,50 @@ export function outOfTime(rows: readonly { source: number; at: number }[]): Set<
   return out;
 }
 
+export interface BalanceAt {
+  /** The bank's balance: every row booked before the first one at or after the instant. */
+  bank: bigint;
+  /** Rows that happened before the instant but were booked after it: not in the bank's figure yet. */
+  late: bigint;
+  /** There are such rows: by time (as the ledger goes) the balance is `bank + late`. */
+  crossed: boolean;
+}
+
+/** How long after a row its own balance is still taken as the balance (a checkpoint's "+ 1 s"). */
+const RIGHT_AFTER_MS = 1000;
+
+/**
+ * The balance at an instant (the rows strictly before it), from the chain. `rows` are the ones the
+ * chain was built over, in bank order. Null where the statement cannot tell: without a balance, and
+ * inside a "gap" break — the operation missing there may be on either side of the instant, so only
+ * the two edges are known: right before the row that does not follow (the balance it states less its
+ * own effect) and right after the last row that did.
+ */
+export function balanceAt(rows: readonly { source: number; at: number; delta: bigint }[], chain: Pick<Chain, 'after' | 'breaks'>, at: number): BalanceAt | null {
+  if (rows.length === 0) return null;
+  const found = rows.findIndex((r) => r.at >= at);
+  const k = found < 0 ? rows.length : found;
+  let late = 0n;
+  let crossed = false;
+  for (let i = k; i < rows.length; i++) {
+    if (rows[i]!.at >= at) continue;
+    late += rows[i]!.delta;
+    crossed = true;
+  }
+  const next = rows[k];
+  const prev = rows[k - 1];
+  const after = prev && chain.after.get(prev.source);
+  const nextAfter = next && chain.after.get(next.source);
+  const before = nextAfter === undefined ? undefined : nextAfter - next!.delta;
+  const position = new Map(rows.map((r, i) => [r.source, i] as const));
+  const gap = chain.breaks.find((b) => b.kind === 'gap' && position.get(b.prevSource)! < k && k <= position.get(b.source)!);
+  let bank: bigint | undefined;
+  if (!gap) bank = prev ? after : before;
+  else if (next && next.source === gap.source && next.at === at) bank = before;
+  else if (prev && prev.source === gap.prevSource && at - prev.at <= RIGHT_AFTER_MS) bank = after;
+  return bank === undefined ? null : { bank, late, crossed };
+}
+
 /** Links that hold when the rows are read in this order (for telling which way a file runs). */
 export function heldLinks(rows: readonly { delta: bigint; balance: bigint | null }[]): number {
   let held = 0;

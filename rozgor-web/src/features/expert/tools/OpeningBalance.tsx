@@ -7,13 +7,12 @@
 import { useState } from 'react';
 import { Flag } from 'lucide-react';
 import type { Account, Transaction } from '../../../api/types';
-import { ApiError } from '../../../api/errors';
 import { minorToInput, minorToNumber, parseAmount } from '../../../lib/amount';
 import { dayKey, timeOfDay } from '../../../lib/dates';
 import { errorKey } from '../../../lib/errorMessage';
 import { formatMoney } from '../../../lib/money';
 import { uuid } from '../../../lib/uuid';
-import { useCheckpointActions, useOpening } from '../data/useCheckpoints';
+import { openingMoved, useCheckpointActions, useOpening } from '../data/useCheckpoints';
 import type { ExpertT } from '../i18n';
 import { dayTimeAt } from '../model/marks';
 import type { FormatContext } from '../table/format';
@@ -84,14 +83,10 @@ export function OpeningBalance({
               onNotice(t('expert.opening.done'), 'success');
               return null;
             } catch (error) {
-              if (error instanceof ApiError && error.status === 409 && error.code === 'transaction_changed') {
+              const moved = openingMoved(error);
+              if (moved) {
                 setOpen(false);
-                onNotice(t('expert.opening.changed'), 'error');
-                return null;
-              }
-              if (error instanceof ApiError && (error.details?.fields as Record<string, string> | undefined)?.accountId === 'opening_exists') {
-                setOpen(false);
-                onNotice(t('expert.opening.exists'), 'error');
+                onNotice(t(`expert.opening.${moved}`), 'error');
                 return null;
               }
               return t('expert.cp.failed', { reason: t(errorKey(error)) });

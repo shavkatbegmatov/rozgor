@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildChain, heldLinks, isChainUsable, outOfTime, type ChainRow } from './chain';
+import { balanceAt, buildChain, heldLinks, isChainUsable, outOfTime, type ChainRow } from './chain';
 
 const row = (source: number, delta: bigint, balance: bigint | null): ChainRow => ({ source, delta, balance });
 
@@ -45,6 +45,62 @@ describe('buildChain', () => {
     expect(isChainUsable(10, 4)).toBe(false);
     expect(isChainUsable(100, 20)).toBe(true);
     expect(isChainUsable(100, 21)).toBe(false);
+  });
+});
+
+describe('balanceAt', () => {
+  /** Rows at 1000, 2000 … ms ×10, unless a moment is given. */
+  const at = (rows: [delta: bigint, balance: bigint | null, at?: number][]) => {
+    const live = rows.map(([delta, balance, when], i) => ({ source: i + 1, delta, balance, at: when ?? (i + 1) * 10_000 }));
+    const chain = buildChain(live);
+    return (when: number) => balanceAt(live, chain, when);
+  };
+
+  it('counts the rows strictly before the instant', () => {
+    const look = at([[-100n, 900n], [50n, 950n], [-20n, 930n]]);
+    expect(look(5_000)).toEqual({ bank: 1000n, late: 0n, crossed: false });
+    expect(look(10_000)?.bank).toBe(1000n);
+    expect(look(10_001)?.bank).toBe(900n);
+    expect(look(30_000)?.bank).toBe(950n);
+    expect(look(99_000)?.bank).toBe(930n);
+  });
+
+  it('is told apart from the balance by time when a row was booked later than it happened', () => {
+    // The third row happened before the second.
+    const look = at([[-100n, 900n], [50n, 950n, 30_000], [-20n, 930n, 20_000], [-5n, 925n, 40_000]]);
+    expect(look(25_000)).toEqual({ bank: 900n, late: -20n, crossed: true });
+    expect(look(35_000)).toEqual({ bank: 930n, late: 0n, crossed: false });
+  });
+
+  it('knows only the edges of a gap', () => {
+    // −30 is missing between the second row and the third.
+    const look = at([[-100n, 900n], [50n, 950n], [-20n, 900n], [-5n, 895n]]);
+    expect(look(20_000)?.bank).toBe(900n);
+    expect(look(21_000)?.bank).toBe(950n);
+    expect(look(21_001)).toBeNull();
+    expect(look(29_999)).toBeNull();
+    expect(look(30_000)?.bank).toBe(920n);
+    expect(look(30_001)?.bank).toBe(900n);
+  });
+
+  it('spreads a gap over the rows without a balance in it', () => {
+    // The row in the middle states nothing: the missing −30 is before it or after it.
+    const look = at([[-100n, 900n], [50n, null], [-20n, 900n]]);
+    expect(look(11_000)?.bank).toBe(900n);
+    expect(look(20_000)).toBeNull();
+    expect(look(21_000)).toBeNull();
+    expect(look(30_000)?.bank).toBe(920n);
+  });
+
+  it('is not in doubt at a row that moved nothing or was read the wrong way round', () => {
+    const look = at([[-100n, 900n], [-50n, 900n], [-30n, 930n]]);
+    expect(look(15_000)?.bank).toBe(900n);
+    expect(look(25_000)?.bank).toBe(900n);
+  });
+
+  it('is null without rows or balances', () => {
+    expect(balanceAt([], buildChain([]), 1)).toBeNull();
+    expect(at([[-1n, null]])(1)).toBeNull();
   });
 });
 

@@ -1,7 +1,8 @@
 /**
  * The review's outcome, beside the lists: what goes into the draft (each button one command, one
- * undo — «Saqlash» writes it) and the durable checkpoints the statement's balances allow (written at
- * once, through the same create the reconciliation panel uses; never over an existing one).
+ * undo — «Saqlash» writes it), and what is written at once: the opening balance moved to the
+ * statement's start (OpeningMove.tsx) and the durable checkpoints the statement's balances allow
+ * (through the same create the reconciliation panel uses; never over an existing one).
  */
 import { useMemo, useState } from 'react';
 import { Send } from 'lucide-react';
@@ -14,6 +15,7 @@ import { newKey } from '../../model/types';
 import { Btn, Checkbox } from '../../ui/primitives';
 import { cx } from '../../ui/cx';
 import { toggled, type StatementDoc } from './doc';
+import { OpeningMove } from './OpeningMove';
 import { Note, Section } from './parts';
 import { buildStatementEdits, type EditSkip, type NewRowPlan } from './plan';
 import { clipNote, monthStartsByDefault, proposeCheckpoints, type CheckpointProposal } from './checkpoints';
@@ -52,6 +54,7 @@ export function ResultPanel({
 }) {
   return (
     <>
+      <OpeningMove key={doc.accountId} host={host} doc={doc} rv={rv} />
       <DraftActions host={host} doc={doc} rv={rv} plans={plans} log={log} onLog={onLog} onPatch={onPatch} />
       <CheckpointActions host={host} doc={doc} parsed={parsed} rv={rv} onPatch={onPatch} />
     </>
@@ -224,7 +227,9 @@ const MAX_CHECKPOINTS = 500;
 function CheckpointActions({ host, doc, parsed, rv, onPatch }: { host: StatementHost; doc: StatementDoc; parsed: ParsedStatement; rv: Review; onPatch: (p: Partial<StatementDoc>) => void }) {
   const { t, timezone } = host;
   const account = host.lookups.account(doc.accountId);
-  const usable = rv.chain.present && rv.chain.usable && rv.chain.breaks.length === 0 && rv.inPeriod.length > 0;
+  const usable = rv.chain.present && rv.chain.usable && rv.inPeriod.length > 0;
+  const inside = useMemo(() => new Set(rv.inPeriod.map((r) => r.source)), [rv.inPeriod]);
+  const breaks = rv.chain.breaks.filter((b) => inside.has(b.source)).length;
   const list = useCheckpointList(host.hid, doc.accountId);
   const actions = useCheckpointActions(host.hid, doc.accountId);
   const [now] = useState(() => host.rulesCtx.now());
@@ -232,9 +237,9 @@ function CheckpointActions({ host, doc, parsed, rv, onPatch }: { host: Statement
   const proposals = useMemo(
     () =>
       usable && list.data
-        ? proposeCheckpoints({ rows: rv.inPeriod, live: rv.live, after: rv.chain.after, timed: parsed.timed, monthStarts, timezone, now, existing: list.data })
+        ? proposeCheckpoints({ rows: rv.inPeriod, live: rv.live, chain: rv.chain, timed: parsed.timed, monthStarts, timezone, now, existing: list.data })
         : [],
-    [usable, list.data, rv.inPeriod, rv.live, rv.chain.after, parsed.timed, monthStarts, timezone, now],
+    [usable, list.data, rv.inPeriod, rv.live, rv.chain, parsed.timed, monthStarts, timezone, now],
   );
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [phase, setPhase] = useState<'idle' | 'confirm' | 'writing' | 'done'>('idle');
@@ -283,6 +288,7 @@ function CheckpointActions({ host, doc, parsed, rv, onPatch }: { host: Statement
       ) : (
         <>
           <Note>{t('expert.stmt.cp.intro')}</Note>
+          {breaks > 0 ? <Note tone="warning">{t('expert.stmt.cp.breaks', { count: breaks })}</Note> : null}
           {rv.timeEdits.length > 0 ? <Note tone="warning">{t('expert.stmt.cp.timeFirst')}</Note> : null}
           <label className="flex items-center gap-2 text-[0.8125rem]">
             <Checkbox checked={monthStarts} disabled={phase === 'writing'} onChange={(e) => onPatch({ monthStarts: e.target.checked })} />

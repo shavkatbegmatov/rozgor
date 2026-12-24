@@ -3,16 +3,18 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../../../../api/errors';
-import type { Account } from '../../../../api/types';
+import type { Account, Transaction } from '../../../../api/types';
 import { makeAccount } from '../../../../test/fixtures';
 import { readStatement, writeStatement } from '../../data/statementMemory';
+import type * as CheckpointsModule from '../../data/useCheckpoints';
 import { translateExpert, type ExpertT } from '../../i18n';
 import { deriveRows, draftReducer, topUndoId, type DraftState, type Proposal } from '../../model/draft';
 import type { Period } from '../../model/period';
 import { ME, NOW, TZ, accounts, categories, loaded, members, queryContext, rulesContext, tx } from '../../model/testkit';
-import type { RowKey } from '../../model/types';
+import { serverKey, type RowKey } from '../../model/types';
 import type * as ReadTableModule from '../files/readTable';
 import type { TableSheet } from '../files/readTable';
+import { buildStatementEdits } from './plan';
 import StatementDialog from './StatementDialog';
 
 /**
@@ -31,6 +33,10 @@ const h = vi.hoisted(() => {
     chat: null as TableSheet[] | null,
     created,
     create: vi.fn(created),
+    opening: vi.fn((): Promise<unknown> => Promise.resolve({ items: [] })),
+    /** The account's opening balance row, and whether it has rows before the statement's start. */
+    openingRow: null as Transaction | null,
+    rowsBefore: true,
   };
 });
 
@@ -38,9 +44,12 @@ vi.mock('../files/readTable', async (importOriginal) => {
   const real = await importOriginal<typeof ReadTableModule>();
   return { ...real, readTableFile: () => Promise.resolve({ ok: true, kind: 'csv', sheets: h.chat ?? [h.sheet] }) };
 });
-vi.mock('../../data/useCheckpoints', () => ({
+vi.mock('../../data/useCheckpoints', async (importOriginal) => ({
+  openingMoved: (await importOriginal<typeof CheckpointsModule>()).openingMoved,
   useCheckpointList: () => ({ data: [], isPending: false, isError: false }),
-  useCheckpointActions: () => ({ create: h.create }),
+  useCheckpointActions: () => ({ create: h.create, opening: h.opening }),
+  useOpening: () => ({ data: h.openingRow, isPending: false, isError: false }),
+  useRowsBefore: (_hid: number, _account: number, before: string | null) => ({ data: before === null ? undefined : h.rowsBefore, isPending: false, isError: false }),
 }));
 // No saved note rules here (they have their own tests, against the mock server: StatementRules.test.tsx).
 vi.mock('../../data/useStatementRules', () => ({
@@ -156,6 +165,10 @@ beforeEach(() => {
   h.create.mockImplementation(h.created);
   statement([HEADER, NON, TAKSI, MAOSH]);
   h.chat = null;
+  h.opening.mockReset();
+  h.opening.mockImplementation(() => Promise.resolve({ items: [] }));
+  h.openingRow = null;
+  h.rowsBefore = true;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -324,13 +337,16 @@ describe('bank statement dialog', () => {
     // The break names the row as the file numbers it.
     const brk = screen.getByText(t('expert.stmt.break.no_effect')).closest('li')!;
     expect(within(brk).getByText(t('expert.stmt.rowNo', { n: 4 }))).toBeInTheDocument();
-    expect(screen.getByText(t('expert.stmt.cp.unavailable'))).toBeInTheDocument();
+    // The checkpoints are still offered, the break said next to them.
+    expect(screen.getByText(t('expert.stmt.cp.breaks', { count: 1 }))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: t('expert.stmt.cp.write', { count: 2 }) })).toBeInTheDocument();
     expectCounts({ matched: 1, fresh: 3, onlyApp: 0, differs: 0 });
 
     await user.click(screen.getByRole('button', { name: t('expert.stmt.break.exclude') }));
     expect(screen.getByText(t('expert.stmt.chain.ok', { count: 2 }))).toBeInTheDocument();
     expect(screen.queryByText(t('expert.stmt.break.no_effect'))).toBeNull();
     expectCounts({ matched: 1, fresh: 2, onlyApp: 0, differs: 0 });
+    expect(screen.queryByText(t('expert.stmt.cp.breaks', { count: 1 }))).toBeNull();
     expect(screen.getByRole('button', { name: t('expert.stmt.cp.write', { count: 2 }) })).toBeInTheDocument();
   });
 
@@ -404,6 +420,88 @@ describe('bank statement dialog', () => {
     expect(screen.getByText(t('expert.stmt.diff.rejected'))).toBeInTheDocument();
     expectCounts({ matched: 1, fresh: 2, onlyApp: 1, differs: 1 });
     expect(screen.queryByRole('button', { name: t('expert.stmt.result.amounts', { count: 1 }) })).toBeNull();
+  });
+
+  describe('the opening balance', () => {
+    const openedOn = (occurredAt: string, patch: Partial<Transaction> = {}) => tx({ type: 'opening', accountId: CARD, amountMinor: 70_000_000, occurredAt, ...patch });
+    const section = () => screen.queryByRole('region', { name: t('expert.opening.title') });
+
+    it('is not mentioned while it stands before the statement’s first row', async () => {
+      const user = userEvent.setup();
+      h.openingRow = openedOn('2026-10-20T04:00:00Z');
+      h.rowsBefore = false;
+      render(<Harness server={loaded([nonRow(), ...history()])} />);
+      await toReview(user);
+      expect(section()).toBeNull();
+    });
+
+    it('waits for its own change in the draft; a refusal is named and the move stays offered', async () => {
+      const user = userEvent.setup();
+      h.openingRow = openedOn('2026-11-04T04:00:00Z');
+      h.rowsBefore = false;
+      const server = loaded([nonRow(), h.openingRow, ...history()]);
+      const edited = draftReducer(server, { type: 'apply', proposal: { ...buildStatementEdits(server, [{ key: serverKey(h.openingRow.id), amountMinor: 1 }], rulesContext()).proposal!, id: 90 } });
+      const { unmount } = render(<Harness server={edited} />);
+      await toReview(user);
+      expect(within(section()!).getByText(t('expert.stmt.op.inDraft'))).toBeInTheDocument();
+      expect(within(section()!).getByRole('button', { name: t('expert.stmt.op.move') })).toBeDisabled();
+      unmount();
+      writeStatement(USER, HID, null);
+
+      render(<Harness server={server} />);
+      await toReview(user);
+      h.opening.mockRejectedValueOnce(new ApiError(409, 'transaction_changed', 'x'));
+      await user.click(within(section()!).getByRole('button', { name: t('expert.stmt.op.move') }));
+      await user.click(within(section()!).getByRole('button', { name: t('expert.opening.apply') }));
+      expect(await within(section()!).findByText(t('expert.opening.changed'))).toBeInTheDocument();
+      expect(within(section()!).getByRole('button', { name: t('expert.stmt.op.move') })).toBeEnabled();
+      expect(h.opening).toHaveBeenCalledTimes(1);
+    });
+
+    it('is created where there is none, and taken away where the bank had nothing', async () => {
+      const user = userEvent.setup();
+      h.rowsBefore = false;
+      const { unmount } = render(<Harness server={loaded([nonRow(), ...history()])} />);
+      await toReview(user);
+      await user.click(within(section()!).getByRole('button', { name: t('expert.opening.add') }));
+      await user.click(within(section()!).getByRole('button', { name: t('expert.opening.apply') }));
+      expect(await within(section()!).findByText(t('expert.opening.done'))).toBeInTheDocument();
+      // Until the row is read again, the same thing is not offered twice.
+      expect(within(section()!).queryByRole('button', { name: t('expert.opening.add') })).toBeNull();
+      expect(h.opening).toHaveBeenLastCalledWith({
+        op: 'create',
+        transaction: { type: 'opening', accountId: CARD, amountMinor: 100_000_000, occurredAt: '2026-10-31T19:00:00.000Z', clientId: expect.any(String) as string },
+      });
+      unmount();
+      writeStatement(USER, HID, null);
+
+      h.openingRow = openedOn('2026-11-04T04:00:00Z');
+      statement([HEADER, ['01.11.2026', '09:00', '950 000,00', '950 000,00', 'Maosh']]);
+      render(<Harness server={loaded(history())} />);
+      await toReview(user);
+      await user.click(within(section()!).getByRole('button', { name: t('expert.stmt.op.remove') }));
+      await user.click(within(section()!).getByRole('button', { name: t('expert.opening.apply') }));
+      expect(await within(section()!).findByText(t('expert.stmt.op.removed'))).toBeInTheDocument();
+      expect(h.opening).toHaveBeenLastCalledWith({ op: 'delete', id: h.openingRow.id, expectedUpdatedAt: h.openingRow.updatedAt });
+    });
+
+    it('is left to the reconciliation where the account, or the draft, has rows before the statement', async () => {
+      const user = userEvent.setup();
+      h.openingRow = openedOn('2026-11-04T04:00:00Z');
+      const { unmount } = render(<Harness server={loaded([nonRow(), ...history()])} />);
+      await toReview(user);
+      expect(within(section()!).getByText(t('expert.stmt.op.earlier', { date: '01.11.2026' }))).toBeInTheDocument();
+      expect(within(section()!).queryByRole('button', { name: t('expert.stmt.op.move') })).toBeNull();
+      unmount();
+      writeStatement(USER, HID, null);
+
+      // The server has none; a row of the period waits in the draft's rows.
+      h.rowsBefore = false;
+      const older = tx({ type: 'expense', accountId: CARD, amountMinor: 100, occurredAt: '2026-10-31T10:00:00Z', categoryId: 11 });
+      render(<Harness server={loaded([nonRow(), older, ...history()])} period={{ from: '2026-10-31', to: '2026-11-30' }} />);
+      await toReview(user);
+      expect(within(section()!).getByText(t('expert.stmt.op.earlier', { date: '01.11.2026' }))).toBeInTheDocument();
+    });
   });
 
   it('names each checkpoint the server refused: one already there, then the account’s limit stops the rest', async () => {

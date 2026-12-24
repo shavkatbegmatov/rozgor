@@ -811,6 +811,18 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   "bor" hisoblanadi: ikkinchi hisobning koʻchirmasida shu qator «Mos» boʻladi, ikki marta yozilmaydi.
   Tanlagich roʻyxatida qiymat — roʻyxatdagi oʻrin (`targetChoices`): toifa va hisob identifikatorlari
   toʻqnashishi mumkin, shuning uchun identifikator siljitib yoki manfiy qilib kodlanmaydi.
+- **Oʻz kartalari orasidagi oʻtkazmalar** (`ownMoves.ts`, sof; `OwnMovesBar.tsx`): bank boti chatida hamma karta bor,
+  shuning uchun bunday oʻtkazmaning ikkala tomoni ham bitta faylda. Izoh bu yerda hech narsani aytmaydi (bank bir xil
+  xizmat nomini oddiy xarajatga ham yozadi), ikkinchi tomoni esa aytadi.
+  - Juft: bir kartada chiqim, boshqasida aynan shu summada kirim, orasi ≤ 2 daqiqa. Bir-biriga juft boʻla oladigan
+    qatorlar birga hal qilinadi: faqat ikki kartaniki va chiqim-kirim soni teng boʻlsa — juft; aks holda taklif yoʻq.
+  - Karta hisobi — `cardLast4` boʻyicha yagona faol, bir valyutadagi hisob; topilmasa qatorlar karta boʻyicha sanaladi.
+    Ikkinchi tomoni ilovada alohida amal boʻlib yozilgan (oʻsha kartaning oʻz solishtirishida mos keladigan) qator
+    taklif qilinmaydi: oʻtkazma pulni u yerda ikki marta sanardi. Ikkinchi tomoni yuklangan davrdan tashqarida boʻlsa
+    ham taklif yoʻq.
+  - Bu faqat taklif: tugma bosilganda qatorlarga oddiy qator tanlovi (`rowPicks`) qoʻyiladi, oʻzi hech narsa oʻtkazma
+    boʻlmaydi. Shunday belgilangan qator izohga bogʻliq emas: undan qoida ham, «Shu izohli hammasiga» ham chiqmaydi,
+    izohga tanlangan maqsad va «Hammasi bir xil boʻlsin» uni oʻzgartirmaydi (`isMove`, `FreshList.tsx`).
 - «Yangi» roʻyxatining ikki koʻrinishi (`FreshList.tsx`; mantiq — `freshGroups.ts`, sof): **izohlar boʻyicha** (bir
   yoʻnalish va bir `noteKey` — bitta satr, eng koʻp qatorlisi yuqorida) va qatorma-qator. Ikkalasi bitta tanlovni
   koʻrsatadi (`notePicks`, `rowPicks`) — guruh uchun alohida tanlov yoki yozish yoʻli yoʻq.

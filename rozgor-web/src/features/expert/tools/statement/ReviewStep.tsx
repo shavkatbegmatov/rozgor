@@ -25,6 +25,8 @@ import { isFill } from './fills';
 import { FreshList, type OpenRules } from './FreshList';
 import { More, StmtCell } from './lists';
 import { rejectKey, WINDOWS, type Window } from './match';
+import { cardPairs, moveOffer, NO_MOVES, otherCards, ownMoves, timedRows } from './ownMoves';
+import { OwnMovesBar } from './OwnMovesBar';
 import { ActionBar, Note, Section } from './parts';
 import { planNewRow } from './plan';
 import { ResultPanel } from './ResultPanel';
@@ -106,6 +108,18 @@ export function ReviewStep({
       ),
     [rv.fresh, rv.outOfTime, account, host.myMemberId, lookups, index, doc.rowPicks, doc.notePicks, ruleIndex, doc.defaults],
   );
+  // The other cards of a bank bot's chat, read once: this card's moves to and from them.
+  const [now] = useState(() => new Date());
+  const cards = useMemo(() => otherCards(doc.sheets, doc.sheet, { currency, timezone, now }), [doc.sheets, doc.sheet, currency, timezone, now]);
+  const pairs = useMemo(() => (cards.length > 0 ? cardPairs(timedRows(parsed), cards.map((c) => timedRows(c.parsed))) : []), [parsed, cards]);
+  const own = useMemo(
+    () =>
+      host.loading
+        ? NO_MOVES
+        : ownMoves(pairs, cards, rv.fresh, lookups.accounts, account, { period: host.period, rows: host.rows, window: doc.window, timezone, myMemberId: host.myMemberId }),
+    [host.loading, pairs, cards, rv.fresh, lookups.accounts, account, host.period, host.rows, doc.window, timezone, host.myMemberId],
+  );
+  const offer = useMemo(() => moveOffer(own.moves, rv.fresh, plans, doc.rowPicks, doc.skipped), [own.moves, rv.fresh, plans, doc.rowPicks, doc.skipped]);
   // Rows are planned with the rules: until they are in, as while the period's rows load.
   const loading = host.loading || rulesPending;
   const resultHost = useMemo(() => (loading && !host.loading ? { ...host, loading: true } : host), [host, loading]);
@@ -188,12 +202,14 @@ export function ReviewStep({
                     onChange={setPicked}
                   />
                   {view === 'matched' ? <MatchedList host={host} doc={doc} rv={rv} currency={currency} onTouch={onTouch} /> : null}
+                  {view === 'fresh' ? <OwnMovesBar host={host} doc={doc} own={own} offer={offer} currency={currency} onTouch={onTouch} /> : null}
                   {view === 'fresh' ? (
                     <FreshList
                       host={host}
                       doc={doc}
                       rows={rv.fresh}
                       plans={plans}
+                      own={own}
                       currency={currency}
                       statement={account}
                       rules={rules}

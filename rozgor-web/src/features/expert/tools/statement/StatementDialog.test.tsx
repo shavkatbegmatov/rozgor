@@ -869,5 +869,88 @@ describe('bank statement dialog', () => {
       await user.click(screen.getByRole('button', { name: t('expert.stmt.show') }));
       expect(within(screen.getByRole('list', { name: t('expert.stmt.chat.unread', { count: 2 }) })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(unread);
     });
+
+    it('finds the moves between the household’s own cards and marks them as transfers when told to', async () => {
+      const user = userEvent.setup();
+      const sheet = (card: string, rows: string[][]): TableSheet => {
+        const table = [CHAT_COLUMNS, ...rows.map(([day, time, amount]) => [day!, time!, amount!, 'UZS', '', 'PAY'])];
+        return { name: `*${card}`, rows: table, lines: table.map((_, i) => i + 1), truncated: false, chat: { card, unread: [], other: 0, signless: 0, repeated: 0 } };
+      };
+      // One name on all: two moves to the other card (the app has the second one's other side), one from a
+      // card nobody claims, two purchases.
+      h.chat = [
+        sheet('1234', [
+          ['2026-11-01', '09:00', '-50000.00'],
+          ['2026-11-02', '09:00', '-60000.00'],
+          ['2026-11-03', '09:00', '70000.00'],
+          ['2026-11-04', '09:00', '-1000.00'],
+          ['2026-11-05', '09:00', '-2000.00'],
+        ]),
+        sheet('5678', [
+          ['2026-11-01', '09:01', '50000.00'],
+          ['2026-11-02', '09:01', '60000.00'],
+        ]),
+        sheet('9999', [['2026-11-03', '08:59', '-70000.00']]),
+      ];
+      const there = tx({ type: 'income', accountId: HUMO, amountMinor: 6_000_000, categoryId: 20, occurredAt: '2026-11-02T04:01:00Z' });
+      const probe: { draft?: DraftState } = {};
+      const keep = (d: DraftState) => {
+        probe.draft = d;
+      };
+      render(<Harness server={loaded([there])} accountList={withCards('1234')} onDraft={keep} />);
+      await toReview(user);
+      const bar = within(screen.getByRole('region', { name: t('expert.stmt.moves.title') }));
+      expect(bar.getByText(t('expert.stmt.moves.found', { count: 1 }))).toBeInTheDocument();
+      expect(bar.getByRole('listitem')).toHaveTextContent(`Humo${t('expert.stmt.fresh.groupRows', { count: 1 })}${shown(-5_000_000n)}`);
+      expect(bar.getByText(t('expert.stmt.moves.written', { count: 1 }))).toBeInTheDocument();
+      expect(bar.getByText(t('expert.stmt.moves.unclaimed', { card: '9999', count: 1 }))).toBeInTheDocument();
+      expect(bar.queryByText(t('expert.stmt.moves.next'))).toBeNull();
+      const line = (n: number) => within(screen.getByText(t('expert.stmt.rowNo', { n })).closest('li')!);
+      expect(line(2).getByText(t('expert.stmt.moves.other', { account: 'Humo', time: '01.11.2026 09:01' }))).toBeInTheDocument();
+      expect(line(3).getByText(t('expert.stmt.moves.otherWritten', { account: 'Humo', time: '02.11.2026 09:01' }))).toBeInTheDocument();
+      expect(line(4).queryByText(/Ikkinchi tomoni/)).toBeNull();
+      expect(line(2).getByRole('combobox')).toHaveValue('');
+
+      await user.click(bar.getByRole('button', { name: t('expert.stmt.moves.mark', { count: 1 }) }));
+      const transfer = t('expert.stmt.fresh.transferOut', { account: 'Humo' });
+      expect(line(2).getByRole('combobox')).toHaveValue(transfer);
+      expect(bar.getByText(t('expert.stmt.moves.marked', { count: 1 }))).toBeInTheDocument();
+      expect(bar.getByText(t('expert.stmt.moves.next'))).toBeInTheDocument();
+      // Its note is on ordinary spending too: neither a rule nor the other rows are to follow it.
+      expect(line(2).queryByRole('button', { name: t('expert.rules.fromRow') })).toBeNull();
+      expect(line(2).queryByRole('button', { name: t('expert.stmt.fresh.sameNote', { count: 4 }) })).toBeNull();
+
+      // A purchase picked for its whole note takes the three rows left, not the move.
+      await user.click(line(5).getByRole('combobox'));
+      await user.click(screen.getByRole('option', { name: 'Transport' }));
+      await user.click(line(5).getByRole('button', { name: t('expert.stmt.fresh.sameNote', { count: 3 }) }));
+      expect(line(2).getByRole('combobox')).toHaveValue(transfer);
+      for (const n of [3, 5, 6]) expect(line(n).getByRole('combobox')).toHaveValue('Transport');
+
+      // Note by note: the move is not to be levelled with the rest, a row picked by hand is.
+      await user.click(line(6).getByRole('combobox'));
+      await user.click(screen.getByRole('option', { name: 'Oziq-ovqat' }));
+      const view = (name: string) => user.click(screen.getByRole('radio', { name }));
+      await view(t('expert.stmt.fresh.view.notes', { count: 2 }));
+      expect(screen.getByText(t('expert.stmt.fresh.own', { count: 2 }))).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: t('expert.stmt.fresh.ownDrop') }));
+      expect(screen.getByText(t('expert.stmt.fresh.own', { count: 1 }))).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: t('expert.stmt.fresh.ownDrop') })).toBeNull();
+      await view(t('expert.stmt.fresh.view.rows', { count: 5 }));
+      expect(line(2).getByRole('combobox')).toHaveValue(transfer);
+      expect(line(6).getByRole('combobox')).toHaveValue('Transport');
+
+      // Taken back: the row follows its note again, and is offered again.
+      await user.click(bar.getByRole('button', { name: t('expert.stmt.moves.unmark', { count: 1 }) }));
+      expect(line(2).getByRole('combobox')).toHaveValue('Transport');
+      await user.click(bar.getByRole('button', { name: t('expert.stmt.moves.mark', { count: 1 }) }));
+
+      await user.click(line(4).getByRole('combobox'));
+      await user.click(screen.getByRole('option', { name: 'Maosh' }));
+      await user.click(screen.getByRole('button', { name: t('expert.stmt.result.add', { count: 5 }) }));
+      const added = [...probe.draft!.entries.values()].flatMap((e) => (e.kind === 'new' ? [e.values] : []));
+      expect(added.filter((v) => v.type === 'transfer')).toMatchObject([{ accountId: CARD, toAccountId: HUMO, amountMinor: 5_000_000, occurredAt: '2026-11-01T04:00:00.000Z' }]);
+      expect(added).toHaveLength(5);
+    });
   });
 });

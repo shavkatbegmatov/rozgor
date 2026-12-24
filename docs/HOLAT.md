@@ -355,7 +355,17 @@ bosildi — bitta xarajat yozildi, xabarning oʻz vaqti bilan, tugma yoʻqoldi, 
 23-dekabrda egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
-**2026-12-25: koʻchirmada yoʻq amal oʻrniga qator qoʻshiladi** (faqat web, migratsiya yoʻq). Bank boti hamma amal
+**2026-12-25: oʻz kartalari orasidagi oʻtkazmalar oʻzi topiladi** (faqat web, migratsiya yoʻq). Bank boti chatida hamma
+karta bor, demak kartadan kartaga oʻtkazmaning ikkala tomoni ham bitta faylda. «Yangi» roʻyxati tepasida endi shunday
+qatorlar soni va qaysi hisob bilan ekani chiqadi, bitta tugma ularni oʻtkazma deb belgilaydi. Izoh qoidasi bu ishni
+qila olmasdi: bank bir xil xizmat nomini oddiy xarajatga ham yozadi. Egasining haqiqiy eksportida lokalda oʻlchandi
+(faqat sonlar, hech narsa yozilmadi): hamma karta istalgan tartibda ketma-ket kiritilganda har yillik davrda har
+oʻtkazma bir marta yozildi va har hisobning oʻzgarishi eksportdagi bilan teng chiqdi. Lokalda haqiqiy server va baza
+bilan ham sinaldi (oʻylab topilgan uch kartali chat): birinchi karta saqlangach, ikkinchisida oʻsha qatorlar «Mos».
+**Maʼlum cheklov:** komissiyasi summadan ushlangan oʻtkazmada ikki tomonning summasi har xil — u topilmaydi, qoʻlda
+tanlanadi. Kartalarning oxirgi 4 raqami hisob sozlamasida yozilgan boʻlishi kerak.
+
+**2026-12-25: koʻchirmada yoʻq amal oʻrniga qator qoʻshiladi** (PR #98, prod'da — `7faca22`; faqat web, migratsiya yoʻq). Bank boti hamma amal
 haqida xabar yubormaydi; yetishmaganining summasi qoldiq zanjiridan aniq. Endi «Qoldiq zanjiri»da har shunday uzilish
 yonida «Qator qoʻshish» (va hammasiga birdan) bor: qator «Yangi» roʻyxatiga tushadi, toifasini foydalanuvchi tanlaydi.
 Bir-birini yopadigan ikki uzilish (kech kelgan xabar, qaytarilgan toʻlov) alohida taniladi va tegilmaydi. Egasining

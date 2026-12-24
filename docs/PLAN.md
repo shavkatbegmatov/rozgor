@@ -171,7 +171,8 @@ botdagi bank xabari qoralamalari bazada (30 daqiqa oʻrniga 14 kun, deploydan ke
 chiqdi (PR #89) — haqiqiy Telegram'da sinaldi (2026-12-24);
 «Bank koʻchirmasi» HUMO Card boti chatining Telegram Desktop'dan olingan eksportini ham oʻqiydi (2026-12-24, PR #92, #93) —
 egasining haqiqiy eksportiga moslandi, yangi qatorlar izohlar boʻyicha jamlab toifalanadi, boshlangʻich qoldiq
-koʻchirma boshiga koʻchiriladi va uzilishli koʻchirmadan ham nazorat nuqtalari qoʻyiladi (2026-12-25), amallarni
+koʻchirma boshiga koʻchiriladi, uzilishli koʻchirmadan ham nazorat nuqtalari qoʻyiladi va koʻchirmada yoʻq amal
+oʻrniga qator qoʻshiladi (2026-12-25), amallarni
 ilovaga qoʻshish egasida; bot yoʻnalishi yozilmagan «Karta hisobi
 oʻzgardi» xabarini ham kirim qoralamasi qilib oʻqiydi (2026-12-24, PR #94) — haqiqiy Telegram'da hali sinalmagan;
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari

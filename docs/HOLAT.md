@@ -355,15 +355,23 @@ bosildi — bitta xarajat yozildi, xabarning oʻz vaqti bilan, tugma yoʻqoldi, 
 23-dekabrda egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
-**2026-12-25: eski tarix kiritilganda joriy qoldiq buzilmaydi** (faqat web, migratsiya yoʻq). Ikki toʻsiq haqiqiy
+**2026-12-25: koʻchirmada yoʻq amal oʻrniga qator qoʻshiladi** (faqat web, migratsiya yoʻq). Bank boti hamma amal
+haqida xabar yubormaydi; yetishmaganining summasi qoldiq zanjiridan aniq. Endi «Qoldiq zanjiri»da har shunday uzilish
+yonida «Qator qoʻshish» (va hammasiga birdan) bor: qator «Yangi» roʻyxatiga tushadi, toifasini foydalanuvchi tanlaydi.
+Bir-birini yopadigan ikki uzilish (kech kelgan xabar, qaytarilgan toʻlov) alohida taniladi va tegilmaydi. Egasining
+haqiqiy eksportida lokalda oʻlchandi (faqat sonlar, hech narsa yozilmadi): uzilishlar oʻrniga qator qoʻyilib, qolgan
+belgilar («chiqarish», «almashtirish») bosilganda har karta va har yillik davrda ilovaga yoziladigan hamma bank
+qoldigʻi va hamma nazorat nuqtasi hisoblangani bilan teng chiqdi. Lokalda haqiqiy server va baza bilan ham sinaldi (oʻylab topilgan 50
+qator): bitta yetishmagan amal qoʻshilgach «Farq bor»lar yoʻqoldi, joriy qoldiq bankdagidek. **Maʼlum cheklov:** bunday
+qatorning vaqti taxminiy, summasi esa bir nechta amalning yigʻindisi boʻlishi mumkin.
+
+**2026-12-25: eski tarix kiritilganda joriy qoldiq buzilmaydi** (PR #97, prod'da — `ee4f194`; faqat web, migratsiya yoʻq). Ikki toʻsiq haqiqiy
 eksportda oʻlchab topildi: hisob ilovada tarixdan keyin ochilgani uchun eski qatorlar joriy qoldiqni ikki marta
 suradi, zanjirda bitta uzilish boʻlsa nazorat nuqtalari umuman taklif qilinmas edi (uzilish esa deyarli har kartada
 bor). Endi «Bank koʻchirmasi» boshlangʻich qoldiqni koʻchirma boshiga, bankning oʻsha paytdagi qoldigʻi bilan
 koʻchirishni taklif qiladi, nazorat nuqtalari esa uzilishli koʻchirmada ham qoʻyiladi — uzilish faqat oʻz oraligʻida
 farq koʻrsatadi. Lokalda haqiqiy server va baza bilan sinaldi (oʻylab topilgan 50 qator, bitta amal ataylab
-tushirib qoldirilgan): uning oraligʻida aynan oʻsha summa farq chiqdi, keyingi oy teng. **Maʼlum cheklov:** bot xabar
-yubormagan amallar kiritilmaguncha joriy qoldiq bankdagidan shuncha farq qiladi va uzilishdan keyingi qatorlar «Farq
-bor» boʻlib turadi; uzilish oʻrniga qator qoʻshish vositasi hali yoʻq.
+tushirib qoldirilgan): uning oraligʻida aynan oʻsha summa farq chiqdi, keyingi oy teng.
 
 **2026-12-25: koʻchirmaning yangi qatorlari izohlar boʻyicha jamlanadi** (PR #96, prod'da — `c4bf7fd`; faqat web, migratsiya yoʻq): «Yangi» roʻyxati
 endi 40 qatordan boshlab izohlar boʻyicha ochiladi — har izoh bitta satr (nechta qator, jami, sanalar), bitta tanlov

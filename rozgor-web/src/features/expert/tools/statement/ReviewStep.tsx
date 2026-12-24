@@ -21,13 +21,14 @@ import { cx } from '../../ui/cx';
 import { Btn, Choice } from '../../ui/primitives';
 import { draftDelta } from '../reconcile';
 import { lineOf, toggled, type StatementDoc } from './doc';
+import { isFill } from './fills';
 import { FreshList, type OpenRules } from './FreshList';
 import { More, StmtCell } from './lists';
 import { rejectKey, WINDOWS, type Window } from './match';
 import { ActionBar, Note, Section } from './parts';
 import { planNewRow } from './plan';
 import { ResultPanel } from './ResultPanel';
-import { review, type Review } from './review';
+import { review, type BreakView, type Review } from './review';
 import { RuleManager } from './RuleManager';
 import type { ParsedStatement } from './rows';
 import { buildRuleIndex, noteGroups, type RuleLookups } from './rules';
@@ -71,10 +72,12 @@ export function ReviewStep({
         window: doc.window,
         rejected: doc.rejected,
         decisions: doc.decisions,
+        filled: doc.filled,
+        fillNote: t('expert.stmt.fill.note'),
         timezone,
         myMemberId: host.myMemberId,
       }),
-    [parsed, host.period, host.rows, doc.accountId, doc.window, doc.rejected, doc.decisions, timezone, host.myMemberId],
+    [parsed, host.period, host.rows, doc.accountId, doc.window, doc.rejected, doc.decisions, doc.filled, t, timezone, host.myMemberId],
   );
   const index = useMemo(() => buildCategoryIndex(host.rows.filter((r) => !r.deleted && !r.cascade).map((r) => r.tx), lookups.category), [host.rows, lookups.category]);
   const rulesQuery = useStatementRules(host.hid);
@@ -125,7 +128,7 @@ export function ReviewStep({
     const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-rules-open]');
     back?.focus();
   }, [manager]);
-  const groups = useMemo(() => (manager ? noteGroups(rv.fresh.map((r) => ({ kind: r.delta < 0n ? ('expense' as const) : ('income' as const), note: r.note }))) : []), [manager, rv.fresh]);
+  const groups = useMemo(() => (manager ? noteGroups(rv.fresh.filter((r) => !isFill(r.source)).map((r) => ({ kind: r.delta < 0n ? ('expense' as const) : ('income' as const), note: r.note }))) : []), [manager, rv.fresh]);
 
   const counts: Record<View, number> = { matched: rv.matches.length, fresh: rv.fresh.length, onlyApp: rv.onlyApp.length, differs: rv.differs.length };
   const [picked, setPicked] = useState<View | null>(null);
@@ -240,6 +243,20 @@ function ChainSection({ host, doc, rv, currency, onTouch }: { host: StatementHos
   const bySource = useMemo(() => new Map(rv.live.map((r) => [r.source, r] as const)), [rv.live]);
   const first = rv.live[0];
   const last = rv.live[rv.live.length - 1];
+  const open = rv.breaks.filter((b) => b.state === 'open' && b.fillable);
+  const filled = rv.breaks.filter((b) => b.state === 'filled');
+  const fill = (breaks: readonly BreakView[], on: boolean) => {
+    const next = new Set(doc.filled);
+    for (const b of breaks) if (on) next.add(b.source);
+    else next.delete(b.source);
+    onTouch({ filled: next });
+  };
+  const said = (b: BreakView) => {
+    const diff = signedMoney(b.diff, currency);
+    if (b.state === 'returns') return t('expert.stmt.break.returns', { diff, n: lineOf(doc, b.other!) });
+    if (b.state !== 'open') return t(`expert.stmt.break.${b.state}`, { diff });
+    return b.kind === 'gap' ? t('expert.stmt.break.gap', { diff }) : t(`expert.stmt.break.${b.kind}`);
+  };
   return (
     <Section title={t('expert.stmt.chain.title')}>
       {!chain.present ? (
@@ -257,9 +274,24 @@ function ChainSection({ host, doc, rv, currency, onTouch }: { host: StatementHos
           <span>{t('expert.stmt.chain.closing', { date: dayText(last.day), amount: money(chain.closing, currency) })}</span>
         </p>
       ) : null}
-      {chain.present && chain.usable && chain.breaks.length > 0 ? (
+      {chain.usable && (open.length > 1 || filled.length > 1) ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {open.length > 1 ? (
+            <Btn size="sm" disabled={host.loading} onClick={() => fill(open, true)}>
+              {t('expert.stmt.break.fillAll', { count: open.length })}
+            </Btn>
+          ) : null}
+          {filled.length > 1 ? (
+            <Btn size="sm" variant="ghost" onClick={() => fill(filled, false)}>
+              {t('expert.stmt.break.unfillAll', { count: filled.length })}
+            </Btn>
+          ) : null}
+        </div>
+      ) : null}
+      {chain.usable && (open.length > 0 || filled.length > 0) ? <Note>{t('expert.stmt.break.fillWhy')}</Note> : null}
+      {chain.usable && rv.breaks.length > 0 ? (
         <ul className="divide-y divide-line rounded-lg border border-line">
-          {chain.breaks.slice(0, limit).map((b) => {
+          {rv.breaks.slice(0, limit).map((b) => {
             const row = bySource.get(b.source);
             return (
               <li key={b.source} className="flex flex-wrap items-start gap-x-4 gap-y-1 px-3 py-2 text-[0.8125rem]">
@@ -269,9 +301,19 @@ function ChainSection({ host, doc, rv, currency, onTouch }: { host: StatementHos
                     {row ? ` · ${momentText(row.at, timezone, row.time !== null)} · ${signedMoney(row.delta, currency)}${row.note ? ` · ${row.note}` : ''}` : null}
                   </p>
                   <p className="text-xs text-ink-muted tabular">{t('expert.stmt.break.line', { stated: money(b.stated, currency), expected: money(b.expected, currency) })}</p>
-                  <p className="text-xs">{b.kind === 'gap' ? t('expert.stmt.break.gap', { diff: money(b.diff < 0n ? -b.diff : b.diff, currency) }) : t(`expert.stmt.break.${b.kind}`)}</p>
+                  <p className={cx('text-xs', b.state !== 'open' && 'text-positive')}>{said(b)}</p>
                 </div>
-                {b.kind === 'no_effect' ? (
+                {b.state === 'filled' ? (
+                  <Btn size="sm" variant="ghost" onClick={() => fill([b], false)}>
+                    {t('expert.stmt.break.unfill')}
+                  </Btn>
+                ) : b.state !== 'open' ? null : b.kind === 'gap' ? (
+                  b.fillable ? (
+                    <Btn size="sm" disabled={host.loading} onClick={() => fill([b], true)}>
+                      {t('expert.stmt.break.fill')}
+                    </Btn>
+                  ) : null
+                ) : b.kind === 'no_effect' ? (
                   <Btn size="sm" onClick={() => onTouch({ excluded: toggled(doc.excluded, b.source, true) })}>
                     {t('expert.stmt.break.exclude')}
                   </Btn>
@@ -285,9 +327,10 @@ function ChainSection({ host, doc, rv, currency, onTouch }: { host: StatementHos
           })}
         </ul>
       ) : null}
-      {chain.usable && chain.breaks.length > limit ? (
+      {chain.usable && rv.breaksOutside > 0 ? <Note>{t('expert.stmt.break.outside', { count: rv.breaksOutside })}</Note> : null}
+      {chain.usable && rv.breaks.length > limit ? (
         <Btn size="sm" variant="ghost" onClick={() => setLimit((l) => l + PAGE)}>
-          {t('expert.stmt.more', { count: Math.min(PAGE, chain.breaks.length - limit) })}
+          {t('expert.stmt.more', { count: Math.min(PAGE, rv.breaks.length - limit) })}
         </Btn>
       ) : null}
     </Section>

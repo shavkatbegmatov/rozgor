@@ -37,6 +37,8 @@ export interface StatementDoc {
   window: Window;
   /** Loose matches undone ("Mos emas"). */
   rejected: ReadonlySet<string>;
+  /** Breaks of the chain a row stands in for (fills.ts), by the row that does not follow. */
+  filled: ReadonlySet<number>;
   /** Amount pairs decided. */
   decisions: ReadonlyMap<string, Decision>;
   /** New rows unchecked (not to be added). */
@@ -88,6 +90,7 @@ export function withSheet(doc: StatementDoc, sheet: number): StatementDoc {
     flipped: new Set(),
     typeWords: new Map(),
     rejected: new Set(),
+    filled: new Set(),
     decisions: new Map(),
     skipped: new Set(),
     rowPicks: new Map(),
@@ -111,6 +114,7 @@ export function newDoc(name: string, sheets: TableSheet[], account: { id: number
     typeWords: new Map(),
     window: DEFAULT_WINDOW,
     rejected: new Set(),
+    filled: new Set(),
     decisions: new Map(),
     skipped: new Set(),
     rowPicks: new Map(),

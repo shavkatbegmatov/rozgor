@@ -72,6 +72,25 @@ describe('balanceAt', () => {
     expect(look(35_000)).toEqual({ bank: 930n, late: 0n, crossed: false });
   });
 
+  it('knows what a balance that is off for a few rows is off by', () => {
+    // The second row's balance has 7 taken out that the fourth gives back.
+    const live = [
+      { source: 1, delta: -1n, balance: 99n, at: 10_000 },
+      { source: 2, delta: -1n, balance: 91n, at: 20_000 },
+      { source: 3, delta: -1n, balance: 90n, at: 30_000 },
+      { source: 4, delta: -1n, balance: 96n, at: 40_000 },
+      { source: 5, delta: -1n, balance: 95n, at: 50_000 },
+    ];
+    const chain = { ...buildChain(live), pairs: [{ first: 2, second: 4, diff: -7n }] };
+    const look = (when: number) => balanceAt(live, chain, when);
+    expect(look(20_000)).toEqual({ bank: 99n, late: 0n, crossed: false });
+    expect(look(20_500)).toEqual({ bank: 91n, late: 7n, crossed: true });
+    expect(look(30_000)).toEqual({ bank: 91n, late: 7n, crossed: true });
+    expect(look(30_500)).toEqual({ bank: 90n, late: 7n, crossed: true });
+    expect(look(40_000)).toEqual({ bank: 90n, late: 7n, crossed: true });
+    expect(look(40_500)).toEqual({ bank: 96n, late: 0n, crossed: false });
+  });
+
   it('knows only the edges of a gap', () => {
     // −30 is missing between the second row and the third.
     const look = at([[-100n, 900n], [50n, 950n], [-20n, 900n], [-5n, 895n]]);

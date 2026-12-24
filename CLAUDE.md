@@ -749,6 +749,22 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   (qoldiq oʻzgarmagan — rad etilgan yoki kutilayotgan toʻlov), `reversed` (yoʻnalish teskari oʻqilgan),
   `gap` (qator yetishmaydi yoki summa xato). Uzilishlar > max(3, 20 %) boʻlsa ustun zanjir emas va
   hech narsaga ishlatilmaydi.
+- **Uzilish oʻrniga qator** (`fills.ts`, sof; qarori — `review.ts`): bank boti hamma amal haqida xabar yubormaydi,
+  yetishmaganining summasi esa zanjirdan aniq.
+  - Bir-birini yopadigan ikki uzilish (farqlari teskari, orasi ≤ 15 qator va ≤ 3 kun, kamida bittasi `gap`,
+    `reversed` emas) — yetishmagan amal emas: xabar kech kelgan yoki pul ushlanib qaytgan. Ular oʻrniga hech narsa
+    taklif qilinmaydi, oradagi qatorlarga bank qoldigʻi yozilmaydi, farqni `balanceAt` hisobga oladi (`Chain.pairs`).
+  - Qolgan `gap` oʻrniga foydalanuvchi bosganda (`doc.filled`; bittalab yoki hammasiga) yasama qator qoʻyiladi:
+    summasi — uzilish farqi (bir nechta amalning yigʻindisi boʻlishi mumkin), vaqti taxminiy — keyingi qatordan bir
+    soniya oldin (ikkalasi ham ekranda aytiladi), bank qoldigʻi yoʻq, `source` manfiy. U keyingi hamma bosqichda oddiy
+    qator — alohida yozish yoʻli yoʻq. Qamralgan kunlardan tashqariga tushadigani va `MAX_AMOUNT`dan kattasi taklif
+    qilinmaydi.
+  - Shunday amal ilovada bor boʻlsa (koʻchirma qatorlari solishtirilgach ortib qolganlardan, odatdagi moslik qoidasi
+    bilan), qator oʻzi «Mos» boʻladi: qayta ochilgan koʻchirma uni ikkinchi marta taklif qilmaydi. Amal allaqachon oʻsha
+    ikki qator orasida boʻlsa, vaqtiga tegilmaydi.
+  - Izohi bizniki va hammasida bir xil, shuning uchun tarix ham, izoh qoidasi ham unga maqsad bermaydi va undan qoida
+    saqlanmaydi (`planNewRow`): aloqasiz amallar bitta toifaga yoki oʻtkazmaga jim tushib qolmasin. Maqsad — faqat
+    foydalanuvchi tanlovi yoki standart toifa.
 - Solishtirish (`match.ts`) — multiset: bitta amal bitta koʻchirma qatoriga mos keladi. Taʼsir
   (`draftDelta`) aynan teng boʻlishi shart: 1) shu kun, eng yaqin vaqt; 2) ±N kun (0/1/3/5, standart 3);
   3) aynan bir lahzadagi ≥ 2 amal yigʻindisi (boʻlingan xarajat, oʻtkazma va komissiyasi). Faqat
@@ -766,9 +782,9 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   qoldiq; shu lahzada nuqta bor boʻlsa ustidan yozilmaydi (qoldigʻi boshqa boʻlsa — ziddiyat). Zanjirda
   uzilish boʻlsa ham taklif qilinadi (haqiqiy chat tarixida uzilishsiz karta deyarli yoʻq): uzilish faqat oʻzi
   turgan oraliqda farq beradi, qolganlari alohida isbotlanadi. Istalgan lahzadagi bank qoldigʻi bitta joydan —
-  `balanceAt` (`chain.ts`): `gap` uzilishining ichida u nomaʼlum (yetishmagan amal qaysi tomonda ekani
-  bilinmaydi), faqat ikki cheti maʼlum — zanjirga mos kelmagan qatorning oʻzidan oldin va undan oldingi
-  qatordan keyin.
+  `balanceAt` (`chain.ts`): oʻrniga qator qoʻyilmagan `gap` uzilishining ichida u nomaʼlum (yetishmagan amal
+  qaysi tomonda ekani bilinmaydi), faqat ikki cheti maʼlum — zanjirga mos kelmagan qatorning oʻzidan oldin va undan
+  oldingi qatordan keyin.
 - **Boshlangʻich qoldiq koʻchirma boshiga koʻchadi** (`opening.ts`, `OpeningMove.tsx`): hisob ilovada keyin ochilgan
   boʻlsa, uning `opening` amali eski qatorlardan keyin turadi va ular qoʻshilganda joriy qoldiq buziladi
   (boshlangʻich summada ular allaqachon bor). Bunday holatda «Natija» tepasida taklif chiqadi: davrdagi birinchi

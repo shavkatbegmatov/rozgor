@@ -170,7 +170,8 @@ chek tuzilishidan) va 2026-12-22 da prod'ga chiqdi (PR #85) — egasi hali sinam
 botdagi bank xabari qoralamalari bazada (30 daqiqa oʻrniga 14 kun, deploydan keyin ham) 2026-12-23 da prod'ga
 chiqdi (PR #89) — haqiqiy Telegram'da sinaldi (2026-12-24);
 «Bank koʻchirmasi» HUMO Card boti chatining Telegram Desktop'dan olingan eksportini ham oʻqiydi (2026-12-24, PR #92, #93) —
-egasining haqiqiy eksportiga moslandi, yangi qatorlar izohlar boʻyicha jamlab toifalanadi (2026-12-25), amallarni
+egasining haqiqiy eksportiga moslandi, yangi qatorlar izohlar boʻyicha jamlab toifalanadi, boshlangʻich qoldiq
+koʻchirma boshiga koʻchiriladi va uzilishli koʻchirmadan ham nazorat nuqtalari qoʻyiladi (2026-12-25), amallarni
 ilovaga qoʻshish egasida; bot yoʻnalishi yozilmagan «Karta hisobi
 oʻzgardi» xabarini ham kirim qoralamasi qilib oʻqiydi (2026-12-24, PR #94) — haqiqiy Telegram'da hali sinalmagan;
 davr tanlagich va nazorat nuqtalari real maʼlumotda hali sinalmagan; bank ilovalari

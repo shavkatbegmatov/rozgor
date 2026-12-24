@@ -8,7 +8,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { useApi } from '../../../api/ApiContext';
-import { unwrap } from '../../../api/errors';
+import { ApiError, unwrap } from '../../../api/errors';
 import { ledgerKeys } from '../../../api/ledger';
 import type { AccountCheckpoint, AccountCheckpointCreate, AccountCheckpointUpdate, Transaction, TransactionBatchResult } from '../../../api/types';
 
@@ -18,6 +18,7 @@ export const checkpointKeys = {
   list: (hid: number, accountId: number) => [...ledgerKeys.all(hid), 'checkpoints', accountId] as const,
   detail: (hid: number, accountId: number, id: number) => [...ledgerKeys.all(hid), 'checkpoint', accountId, id] as const,
   opening: (hid: number, accountId: number) => [...ledgerKeys.all(hid), 'opening', accountId] as const,
+  before: (hid: number, accountId: number, before: string) => [...ledgerKeys.all(hid), 'rowsBefore', accountId, before] as const,
 };
 
 /** One account's checkpoints, oldest first (`listAccountCheckpoints`). */
@@ -87,6 +88,35 @@ export function useOpening(hid: number, accountId: number) {
   });
 }
 
+/** Whether the account has any row before the moment, the loaded period's or not (null: not asked). */
+export function useRowsBefore(hid: number, accountId: number, before: string | null) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: checkpointKeys.before(hid, accountId, before ?? ''),
+    queryFn: async ({ signal }): Promise<boolean> =>
+      unwrap(
+        await client.GET('/api/v1/households/{householdId}/transactions', {
+          params: { path: { householdId: hid }, query: { accountId, to: before ?? '', limit: 1 } },
+          signal,
+        }),
+      ).items.length > 0,
+    enabled: before !== null,
+  });
+}
+
+/** One batch operation on the account's opening balance row. */
+export type OpeningOperation =
+  | { op: 'create'; transaction: { type: 'opening'; accountId: number; amountMinor: number; occurredAt: string; clientId: string } }
+  | { op: 'update'; id: number; expectedUpdatedAt: string; patch: { amountMinor: number; occurredAt: string } }
+  | { op: 'delete'; id: number; expectedUpdatedAt: string };
+
+/** Why an opening balance was not written because the data had moved on, or null for any other refusal. */
+export function openingMoved(error: unknown): 'changed' | 'exists' | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.status === 409 && error.code === 'transaction_changed') return 'changed';
+  return (error.details?.fields as Record<string, string> | undefined)?.accountId === 'opening_exists' ? 'exists' : null;
+}
+
 /**
  * The writes. Each answers with the server's result or throws its ApiError; after any answer —
  * success or refusal, which may mean the data moved — everything money touches is read again.
@@ -123,8 +153,8 @@ export function useCheckpointActions(hid: number, accountId: number) {
         settled(async () =>
           unwrap(await client.DELETE('/api/v1/households/{householdId}/accounts/{accountId}/checkpoints/{checkpointId}/reconcile', { params: { path: { ...path, checkpointId: id } } })),
         ),
-      /** The opening balance, created or changed through the batch (the only way to write one). */
-      opening: (operation: { op: 'create'; transaction: { type: 'opening'; accountId: number; amountMinor: number; occurredAt: string; clientId: string } } | { op: 'update'; id: number; expectedUpdatedAt: string; patch: { amountMinor: number; occurredAt: string } }) =>
+      /** The opening balance, written through the batch (the only way to create one). */
+      opening: (operation: OpeningOperation) =>
         settled(
           async (): Promise<TransactionBatchResult> =>
             unwrap(await client.POST('/api/v1/households/{householdId}/transactions/batch', { params: { path: { householdId: hid } }, body: { operations: [operation] } })),

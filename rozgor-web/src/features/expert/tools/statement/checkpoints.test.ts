@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { buildChain } from './chain';
 import { clipNote, monthStartsByDefault, proposeCheckpoints, type ProposalInput } from './checkpoints';
 
 const TZ = 'Asia/Tashkent';
 const at = (s: string) => Date.parse(s);
 const NOW = new Date('2026-11-20T09:00:00Z');
 
-function input(patch: Partial<ProposalInput>): ProposalInput {
-  return { rows: [], live: patch.rows ?? [], after: new Map(), timed: true, monthStarts: false, timezone: TZ, now: NOW, existing: [], ...patch };
+/** `after`: the balance after each row, of a chain that holds. */
+function input({ after = new Map(), ...patch }: Partial<ProposalInput> & { after?: Map<number, bigint> }): ProposalInput {
+  return { rows: [], live: patch.rows ?? [], chain: { after, breaks: [] }, timed: true, monthStarts: false, timezone: TZ, now: NOW, existing: [], ...patch };
 }
 
 // Three rows over two months; the balance after each.
@@ -85,7 +87,7 @@ describe('proposeCheckpoints', () => {
       [9, 940n],
       [3, 920n],
     ]);
-    const propose = (patch: Partial<ProposalInput>) => proposeCheckpoints(input({ rows: live, live, after: balances, ...patch })).map((p) => [p.kind, p.at, p.balance]);
+    const propose = (patch: Parameters<typeof input>[0]) => proposeCheckpoints(input({ rows: live, live, after: balances, ...patch })).map((p) => [p.kind, p.at, p.balance]);
 
     it('changes nothing at an instant it does not cross', () => {
       expect(propose({ monthStarts: true })).toEqual([
@@ -106,6 +108,39 @@ describe('proposeCheckpoints', () => {
     it('proposes nothing at an instant it crosses: the period’s edge falls between it and its booking', () => {
       // The period starts on 15 October: the late row of the 14th is outside, its effect is inside.
       expect(propose({ rows: [rows[1]!, rows[2]!] })).toEqual([['closing', '2026-11-02T05:00:01.000Z', 920n]]);
+    });
+  });
+
+  describe('a chain with a break', () => {
+    // An operation of −30 is missing between the 15 October row and the 2 November one.
+    const broken = [rows[0]!, rows[1]!, rows[2]!, { source: 4, at: at('2026-12-05T05:00:00Z'), delta: -5n }];
+    const stated = [900n, 950n, 900n, 895n];
+    const chain = buildChain(broken.map((r, i) => ({ ...r, balance: stated[i]! })));
+    const propose = (patch: Partial<ProposalInput> = {}) =>
+      proposeCheckpoints(input({ rows: broken, live: broken, chain, monthStarts: true, now: new Date('2026-12-20T09:00:00Z'), ...patch })).map((p) => [p.kind, p.at.slice(0, 10), p.balance]);
+
+    it('is spoilt only where the break is: every other instant keeps the bank’s balance', () => {
+      expect(chain.breaks.map((b) => [b.source, b.kind])).toEqual([[3, 'gap']]);
+      expect(propose()).toEqual([
+        ['opening', '2026-09-30', 1000n],
+        ['month', '2026-09-30', 900n],
+        // 1 November falls inside the gap: the missing operation may be on either side of it.
+        ['month', '2026-11-30', 900n],
+        ['closing', '2026-12-05', 895n],
+      ]);
+    });
+
+    it('starts a period right at the row after the gap, and ends one right before it', () => {
+      expect(propose({ rows: broken.slice(2), monthStarts: false })).toEqual([
+        ['opening', '2026-11-02', 920n],
+        ['closing', '2026-12-05', 895n],
+      ]);
+      expect(propose({ rows: broken.slice(0, 2), monthStarts: false })).toEqual([
+        ['opening', '2026-09-30', 1000n],
+        ['closing', '2026-10-15', 950n],
+      ]);
+      // Without times the day boundaries are inside the gap: nothing is stated there.
+      expect(propose({ rows: broken.slice(2), monthStarts: false, timed: false })).toEqual([['closing', '2026-12-05', 895n]]);
     });
   });
 

@@ -1,7 +1,7 @@
 /**
  * Durable checkpoints ("Nazorat nuqtasi") proposed from the statement's own balances. Pure: the zone
- * and "now" are parameters. Only offered when the balance chain is usable and has no open break, so
- * every balance below is the bank's word (carried through rows with an empty balance cell).
+ * and "now" are parameters. Only offered when the balance chain is usable; every balance below is the
+ * bank's word (carried through rows with an empty balance cell).
  *
  *   opening   the balance before the earliest statement row in the period, at that row's moment (a
  *             checkpoint counts the rows strictly before its instant); without times, at 00:00 of
@@ -13,12 +13,16 @@
  *   clean     each only where the statement's rows — those outside the period too — fall wholly on
  *             either side of the instant: with a row booked later than it happened across it, the
  *             bank's balance there and the ledger's, which goes by time, are two different figures.
+ *   breaks    a break of the chain spoils nothing but the place it is in: no checkpoint falls inside a
+ *             gap (chain.ts, `balanceAt`), and the interval that holds the gap shows the difference
+ *             while every other interval is still proved on its own.
  * Nothing is proposed later than now. An existing checkpoint at the same instant is "exists" when its
  * balance agrees and a conflict when it does not; neither is ever written over.
  */
 import type { AccountCheckpoint } from '../../../../api/types';
 import { dayKey, parseDayKey, shiftDay, zonedToUtc } from '../../../../lib/dates';
 import { monthStart } from '../../model/period';
+import { balanceAt, type Chain } from './chain';
 
 export type ProposalKind = 'opening' | 'month' | 'closing';
 export type ProposalStatus = 'new' | 'exists' | 'conflict';
@@ -38,8 +42,8 @@ export interface ProposalInput {
   rows: readonly { source: number; at: number; delta: bigint }[];
   /** Every live statement row, in bank order. */
   live: readonly { source: number; at: number; delta: bigint }[];
-  /** Each row's balance after it (the chain's). */
-  after: ReadonlyMap<number, bigint>;
+  /** The balance chain over `live`. */
+  chain: Pick<Chain, 'after' | 'breaks'>;
   timed: boolean;
   monthStarts: boolean;
   timezone: string;
@@ -64,24 +68,15 @@ const midnight = (day: string, timezone: string) => {
 };
 
 export function proposeCheckpoints(input: ProposalInput): CheckpointProposal[] {
-  const { rows, live, after, timezone } = input;
+  const { rows, live, chain, timezone } = input;
   if (rows.length === 0) return [];
   const now = Math.floor(input.now.getTime() / 1000) * 1000;
   const raw: { kind: ProposalKind; at: number; balance: bigint }[] = [];
   const first = rows.reduce((a, r) => Math.min(a, r.at), Infinity);
   const last = rows.reduce((a, r) => Math.max(a, r.at), -Infinity);
-  /** The bank's balance at an instant; undefined where the rows do not fall wholly on either side. */
-  const balanceAt = (at: number): bigint | undefined => {
-    const found = live.findIndex((r) => r.at >= at);
-    const k = found < 0 ? live.length : found;
-    if (live.slice(k).some((r) => r.at < at)) return undefined;
-    if (k > 0) return after.get(live[k - 1]!.source);
-    const next = after.get(live[0]!.source);
-    return next === undefined ? undefined : next - live[0]!.delta;
-  };
   const add = (kind: ProposalKind, at: number) => {
-    const balance = balanceAt(at);
-    if (balance !== undefined) raw.push({ kind, at, balance });
+    const found = balanceAt(live, chain, at);
+    if (found && !found.crossed) raw.push({ kind, at, balance: found.bank });
   };
 
   // Without times a row's moment is made up (noon and a second per row): the day boundary is the

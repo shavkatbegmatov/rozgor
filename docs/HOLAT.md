@@ -355,7 +355,17 @@ bosildi — bitta xarajat yozildi, xabarning oʻz vaqti bilan, tugma yoʻqoldi, 
 23-dekabrda egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
-**2026-12-25: koʻchirmaning yangi qatorlari izohlar boʻyicha jamlanadi** (faqat web, migratsiya yoʻq): «Yangi» roʻyxati
+**2026-12-25: eski tarix kiritilganda joriy qoldiq buzilmaydi** (faqat web, migratsiya yoʻq). Ikki toʻsiq haqiqiy
+eksportda oʻlchab topildi: hisob ilovada tarixdan keyin ochilgani uchun eski qatorlar joriy qoldiqni ikki marta
+suradi, zanjirda bitta uzilish boʻlsa nazorat nuqtalari umuman taklif qilinmas edi (uzilish esa deyarli har kartada
+bor). Endi «Bank koʻchirmasi» boshlangʻich qoldiqni koʻchirma boshiga, bankning oʻsha paytdagi qoldigʻi bilan
+koʻchirishni taklif qiladi, nazorat nuqtalari esa uzilishli koʻchirmada ham qoʻyiladi — uzilish faqat oʻz oraligʻida
+farq koʻrsatadi. Lokalda haqiqiy server va baza bilan sinaldi (oʻylab topilgan 50 qator, bitta amal ataylab
+tushirib qoldirilgan): uning oraligʻida aynan oʻsha summa farq chiqdi, keyingi oy teng. **Maʼlum cheklov:** bot xabar
+yubormagan amallar kiritilmaguncha joriy qoldiq bankdagidan shuncha farq qiladi va uzilishdan keyingi qatorlar «Farq
+bor» boʻlib turadi; uzilish oʻrniga qator qoʻshish vositasi hali yoʻq.
+
+**2026-12-25: koʻchirmaning yangi qatorlari izohlar boʻyicha jamlanadi** (PR #96, prod'da — `c4bf7fd`; faqat web, migratsiya yoʻq): «Yangi» roʻyxati
 endi 40 qatordan boshlab izohlar boʻyicha ochiladi — har izoh bitta satr (nechta qator, jami, sanalar), bitta tanlov
 hamma qatoriga toifa yoki oʻtkazma beradi, satrni ochib alohida qatorni oʻzgartirish mumkin, qoida ham shu yerdan
 saqlanadi. Sabab — egasining haqiqiy eksportidagi oʻlchov (lokalda, faqat sonlar): bir yillik tarixda har xil izohlar

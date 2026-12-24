@@ -760,10 +760,23 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
 - Hech narsa oʻzi yozilmaydi. Yangi qatorlar, vaqt va summa tuzatishlari qoralamaga bitta buyruq
   (bitta undo) boʻlib tushadi va odatdagi «Saqlash» bilan yoziladi; tuzatishlar oddiy katak tahriri
   qoidalaridan oʻtadi (`checkValue`) — muhrlangan sir, bogʻlam, toʻqnashuv va oʻchirishga belgilangan
-  qator oʻtkazib yuboriladi va nechtaligi aytiladi. Yagona darhol yoziladigan narsa — nazorat
-  nuqtalari (mavjud endpoint, alohida tasdiq bilan): koʻchirmaning boshidagi, ixtiyoriy — har oy
-  boshidagi va oxiridagi qoldiq; faqat zanjir uzilishsiz boʻlganda; shu lahzada nuqta bor boʻlsa
-  ustidan yozilmaydi (qoldigʻi boshqa boʻlsa — ziddiyat deb koʻrsatiladi).
+  qator oʻtkazib yuboriladi va nechtaligi aytiladi. Darhol yoziladigan narsa ikkita, har biri mavjud
+  endpoint orqali va alohida tasdiq bilan: nazorat nuqtalari va boshlangʻich qoldiq (pastda).
+- Koʻchirmadan nazorat nuqtalari (`checkpoints.ts`): boshidagi, ixtiyoriy — har oy boshidagi va oxiridagi
+  qoldiq; shu lahzada nuqta bor boʻlsa ustidan yozilmaydi (qoldigʻi boshqa boʻlsa — ziddiyat). Zanjirda
+  uzilish boʻlsa ham taklif qilinadi (haqiqiy chat tarixida uzilishsiz karta deyarli yoʻq): uzilish faqat oʻzi
+  turgan oraliqda farq beradi, qolganlari alohida isbotlanadi. Istalgan lahzadagi bank qoldigʻi bitta joydan —
+  `balanceAt` (`chain.ts`): `gap` uzilishining ichida u nomaʼlum (yetishmagan amal qaysi tomonda ekani
+  bilinmaydi), faqat ikki cheti maʼlum — zanjirga mos kelmagan qatorning oʻzidan oldin va undan oldingi
+  qatordan keyin.
+- **Boshlangʻich qoldiq koʻchirma boshiga koʻchadi** (`opening.ts`, `OpeningMove.tsx`): hisob ilovada keyin ochilgan
+  boʻlsa, uning `opening` amali eski qatorlardan keyin turadi va ular qoʻshilganda joriy qoldiq buziladi
+  (boshlangʻich summada ular allaqachon bor). Bunday holatda «Natija» tepasida taklif chiqadi: davrdagi birinchi
+  qator kunining 00:00 i va bankning shu qatordan oldingi qoldigʻi (vaqt boʻyicha: oldin boʻlib, kech oʻtkazilgan
+  qatorlar qoʻshiladi) — bitta `opening` amali toʻplam orqali yangilanadi, yoʻq boʻlsa yaratiladi, bank nol
+  koʻrsatsa oʻchiriladi. Hech qachon oʻzi yozilmaydi. Hisobda koʻchirma boshidan oldingi boshqa amal boʻlsa (serverda
+  yoki qoralamada) yoki qoldiqni koʻchirma ayta olmasa — faqat aytiladi, qoʻlda koʻchiriladi; `opening` qoralamada
+  oʻzgartirilgan boʻlsa — kutiladi. Har safar eskiroq davr ochilganda taklif yana chiqadi.
 - Toifa taklifi tarixdan (`suggest.ts`): shu turdagi, izohi bir xil amallarning eng koʻp ishlatilgan
   toifasi. Arxivlangan toifa, «Sirli xarajat» va sirli amal hech qachon manba boʻlmaydi.
 - Yangi qatorning maqsadi (`targets.ts`, `plan.ts`) — toifa (chiqim — `expense`, kirim — `income`) yoki

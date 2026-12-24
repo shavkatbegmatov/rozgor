@@ -12,7 +12,8 @@ import type { RulesContext } from '../../model/rules';
 import type { RowKey } from '../../model/types';
 import type { ExpertT } from '../../i18n';
 import type { ChoiceItem } from '../../ui/Combobox';
-import type { StatementDoc } from './doc';
+import { lineOf, type StatementDoc } from './doc';
+import { filledBreak, isFill } from './fills';
 
 export interface StatementLookups {
   accounts: readonly Account[];
@@ -90,3 +91,8 @@ export function signedMoney(delta: bigint, currency: string): string {
 
 /** Rows shown at a time in a long list; "Yana N ta" shows more. */
 export const PAGE = 150;
+
+/** A statement row's name: its own number in the file, or the row a made-up one stands before. */
+export function rowName(t: StatementHost['t'], doc: StatementDoc, source: number): string {
+  return isFill(source) ? t('expert.stmt.fill.rowNo', { n: lineOf(doc, filledBreak(source)) }) : t('expert.stmt.rowNo', { n: lineOf(doc, source) });
+}

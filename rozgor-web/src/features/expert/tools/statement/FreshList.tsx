@@ -16,7 +16,8 @@ import { TypeMark } from '../../table/cells';
 import { Combobox } from '../../ui/Combobox';
 import { cx } from '../../ui/cx';
 import { Btn, Checkbox, Choice } from '../../ui/primitives';
-import { lineOf, toggled, type StatementDoc } from './doc';
+import { toggled, type StatementDoc } from './doc';
+import { isFill } from './fills';
 import { defaultView, dropOwn, freshGroups, freshProgress, pickGroup, type FreshGroup, type FreshView } from './freshGroups';
 import { More, StmtCell } from './lists';
 import { Note } from './parts';
@@ -28,7 +29,7 @@ import { accountText, ruleFailure, targetText } from './ruleView';
 import { noteKey, type Kind } from './suggest';
 import { choiceOf, targetChoices, transferPartners, type Target } from './targets';
 import { useLimit } from './useLimit';
-import { momentText, signedMoney, type StatementHost } from './view';
+import { momentText, rowName, signedMoney, type StatementHost } from './view';
 
 /** Opens the rules manager, showing a rule first (null: none); `opener` takes the focus back. */
 export type OpenRules = (focus: number | null, opener: HTMLElement | null) => void;
@@ -181,8 +182,9 @@ export function FreshList({
     children?: ReactNode;
   }) => {
     const options = choices[plan.kind];
-    // A choice the user made for the row or its note may become a rule (a note with nothing to match by may not).
-    const savable = on && target !== null && (from === 'row' || from === 'note') && noteKey(note) !== '';
+    // A choice the user made for the row or its note may become a rule (a note with nothing to match by, or
+    // one of ours on a row standing in for a break, may not).
+    const savable = on && !isFill(plan.source) && target !== null && (from === 'row' || from === 'note') && noteKey(note) !== '';
     const busy = saving.has(notePickKey(plan.kind, note));
     return (
       <>
@@ -265,7 +267,7 @@ export function FreshList({
     const row = rows[i]!;
     const at = `r${plan.source}`;
     const on = !doc.skipped.has(plan.source);
-    const label = `${t('expert.stmt.rowNo', { n: lineOf(doc, row.source) })}, ${momentText(row.at, timezone, row.time !== null)} ${signedMoney(row.delta, currency)}`;
+    const label = `${rowName(t, doc, row.source)}, ${momentText(row.at, timezone, row.time !== null)} ${signedMoney(row.delta, currency)}`;
     const group = row.note ? byKey.get(notePickKey(plan.kind, row.note)) : undefined;
     const { target } = plan;
     const type = plan.values.type;

@@ -14,6 +14,8 @@
  *              so no received amount: as for a new transfer row in the workbench, it is the amount.
  *              A transfer comes only from the user's own decision — a pick, or a rule they saved;
  *              history and the defaults never name one (see `planNewRow`).
+ *              A row standing in for a break of the chain (fills.ts) has a note of ours, the same for
+ *              every such row and naming nothing: neither rules nor history speak for it.
  *   balance    the balance the bank states after the row goes along (a control figure of the ledger's
  *              own, `statedBalanceMinor`), except where the bank's order is not the order in time.
  *   edits      a matched row's moment or a decided amount, through the same rules as a cell edit
@@ -26,6 +28,7 @@ import { dayKey } from '../../../../lib/dates';
 import { effectiveOf, entryEquals, isConflict, normalize, savedOf, withPatch, type DraftState, type Entry, type Proposal } from '../../model/draft';
 import { checkValue, type RulesContext } from '../../model/rules';
 import type { NewValues, Patch, RowKey } from '../../model/types';
+import { isFill } from './fills';
 import type { TimeEdit } from './review';
 import type { LiveRow } from './rows';
 import { ruleTarget, type RuleIndex } from './rules';
@@ -84,8 +87,11 @@ export function planNewRow(row: LiveRow, o: NewRowOptions): NewRowPlan {
   // defaults name categories. A bank's note for a card move is the name of a payment service, not of
   // the account the money went to, so any guess would move money between the household's accounts
   // without anyone having said so.
-  const rule = row.note && o.rules ? o.rules.resolve(kind, row.note) : null;
-  const history = suggestCategory(o.index, kind, row.note);
+  // Our own note on a row standing in for a break says nothing of the operation: a rule meant for the
+  // bank's notes, or the category the last such row was given, would be a guess passed for an answer.
+  const banks = !isFill(row.source);
+  const rule = banks && row.note && o.rules ? o.rules.resolve(kind, row.note) : null;
+  const history = banks ? suggestCategory(o.index, kind, row.note) : null;
   const fallback = o.defaults[kind];
   const sources: [TargetFrom, Target | null | undefined][] = [
     ['row', o.rowPicks.get(row.source)],

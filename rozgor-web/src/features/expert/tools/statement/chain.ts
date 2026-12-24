@@ -51,6 +51,8 @@ export interface Chain {
   closing: bigint | null;
   /** Each row's balance after it (anchored on the stated values). */
   after: Map<number, bigint>;
+  /** Breaks that undo each other (fills.ts); the review adds them. */
+  pairs?: readonly { first: number; second: number; diff: bigint }[];
 }
 
 export function isChainUsable(links: number, breaks: number): boolean {
@@ -121,9 +123,12 @@ export function outOfTime(rows: readonly { source: number; at: number }[]): Set<
 export interface BalanceAt {
   /** The bank's balance: every row booked before the first one at or after the instant. */
   bank: bigint;
-  /** Rows that happened before the instant but were booked after it: not in the bank's figure yet. */
+  /**
+   * What the bank's figure has not got yet: rows that happened before the instant but were booked after
+   * it, and what a balance that is off for a few rows is off by (`Chain.pairs`).
+   */
   late: bigint;
-  /** There are such rows: by time (as the ledger goes) the balance is `bank + late`. */
+  /** There is such a thing: by time (as the ledger goes) the balance is `bank + late`. */
   crossed: boolean;
 }
 
@@ -135,9 +140,10 @@ const RIGHT_AFTER_MS = 1000;
  * chain was built over, in bank order. Null where the statement cannot tell: without a balance, and
  * inside a "gap" break — the operation missing there may be on either side of the instant, so only
  * the two edges are known: right before the row that does not follow (the balance it states less its
- * own effect) and right after the last row that did.
+ * own effect) and right after the last row that did. A gap another break undoes hides nothing: what the
+ * bank's figure is off by until then is known, and told in `late`.
  */
-export function balanceAt(rows: readonly { source: number; at: number; delta: bigint }[], chain: Pick<Chain, 'after' | 'breaks'>, at: number): BalanceAt | null {
+export function balanceAt(rows: readonly { source: number; at: number; delta: bigint }[], chain: Pick<Chain, 'after' | 'breaks' | 'pairs'>, at: number): BalanceAt | null {
   if (rows.length === 0) return null;
   const found = rows.findIndex((r) => r.at >= at);
   const k = found < 0 ? rows.length : found;
@@ -154,11 +160,17 @@ export function balanceAt(rows: readonly { source: number; at: number; delta: bi
   const nextAfter = next && chain.after.get(next.source);
   const before = nextAfter === undefined ? undefined : nextAfter - next!.delta;
   const position = new Map(rows.map((r, i) => [r.source, i] as const));
-  const gap = chain.breaks.find((b) => b.kind === 'gap' && position.get(b.prevSource)! < k && k <= position.get(b.source)!);
+  const paired = new Set(chain.pairs?.flatMap((p) => [p.first, p.second]));
+  const gap = chain.breaks.find((b) => b.kind === 'gap' && !paired.has(b.source) && position.get(b.prevSource)! < k && k <= position.get(b.source)!);
   let bank: bigint | undefined;
   if (!gap) bank = prev ? after : before;
   else if (next && next.source === gap.source && next.at === at) bank = before;
   else if (prev && prev.source === gap.prevSource && at - prev.at <= RIGHT_AFTER_MS) bank = after;
+  const off = chain.pairs?.find((p) => position.get(p.first)! < k && k <= position.get(p.second)!);
+  if (off) {
+    late -= off.diff;
+    crossed = true;
+  }
   return bank === undefined ? null : { bank, late, crossed };
 }
 

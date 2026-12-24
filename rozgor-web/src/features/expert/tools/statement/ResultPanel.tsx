@@ -228,8 +228,7 @@ function CheckpointActions({ host, doc, parsed, rv, onPatch }: { host: Statement
   const { t, timezone } = host;
   const account = host.lookups.account(doc.accountId);
   const usable = rv.chain.present && rv.chain.usable && rv.inPeriod.length > 0;
-  const inside = useMemo(() => new Set(rv.inPeriod.map((r) => r.source)), [rv.inPeriod]);
-  const breaks = rv.chain.breaks.filter((b) => inside.has(b.source)).length;
+  const breaks = rv.breaks.filter((b) => b.state === 'open').length;
   const list = useCheckpointList(host.hid, doc.accountId);
   const actions = useCheckpointActions(host.hid, doc.accountId);
   const [now] = useState(() => host.rulesCtx.now());

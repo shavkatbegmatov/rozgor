@@ -12,7 +12,8 @@
  *             day; never later than now (then: now, when that is still after the row).
  *   clean     each only where the statement's rows — those outside the period too — fall wholly on
  *             either side of the instant: with a row booked later than it happened across it, the
- *             bank's balance there and the ledger's, which goes by time, are two different figures.
+ *             bank's balance there and the ledger's, which goes by time, are two different figures. The
+ *             same goes for the few rows a balance is off for (chain.ts, `Chain.pairs`).
  *   breaks    a break of the chain spoils nothing but the place it is in: no checkpoint falls inside a
  *             gap (chain.ts, `balanceAt`), and the interval that holds the gap shows the difference
  *             while every other interval is still proved on its own.
@@ -43,7 +44,7 @@ export interface ProposalInput {
   /** Every live statement row, in bank order. */
   live: readonly { source: number; at: number; delta: bigint }[];
   /** The balance chain over `live`. */
-  chain: Pick<Chain, 'after' | 'breaks'>;
+  chain: Pick<Chain, 'after' | 'breaks' | 'pairs'>;
   timed: boolean;
   monthStarts: boolean;
   timezone: string;

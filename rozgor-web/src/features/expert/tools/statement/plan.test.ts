@@ -5,6 +5,7 @@ import { compileOps } from '../../model/ops';
 import { newRowIssue } from '../../model/rules';
 import { accounts, categories, ME, rulesContext, loaded, apply, tx } from '../../model/testkit';
 import { serverKey } from '../../model/types';
+import { fillSource } from './fills';
 import { buildStatementEdits, memberFor, notePickKey, planNewRow, type NewRowOptions } from './plan';
 import type { LiveRow } from './rows';
 import { buildRuleIndex } from './rules';
@@ -164,6 +165,19 @@ describe('planNewRow: a saved rule', () => {
     const income = planNewRow(live(4, 1n, 'Korzinka'), withRules(rules));
     expect(income.from).toBe('default');
     expect(income).not.toHaveProperty('ruleId');
+  });
+
+  it('a row standing in for a break takes neither a rule nor history: its note is ours', () => {
+    const rules = [rule({ id: 7, match: 'contains', text: 'korzin', categoryId: 10 })];
+    const fill = live(fillSource(4), -1n, 'Korzinka 9');
+    // The same note on a row of the bank: the rule, and without it history.
+    expect(planNewRow(live(4, -1n, 'Korzinka 9'), withRules(rules))).toMatchObject({ from: 'rule', target: cat(10) });
+    expect(planNewRow(live(4, -1n, 'Korzinka 9'), withRules([]))).toMatchObject({ from: 'history', target: cat(11) });
+    expect(planNewRow(fill, withRules(rules))).toMatchObject({ from: 'default', target: cat(12) });
+    expect(planNewRow(fill, withRules(rules, { defaults: { expense: null, income: null } }))).toMatchObject({ from: null, target: null });
+    // The user's own picks reach it.
+    expect(planNewRow(fill, withRules(rules, { notePicks: new Map([[notePickKey('expense', 'Korzinka'), cat(10)]]) }))).toMatchObject({ from: 'note', target: cat(10) });
+    expect(planNewRow(fill, withRules(rules, { rowPicks: new Map([[fill.source, move(1)]]) }))).toMatchObject({ from: 'row', target: move(1) });
   });
 
   it('an unusable rule falls through to history', () => {

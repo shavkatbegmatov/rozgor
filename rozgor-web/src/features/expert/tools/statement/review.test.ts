@@ -40,7 +40,7 @@ state = apply(state, buildAddRows(state, [{ clientId: 'r1', values: { type: 'inc
 const rows = gridRows(state);
 
 function run(patch: Partial<ReviewInput> = {}) {
-  return review({ parsed, period: { from: '2026-11-01', to: '2026-11-30' }, rows, accountId: 2, window: 3, rejected: new Set(), decisions: new Map(), timezone: TZ, myMemberId: ME, ...patch });
+  return review({ parsed, period: { from: '2026-11-01', to: '2026-11-30' }, rows, accountId: 2, window: 3, rejected: new Set(), decisions: new Map(), filled: new Set(), fillNote: 'Yoʻq amal', timezone: TZ, myMemberId: ME, ...patch });
 }
 
 describe('review', () => {
@@ -120,7 +120,7 @@ describe('the days the statement covers', () => {
   const adjOut = tx({ type: 'adjustment', accountId: 2, amountMinor: 100, categoryId: null, occurredAt: '2026-12-20T05:00:00Z' });
   const decRows = gridRows(loaded([early, bozor, dori, inside, kafe, after, late, adjIn, adjOut]));
   const runDec = (patch: Partial<ReviewInput> = {}) =>
-    review({ parsed: december, period: { from: '2026-12-01', to: '2026-12-31' }, rows: decRows, accountId: 2, window: 3, rejected: new Set(), decisions: new Map(), timezone: TZ, myMemberId: ME, ...patch });
+    review({ parsed: december, period: { from: '2026-12-01', to: '2026-12-31' }, rows: decRows, accountId: 2, window: 3, rejected: new Set(), decisions: new Map(), filled: new Set(), fillNote: 'Yoʻq amal', timezone: TZ, myMemberId: ME, ...patch });
 
   it('takes "only in the app" and the adjustments from the covered days alone', () => {
     const r = runDec();
@@ -179,7 +179,7 @@ describe('a transfer added from a statement, still in the draft', () => {
   const cashStatement = read(['04.11.2026', '08:15', '150000', 'Karta']);
   const november = { from: '2026-11-01', to: '2026-11-30' };
   const reviewOf = (parsed: typeof cardStatement, accountId: number, rows: ReturnType<typeof gridRows>) =>
-    review({ parsed, period: november, rows, accountId, window: 3, rejected: new Set(), decisions: new Map(), timezone: TZ, myMemberId: ME });
+    review({ parsed, period: november, rows, accountId, window: 3, rejected: new Set(), decisions: new Map(), filled: new Set(), fillNote: 'Yoʻq amal', timezone: TZ, myMemberId: ME });
 
   // The row as the dialog adds it: planned as a transfer to the cash account and put into the draft.
   const before = reviewOf(cardStatement, 2, gridRows(loaded([])));
@@ -211,5 +211,122 @@ describe('a transfer added from a statement, still in the draft', () => {
     expect(other.matches).toEqual([{ source: 1, keys: [newKey('t1')], pass: 2, days: -1 }]);
     expect(other.fresh).toEqual([]);
     expect(other.onlyApp).toEqual([]);
+  });
+});
+
+describe('review: breaks of the balance chain', () => {
+  // −30 000 is missing before the fifth row; the bank held 7 000 at the second row and let it go at the fourth.
+  const sheet = [
+    ['Sana', 'Vaqt', 'Summa', 'Qoldiq', 'Izoh'],
+    ['02.11.2026', '10:00', '-1000', '99000', 'Non'],
+    ['03.11.2026', '10:00', '-1000', '91000', 'Sut'],
+    ['03.11.2026', '15:00', '-1000', '90000', 'Tuz'],
+    ['04.11.2026', '10:00', '-1000', '96000', 'Choy'],
+    ['06.11.2026', '10:00', '-1000', '65000', 'Guruch'],
+    ['07.11.2026', '10:00', '-1000', '64000', 'Yogʻ'],
+    ['01.12.2026', '10:00', '-1000', '63000', 'Un'],
+  ];
+  const parsed = parseStatement(
+    sheet,
+    { headerRow: 0, mapping: ['date', 'time', 'amount', 'balance', 'note'], dayOrder: null, sign: 'negativeExpense', edits: new Map(), excluded: new Set(), flipped: new Set(), typeWords: new Map() },
+    { currency: 'UZS', timezone: TZ, now: new Date('2026-12-20T09:00:00Z') },
+  );
+  const at = (rows: Parameters<typeof loaded>[0], patch: Partial<ReviewInput> = {}) =>
+    review({ parsed, period: { from: '2026-11-01', to: '2026-11-30' }, rows: gridRows(loaded(rows)), accountId: 2, window: 3, rejected: new Set(), decisions: new Map(), filled: new Set(), fillNote: 'Yoʻq amal', timezone: TZ, myMemberId: ME, ...patch });
+  const missing = (occurredAt: string) => tx({ type: 'expense', accountId: 2, amountMinor: 3_000_000, note: 'Bozor', occurredAt });
+
+  it('tells a missing operation from a balance that was off for a while', () => {
+    const r = at([]);
+    expect(r.breaks.map((b) => [b.source, b.state, b.diff, b.fillable, b.other])).toEqual([
+      [2, 'returns', -700_000n, false, 4],
+      [4, 'returns', 700_000n, false, 2],
+      [5, 'open', -3_000_000n, true, undefined],
+    ]);
+    expect(r.breaksOutside).toBe(0);
+    expect(r.fresh.map((x) => x.source)).toEqual([1, 2, 3, 4, 5, 6]);
+    // The balances stated while it was off are not the ledger's, and the chain tells by how much.
+    expect([...r.outOfTime]).toEqual([2, 3]);
+    expect(r.chain.pairs).toEqual([{ first: 2, second: 4, diff: -700_000n }]);
+  });
+
+  it('puts a new row in place of a break the user asked about, and the chain holds through it', () => {
+    const r = at([], { filled: new Set([5]) });
+    expect(r.breaks.at(-1)).toMatchObject({ source: 5, state: 'filled' });
+    expect(r.fresh.map((x) => x.source)).toEqual([1, 2, 3, 4, -6, 5, 6]);
+    expect(r.inPeriod.map((x) => x.source)).toEqual([1, 2, 3, 4, -6, 5, 6]);
+    expect(r.fresh[4]).toMatchObject({ delta: -3_000_000n, balance: null, note: 'Yoʻq amal', day: '2026-11-06', at: Date.parse('2026-11-06T04:59:59Z') });
+    expect(r.chain.breaks.map((b) => b.source)).toEqual([2, 4]);
+    expect(r.chain.after.get(-6)).toBe(6_600_000n);
+    // The statement's days and its other rows are what they were.
+    expect(r.span).toEqual({ from: '2026-11-02', to: '2026-12-01' });
+    expect(r.outside).toEqual([{ month: '2026-12', count: 1 }]);
+  });
+
+  it('puts none for a break outside the period or one that another undoes', () => {
+    const r = at([], { filled: new Set([2, 4, 5]), period: { from: '2026-11-01', to: '2026-11-05' } });
+    expect(r.live.every((x) => x.source > 0)).toBe(true);
+    expect(r.breaks.map((b) => b.source)).toEqual([2, 4]);
+    expect(r.breaksOutside).toBe(1);
+  });
+
+  it('finds the missing operation in the app by itself, and does not offer it again', () => {
+    const bozor = missing('2026-11-05T09:00:00Z');
+    const r = at([bozor]);
+    expect(r.breaks.at(-1)).toMatchObject({ source: 5, state: 'app' });
+    expect(r.matches).toEqual([{ source: -6, keys: [serverKey(bozor.id)], pass: 2, days: -1 }]);
+    expect(r.onlyApp).toEqual([]);
+    expect(r.fresh.map((x) => x.source)).toEqual([1, 2, 3, 4, 5, 6]);
+    // Between the same two rows already: its time stays the user's.
+    expect(r.timeEdits).toEqual([]);
+    // Asked for as well: still one operation.
+    expect(at([bozor], { filled: new Set([5]) }).fresh.map((x) => x.source)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it('moves such an operation when it stands on the wrong side of a row, and lets the match go', () => {
+    const late = missing('2026-11-06T09:00:00Z');
+    expect(at([late]).timeEdits).toEqual([{ key: serverKey(late.id), occurredAt: '2026-11-06T04:59:59.000Z' }]);
+    const other = missing('2026-11-05T09:00:00Z');
+    const r = at([other], { rejected: new Set([rejectKey(-6, serverKey(other.id))]) });
+    expect(r.breaks.at(-1)).toMatchObject({ state: 'open' });
+    expect(r.onlyApp).toEqual([serverKey(other.id)]);
+  });
+
+  it('gives an operation of the app to a statement row before a missing one', () => {
+    // A row of the statement for the same amount, a day away from the app's; the missing one is nearer.
+    const twin = parseStatement(
+      [...sheet.slice(0, 7), ['08.11.2026', '10:00', '-30000', '34000', 'Bozor']],
+      { headerRow: 0, mapping: ['date', 'time', 'amount', 'balance', 'note'], dayOrder: null, sign: 'negativeExpense', edits: new Map(), excluded: new Set(), flipped: new Set(), typeWords: new Map() },
+      { currency: 'UZS', timezone: TZ, now: new Date('2026-12-20T09:00:00Z') },
+    );
+    const r = at([missing('2026-11-06T04:00:00Z')], { parsed: twin });
+    expect(r.matches.map((m) => m.source)).toEqual([7]);
+    expect(r.breaks.at(-1)).toMatchObject({ source: 5, state: 'open' });
+  });
+
+  it('offers no row that would fall outside the covered days, or one too large to be written', () => {
+    const one = (rows: string[][]) =>
+      parseStatement(
+        [sheet[0]!, ...rows],
+        { headerRow: 0, mapping: ['date', 'time', 'amount', 'balance', 'note'], dayOrder: null, sign: 'negativeExpense', edits: new Map(), excluded: new Set(), flipped: new Set(), typeWords: new Map() },
+        { currency: 'UZS', timezone: TZ, now: new Date('2026-12-20T09:00:00Z') },
+      );
+    // The period opens with the row that does not follow, at midnight: the missing one is a day earlier.
+    const midnight = one([
+      ['30.10.2026', '10:00', '-1000', '99000', 'Non'],
+      ['01.11.2026', '00:00', '-1000', '68000', 'Sut'],
+      ['02.11.2026', '10:00', '-1000', '67000', 'Tuz'],
+    ]);
+    const edge = at([], { parsed: midnight, filled: new Set([2]) });
+    expect(edge.breaks).toMatchObject([{ source: 2, state: 'open', fillable: false }]);
+    expect(edge.inPeriod.map((x) => x.source)).toEqual([2, 3]);
+    // A balance read wrong by a few digits: 100 000 000 001 000 is no amount of an operation.
+    const huge = one([
+      ['02.11.2026', '10:00', '-1000', '99000', 'Non'],
+      ['03.11.2026', '10:00', '-1000', '100000000099000', 'Sut'],
+      ['04.11.2026', '10:00', '-1000', '100000000098000', 'Tuz'],
+    ]);
+    const r = at([], { parsed: huge, filled: new Set([2]) });
+    expect(r.breaks).toMatchObject([{ source: 2, state: 'open', diff: 10_000_000_000_100_000n, fillable: false }]);
+    expect(r.live.every((x) => x.source > 0)).toBe(true);
   });
 });

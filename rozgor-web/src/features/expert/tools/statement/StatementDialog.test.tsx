@@ -16,6 +16,7 @@ import type * as ReadTableModule from '../files/readTable';
 import type { TableSheet } from '../files/readTable';
 import { buildStatementEdits } from './plan';
 import StatementDialog from './StatementDialog';
+import { signedMoney } from './view';
 
 /**
  * The dialog with the file reader and the checkpoint requests stubbed: a synthetic statement of the
@@ -153,6 +154,8 @@ async function toReview(user: User) {
   await user.click(screen.getByRole('button', { name: t('expert.stmt.toReview') }));
 }
 
+/** An amount as the screen's text is read (its hard spaces made plain). */
+const shown = (delta: bigint) => signedMoney(delta, 'UZS').replace(/\s/g, ' ');
 const category = (view: 'matched' | 'fresh' | 'onlyApp' | 'differs', count: number) => screen.queryByRole('radio', { name: t(`expert.stmt.cat.${view}`, { count }) });
 const expectCounts = (counts: Record<'matched' | 'fresh' | 'onlyApp' | 'differs', number>) => {
   for (const [view, count] of Object.entries(counts) as ['matched' | 'fresh' | 'onlyApp' | 'differs', number][]) expect(category(view, count)).toBeInTheDocument();
@@ -365,6 +368,79 @@ describe('bank statement dialog', () => {
     expect(screen.getByText(t('expert.stmt.chain.ok', { count: 2 }))).toBeInTheDocument();
     expect(screen.queryByText(t('expert.stmt.break.reversed'))).toBeNull();
     expect(screen.getAllByText(t('expert.stmt.from.history'))).toHaveLength(2);
+  });
+
+  it('puts a row in place of an operation the statement lacks («Qator qoʻshish»)', async () => {
+    const user = userEvent.setup();
+    // 30 000 is gone between the bread and the taxi. Row 3 of the file is blank.
+    statement([HEADER, NON, ['03.11.2026', '14:30', '-120 000,00', '800 000,00', 'Taksi'], ['05.11.2026', '10:00', '2 000 000,00', '2 800 000,00', 'Maosh']], [1, 2, 4, 5]);
+    const probe: { draft?: DraftState } = {};
+    const keep = (d: DraftState) => {
+      probe.draft = d;
+    };
+    render(<Harness server={loaded([nonRow(), ...history()])} onDraft={keep} />);
+    await toReview(user);
+    const amount = shown(-3_000_000n);
+    expect(screen.getByText(t('expert.stmt.break.gap', { diff: amount }))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.break.fillWhy'))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.cp.breaks', { count: 1 }))).toBeInTheDocument();
+    // One break: its own button says it all.
+    expect(screen.queryByRole('button', { name: t('expert.stmt.break.fillAll', { count: 1 }) })).toBeNull();
+    expectCounts({ matched: 1, fresh: 2, onlyApp: 0, differs: 0 });
+
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.break.fill') }));
+    expect(screen.getByText(t('expert.stmt.chain.ok', { count: 2 }))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.break.filled', { diff: amount }))).toBeInTheDocument();
+    expect(screen.queryByText(t('expert.stmt.cp.breaks', { count: 1 }))).toBeNull();
+    expectCounts({ matched: 1, fresh: 3, onlyApp: 0, differs: 0 });
+    // Among the new rows it is named by the row it stands before, and waits for a category.
+    const line = screen.getByText(t('expert.stmt.fill.rowNo', { n: 4 })).closest('li')!;
+    expect(within(line).getByText(t('expert.stmt.fill.note'))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.result.missingCategory', { count: 1 }))).toBeInTheDocument();
+
+    // Taken back, and asked for again.
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.break.unfill') }));
+    expectCounts({ matched: 1, fresh: 2, onlyApp: 0, differs: 0 });
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.break.fill') }));
+
+    await user.click(within(screen.getByText(t('expert.stmt.fill.rowNo', { n: 4 })).closest('li')!).getByRole('combobox'));
+    await user.click(screen.getByRole('option', { name: 'Transport' }));
+    // Our note is nothing to make a rule of; the bank's rows keep the offer.
+    expect(within(screen.getByText(t('expert.stmt.fill.rowNo', { n: 4 })).closest('li')!).queryByRole('button', { name: t('expert.rules.fromRow') })).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.result.add', { count: 3 }) }));
+    const added = [...probe.draft!.entries.values()].flatMap((e) => (e.kind === 'new' ? [e.values] : [])).find((v) => v.note === t('expert.stmt.fill.note'));
+    // Right before the taxi; the bank stated no balance there, so none is claimed.
+    expect(added).toMatchObject({ type: 'expense', amountMinor: 3_000_000, occurredAt: '2026-11-03T09:29:59.000Z' });
+    expect(added?.statedBalanceMinor ?? null).toBeNull();
+    // In the draft it is an operation the app has.
+    expect(screen.getByText(t('expert.stmt.break.app', { diff: amount }))).toBeInTheDocument();
+    expectCounts({ matched: 4, fresh: 0, onlyApp: 0, differs: 0 });
+  });
+
+  it('puts rows in place of every break at once, but not of two that undo each other', async () => {
+    const user = userEvent.setup();
+    // 7 000 is held at row 3 and let go at row 5; 30 000 is missing at row 6, −40 000 at row 7.
+    const rows = [
+      ['01.11.2026', '10:00', '-1 000,00', '99 000,00', 'A'],
+      ['02.11.2026', '10:00', '-1 000,00', '91 000,00', 'B'],
+      ['02.11.2026', '12:00', '-1 000,00', '90 000,00', 'C'],
+      ['03.11.2026', '10:00', '-1 000,00', '96 000,00', 'D'],
+      ['04.11.2026', '10:00', '-1 000,00', '65 000,00', 'E'],
+      ['05.11.2026', '10:00', '-1 000,00', '104 000,00', 'F'],
+      ...Array.from({ length: 15 }, (_, i) => ['06.11.2026', `${String(i + 5).padStart(2, '0')}:00`, '-1 000,00', `${103 - i} 000,00`, 'G']),
+    ];
+    statement([HEADER, ...rows]);
+    render(<Harness server={loaded([])} />);
+    await toReview(user);
+    expect(screen.getByText(t('expert.stmt.break.returns', { diff: shown(-700_000n), n: 5 }))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.break.returns', { diff: shown(700_000n), n: 3 }))).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: t('expert.stmt.break.fill') })).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.break.fillAll', { count: 2 }) }));
+    expect(category('fresh', rows.length + 2)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: t('expert.stmt.break.fill') })).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.break.unfillAll', { count: 2 }) }));
+    expect(category('fresh', rows.length)).toBeInTheDocument();
   });
 
   it('undoes a loose match («Mos emas»): both sides move, and the match comes back', async () => {

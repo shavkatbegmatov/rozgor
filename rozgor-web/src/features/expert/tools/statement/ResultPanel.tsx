@@ -23,6 +23,8 @@ import { money, momentText, type LogEntry, type StatementHost } from './view';
 
 /** Commands kept in the log (older ones drop off). */
 const LOG_MAX = 6;
+/** The panel is narrow and these labels are sentences: they wrap instead of running out of the button. */
+const WIDE = 'w-full h-auto! min-h-8 py-1 whitespace-normal!';
 
 function skippedText(t: StatementHost['t'], skipped: Partial<Record<EditSkip, number>>): string | null {
   const parts = (Object.entries(skipped) as [EditSkip, number][]).filter(([, n]) => n > 0).map(([reason, n]) => t(`expert.stmt.skip.${reason}`, { count: n }));
@@ -149,7 +151,7 @@ function DraftActions({
         ) : ready.length === 0 ? (
           <Calm>{t('expert.stmt.result.noneChosen')}</Calm>
         ) : (
-          <Btn variant="primary" className="w-full" disabled={busy || missing > 0} onClick={addRows}>
+          <Btn variant="primary" className={WIDE} disabled={busy || missing > 0} onClick={addRows}>
             {t('expert.stmt.result.add', { count: ready.length })}
           </Btn>
         )}
@@ -173,7 +175,7 @@ function DraftActions({
 
       {!host.loading && rv.timeEdits.length > 0 ? (
         <div className="space-y-1.5">
-          <Btn className="w-full" disabled={busy} onClick={alignTimes}>
+          <Btn className={WIDE} disabled={busy} onClick={alignTimes}>
             {t('expert.stmt.result.time', { count: rv.timeEdits.length })}
           </Btn>
           <Note>{t('expert.stmt.result.timeWhy')}</Note>
@@ -181,7 +183,7 @@ function DraftActions({
       ) : null}
 
       {!host.loading && rv.amountEdits.length > 0 ? (
-        <Btn className="w-full" disabled={busy} onClick={alignAmounts}>
+        <Btn className={WIDE} disabled={busy} onClick={alignAmounts}>
           {t('expert.stmt.result.amounts', { count: rv.amountEdits.length })}
         </Btn>
       ) : null}

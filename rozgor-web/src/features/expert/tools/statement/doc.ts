@@ -11,6 +11,7 @@ import type { DayOrder } from '../paste/cells';
 import type { SignMode } from '../paste/importRows';
 import type { TableSheet } from '../files/readTable';
 import { initialLayout, type Mapping } from './layout';
+import type { FreshView } from './freshGroups';
 import { DEFAULT_WINDOW, type Window } from './match';
 import type { Decision } from './review';
 import type { RowEdits, WordDirection } from './rows';
@@ -44,6 +45,8 @@ export interface StatementDoc {
   rowPicks: ReadonlyMap<number, Target>;
   /** What every row of a direction and note becomes (`notePickKey`). */
   notePicks: ReadonlyMap<string, Target>;
+  /** How the new rows are listed (null: what suits their number, `defaultView`). */
+  freshView: FreshView | null;
   /** Default categories by direction (never a transfer: plan.ts). */
   defaults: { expense: number | null; income: number | null };
   /** Month-start checkpoints (null: the default for the span). */
@@ -112,6 +115,7 @@ export function newDoc(name: string, sheets: TableSheet[], account: { id: number
     skipped: new Set(),
     rowPicks: new Map(),
     notePicks: new Map(),
+    freshView: null,
     defaults,
     monthStarts: null,
     step: 'columns',

@@ -782,6 +782,17 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   "bor" hisoblanadi: ikkinchi hisobning koʻchirmasida shu qator «Mos» boʻladi, ikki marta yozilmaydi.
   Tanlagich roʻyxatida qiymat — roʻyxatdagi oʻrin (`targetChoices`): toifa va hisob identifikatorlari
   toʻqnashishi mumkin, shuning uchun identifikator siljitib yoki manfiy qilib kodlanmaydi.
+- «Yangi» roʻyxatining ikki koʻrinishi (`FreshList.tsx`; mantiq — `freshGroups.ts`, sof): **izohlar boʻyicha** (bir
+  yoʻnalish va bir `noteKey` — bitta satr, eng koʻp qatorlisi yuqorida) va qatorma-qator. Ikkalasi bitta tanlovni
+  koʻrsatadi (`notePicks`, `rowPicks`) — guruh uchun alohida tanlov yoki yozish yoʻli yoʻq.
+  - Guruhga tanlangan maqsad qoʻlda tanlangan qatorlarga tegmaydi (nechtaligi satrda, «Hammasi bir xil boʻlsin» ularni
+    olib tashlaydi); hamma qatori qoʻlda tanlangan guruhda esa ularning oʻrnini bosadi. Tartib tanlovga bogʻliq emas:
+    satr tanlanganda joyidan siljimaydi.
+  - Kaliti yoʻq izohlar (boʻsh, faqat raqam) yoʻnalish boʻyicha bitta guruhda turadi va unga umumiy maqsad
+    berilmaydi: bunday qatorlar bir-biriga aloqador emas.
+  - «Aniq» — tanlov, qoida yoki tarixdan kelgan maqsad; standart toifa aniq hisoblanmaydi (`freshProgress`).
+  - Koʻrinish tanlanmaguncha 40 qatordan boshlab va guruhlash qadamlarni kamida ikki baravar qisqartirsa — izohlar
+    boʻyicha (`defaultView`); tanlov koʻchirma bilan xotirada (`freshView`).
 - **Izoh qoidalari** — bir marta qilingan tanlovni keyingi davr, karta va koʻchirmalar uchun eslab
   qolish: «shu yoʻnalishdagi qatorning izohi shunday boʻlsa — shu toifa» yoki «shu hisob bilan oʻtkazma».
   Model `rozgor-api/migrations/0019_statement_rules.sql` boshida; server — `internal/statementrule`

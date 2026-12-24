@@ -164,6 +164,34 @@ describe('saving a rule from a row', () => {
   }, 30_000);
 });
 
+describe('saving a rule from a note', () => {
+  it('a transfer picked for the note: named as the bank mostly writes it, asked first, then every row follows the rule', async () => {
+    const user = userEvent.setup();
+    const mock = recordingMock();
+    const h = await household(mock);
+    await startApp(mock.fetch);
+    const dialog = await openStatement(user, [`${day};10:00;-123456;P2P Uzcard 9`, `${day};12:00;-65432;P2P Uzcard`, `${day};18:00;-7777;P2P Uzcard`]);
+    await user.click(await within(dialog).findByRole('radio', { name: t('expert.stmt.fresh.view.notes', { count: 1 }) }));
+    const picker = within(dialog).getByRole('combobox', { name: `${t('expert.stmt.fresh.target')}: P2P Uzcard, ${t('expert.stmt.fresh.groupRows', { count: 3 })}` });
+    const target = t('expert.stmt.fresh.transferOut', { account: 'Uzcard · Jasur' });
+    await pick(user, picker, target);
+    const line = within(picker.closest('li')!);
+    expect(line.getByText(t('expert.stmt.from.note'))).toBeInTheDocument();
+    await user.click(line.getByRole('button', { name: t('expert.rules.fromRow') }));
+    expect(line.getByText(t('expert.rules.askOut', { statement: h.humoLabel, note: 'P2P Uzcard', target }))).toBeInTheDocument();
+    expect(savedRules(mock)).toEqual([]);
+    await user.click(line.getByRole('button', { name: t('expert.rules.askYes') }));
+
+    // The note's own pick only repeated the rule and went; the keyboard stays on the line.
+    const fromRule = await line.findByRole('button', { name: t('expert.stmt.from.rule') });
+    await waitFor(() => expect(fromRule).toHaveFocus());
+    expect(picker).toHaveValue(target);
+    expect(savedRules(mock)[0]).toMatchObject({ status: 201, body: { kind: 'expense', match: 'exact', text: 'P2P Uzcard', accountId: h.humo.id, transferAccountId: h.uzcard.id } });
+    expect(within(dialog).getByText(t('expert.rules.transfers', { count: 3 }))).toBeInTheDocument();
+    expect(within(dialog).getByText(t('expert.stmt.fresh.progressDone', { count: 3 }))).toBeInTheDocument();
+  }, 30_000);
+});
+
 describe('the rules manager', () => {
   it('opens on the rule a row follows; edits with a live preview, shows an unusable rule, refuses a duplicate, deletes', async () => {
     const user = userEvent.setup();

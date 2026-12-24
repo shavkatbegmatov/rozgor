@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-12-24.
+Yangilangan: 2026-12-25.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi sessiyada (Claude Code, Gemini) davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" boshidagi «Hozirgi nuqta». Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -355,6 +355,14 @@ bosildi — bitta xarajat yozildi, xabarning oʻz vaqti bilan, tugma yoʻqoldi, 
 23-dekabrda egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
+**2026-12-25: koʻchirmaning yangi qatorlari izohlar boʻyicha jamlanadi** (faqat web, migratsiya yoʻq): «Yangi» roʻyxati
+endi 40 qatordan boshlab izohlar boʻyicha ochiladi — har izoh bitta satr (nechta qator, jami, sanalar), bitta tanlov
+hamma qatoriga toifa yoki oʻtkazma beradi, satrni ochib alohida qatorni oʻzgartirish mumkin, qoida ham shu yerdan
+saqlanadi. Sabab — egasining haqiqiy eksportidagi oʻlchov (lokalda, faqat sonlar): bir yillik tarixda har xil izohlar
+qatorlardan bir necha barobar kam, eng koʻp uchragan 40 tasi har kartada qatorlarning 80 foizidan koʻpini qamraydi.
+Lokal tekshiruvlar va brauzer (soxta server, oʻylab topilgan 151 qator; yorugʻ va qorongʻi mavzu) oʻtdi. Qoidalar —
+CLAUDE.md, "Bank koʻchirmasi". Haqiqiy tarixni qoʻshish hali egasida.
+
 **2026-12-24: «Bank koʻchirmasi» HUMO Card boti chatining butun tarixini oʻqiydi** (PR #92 va #93, prod'da — `c5ef293`;
 faqat web, migratsiya yoʻq): Telegram Desktop'dan chat JSON qilib eksport qilinadi va `result.json` vositada ochiladi.
 Har karta alohida varaq, hisobning kartasi oʻzi tanlanadi, qolgani fayl koʻchirmasidagidek (zanjir, solishtirish,
@@ -446,7 +454,7 @@ kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan
        qoʻshildi. Egasi shu faylni prod'da qayta ochdi: 235 qator oʻqildi, hammasi «Yangi». Kartadan
        kartaga oʻtkazmalarni xarajat qilmaslik uchun «Oʻtkazma → hisob» tanlovi yozildi va shu kuni
        prod'ga chiqdi (PR #54). **Navbat egasida:** oʻz hisoblari orasidagi qatorlarni oʻtkazma qilib
-       belgilaydi («Shu izohli hammasiga» bilan), qolganiga toifa tanlaydi, qoralamaga qoʻshib saqlaydi,
+       belgilaydi («Izohlar boʻyicha» koʻrinishida, bitta tanlov bilan), qolganiga toifa tanlaydi, qoralamaga qoʻshib saqlaydi,
        keyin ikkinchi kartaning koʻchirmasida shu oʻtkazmalar «Mos» chiqishini koʻradi. Qabul qiluvchi
        hisob boshqa aʼzoniki boʻlsa, har oʻtkazma unga Telegram'da tasdiq soʻrovi yuboradi — dialog
        nechtaligini oldindan aytadi. Bu faylda qoldiq ustuni

@@ -501,6 +501,102 @@ describe('bank statement dialog', () => {
     expect(screen.queryByText(asks(2))).toBeNull();
   });
 
+  it('by note: one pick settles every row of a note; a row opened under it keeps its own', async () => {
+    const user = userEvent.setup();
+    statement([
+      HEADER,
+      ['02.11.2026', '10:00', '-100 000,00', '900 000,00', 'Bozor 12'],
+      ['03.11.2026', '14:30', '-120 000,00', '780 000,00', 'Taksi'],
+      ['04.11.2026', '11:00', '-200 000,00', '580 000,00', 'Bozor 7'],
+      ['05.11.2026', '12:00', '-30 000,00', '550 000,00', 'Bozor 7'],
+      ['06.11.2026', '12:00', '-10 000,00', '540 000,00', ''],
+    ]);
+    const probe: { draft?: DraftState } = {};
+    const keep = (d: DraftState) => {
+      probe.draft = d;
+    };
+    render(<Harness server={loaded(history())} onDraft={keep} />);
+    await toReview(user);
+    // A handful of rows opens row by row; by note is one press away.
+    expect(screen.getByRole('radio', { name: t('expert.stmt.fresh.view.rows', { count: 5 }) })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: t('expert.stmt.fresh.view.notes', { count: 3 }) }));
+    const list = screen.getByRole('list', { name: t('expert.stmt.fresh.view.notes', { count: 3 }) });
+    const rowsText = (count: number) => t('expert.stmt.fresh.groupRows', { count });
+    const groupPicker = (name: string, count: number) => within(list).getByRole('combobox', { name: `${t('expert.stmt.fresh.target')}: ${name}, ${rowsText(count)}` });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+    expect(groupPicker('Taksi', 1)).toHaveValue('Transport');
+    expect(within(list).getByText(t('expert.stmt.fresh.noNoteHint'))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.fresh.progress', { settled: 1, count: 5, waiting: 2 }))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.result.missingCategory', { count: 4 }))).toBeInTheDocument();
+
+    // One pick for the three market rows.
+    await user.click(groupPicker('Bozor 7', 3));
+    await user.click(screen.getByRole('option', { name: 'Oziq-ovqat' }));
+    expect(screen.getByText(t('expert.stmt.fresh.progress', { settled: 4, count: 5, waiting: 1 }))).toBeInTheDocument();
+    expect(screen.getByText(t('expert.stmt.result.missingCategory', { count: 1 }))).toBeInTheDocument();
+
+    // Opened: a row of its own; the group's next pick does not take it back, «Hammasi bir xil» does.
+    const market = groupPicker('Bozor 7', 3).closest('li')!;
+    await user.click(within(market).getByRole('button', { name: `${rowsText(3)}: Bozor 7` }));
+    const rowPicker = (n: number) => within(list).getByRole('combobox', { name: (name) => name.startsWith(`${t('expert.stmt.fresh.target')}: ${t('expert.stmt.rowNo', { n })},`) });
+    await user.click(rowPicker(4));
+    await user.click(screen.getByRole('option', { name: 'Transport' }));
+    expect(within(market).getByText(t('expert.stmt.fresh.own', { count: 1 }))).toBeInTheDocument();
+    expect(groupPicker('Bozor 7', 3)).toHaveValue('Oziq-ovqat');
+    await user.click(groupPicker('Bozor 7', 3));
+    await user.click(screen.getByRole('option', { name: t('expert.stmt.fresh.transferOut', { account: 'Naqd' }) }));
+    expect(rowPicker(2)).toHaveValue(t('expert.stmt.fresh.transferOut', { account: 'Naqd' }));
+    expect(rowPicker(4)).toHaveValue('Transport');
+    await user.click(within(market).getByRole('button', { name: t('expert.stmt.fresh.ownDrop') }));
+    expect(rowPicker(4)).toHaveValue(t('expert.stmt.fresh.transferOut', { account: 'Naqd' }));
+
+    // The group's checkbox leaves all its rows out, and the one row back in makes it mixed.
+    const include = within(market).getByRole<HTMLInputElement>('checkbox', { name: `${t('expert.stmt.fresh.include')}: Bozor 7, ${rowsText(3)}` });
+    await user.click(include);
+    expect(include).not.toBeChecked();
+    expect(groupPicker('Bozor 7', 3)).toBeDisabled();
+    await user.click(within(market).getAllByRole('checkbox')[2]!);
+    expect(include.indeterminate).toBe(true);
+    await user.click(include);
+    expect(include).toBeChecked();
+
+    // The rows without a note are picked one by one.
+    const nameless = within(list).getByText(t('expert.stmt.fresh.noNote')).closest('li')!;
+    await user.click(within(nameless).getByRole('button', { name: `${rowsText(1)}: ${t('expert.stmt.fresh.noNote')}` }));
+    await user.click(rowPicker(6));
+    await user.click(screen.getByRole('option', { name: 'Transport' }));
+    expect(screen.getByText(t('expert.stmt.fresh.progressDone', { count: 5 }))).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.result.add', { count: 5 }) }));
+    const added = [...probe.draft!.entries.values()].flatMap((e) => (e.kind === 'new' ? [e.values] : []));
+    expect(added.map((v) => [v.type, v.note ?? '', v.categoryId ?? v.toAccountId])).toEqual([
+      ['transfer', 'Bozor 12', 1],
+      ['expense', 'Taksi', 12],
+      ['transfer', 'Bozor 7', 1],
+      ['transfer', 'Bozor 7', 1],
+      ['expense', '', 12],
+    ]);
+  });
+
+  it('a long statement opens by note, and the view picked is kept with the statement', async () => {
+    const user = userEvent.setup();
+    statement([HEADER, ...Array.from({ length: 42 }, (_, i) => [`${String(1 + (i % 14)).padStart(2, '0')}.11.2026`, '10:00', '-1 000,00', '', i % 3 ? 'Taksi' : 'Bozor'])]);
+    const view = render(<Harness server={loaded(history())} />);
+    await toReview(user);
+    expect(screen.getByRole('radio', { name: t('expert.stmt.fresh.view.notes', { count: 2 }) })).toBeChecked();
+    // Fewer rows than it opened with (only the market ones are left): still by note.
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.fresh.none') }));
+    await user.click(screen.getByRole('checkbox', { name: (name) => name.startsWith(`${t('expert.stmt.fresh.include')}: Taksi,`) }));
+    await user.click(screen.getByRole('button', { name: t('expert.stmt.result.add', { count: 28 }) }));
+    expect(screen.getByRole('radio', { name: t('expert.stmt.fresh.view.notes', { count: 1 }) })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: t('expert.undo') }));
+    await user.click(screen.getByRole('radio', { name: t('expert.stmt.fresh.view.rows', { count: 42 }) }));
+    expect(screen.getByRole('list', { name: t('expert.stmt.fresh.view.rows', { count: 42 }) })).toBeInTheDocument();
+    view.unmount();
+    render(<Harness server={loaded(history())} />);
+    expect(screen.getByRole('radio', { name: t('expert.stmt.fresh.view.rows', { count: 42 }) })).toBeChecked();
+  });
+
   it('a row the bank booked late: new rows carry the bank’s balance only where the ledger can be held to it', async () => {
     const user = userEvent.setup();
     statement([

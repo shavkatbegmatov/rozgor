@@ -21,13 +21,14 @@ import { isFill } from './fills';
 import { defaultView, dropOwn, freshGroups, freshProgress, pickGroup, type FreshGroup, type FreshView } from './freshGroups';
 import { More, StmtCell } from './lists';
 import { Note } from './parts';
+import type { OwnMoves } from './ownMoves';
 import { notePickKey, type NewRowPlan } from './plan';
 import { FocusOnMount } from './RuleManager';
 import type { LiveRow } from './rows';
 import { picksAfterRule, ruleFromRow, ruleText } from './rules';
 import { accountText, ruleFailure, targetText } from './ruleView';
 import { noteKey, type Kind } from './suggest';
-import { choiceOf, targetChoices, transferPartners, type Target } from './targets';
+import { choiceOf, sameTarget, targetChoices, transferPartners, transferTarget, type Target } from './targets';
 import { useLimit } from './useLimit';
 import { momentText, rowName, signedMoney, type StatementHost } from './view';
 
@@ -41,6 +42,7 @@ export function FreshList({
   doc,
   rows,
   plans,
+  own,
   currency,
   statement,
   rules,
@@ -53,6 +55,8 @@ export function FreshList({
   doc: StatementDoc;
   rows: readonly LiveRow[];
   plans: readonly NewRowPlan[];
+  /** What the other cards of the same chat tell of the rows. */
+  own: OwnMoves;
   currency: string;
   /** The statement's account. */
   statement: Account;
@@ -114,9 +118,16 @@ export function FreshList({
   const included = plans.filter((p) => !doc.skipped.has(p.source)).length;
   const setDefault = (kind: Kind, id: number) => onTouch({ defaults: { ...doc.defaults, [kind]: id } });
   const pickRow = (source: number, target: Target) => onTouch({ rowPicks: new Map(doc.rowPicks).set(source, target) });
+  // A row marked as the move its other side shows it to be stands on that, not on its note (the bank
+  // writes the same one on ordinary spending): it neither gives its note a target nor takes one from it.
+  const isMove = (source: number) => {
+    const move = own.moves.get(source);
+    return move !== undefined && sameTarget(doc.rowPicks.get(source), transferTarget(move.accountId));
+  };
+  const notMoves = (group: FreshGroup) => group.sources.filter((s) => !isMove(s));
   /** From one row to every row of its note, picked by hand or not. */
   const pickNote = (group: FreshGroup, target: Target) =>
-    onTouch({ notePicks: new Map(doc.notePicks).set(group.key, target), rowPicks: dropOwn(doc.rowPicks, group.sources) });
+    onTouch({ notePicks: new Map(doc.notePicks).set(group.key, target), rowPicks: dropOwn(doc.rowPicks, notMoves(group)) });
   const include = (sources: readonly number[], on: boolean) => {
     const skipped = new Set(doc.skipped);
     for (const source of sources) {
@@ -182,9 +193,9 @@ export function FreshList({
     children?: ReactNode;
   }) => {
     const options = choices[plan.kind];
-    // A choice the user made for the row or its note may become a rule (a note with nothing to match by, or
-    // one of ours on a row standing in for a break, may not).
-    const savable = on && !isFill(plan.source) && target !== null && (from === 'row' || from === 'note') && noteKey(note) !== '';
+    // A choice the user made for the row or its note may become a rule. Not where the note says nothing of
+    // the choice: nothing to match by, one of ours on a row standing in for a break, a move between cards.
+    const savable = on && !isFill(plan.source) && !isMove(plan.source) && target !== null && (from === 'row' || from === 'note') && noteKey(note) !== '';
     const busy = saving.has(notePickKey(plan.kind, note));
     return (
       <>
@@ -270,6 +281,9 @@ export function FreshList({
     const label = `${rowName(t, doc, row.source)}, ${momentText(row.at, timezone, row.time !== null)} ${signedMoney(row.delta, currency)}`;
     const group = row.note ? byKey.get(notePickKey(plan.kind, row.note)) : undefined;
     const { target } = plan;
+    const move = own.moves.get(plan.source);
+    const other = move ?? own.written.get(plan.source);
+    const alike = group && !isMove(plan.source) ? notMoves(group).length : 0;
     const type = plan.values.type;
     return (
       <li key={plan.source} data-line={at} className={cx(LINE, !on && 'opacity-60', plan.from === 'rule' && target?.kind === 'transfer' && on && 'border-l-2 border-l-warning')}>
@@ -287,12 +301,20 @@ export function FreshList({
           label,
           on,
           onPick: (picked) => pickRow(plan.source, picked),
-          children:
-            plan.from === 'row' && target && group && group.at.length > 1 ? (
-              <button type="button" className="font-medium text-link hover:underline" onClick={() => pickNote(group, target)}>
-                {t('expert.stmt.fresh.sameNote', { count: group.at.length })}
-              </button>
-            ) : null,
+          children: (
+            <>
+              {other ? (
+                <span>
+                  {t(move ? 'expert.stmt.moves.other' : 'expert.stmt.moves.otherWritten', { account: accountText(host, other.accountId), time: momentText(other.at, timezone) })}
+                </span>
+              ) : null}
+              {plan.from === 'row' && target && alike > 1 ? (
+                <button type="button" className="font-medium text-link hover:underline" onClick={() => pickNote(group!, target)}>
+                  {t('expert.stmt.fresh.sameNote', { count: alike })}
+                </button>
+              ) : null}
+            </>
+          ),
         })}
       </li>
     );
@@ -357,9 +379,11 @@ export function FreshList({
                 group.own > 0 && group.own < group.at.length ? (
                   <>
                     <span>{t('expert.stmt.fresh.own', { count: group.own })}</span>
-                    <button type="button" className="font-medium text-link hover:underline" onClick={() => onTouch({ rowPicks: dropOwn(doc.rowPicks, group.sources) })}>
-                      {t('expert.stmt.fresh.ownDrop')}
-                    </button>
+                    {notMoves(group).some((s) => doc.rowPicks.has(s)) ? (
+                      <button type="button" className="font-medium text-link hover:underline" onClick={() => onTouch({ rowPicks: dropOwn(doc.rowPicks, notMoves(group)) })}>
+                        {t('expert.stmt.fresh.ownDrop')}
+                      </button>
+                    ) : null}
                   </>
                 ) : null,
             })

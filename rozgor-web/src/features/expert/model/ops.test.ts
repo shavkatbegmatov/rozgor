@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_DRAFT, buildAdd, buildAddRows, buildSet, buildToggleDelete, deletedEntry, draftReducer, withPatch } from './draft';
-import { CONFIRM_OPS, MAX_BODY_BYTES, MAX_OPS, bodyBytes, compileOps, needsConfirm, nextPart, opCounts } from './ops';
+import { CONFIRM_OPS, MAX_BODY_BYTES, MAX_OPS, bodyBytes, compileOps, needsConfirm, nextPart, opCounts, splitParts } from './ops';
 import { makeAccount } from '../../../test/fixtures';
 import { apply, loaded, rulesContext, tx } from './testkit';
 import { newKey, serverKey as k, type NewValues } from './types';
@@ -94,11 +94,11 @@ describe('compileOps', () => {
     expect(compileOps(s, ctx)).toEqual({ ok: false, reason: 'conflicts', count: 1 });
   });
 
-  it('refuses more than the contract allows, without splitting', () => {
+  it('does not send more than the contract allows: it answers with the counts and the order for parts', () => {
     const many = Array.from({ length: MAX_OPS + 1 }, () => tx({ type: 'expense' }));
     let s = loaded(many);
     s = apply(s, buildToggleDelete(s, many.map((t) => k(t.id)), ctx));
-    expect(compileOps(s, ctx)).toEqual({ ok: false, reason: 'too_many', count: MAX_OPS + 1 });
+    expect(compileOps(s, ctx)).toEqual({ ok: false, reason: 'too_many', count: MAX_OPS + 1, counts: { update: 0, delete: MAX_OPS + 1, create: 0 }, order: many.map((t) => k(t.id)) });
     s = apply(s, buildToggleDelete(s, [k(many[0]!.id)], ctx));
     expect(compileOps(s, ctx)).toMatchObject({ ok: true });
   });
@@ -179,6 +179,92 @@ describe('compileOps', () => {
     expect(nextPart(s, order, 2)).toEqual([k(rows[0]!.id)]);
     expect(nextPart(s, order, 3)).toEqual([k(rows[0]!.id), k(rows[1]!.id), k(rows[2]!.id)]);
     expect(nextPart(s, order.slice(1), 4).sort()).toEqual([k(rows[1]!.id), k(rows[2]!.id), k(rows[3]!.id), k(rows[4]!.id)].sort());
+  });
+});
+
+describe('a draft larger than one batch', () => {
+  it('goes in parts that keep the order of the single batch: a debt grows before it is repaid', () => {
+    const plain = Array.from({ length: 3 }, () => tx({ type: 'expense', note: '' }));
+    const lent = tx({ type: 'debt_out', debtId: 7, debtDeltaMinor: 100, amountMinor: 100 });
+    const repaid = tx({ type: 'debt_in', debtId: 7, debtDeltaMinor: -100, amountMinor: 100 });
+    let s = loaded([repaid, ...plain, lent]);
+    s = apply(s, buildSet(s, [k(repaid.id)], 'amount', 300, ctx));
+    s = apply(s, buildSet(s, plain.map((r) => k(r.id)), 'note', 'x', ctx));
+    s = apply(s, buildSet(s, [k(lent.id)], 'amount', 300, ctx));
+    const whole = compileOps(s, ctx);
+    if (!whole.ok) throw new Error(whole.reason);
+    const parts = splitParts(s, whole.keys, 2);
+    expect(parts.map((p) => p.length)).toEqual([2, 2, 1]);
+    expect(parts.flat()).toEqual(whole.keys);
+    expect(parts[0]).toContain(k(lent.id));
+    expect(parts.at(-1)).toEqual([k(repaid.id)]);
+  });
+
+  it('never cuts what belongs together, whatever the way it is linked', () => {
+    // A bundle holds a transfer, and the transfer has a fee: asked for one row, all three come.
+    const t = tx({ type: 'transfer', accountId: 1, toAccountId: 2, toAmountMinor: 100, toCurrency: 'UZS', note: '' });
+    const fee = tx({ type: 'expense', relatedId: t.id, note: '' });
+    const a = tx({ type: 'expense', note: '' });
+    const b = tx({ type: 'expense', note: '' });
+    let s = loaded([a, b, fee, t]);
+    s = apply(s, buildSet(s, [k(fee.id), k(b.id)], 'note', 'x', ctx));
+    s = draftReducer(s, {
+      type: 'apply',
+      proposal: { kind: 'merge', changes: [{ key: k(a.id), after: withPatch(s, k(a.id), { note: 'm' }, 'g') }, { key: k(t.id), after: withPatch(s, k(t.id), { note: 'm' }, 'g') }] },
+    });
+    expect([...splitParts(s, [k(a.id), k(b.id)], 3)[0]!].sort()).toEqual([k(a.id), k(t.id), k(fee.id)].sort());
+    // Larger than a part: a part of its own, not left out and not cut.
+    expect(splitParts(s, [k(b.id), k(a.id)], 2).map((p) => p.length)).toEqual([1, 3]);
+    const out = compileOps(s, ctx, [k(a.id)]);
+    expect(out.ok && [...out.keys].sort()).toEqual([k(a.id), k(t.id), k(fee.id)].sort());
+  });
+
+  it('every row is in exactly one part, and a row that is not in the draft in none', () => {
+    const rows = Array.from({ length: 23 }, () => tx({ type: 'expense', note: '' }));
+    let s = loaded(rows);
+    s = apply(s, buildSet(s, rows.slice(0, 20).map((r) => k(r.id)), 'note', 'x', ctx));
+    const order = rows.map((r) => k(r.id));
+    const parts = splitParts(s, order, 7);
+    expect(parts.map((p) => p.length)).toEqual([7, 7, 6]);
+    expect(parts.flat()).toEqual(order.slice(0, 20));
+    expect(splitParts(s, [], 7)).toEqual([]);
+    expect(splitParts(s, order, 7, 2)).toEqual(parts.slice(0, 2));
+
+    // A fee that went before its transfer is not taken along a second time.
+    const t = tx({ type: 'transfer', accountId: 1, toAccountId: 2, toAmountMinor: 100, toCurrency: 'UZS', note: '' });
+    const fee = tx({ type: 'expense', relatedId: t.id, note: '' });
+    let two = loaded([t, fee]);
+    two = apply(two, buildSet(two, [k(t.id), k(fee.id)], 'note', 'x', ctx));
+    expect(splitParts(two, [k(fee.id), k(t.id)], 1)).toEqual([[k(fee.id)], [k(t.id)]]);
+  });
+});
+
+describe('an expense and its cashback', () => {
+  const pair = () => {
+    const spent = tx({ type: 'expense', note: '' });
+    return { spent, back: tx({ type: 'income', categoryId: 20, relatedId: spent.id, note: '' }) };
+  };
+
+  it('deleted together: one operation, for the server deletes the cashback with the expense', () => {
+    const { spent, back } = pair();
+    let s = loaded([spent, back]);
+    s = apply(s, buildToggleDelete(s, [k(spent.id), k(back.id)], ctx));
+    const out = compileOps(s, ctx);
+    expect(out).toMatchObject({ ok: true, operations: [{ op: 'delete', id: spent.id }] });
+    // Both leave the draft once it is saved.
+    expect(out.ok && [...out.sent].sort()).toEqual([k(spent.id), k(back.id)].sort());
+  });
+
+  it('an edited cashback goes in the part of its deleted expense, and gets no operation', () => {
+    const { spent, back } = pair();
+    let s = loaded([back, spent]);
+    s = apply(s, buildSet(s, [k(back.id)], 'note', 'x', ctx));
+    s = apply(s, buildToggleDelete(s, [k(spent.id)], ctx));
+    expect(compileOps(s, ctx, [k(spent.id)])).toMatchObject({ ok: true, keys: [k(spent.id)], sent: expect.arrayContaining([k(back.id)]) as string[] });
+    // Alone it is an ordinary row: deleted and moved to another account on its own.
+    let own = loaded([back, spent]);
+    own = apply(own, buildSet(own, [k(back.id)], 'account', 2, ctx));
+    expect(compileOps(own, ctx)).toMatchObject({ ok: true, operations: [{ op: 'update', id: back.id, patch: { accountId: 2 } }] });
   });
 });
 

@@ -266,6 +266,18 @@ describe('deleting', () => {
     s = apply(s, buildToggleDelete(s, [k(t.id)], ctx));
     expect(rowOf(s, fee.id).cascade).toBe(true);
   });
+
+  it('a cashback goes with its expense but keeps an account of its own', () => {
+    const spent = tx({ type: 'expense', accountId: 1 });
+    const back = tx({ type: 'income', accountId: 1, categoryId: 20, relatedId: spent.id });
+    let s = loaded([spent, back]);
+    s = apply(s, buildSet(s, [k(spent.id)], 'account', 2, ctx));
+    expect(rowOf(s, back.id).tx.accountId).toBe(1);
+    expect(buildSet(s, [k(back.id)], 'account', 2, ctx).applied).toBe(1);
+    s = apply(s, buildToggleDelete(s, [k(spent.id)], ctx));
+    expect(rowOf(s, back.id).cascade).toBe(true);
+    expect(rowOf(s, back.id).deleted).toBe(false);
+  });
 });
 
 describe('undo and redo', () => {

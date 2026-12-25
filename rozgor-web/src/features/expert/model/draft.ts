@@ -26,7 +26,7 @@
  */
 import type { Transaction } from '../../../api/types';
 import { dayKey, shiftDay } from '../../../lib/dates';
-import { checkValue, fieldValue, isCrossCurrency, isFeeRow, isSealed, type RulesContext, type ValueError } from './rules';
+import { checkValue, fieldValue, isCrossCurrency, isFeeRow, isLinkedRow, isSealed, type RulesContext, type ValueError } from './rules';
 import {
   MONEY_FIELDS,
   PATCH_FIELDS,
@@ -293,7 +293,7 @@ export function draftReducer(state: DraftState, action: DraftAction): DraftState
       const server = new Map(state.server);
       const removed = new Set(action.removed);
       for (const id of removed) server.delete(id);
-      // The server deletes a transfer's fee with it.
+      // The server deletes a transfer's fee, or an expense's cashback, with it.
       for (const [id, tx] of server) if (tx.relatedId !== null && removed.has(tx.relatedId)) server.delete(id);
       for (const tx of action.written) server.set(tx.id, tx);
       // The rest of the draft (a part was saved) stays, checked against the rows as they are now.
@@ -506,7 +506,7 @@ export interface GridRow {
   readonly changed: ReadonlySet<PatchField>;
   /** Staged for deletion itself. */
   readonly deleted: boolean;
-  /** A fee deleted together with its transfer (no operation of its own). */
+  /** A linked row (a fee, a cashback) deleted together with its main row (no operation of its own). */
   readonly cascade: boolean;
   readonly isNew: boolean;
   readonly conflict: boolean;
@@ -536,7 +536,7 @@ export function deriveRows(state: DraftState, cache: DeriveCache, ctx: NewRowCon
     }
     const tx = patched(saved, entry, parent);
     const changed = new Set<PatchField>(PATCH_FIELDS.filter((f) => !sameValue(f, patchValue(tx, f), patchValue(saved, f))));
-    const cascade = isFeeRow(saved) && parent?.kind === 'server' && parent.deleted;
+    const cascade = isLinkedRow(saved) && parent?.kind === 'server' && parent.deleted;
     const row: GridRow = {
       key,
       id: saved.id,

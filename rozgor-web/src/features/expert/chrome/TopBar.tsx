@@ -28,6 +28,7 @@ export function TopBar({
   onDiscard,
   onSave,
   saving,
+  progress,
   onHelp,
   panelOpen,
   onTogglePanel,
@@ -54,6 +55,8 @@ export function TopBar({
   onDiscard: () => void;
   onSave: () => void;
   saving: boolean;
+  /** A save in parts: operations written so far, and all of them. */
+  progress: { done: number; total: number } | null;
   onHelp: () => void;
   panelOpen: boolean;
   onTogglePanel: () => void;
@@ -105,7 +108,7 @@ export function TopBar({
         </span>
       </div>
 
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-1">
+      <div className="ml-auto flex flex-none items-center gap-1">
         {status.kind === 'refreshing' ? (
           <span className="mr-1 flex items-center gap-1.5 text-xs whitespace-nowrap text-ink-muted" role="status">
             <Spinner size={14} />
@@ -160,7 +163,20 @@ export function TopBar({
           icon={saving ? <Spinner size={14} /> : <Save className="size-4" aria-hidden="true" />}
           className="ml-1"
         >
-          {saving ? t('expert.saving') : t('expert.save')}
+          {!saving ? (
+            t('expert.save')
+          ) : progress ? (
+            <>
+              <span className={cx('tabular', narrow && 'sr-only')}>{t('expert.savingParts', progress)}</span>
+              {narrow ? (
+                <span className="tabular" aria-hidden="true">
+                  {progress.done} / {progress.total}
+                </span>
+              ) : null}
+            </>
+          ) : (
+            t('expert.saving')
+          )}
           {draftCount > 0 && !saving ? <span className="rounded-full bg-accent-ink/20 px-1.5 text-xs tabular">{draftCount}</span> : null}
         </Btn>
 

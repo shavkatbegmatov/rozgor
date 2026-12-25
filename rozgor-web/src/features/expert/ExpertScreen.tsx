@@ -8,6 +8,7 @@
  * forth), view preferences in localStorage.
  */
 import { Suspense, lazy, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarX2, CircleAlert, Filter, MousePointerClick, Scale, SearchX } from 'lucide-react';
@@ -22,6 +23,7 @@ import { Spinner } from '../../ui/Spinner';
 import { useCurrentHousehold } from '../households/current';
 import { useLookups } from '../transactions/lookups';
 import { dropDraft, keepDraft, ownDraft, readTools, saveInFlight, settleDraft, takeDraft, trackSave, writeTools, type ToolMemory } from './data/draftMemory';
+import { LARGE_BATCH, saveParts, type Compiled, type PartRun, type Refused } from './data/saveParts';
 import { sendBatch } from './data/sendBatch';
 import { readStatement, writeStatement } from './data/statementMemory';
 import { TooManyRowsError, MAX_ROWS, useExpertData } from './data/useExpertData';
@@ -65,12 +67,13 @@ import {
   type Proposal,
   type SkipReason,
   type Summary,
+  type DraftAction,
 } from './model/draft';
 import { EMPTY_FILTERS, activeFilterCount, applyFilters, compileFilters, createSearchIndex, facetCounts, isTouched, type Filters } from './model/filter';
 import { altLabel, globalAction, modLabel, type GlobalAction } from './model/keys';
 import { checkpointRefs, checkpointsIn, intervalPeriod, markImpact, rowMarks, type MarkContext, type MarkImpact, type RowMarks } from './model/marks';
 import { PANEL, RAIL, effectiveScale, headerHeight, px, rowHeight, tierOf } from './model/layout';
-import { MAX_OPS, compileOps, needsConfirm, nextPart, opCounts, type CompileResult, type OpCounts } from './model/ops';
+import { MAX_OPS, closure, compileOps, needsConfirm, nextPart, opCounts, splitParts, type OpCounts } from './model/ops';
 import { checkBatch, unlisted, type RowNow } from './model/verify';
 import {
   canStepForward,
@@ -133,11 +136,8 @@ const NO_KEYS: ReadonlySet<RowKey> = new Set();
 /** A field that takes typing (a checkbox does not). */
 const EDITABLE = 'input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable="true"]';
 const MOVES: Record<Exclude<Move, 'none'>, [number, number]> = { down: [1, 0], up: [-1, 0], right: [0, 1], left: [0, -1] };
-/** From this many operations, a "busy" answer suggests saving in smaller parts. */
-const LARGE_BATCH = 100;
 /** After a batch that did not come back written: at most this many rows outside the list are looked up one by one. */
 const LOOKUP_MAX = 25;
-type Compiled = Extract<CompileResult, { ok: true }>;
 /** What a look at the rows after an unwritten batch found (see `settleAfter`). */
 type Settled = { kind: 'saved' | 'told' | 'unreachable' | 'unknown' | 'pending'; tail: string };
 
@@ -148,7 +148,7 @@ type Dialog =
   /** `preset`: the period was chosen by that name (remembered once the change goes through). */
   | { kind: 'period'; next: Period; preset: PresetId | null }
   /** A large or deleting save waits for a yes; `then`: what the step that asked for it does next. */
-  | { kind: 'save'; only?: readonly RowKey[]; counts: OpCounts; notice: string | null; impact: MarkImpact; then?: (ok: boolean) => void }
+  | { kind: 'save'; only?: readonly RowKey[]; counts: OpCounts; parts: number; notice: string | null; impact: MarkImpact; then?: (ok: boolean) => void }
   | null;
 /** A save sent and written (true), refused or failed (false), or waiting for the confirmation dialog. */
 type SaveOutcome = boolean | 'asked';
@@ -254,6 +254,14 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
     draftRef.current = draft;
     periodRef.current = period;
   });
+  // A save in parts sends no further part once its screen is gone: the rest waits in the kept draft.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   // Leaving by any route keeps an unsaved draft in memory for the way back (unless told to drop it).
   useEffect(
     () => () => {
@@ -423,6 +431,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   // A save started before a Back and still on its way holds this workbench too, until it ends.
   const [saving, setSaving] = useState(() => saveInFlight(userId, hid) !== null);
   const inFlight = useRef(saving);
+  const [saveProgress, setSaveProgress] = useState<{ done: number; total: number } | null>(null);
   useEffect(() => {
     const pending = saveInFlight(userId, hid);
     if (!pending) return;
@@ -783,49 +792,56 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
   const gridOnMoveAfter = useStable(moveAfter);
 
   // ── Save ──────────────────────────────────────────────────────────────────
+  /** Why the draft cannot be sent as it is; `lead` goes before it (see `leadOf`). */
+  const refuse = (refused: Refused, state: DraftState, only: boolean, lead = ''): false => {
+    switch (refused.reason) {
+      case 'empty':
+        show(t(only ? 'expert.save.emptyPart' : 'expert.save.empty'));
+        break;
+      case 'conflicts':
+        show(lead + t('expert.save.conflicts', { count: refused.count }), 'error');
+        openPanel('changes');
+        break;
+      case 'incomplete':
+        setSavedErrors(new Map([[refused.key, { error: { key: refused.key, field: refused.field, message: `expert.fill.${refused.field}` }, entry: state.entries.get(refused.key) ?? null }]]));
+        jumpTo(refused.key, FIELD_COLUMN[refused.field]);
+        show(lead + t('expert.save.incomplete', { count: refused.count }), 'error');
+        break;
+      case 'too_many':
+        // Only a split or merge larger than a batch gets here: it cannot be cut.
+        show(lead + t('expert.save.tooMany', { max: MAX_OPS, count: refused.count }), 'error');
+        openPanel('changes');
+        break;
+      case 'too_large':
+        show(lead + t('expert.save.tooLarge', { size: (refused.bytes / 1048576).toFixed(1) }), 'error');
+        openPanel('changes');
+        break;
+    }
+    return false;
+  };
+
   /**
-   * Saves the draft, or a part of it (`only`: rows, with what must come along). A batch that deletes
+   * Saves the draft, or some of its rows (`only`, with what must come along). A save that deletes
    * anything or has CONFIRM_OPS operations first asks (counts per kind): `confirmed` is that yes, and
-   * `then` runs after the confirmed save (leaving, changing the period).
+   * `then` runs after the confirmed save (leaving, changing the period). More than one batch takes
+   * goes in parts, one after another, on the same yes (`sendParts`).
    */
   const save = async (only?: readonly RowKey[], confirmed = false, then?: (ok: boolean) => void): Promise<SaveOutcome> => {
     // A ref, not the state: two Ctrl+S in one frame must not send the batch twice.
     if (inFlight.current) return false;
     const state = draftRef.current;
     const compiled = compileOps(state, rulesCtx, only);
-    if (!compiled.ok) {
-      switch (compiled.reason) {
-        case 'empty':
-          show(t(only ? 'expert.save.emptyPart' : 'expert.save.empty'));
-          break;
-        case 'conflicts':
-          show(t('expert.save.conflicts', { count: compiled.count }), 'error');
-          openPanel('changes');
-          break;
-        case 'incomplete':
-          setSavedErrors(new Map([[compiled.key, { error: { key: compiled.key, field: compiled.field, message: `expert.fill.${compiled.field}` }, entry: state.entries.get(compiled.key) ?? null }]]));
-          jumpTo(compiled.key, FIELD_COLUMN[compiled.field]);
-          show(t('expert.save.incomplete', { count: compiled.count }), 'error');
-          break;
-        case 'too_many':
-          show(t('expert.save.tooMany', { max: MAX_OPS, count: compiled.count }), 'error');
-          openPanel('changes');
-          break;
-        case 'too_large':
-          show(t('expert.save.tooLarge', { size: (compiled.bytes / 1048576).toFixed(1) }), 'error');
-          openPanel('changes');
-          break;
-      }
-      return false;
-    }
+    if (!compiled.ok && compiled.reason !== 'too_many') return refuse(compiled, state, !!only);
+    const parts = compiled.ok ? null : splitParts(state, compiled.order);
     if (!confirmed) {
-      const counts = opCounts(compiled.operations);
+      const counts = compiled.ok ? opCounts(compiled.operations) : compiled.counts;
       // Reconciled rows it changes, and rows it puts into a reconciled period: said before, not refused.
-      const impact = markImpact(rows, markCtx, only ? new Set(compiled.sent) : undefined);
+      const part = only ? closure(state, only) : undefined;
+      const impact = markImpact(rows, markCtx, part);
       if (needsConfirm(counts) || impact.losing + impact.entering > 0) {
-        const notice = confirmRequests(state, { myMemberId, account: lookups.account, member: lookups.member }, only ? new Set(compiled.sent) : undefined);
+        const notice = confirmRequests(state, { myMemberId, account: lookups.account, member: lookups.member }, part);
         setEditing(null);
-        setDialog({ kind: 'save', only, counts, notice: confirmNoticeText(t, notice), impact, then });
+        setDialog({ kind: 'save', only, counts, parts: parts?.length ?? 1, notice: confirmNoticeText(t, notice), impact, then });
         return 'asked';
       }
     }
@@ -835,18 +851,50 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
     setSavedErrors(new Map());
     // The whole save — the batch and, if it did not come back written, the look at the rows — is one
     // tracked step: a workbench opened meanwhile (Back and forth) waits for it.
-    const running = send(compiled, state, only);
+    const running = compiled.ok ? send(compiled, state, !!only).then((r) => r === true) : sendParts(parts!, compiled.count, !!only);
     trackSave(userId, hid, running);
     try {
       return await running;
     } finally {
       inFlight.current = false;
       setSaving(false);
+      setSaveProgress(null);
     }
   };
 
-  const send = async (compiled: Compiled, state: DraftState, only: readonly RowKey[] | undefined): Promise<boolean> => {
+  /** A later part was not written: the message starts with what the earlier ones did (`notes`: what their reloads did). */
+  const leadOf = (run: PartRun | undefined, notes: readonly string[]) =>
+    run && run.done > 0 ? [...notes, t('expert.save.partStop', { done: run.done, left: run.total - run.done }), ''].join(' ') : '';
+
+  /** More than one batch takes: part after part (data/saveParts); the list is refreshed once, at the end. */
+  const sendParts = async (parts: RowKey[][], total: number, only: boolean): Promise<boolean> => {
+    const notes: string[] = [];
+    const result = await saveParts({
+      parts,
+      total,
+      alive: () => alive.current,
+      compile: (part) => compileOps(draftRef.current, rulesCtx, part),
+      send: (compiled, run) => send(compiled, draftRef.current, only, run, notes),
+      split: (keys, max) => splitParts(draftRef.current, keys, max),
+      onProgress: setSaveProgress,
+    });
+    if (result.done > 0) void queryClient.invalidateQueries({ queryKey: ledgerKeys.all(hid) });
+    if (result.end === 'refused') return refuse(result.refused, draftRef.current, only, leadOf(result.run, notes));
+    if (result.end !== 'written') return false;
+    show([t(only ? 'expert.savedPart' : 'expert.saved', { count: result.done, left: draftRef.current.entries.size }), ...notes].join(' '), 'success');
+    return true;
+  };
+
+  /**
+   * One batch. `run`: it is a part of a save in parts, which says "saved" itself, once, at the end (a
+   * screen that is gone cannot: then the part says its own); 'busy' asks for smaller parts, and what a
+   * reload did to the rest of the draft goes to `notes`.
+   */
+  const send = async (compiled: Compiled, state: DraftState, only: boolean, run?: PartRun, notes: string[] = []): Promise<boolean | 'busy'> => {
     const count = compiled.operations.length;
+    // The draft as the next part must find it: rendered, not only dispatched.
+    const settle = (action: DraftAction, text: string) =>
+      flushSync(() => settleDraft(userId, hid, action, run && alive.current ? undefined : { text, tone: 'success' }));
     const post = async (): Promise<TransactionBatchResult> =>
       unwrap(await client.POST('/api/v1/households/{householdId}/transactions/batch', { params: { path: { householdId: hid } }, body: { operations: compiled.operations } }));
     const outcome = await sendBatch(post);
@@ -859,10 +907,10 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         else removed.push(r.id);
       }
       // Exactly the rows sent leave the draft (never "all": nothing else may go with them).
-      const text = t(only ? 'expert.savedPart' : 'expert.saved', { count, left: draftCount - compiled.sent.length });
-      settleDraft(userId, hid, { type: 'saved', written, removed, keys: compiled.sent }, { text, tone: 'success' });
+      const text = t(only || run?.more ? 'expert.savedPart' : 'expert.saved', { count: (run?.done ?? 0) + count, left: state.entries.size - compiled.sent.length });
+      settle({ type: 'saved', written, removed, keys: compiled.sent }, text);
       if (only) setChecked(NO_KEYS);
-      void queryClient.invalidateQueries({ queryKey: ledgerKeys.all(hid) });
+      if (!run) void queryClient.invalidateQueries({ queryKey: ledgerKeys.all(hid) });
       return true;
     }
     // An account, category or member that a row points at was archived or removed meanwhile: fresh
@@ -876,13 +924,15 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
     // Refused because rows changed meanwhile, or an attempt got no answer (it may have been written
     // after all): only the rows as they are now tell what is true.
     let tail = '';
+    const lead = leadOf(run, notes);
     if (outcome.retried || failure.kind === 'stale') {
-      const settled = await settleAfter(compiled, state, outcome.retried);
-      const say = (text: string) => show([text, settled.tail].filter(Boolean).join(' '), 'error');
+      const settled = await settleAfter(compiled, state, outcome.retried, lead, settle);
+      const say = (text: string) => show([lead + text, settled.tail].filter(Boolean).join(' '), 'error');
       switch (settled.kind) {
         case 'saved':
+          if (settled.tail) notes.push(settled.tail);
           if (only) setChecked(NO_KEYS);
-          void queryClient.invalidateQueries({ queryKey: ledgerKeys.all(hid) });
+          if (!run) void queryClient.invalidateQueries({ queryKey: ledgerKeys.all(hid) });
           return true;
         case 'told':
           return false;
@@ -898,7 +948,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
           break;
       }
     }
-    const say = (text: string) => show([text, tail].filter(Boolean).join(' '), 'error');
+    const say = (text: string) => show([lead + text, tail].filter(Boolean).join(' '), 'error');
     switch (failure.kind) {
       case 'stale':
         say(t('expert.save.stale'));
@@ -921,6 +971,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         return false;
       case 'busy':
         // Nothing was written. A large batch may simply not fit the server's time right now.
+        if (run?.cut && count >= LARGE_BATCH && !tail) return 'busy';
         say(count >= LARGE_BATCH ? t('expert.save.busyLarge', { count }) : t('expert.save.busy'));
         if (count >= LARGE_BATCH) openPanel('changes');
         return false;
@@ -949,7 +1000,13 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
    * nothing changed under it. `tail`: what the reload did to the rest of the draft, to be said with
    * the message (the reload itself stays quiet, so nothing is dropped untold).
    */
-  const settleAfter = async (compiled: Compiled, state: DraftState, retried: boolean): Promise<Settled> => {
+  const settleAfter = async (
+    compiled: Compiled,
+    state: DraftState,
+    retried: boolean,
+    lead: string,
+    settle: (action: DraftAction, text: string) => void,
+  ): Promise<Settled> => {
     const before = data.data;
     const seq = (draftRef.current.rebase?.seq ?? 0) + 1;
     setQuietThrough(seq);
@@ -990,7 +1047,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         }
       }
       const text = [t('expert.saved.checked'), tail].filter(Boolean).join(' ');
-      settleDraft(userId, hid, { type: 'saved', written, removed, keys: compiled.sent }, { text, tone: 'success' });
+      settle({ type: 'saved', written, removed, keys: compiled.sent }, text);
       return { kind: 'saved', tail };
     }
     if (check.checked === 0) return { kind: retried ? 'unknown' : 'pending', tail };
@@ -999,7 +1056,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
     const c = check.counts;
     const why = (['deleted', 'moved', 'unknown', 'changed', 'asSent'] as const).filter((f) => c[f] > 0).map((f) => t(`expert.save.why.${f}`, { count: c[f] }));
     const rest = [...after.entries.values()].some((e) => !isConflict(e, after.server));
-    const text = [`${t(retried ? 'expert.save.notConfirmed' : 'expert.save.notApplied')} ${why.join('; ')}.`, tail, rest ? t('expert.save.again') : '']
+    const text = [`${lead}${t(retried ? 'expert.save.notConfirmed' : 'expert.save.notApplied')} ${why.join('; ')}.`, tail, rest ? t('expert.save.again') : '']
       .filter(Boolean)
       .join(' ');
     show(text, 'error');
@@ -1943,6 +2000,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         onDiscard={() => setDialog({ kind: 'discard' })}
         onSave={() => void save()}
         saving={saving}
+        progress={saveProgress}
         onHelp={() => setDialog({ kind: 'help' })}
         panelOpen={panelOpen}
         onTogglePanel={() => setPanelOpen(!panelOpen)}
@@ -2056,6 +2114,7 @@ export function ExpertScreen({ viewport }: { viewport: number }) {
         t={t}
         open={dialog?.kind === 'save'}
         counts={dialog?.kind === 'save' ? dialog.counts : null}
+        parts={dialog?.kind === 'save' ? dialog.parts : 1}
         notice={dialog?.kind === 'save' ? dialog.notice : null}
         impact={dialog?.kind === 'save' ? dialog.impact : null}
         onCancel={() => {

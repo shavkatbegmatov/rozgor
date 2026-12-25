@@ -6,7 +6,7 @@
 import { Fragment, type ReactNode } from 'react';
 import type { ExpertKey, ExpertT } from '../i18n';
 import type { MarkImpact } from '../model/marks';
-import type { OpCounts } from '../model/ops';
+import { MAX_OPS, type OpCounts } from '../model/ops';
 import { Dialog } from '../ui/Dialog';
 import { Btn, Kbd } from '../ui/primitives';
 
@@ -179,6 +179,7 @@ export function SaveConfirmDialog({
   t,
   open,
   counts,
+  parts: batches,
   notice,
   impact,
   onConfirm,
@@ -187,6 +188,8 @@ export function SaveConfirmDialog({
   t: ExpertT;
   open: boolean;
   counts: OpCounts | null;
+  /** How many batches it takes: more than one goes in parts, one after another. */
+  parts: number;
   /** Transfers that will ask someone to confirm (null: none). */
   notice: string | null;
   /** Reconciled rows the save changes, and rows it puts into reconciled periods. */
@@ -217,6 +220,7 @@ export function SaveConfirmDialog({
       }
     >
       <p className="text-base font-semibold tabular">{parts.join(' · ')}</p>
+      {batches > 1 ? <p className="mt-2 text-sm text-ink-muted">{t('expert.saveConfirm.parts', { parts: batches, max: MAX_OPS })}</p> : null}
       {counts && counts.delete > 0 ? <p className="mt-2 text-sm text-danger">{t('expert.saveConfirm.deleteNote')}</p> : null}
       {impact && impact.losing > 0 ? <p className="mt-2 rounded-lg bg-warning-soft px-3 py-2 text-sm">{t('expert.saveConfirm.marks', { count: impact.losing })}</p> : null}
       {impact && impact.entering > 0 ? <p className="mt-2 rounded-lg bg-warning-soft px-3 py-2 text-sm">{t('expert.saveConfirm.enters', { count: impact.entering })}</p> : null}

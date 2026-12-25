@@ -169,7 +169,7 @@ function DraftActions({
           </p>
         ) : null}
         {ready.length > 0 ? (
-          <Note tone={after > host.maxOps ? 'warning' : 'muted'}>
+          <Note tone="muted">
             {t('expert.stmt.result.ops', { now: host.draftOps, after, max: host.maxOps })}
             {after > host.maxOps ? ` ${t('expert.stmt.result.opsOver')}` : ''}
           </Note>

@@ -86,6 +86,9 @@ type Data interface {
 	LastBotAccount(ctx context.Context, userID, householdID, memberID int64) (accountID int64, ok bool, err error)
 	// Members returns the display names of the household's active members by member id.
 	Members(ctx context.Context, userID, householdID int64) (map[int64]string, error)
+	// AskedMembers is Members without the virtual ones: whom the ledger asks
+	// to confirm money coming to their account (ledger's confirmTarget).
+	AskedMembers(ctx context.Context, userID, householdID int64) (map[int64]string, error)
 }
 
 // Money is the bot's ledger core: recording, corrections and reports. It is

@@ -25,8 +25,8 @@ import (
 // parsed fields — a bank message's in bot_drafts (draft_store.go), a
 // receipt's in memory; the message's text is never stored, logged or put
 // into an error. What reaches the ledger is the amount, the account, the
-// category, the time, the merchant as the note and the content-derived
-// clientId / receiptRef.
+// category (or a transfer's other account: bank_moves.go), the time, the
+// merchant as the note and the content-derived clientId / receiptRef.
 
 // Smart is the part of ledger.Service that reads drafts (6-bosqich). It runs
 // as the user (a child: its own wallet), like Ledger.
@@ -57,6 +57,9 @@ var _ Smart = (*ledger.Service)(nil)
 //	"sk:<household>:<draft>:<category>" set the category
 //	"sa:<household>:<draft>"            account picker
 //	"sb:<household>:<draft>:<account>"  set the account
+//	"sp:<household>:<draft>"            picker of a transfer's other account
+//	"st:<household>:<draft>:<account>"  make it a transfer with that account (0: an ordinary entry)
+//	"sm:<household>:<draft>:<account>"  save the transfer with that account
 //	"sx:<household>:<draft>"            cancel (nothing is written)
 //	"sf:<household>:<draft>"            a receipt's total and lines from the tax system
 //
@@ -79,6 +82,9 @@ const (
 	cbDraftFetch          = "sf"
 	cbDraftSaveAnyway     = "sd" // its argument is the similar entry the draft was shown with
 	cbDraftSimilar        = "sw"
+	cbDraftMoves          = "sp"
+	cbDraftSetMove        = "st"
+	cbDraftSaveMove       = "sm" // its argument is the other account the draft was shown with
 	draftMaxAccBtn        = 10
 )
 
@@ -86,7 +92,7 @@ func init() {
 	for op, n := range map[string]int{
 		cbDraftSave: 2, cbDraftView: 2, cbDraftCats: 3, cbDraftSetCat: 3, cbDraftAccs: 2, cbDraftSetAcc: 3,
 		cbDraftCashbackAccs: 2, cbDraftSetCashbackAcc: 3, cbDraftCancel: 2, cbDraftFetch: 2,
-		cbDraftSaveAnyway: 3, cbDraftSimilar: 2,
+		cbDraftSaveAnyway: 3, cbDraftSimilar: 2, cbDraftMoves: 2, cbDraftSetMove: 3, cbDraftSaveMove: 3,
 	} {
 		fieldCount[op] = n
 	}
@@ -95,7 +101,8 @@ func init() {
 func isDraftOp(op string) bool {
 	switch op {
 	case cbDraftSave, cbDraftView, cbDraftCats, cbDraftSetCat, cbDraftAccs, cbDraftSetAcc,
-		cbDraftCashbackAccs, cbDraftSetCashbackAcc, cbDraftCancel, cbDraftFetch, cbDraftSaveAnyway, cbDraftSimilar:
+		cbDraftCashbackAccs, cbDraftSetCashbackAcc, cbDraftCancel, cbDraftFetch, cbDraftSaveAnyway, cbDraftSimilar,
+		cbDraftMoves, cbDraftSetMove, cbDraftSaveMove:
 		return true
 	}
 	return false
@@ -337,6 +344,9 @@ func (c *Money) PushBankDraft(ctx context.Context, tgID, userID, hh int64, local
 	case it.tx != 0:
 		rep, err = c.alreadyRecorded(ctx, u, m.HouseholdID, it.tx, T(locale, it.draft.alreadyKey()), locale)
 	default:
+		if it.draft, err = c.suggestMove(ctx, u, m, it.draft, lists.accs); err != nil {
+			return false, err
+		}
 		if open, ok, err = c.openDraftOf(ctx, u, tgID, it.draft); err == nil && ok {
 			rep = c.draftView(locale, m, open, lists.accs, lists.cats)
 		} else if err == nil {
@@ -473,6 +483,9 @@ func (c *Money) showItem(ctx context.Context, u BotUser, m Membership, tg int64,
 		if l.cats, err = c.Ledger.ListCategories(ctx, u.ID, m.HouseholdID, false); err != nil {
 			return ledgerErrorReply(locale, err)
 		}
+	}
+	if it.draft, err = c.suggestMove(ctx, u, m, it.draft, l.accs); err != nil {
+		return internalReply(locale), err
 	}
 	return c.openDraft(ctx, u, m, tg, it.draft, l.accs, l.cats, locale)
 }
@@ -624,8 +637,13 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	case draftShopping:
 		title = msgShopDraftTitle
 	}
+	acc := accountByID(accs, d.accountID)
+	move := d.otherSide(accs) // a transfer: both accounts instead of the card, the account and the category
 	amountKey := msgDraftExpense
-	if d.typ == ledger.TypeIncome {
+	switch {
+	case move != nil:
+		amountKey = msgDraftMove
+	case d.typ == ledger.TypeIncome:
 		amountKey = msgDraftIncome
 	}
 	lines := []string{T(locale, title, esc(m.HouseholdName)), "", T(locale, amountKey, esc(money(locale, d.amount, d.currency)))}
@@ -635,8 +653,10 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	if d.kind == draftTyped && d.small {
 		lines = append(lines, T(locale, msgTypedSmall, esc(money(locale, d.amount, d.currency)), esc(money(locale, d.amount*slipFactor, d.currency))))
 	}
-	acc := accountByID(accs, d.accountID)
 	switch {
+	case move != nil:
+		from, to := d.way(accs, move)
+		lines = append(lines, T(locale, msgDraftMoveWay, esc(from), esc(to)))
 	case d.card != "" && acc != nil:
 		lines = append(lines, T(locale, msgDraftCardAccount, esc(d.card), esc(accountName(*acc))))
 	case d.card != "":
@@ -663,6 +683,7 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	// A purchase from the shopping list has no catch-all: its category is chosen.
 	needCat := d.kind == draftShopping && !draftCategoryOK(d, cats)
 	switch cc := categoryByID(cats, d.categoryID); {
+	case move != nil:
 	case needCat:
 		lines = append(lines, T(locale, msgShopDraftNoCategory))
 	case cc != nil && d.learned:
@@ -688,16 +709,27 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 		t := at.In(loc)
 		lines = append(lines, T(locale, msgDraftTime, dayLabel(locale, t, now)+", "+t.Format("15:04")))
 	}
-	if to := d.transferBy(accs); to != nil {
+	canMove := len(partners(d, m, accs)) > 0
+	switch to := d.transferBy(accs); {
+	case move != nil && d.moveBy == moveRule:
+		lines = append(lines, T(locale, msgDraftMoveRule))
+	case move != nil && d.moveBy == moveHalf:
+		lines = append(lines, T(locale, msgDraftMoveHalf, esc(accountName(*move))))
+	case move != nil:
+	case to != nil && canMove:
 		key := msgDraftRuleMoveOut
 		if d.typ == ledger.TypeIncome {
 			key = msgDraftRuleMoveIn
 		}
 		lines = append(lines, T(locale, key, esc(accountName(*to))))
-	} else if d.suggestedTransfer && m.Role != access.RoleChild {
+	case d.suggestedTransfer && canMove && d.moveBy != moveNot:
 		lines = append(lines, T(locale, msgDraftP2PHint))
 	}
-	if d.cashback > 0 && d.typ == ledger.TypeExpense {
+	if move != nil && d.asks != "" {
+		lines = append(lines, T(locale, msgDraftMoveAsks, esc(d.asks)))
+	}
+	cashback := d.cashback > 0 && d.typ == ledger.TypeExpense && move == nil
+	if cashback {
 		dest := T(locale, msgDraftCashbackSkip)
 		if cbAcc := accountByID(accs, d.cashbackAccountID); cbAcc != nil {
 			dest = accountName(*cbAcc)
@@ -710,6 +742,9 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	lines = append(lines, "")
 	hint := msgDraftHint
 	save := models.InlineKeyboardButton{Text: T(locale, msgBtnSave), CallbackData: cbData(cbDraftSave, d.hh, d.token)}
+	if move != nil {
+		save.CallbackData = cbData(cbDraftSaveMove, d.hh, d.token, move.ID)
+	}
 	var rows [][]models.InlineKeyboardButton
 	if d.possibleDupID != 0 {
 		hint = msgDraftHintDup
@@ -717,6 +752,10 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 		rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnDraftSimilar), CallbackData: cbData(cbDraftSimilar, d.hh, d.token)}})
 	}
 	switch {
+	case move != nil:
+		lines = append(lines, T(locale, hint))
+		rows = append(rows, []models.InlineKeyboardButton{save})
+		rows = append(rows, d.moveRows(locale)...)
 	case acc != nil && d.amount > 0 && needCat:
 		lines = append(lines, T(locale, msgShopDraftHintCategory))
 		rows = append(rows, []models.InlineKeyboardButton{
@@ -730,12 +769,15 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 			{Text: T(locale, msgBtnDraftCategory), CallbackData: cbData(cbDraftCats, d.hh, d.token, 0)},
 			{Text: T(locale, msgBtnDraftAccount), CallbackData: cbData(cbDraftAccs, d.hh, d.token)},
 		})
+		if canMove {
+			rows = append(rows, []models.InlineKeyboardButton{button(T(locale, msgBtnDraftMove), cbData(cbDraftMoves, d.hh, d.token))})
+		}
 	default:
 		lines = append(lines, T(locale, msgDraftHintAccount))
 		rows = append(rows, draftAccountRows(d, usableAccounts(accs, m.MemberID, d.currency))...)
 		rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnDraftCategory), CallbackData: cbData(cbDraftCats, d.hh, d.token, 0)}})
 	}
-	if d.cashback > 0 && d.typ == ledger.TypeExpense && m.Role != access.RoleChild {
+	if cashback && m.Role != access.RoleChild {
 		rows = append(rows, []models.InlineKeyboardButton{{Text: T(locale, msgBtnDraftCashback), CallbackData: cbData(cbDraftCashbackAccs, d.hh, d.token)}})
 	}
 	last := []models.InlineKeyboardButton{{Text: T(locale, msgBtnDraftCancel), CallbackData: cbData(cbDraftCancel, d.hh, d.token)}}
@@ -744,19 +786,6 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	}
 	rows = append(rows, last)
 	return reply{Text: strings.Join(lines, "\n"), HTML: true, Markup: &models.InlineKeyboardMarkup{InlineKeyboard: rows}}
-}
-
-// transferBy is the account a note rule says the money went to or came from
-// (nil: no such rule, or the account is gone or archived since). The bot
-// writes no transfers: the draft says so, and «Hammasini yozish» leaves it.
-func (d smartDraft) transferBy(accs []ledger.Account) *ledger.Account {
-	if d.ruleTransfer == 0 {
-		return nil
-	}
-	if a := accountByID(accs, d.ruleTransfer); a != nil && !a.Archived && a.Currency == d.currency && a.ID != d.accountID {
-		return a
-	}
-	return nil
 }
 
 // draftCategoryOK reports whether the draft's category is one of the active
@@ -842,7 +871,44 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		return callbackResult{}, err
 	}
 	options := usableAccounts(accs, m.MemberID, d.currency)
+	if d.other != 0 && d.otherSide(accs) == nil {
+		// The other account went away since: the draft reads as it came, and
+		// a save button drawn for the transfer (below) does not write it so.
+		d.other, d.otherBalance, d.moveBy = 0, nil, ""
+		if ok, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil || !ok {
+			return gone, err
+		}
+	}
+	if d.asks, err = c.askedAbout(ctx, u, m, d, accs); err != nil {
+		return callbackResult{}, err
+	}
 	switch a.op {
+	case cbDraftMoves:
+		accounts := partners(d, m, accs)
+		if len(accounts) == 0 {
+			return callbackResult{Toast: T(locale, msgNoOtherAccount, currencyLabel(locale, d.currency))}, nil
+		}
+		owners, err := c.Data.Members(ctx, u.ID, a.hh)
+		if err != nil {
+			return callbackResult{}, err
+		}
+		v := movePicker(locale, m, d, accounts, owners)
+		return callbackResult{Edit: &v}, nil
+
+	case cbDraftSetMove:
+		d, toast, ok, err := c.setMove(ctx, u, m, d, a.arg, accs, locale)
+		if err != nil {
+			return callbackResult{}, err
+		}
+		if !ok {
+			return callbackResult{Toast: T(locale, msgStaleButton)}, nil
+		}
+		if ok, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil || !ok {
+			return gone, err
+		}
+		v := c.draftView(locale, m, d, accs, cats)
+		return callbackResult{Toast: toast, Edit: &v}, nil
+
 	case cbDraftView:
 		v := c.draftView(locale, m, d, accs, cats)
 		return callbackResult{Edit: &v}, nil
@@ -882,8 +948,16 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		}
 		if acc.ID != d.accountID {
 			d.ruleTransfer = 0 // a transfer rule speaks of one account's messages
+			if d.other != 0 && (acc.ID == d.other || d.moveBy != movePicked) {
+				d.other, d.otherBalance, d.moveBy = 0, nil, "" // so did what made it a transfer
+			}
 		}
 		d.accountID = acc.ID
+		if d.other != 0 {
+			if d, err = c.reshaped(ctx, u, m, d, accs); err != nil {
+				return callbackResult{}, err
+			}
+		}
 		if ok, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil || !ok {
 			return gone, err
 		}
@@ -985,7 +1059,7 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		v.Text = esc(T(locale, msgDraftSimilarLead)) + "\n\n" + v.Text
 		return callbackResult{Send: &v}, nil
 
-	case cbDraftSave, cbDraftSaveAnyway:
+	case cbDraftSave, cbDraftSaveAnyway, cbDraftSaveMove:
 		if d.amount <= 0 {
 			return callbackResult{Toast: T(locale, msgReceiptNeedAmount)}, nil
 		}
@@ -1009,10 +1083,30 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		if d.kind == draftShopping {
 			return c.saveShopping(ctx, u, m, cb.From.ID, d, accs, cats, locale)
 		}
+		// «Saqlash» writes what it was drawn for: an expense or income, or a
+		// transfer with that very account. Else the draft is shown as it is now.
+		if (a.op == cbDraftSave && d.other != 0) || (a.op == cbDraftSaveMove && a.arg != d.other) {
+			v := c.draftView(locale, m, d, accs, cats)
+			return callbackResult{Toast: T(locale, msgDraftChanged), Edit: &v}, nil
+		}
+		// The other half of a transfer came after this draft was drawn: said
+		// once, before an expense and an income are written for one transfer.
+		if a.op == cbDraftSave && d.kind == draftBank && d.moveBy == "" {
+			if d, err = c.suggestMove(ctx, u, m, d, accs); err != nil {
+				return callbackResult{}, err
+			}
+			if d.other != 0 {
+				if ok, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil || !ok {
+					return gone, err
+				}
+				v := c.draftView(locale, m, d, accs, cats)
+				return callbackResult{Toast: T(locale, msgMoveFoundToast), Edit: &v}, nil
+			}
+		}
 		// An entry written since (by hand, from the receipt) may be this very
 		// operation. The draft is shown again with it, and only the button
 		// that names it saves: a second tap on the old one does not.
-		warn := d.possibleDupID != 0 && a.arg != d.possibleDupID
+		warn := d.possibleDupID != 0 && (a.op != cbDraftSaveAnyway || a.arg != d.possibleDupID)
 		if !warn {
 			dups, err := c.duplicates(ctx, u, a.hh, []smartDraft{d}, nil)
 			if err != nil {
@@ -1071,6 +1165,9 @@ func (c *Money) duplicates(ctx context.Context, u BotUser, hh int64, ds []smartD
 		}
 		if d.accountID != 0 {
 			q.AccountID = &ds[i].accountID
+			if d.other != 0 {
+				q.OtherAccountID = &ds[i].other
+			}
 		}
 		qs, of = append(qs, q), append(of, i)
 	}
@@ -1093,24 +1190,13 @@ func (c *Money) duplicates(ctx context.Context, u BotUser, hh int64, ds []smartD
 func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64, d smartDraft, cats []ledger.Category, locale string) (callbackResult, error) {
 	cat := categoryByID(cats, d.categoryID)
 	if cat == nil || cat.Kind != d.typ {
-		if cat = fallbackCategory(cats, d.typ); cat == nil {
+		if cat = fallbackCategory(cats, d.typ); cat == nil && d.other == 0 {
 			return callbackResult{Toast: T(locale, msgNoCategory)}, nil
 		}
 	}
-	in := ledger.NewTransaction{
-		Type: d.typ, AmountMinor: d.amount, AccountID: d.accountID, CategoryID: cat.ID,
-		Note: d.noteText(), ClientID: d.clientID, Source: ledger.SourceBot, ReceiptRef: d.receiptRef, ReceiptItems: d.items,
-	}
-	if l := d.linkFor(cat); l != nil {
-		in.UtilityServiceID = l.ID
-	}
-	in.OccurredAt = d.writtenAt(c.now())
-	if d.balanceAfter != nil && m.Role != access.RoleChild {
-		bal := *d.balanceAfter
-		in.StatedBalanceMinor = &bal
-		in.StatedBalanceSource = ledger.BalanceSourceBank
-	}
-	if d.cashback > 0 && d.cashbackAccountID != 0 && d.typ == ledger.TypeExpense && m.Role != access.RoleChild {
+	in := c.entryOf(d, cat, m)
+	in.ReceiptRef, in.ReceiptItems = d.receiptRef, d.items
+	if d.cashback > 0 && d.cashbackAccountID != 0 && d.typ == ledger.TypeExpense && d.other == 0 && m.Role != access.RoleChild {
 		in.CashbackMinor = d.cashback
 		in.CashbackAccountID = d.cashbackAccountID
 	}
@@ -1122,7 +1208,7 @@ func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64
 			phrase = d.note
 		}
 	}
-	remember := d.picked && phrase != "" && m.Role != access.RoleChild
+	remember := d.picked && phrase != "" && d.other == 0 && m.Role != access.RoleChild
 	if remember {
 		in.RememberPhrase = phrase
 	}
@@ -1157,7 +1243,7 @@ func (c *Money) saveDraft(ctx context.Context, u BotUser, m Membership, tg int64
 		if remember && tx.CategoryID != nil && *tx.CategoryID == cat.ID {
 			extra = append(extra, T(locale, msgDraftRemembered, esc(clip(phrase, 40)), esc(cat.Name)))
 		}
-		if l, err := c.balanceDiffLine(ctx, u, m, tx, d, locale); err != nil {
+		if l, err := c.balanceDiffLine(ctx, u, m, d, locale); err != nil {
 			return callbackResult{}, err
 		} else if l != "" {
 			extra = append(extra, l)
@@ -1182,7 +1268,7 @@ const balanceLineFresh = time.Hour
 // saved days later, when the balance now has moved on and setting it to the
 // bank's old figure would be wrong (the view's own balance line still says
 // whether the entry agrees with the bank).
-func (c *Money) balanceDiffLine(ctx context.Context, u BotUser, m Membership, tx ledger.Transaction, d smartDraft, locale string) (string, error) {
+func (c *Money) balanceDiffLine(ctx context.Context, u BotUser, m Membership, d smartDraft, locale string) (string, error) {
 	if at := d.when(); d.balanceAfter == nil || (at != nil && c.now().Sub(*at) > balanceLineFresh) {
 		return "", nil
 	}
@@ -1190,7 +1276,7 @@ func (c *Money) balanceDiffLine(ctx context.Context, u BotUser, m Membership, tx
 	if err != nil {
 		return "", err
 	}
-	acc := accountByID(accs, tx.Account())
+	acc := accountByID(accs, d.accountID)
 	if acc == nil || acc.Currency != d.currency {
 		return "", nil
 	}

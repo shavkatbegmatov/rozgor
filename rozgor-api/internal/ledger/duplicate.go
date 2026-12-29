@@ -14,7 +14,18 @@ import (
 
 // The rule for an entry that may be the same operation as a draft, recorded
 // another way (by hand, from the bank's SMS, from the receipt). It has the
-// draft's type, amount and currency, is not a linked fee or cashback, and
+// draft's amount and currency, is not a linked fee or cashback, moved the
+// money as the draft says —
+//
+//   - it is of the draft's type, on any account (a hand-written one may name
+//     the wrong account), or
+//   - it moved the same sum the same way on the draft's own account: a
+//     transfer or a debt entry for an expense or income, and for a draft of a
+//     transfer (OtherAccountID) whatever took the sum from the one account or
+//     brought it to the other. So the second bank's message about a transfer
+//     already recorded is not written as an income on top of it —
+//
+// and
 //
 //   - lies within duplicateClose of the operation, or
 //   - lies between the start of the operation's day (in the household's zone)
@@ -22,6 +33,8 @@ import (
 //     and bears the time it was typed. An entry that carries a balance from
 //     the bank other than the draft's is left out here — the bank has told
 //     about it on its own, so it is another operation (two equal bus fares).
+//     Of an entry of another type only the balance of the draft's own account
+//     tells: a transfer bears the other bank's as well.
 //
 // For a fiscal receipt's draft an entry with a receipt of its own is another
 // purchase as well.
@@ -34,12 +47,15 @@ const (
 
 // DuplicateQuery is a drafted operation to look for.
 type DuplicateQuery struct {
-	Type              string
-	AmountMinor       int64
-	Currency          string
-	At                time.Time
-	AccountID         *int64 // preferred among several entries
-	BalanceAfterMinor *int64 // what the bank said, if it did
+	Type        string // TypeExpense or TypeIncome: which way the money went on AccountID
+	AmountMinor int64
+	Currency    string
+	At          time.Time
+	AccountID   *int64 // the draft's own account; preferred among several entries
+	// OtherAccountID (with AccountID): the draft is a transfer, to this
+	// account (TypeExpense) or from it (TypeIncome).
+	OtherAccountID    *int64
+	BalanceAfterMinor *int64 // what the bank said of AccountID, if it did
 	// ClientID is the key the draft will be recorded with ("" none). Once it
 	// is recorded there is nothing to warn about: recording it again finds
 	// that entry.
@@ -99,9 +115,16 @@ func possibleDuplicate(ctx context.Context, tx *store.Tx, m access.Membership, q
 	if closeFrom.Before(wideFrom) {
 		wideFrom = closeFrom
 	}
+	out, in := q.AccountID, q.OtherAccountID
+	if q.Type == TypeIncome {
+		out, in = in, out
+	}
 	id, err := tx.FindPossibleDuplicate(ctx, db.FindPossibleDuplicateParams{
 		HouseholdID:  m.HouseholdID,
 		Type:         q.Type,
+		IsMove:       q.AccountID != nil && q.OtherAccountID != nil,
+		OutAccount:   out,
+		InAccount:    in,
 		AmountMinor:  q.AmountMinor,
 		Currency:     q.Currency,
 		WideFrom:     wideFrom,

@@ -57,6 +57,16 @@ SELECT kind, body FROM bot_drafts
 WHERE user_id = @user_id AND token = @token AND household_id = @household_id
   AND expires_at > @now::timestamptz;
 
+-- name: FindBotDraftHalves :many
+-- Open drafts of single bank messages with this direction, sum and currency
+-- (bank_moves.go: the other half of a transfer); accounts and times are the bot's to compare.
+SELECT token, body FROM bot_drafts
+WHERE user_id = @user_id AND household_id = @household_id AND kind = 'bank'
+  AND expires_at > @now::timestamptz
+  AND body @> jsonb_build_object('type', @type::text, 'amount', @amount_minor::bigint, 'currency', @currency::text)
+ORDER BY created_at DESC, token
+LIMIT @max_rows;
+
 -- name: UpdateBotDraft :execrows
 UPDATE bot_drafts SET body = @body
 WHERE user_id = @user_id AND token = @token AND household_id = @household_id

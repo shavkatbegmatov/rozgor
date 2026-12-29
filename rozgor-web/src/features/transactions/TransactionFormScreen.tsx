@@ -83,6 +83,7 @@ import { useFrequentExpenses } from './api';
 import { quickEntryItems, quickEntryOffered, type QuickItem } from './quickEntry';
 import { QuickEntryStrip } from './QuickEntryStrip';
 import { defaultAccountId, rememberAccount } from './accountMemory';
+import { switchDraft, type SmartMove } from './smartMove';
 import { internalWording } from '../debts/wording';
 import { activeServices, servicePayState } from '../utilities/due';
 import type { ReceiptItemInput } from '../smart/api';
@@ -314,6 +315,8 @@ export interface SmartDraft {
    * Returns that transaction (asked again from the parse endpoint), or null if it cannot be found.
    */
   findRecorded?: () => Promise<number | null>;
+  /** The message can be one side of a transfer: how the type switches both ways (smartMove.ts). */
+  move?: SmartMove;
   /** Batch smart entry: override post-save navigation so the user returns to the batch list. */
   onSaved?: (saved: Transaction) => void;
 }
@@ -432,6 +435,7 @@ export function TransactionForm({
   const switchType = (type: EntryType) => {
     if (type === state.type) return;
     haptic('selection');
+    if (smart?.move) return set(switchDraft(state, type, smart.move));
     const accountId = defaultAccountId(hid, type, lookups.accounts, household.myMemberId) ?? state.accountId;
     set({
       type,

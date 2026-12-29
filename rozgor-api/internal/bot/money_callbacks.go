@@ -123,7 +123,7 @@ func parseAction(data string) (a action, known, valid bool) {
 		return a, true, false
 	case op == cbCategories || op == cbDraftCats:
 		return a, true, a.arg <= maxPage
-	case op == cbDraftSetCashbackAcc:
+	case op == cbDraftSetCashbackAcc, op == cbDraftSetMove:
 		return a, true, a.arg >= 0
 	case n == 3:
 		return a, true, a.arg > 0
@@ -242,6 +242,11 @@ func (c *Money) txAction(ctx context.Context, u BotUser, a action, locale string
 	tx, err := c.Ledger.GetTransaction(ctx, u.ID, a.hh, a.id)
 	if err != nil {
 		return callbackResult{}, err
+	}
+	// A transfer (from a bank message: bank_moves.go) is shown and deleted
+	// here; the rest of it, and every other type, is changed in the app.
+	if tx.Type == ledger.TypeTransfer && (a.op == cbView || a.op == cbDelete || a.op == cbConfirmDel) {
+		return c.moveAction(ctx, u, a, tx, locale)
 	}
 	if tx.Type != ledger.TypeExpense && tx.Type != ledger.TypeIncome {
 		return callbackResult{}, errNotEntry
@@ -420,6 +425,9 @@ func (c *Money) view(ctx context.Context, u BotUser, hh int64, tx ledger.Transac
 	if err != nil {
 		return reply{}, err
 	}
+	if tx.Type != ledger.TypeExpense && tx.Type != ledger.TypeIncome {
+		return c.movedView(ctx, u, m, tx, locale, more...)
+	}
 	cats, err := c.Ledger.ListCategories(ctx, u.ID, hh, true)
 	if err != nil {
 		return reply{}, err
@@ -461,18 +469,25 @@ func balanceAfterLine(tx ledger.Transaction, locale string) string {
 			continue
 		}
 		amt := esc(money(locale, b.BalanceAfterMinor, b.Currency))
-		switch b.Status {
-		case ledger.BalanceStatusMatched:
-			return T(locale, msgLineBalanceStatus, amt, esc(T(locale, msgBalanceTagMatched)))
-		case ledger.BalanceStatusVerified:
-			return T(locale, msgLineBalanceStatus, amt, esc(T(locale, msgBalanceTagVerified)))
-		case ledger.BalanceStatusMismatch:
-			return T(locale, msgLineBalanceStatus, amt, esc(T(locale, msgBalanceTagMismatch)))
-		case ledger.BalanceStatusBroken:
-			return T(locale, msgLineBalanceStatus, amt, esc(T(locale, msgBalanceTagBroken)))
-		default:
-			return T(locale, msgLineBalanceAfter, amt)
+		if tag := balanceTag(locale, b.Status); tag != "" {
+			return T(locale, msgLineBalanceStatus, amt, esc(tag))
 		}
+		return T(locale, msgLineBalanceAfter, amt)
+	}
+	return ""
+}
+
+// balanceTag says how a balance agrees with the bank or a check ("": nothing to say).
+func balanceTag(locale, status string) string {
+	switch status {
+	case ledger.BalanceStatusMatched:
+		return T(locale, msgBalanceTagMatched)
+	case ledger.BalanceStatusVerified:
+		return T(locale, msgBalanceTagVerified)
+	case ledger.BalanceStatusMismatch:
+		return T(locale, msgBalanceTagMismatch)
+	case ledger.BalanceStatusBroken:
+		return T(locale, msgBalanceTagBroken)
 	}
 	return ""
 }

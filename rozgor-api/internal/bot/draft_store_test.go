@@ -17,7 +17,7 @@ func fullBankDraft() smartDraft {
 		token: storedTokenMin + 7, kind: draftBank, hh: 5, typ: "expense", amount: 9_007_199_254_740_995, currency: "UZS",
 		occurredAt: &at, arrived: &came, card: "1234", merchant: "«Doʻkon» <A&B>", accountID: 11, categoryID: 12,
 		learned: true, catFrom: "rule", ruleTransfer: 16, picked: true, balanceAfter: &bal, suggestedTransfer: true, assumed: true, cashback: 13, cashbackAccountID: 14,
-		possibleDupID: 15, clientID: "0b6f7c1e-2d3a-4b5c-8d9e-1f2a3b4c5d6e",
+		possibleDupID: 15, clientID: "0b6f7c1e-2d3a-4b5c-8d9e-1f2a3b4c5d6e", other: 17, otherBalance: &bal, moveBy: moveHalf,
 	}
 }
 
@@ -51,6 +51,7 @@ func TestStoredDraftFields(t *testing.T) {
 		"receiptRef", "url", "fetched", "shop", "items", // a receipt
 		"note", "catName", "accName", "fallback", "small", "savedTx", "until", "link", // a secret or a typed line
 		"unread", "balances", "listItems", "listTitles", // the lists in memory
+		"asks", // looked up for each view
 	}
 	inRow := []string{"token", "kind", "hh"}
 	inList := []string{"batch", "dropped"}

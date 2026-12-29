@@ -56,7 +56,7 @@ var bankListCatalog = map[string]map[string]string{
 		msgBatchTwin:       "shu pulning ikkinchi xabari",
 		msgBatchHintTwin:   "Bank bitta kirim haqida ikkita xabar yuborgan: ⚠️ belgilisi «Hammasini yozish» bilan yozilmaydi.",
 		msgBatchMove:       "oʻtkazma (izoh qoidasi)",
-		msgBatchHintMove:   "↔️ belgili xabar izoh qoidangiz boʻyicha oʻz hisoblaringiz orasidagi oʻtkazma: «Hammasini yozish» uni xarajat yoki daromad qilib yozmaydi. Ilovada «Oʻtkazma» qilib yozing.",
+		msgBatchHintMove:   "↔️ belgili xabar izoh qoidangiz boʻyicha boshqa aʼzoning hisobi bilan oʻtkazma: «Hammasini yozish» uni yozmaydi. Raqamini bosib oching.",
 		msgBatchAssumed:    "ℹ️ %d ta xabarda bank kirim yoki chiqim ekanini yozmagan: odatdagidek kirim deb olindi.",
 		msgBatchHintOpen:   "Raqam tugmasi xabarni alohida ochadi — tekshirish va tuzatish uchun.",
 		msgBatchDropped:    "Bitta roʻyxatga koʻpi bilan %d ta xabar sigʻadi: qolgan %d tasini keyin qayta yuboring.",

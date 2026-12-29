@@ -175,3 +175,97 @@ func TestPossibleDuplicateIsolation(t *testing.T) {
 		t.Fatalf("another household's entry %d", got)
 	}
 }
+
+// The same money recorded as another type: a transfer or a debt entry on the
+// draft's own account counts for an expense or income, and a draft of a
+// transfer finds whatever moved the sum on either account.
+func TestPossibleDuplicateAcrossTypes(t *testing.T) {
+	f := newFixture(t, "UZS")
+	ctx := context.Background()
+	a, b, c := f.account("Humo", "card", "UZS", 9_000_000), f.account("Uzcard", "card", "UZS", 9_000_000), f.account("Visa", "card", "UZS", 0)
+	usd := f.account("Dollar", "card", "USD", 0)
+	op := time.Date(2026, 11, 15, 9, 32, 0, 0, time.UTC)
+	later := op.Add(time.Hour)
+	bal := func(v int64) *int64 { return &v }
+	debt := f.newDebt(ledger.DebtCreate{Direction: ledger.DebtLent, Initial: &ledger.DebtInitial{AmountMinor: 900_000}})
+
+	const sum = 500_000
+	spend, earn := ledger.TypeExpense, ledger.TypeIncome
+	entry := func(typ string, from, to int64) ledger.NewTransaction {
+		in := ledger.NewTransaction{Type: typ, AmountMinor: sum, AccountID: from, ToAccountID: to, OccurredAt: &op}
+		switch typ {
+		case spend:
+			in.CategoryID = f.cats["food"]
+		case earn:
+			in.CategoryID = f.cats["salary"]
+		case ledger.TypeDebtIn, ledger.TypeDebtOut:
+			in.DebtID = debt.ID
+		}
+		return in
+	}
+	move := entry(ledger.TypeTransfer, a.ID, b.ID)
+	fromBank := move
+	fromBank.OccurredAt, fromBank.StatedBalanceMinor, fromBank.StatedBalanceSource = &later, bal(100), ledger.BalanceSourceBank
+	toUSD := entry(ledger.TypeTransfer, a.ID, usd.ID)
+	toUSD.ToAmountMinor = bal(sum)
+
+	for _, tc := range []struct {
+		name  string
+		entry ledger.NewTransaction
+		typ   string
+		cur   string
+		acc   int64
+		other int64 // of a drafted transfer
+		bank  *int64
+		found bool
+	}{
+		{"money left with the transfer", move, spend, "UZS", a.ID, 0, nil, true},
+		{"money came with the transfer", move, earn, "UZS", b.ID, 0, nil, true},
+		{"the receiving account spends", move, spend, "UZS", b.ID, 0, nil, false},
+		{"the sending account receives", move, earn, "UZS", a.ID, 0, nil, false},
+		{"an account the transfer does not touch", move, earn, "UZS", c.ID, 0, nil, false},
+		{"a draft without an account", move, spend, "UZS", 0, 0, nil, false},
+		{"another currency's side", toUSD, spend, "UZS", a.ID, 0, nil, true},
+		{"the side in dollars", toUSD, earn, "USD", usd.ID, 0, nil, true},
+
+		{"the same transfer", move, spend, "UZS", a.ID, b.ID, nil, true},
+		{"the same from its other half", move, earn, "UZS", b.ID, a.ID, nil, true},
+		{"the reverse transfer", move, spend, "UZS", b.ID, a.ID, nil, false},
+		{"a transfer from the same account", move, spend, "UZS", a.ID, c.ID, nil, true},
+		{"an expense of its source", entry(spend, a.ID, 0), earn, "UZS", b.ID, a.ID, nil, true},
+		{"an income of its destination", entry(earn, b.ID, 0), spend, "UZS", a.ID, b.ID, nil, true},
+		{"an expense of its destination", entry(spend, b.ID, 0), spend, "UZS", a.ID, b.ID, nil, false},
+		{"an expense of a third account", entry(spend, c.ID, 0), spend, "UZS", a.ID, b.ID, nil, false},
+
+		{"a debt given", entry(ledger.TypeDebtOut, a.ID, 0), spend, "UZS", a.ID, 0, nil, true},
+		{"a debt given from another account", entry(ledger.TypeDebtOut, a.ID, 0), spend, "UZS", b.ID, 0, nil, false},
+		{"a debt repaid", entry(ledger.TypeDebtIn, b.ID, 0), earn, "UZS", b.ID, 0, nil, true},
+		{"a debt repaid, an expense", entry(ledger.TypeDebtIn, b.ID, 0), spend, "UZS", b.ID, 0, nil, false},
+
+		// An hour later, from the bank's message about the sending account.
+		{"the bank's other operation", fromBank, spend, "UZS", a.ID, 0, bal(200), false},
+		{"the bank's same operation", fromBank, spend, "UZS", a.ID, 0, bal(100), true},
+		{"the other bank's balance", fromBank, earn, "UZS", b.ID, 0, bal(200), true},
+		{"the other half's balance", fromBank, earn, "UZS", b.ID, a.ID, bal(200), true},
+		{"another transfer of the bank's", fromBank, spend, "UZS", a.ID, b.ID, bal(200), false},
+	} {
+		tx := f.create(tc.entry)
+		q := ledger.DuplicateQuery{Type: tc.typ, AmountMinor: sum, Currency: tc.cur, At: op, BalanceAfterMinor: tc.bank}
+		if tc.acc != 0 {
+			q.AccountID = &tc.acc
+		}
+		if tc.other != 0 {
+			q.OtherAccountID = &tc.other
+		}
+		want := int64(0)
+		if tc.found {
+			want = tx.ID
+		}
+		if got := f.similar(f.user, q); got != want {
+			t.Errorf("%s: %d, want %d", tc.name, got, want)
+		}
+		if err := f.svc.DeleteTransaction(ctx, f.user, f.hh, tx.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

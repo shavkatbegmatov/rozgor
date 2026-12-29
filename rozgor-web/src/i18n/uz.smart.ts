@@ -18,8 +18,10 @@ export const uzSmart = {
   'smart.bank.another': 'Boshqa xabar',
   'smart.bank.cardHint': 'Xabardagi karta: •••• {last4}. Qaysi hisobga tegishli ekanini tanlang.',
   'smart.bank.p2pHint': 'Kartadan kartaga (P2P) oʻtkazmaga oʻxshaydi — agar oʻz kartalaringiz orasida boʻlsa, «Oʻtkazma»ni tanlang.',
-  'smart.bank.ruleTransferOut': 'Izoh qoidangiz boʻyicha bu — «{account}» hisobiga oʻtkazma. Shunday boʻlsa, «Oʻtkazma»ni tanlang.',
-  'smart.bank.ruleTransferIn': 'Izoh qoidangiz boʻyicha bu — «{account}» hisobidan oʻtkazma. Shunday boʻlsa, «Oʻtkazma»ni tanlang.',
+  'smart.bank.ruleTransferOut': 'Izoh qoidangiz boʻyicha bu — «{account}» hisobiga oʻtkazma. Boshqa narsa boʻlsa, turini oʻzgartiring.',
+  'smart.bank.ruleTransferIn': 'Izoh qoidangiz boʻyicha bu — «{account}» hisobidan oʻtkazma. Boshqa narsa boʻlsa, turini oʻzgartiring.',
+  'smart.bank.pairTransfer':
+    '«{account}» hisobidan ham shu paytda shu summa haqida xabar bor. Ikkalasi bitta oʻtkazma boʻlib yoziladi — boshqa narsa boʻlsa, turini oʻzgartiring.',
   'smart.bank.categoryRule': 'Toifa izoh qoidangiz boʻyicha tanlandi. Notoʻgʻri boʻlsa, oʻzgartiring.',
   'smart.bank.categoryHistory': 'Toifa shu nomli oldingi amallardagidek tanlandi. Notoʻgʻri boʻlsa, oʻzgartiring.',
   'smart.bank.assumedHint': 'Bank bu xabarda kirim yoki chiqim ekanini yozmagan. Bunday xabar odatda kirim — saqlashdan oldin tekshiring.',

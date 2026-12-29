@@ -1679,13 +1679,18 @@ export function createMockFetch(options: MockOptions = {}) {
         const target = p.occurredAt !== null ? new Date(p.occurredAt) : clock();
         const distance = (x: S['Transaction']) => Math.abs(Date.parse(x.occurredAt) - target.getTime());
         const otherOperation = (x: S['Transaction']) =>
-          !child && [...l.txBalances].some(([key, b]) => key.startsWith(`${x.id}:`) && b.statedSource === 'bank' && b.statedBalanceMinor !== p.balanceAfterMinor);
+          !child && [...l.txBalances].some(([key, b]) => (x.type === p.type ? key.startsWith(`${x.id}:`) : key === `${x.id}:${account?.id}`) && b.statedSource === 'bank' && b.statedBalanceMinor !== p.balanceAfterMinor);
+        // Of the draft's type, or the same money moved the same way on the draft's own account.
+        const sameMoney = (x: S['Transaction']) => {
+          if (x.type === 'transfer' && p.type === 'income') return account !== null && x.toAccountId === account.id && x.toAmountMinor === p.amountMinor && x.toCurrency === p.currency;
+          if (x.amountMinor !== p.amountMinor || x.currency !== p.currency) return false;
+          return x.type === p.type || (account !== null && x.accountId === account.id && (p.type === 'expense' ? x.type === 'transfer' || x.type === 'debt_out' : x.type === 'debt_in'));
+        };
+        const onAccount = (x: S['Transaction']) => account !== null && (x.accountId === account.id || x.toAccountId === account.id);
         const candidates = l.txs
           .filter(
             (x) =>
-              x.type === p.type &&
-              x.amountMinor === p.amountMinor &&
-              x.currency === p.currency &&
+              sameMoney(x) &&
               x.relatedId === null &&
               visible(x) &&
               (distance(x) <= 5 * 60_000 ||
@@ -1693,7 +1698,7 @@ export function createMockFetch(options: MockOptions = {}) {
                   Date.parse(x.occurredAt) - target.getTime() <= 24 * 3_600_000 &&
                   !otherOperation(x))),
           )
-          .sort((a, b) => Number(b.accountId === account?.id) - Number(a.accountId === account?.id) || distance(a) - distance(b) || a.id - b.id);
+          .sort((a, b) => Number(onAccount(b)) - Number(onAccount(a)) || distance(a) - distance(b) || a.id - b.id);
         possibleDuplicateId = candidates[0]?.id ?? null;
       }
       const remembered = p.merchant ? l.phrases.get(p.merchant.toLowerCase()) : undefined;

@@ -169,7 +169,8 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   kelganda qoralamaga oʻqiladi (matn saqlanmaydi), 2 s jimlikdan keyin (birinchisidan koʻpi bilan
   10 s) bitta javob — bittasi odatdagi qoralama, bir nechtasi roʻyxat (koʻpi bilan 25 ta) «Hammasini
   yozish» va har xabarni alohida ochadigan raqamli tugmalar bilan. Yozish — har biri oʻz `clientId`
-  bilan, bir marta; hisobi aniqlanmagani va oʻxshash amali bori (⚠️) yozilmaydi (alohida ochiladi). Javob berilmagan (hali
+  bilan, bir marta; hisobi aniqlanmagani va oʻxshash amali bori (⚠️) yozilmaydi (alohida ochiladi). Oʻtkazmaning ikki
+  xabari bitta oʻtkazma boʻlib yoziladi ("Bank xabari — oʻtkazma"). Javob berilmagan (hali
   yigʻilayotgan) xabarlar faqat xotirada: toʻxtashda (`Bot.Drain`) javob beriladi, avariyada yoʻqoladi
   (qayta forward qilinadi).
 - Bank xabari qoralamasi va shunday xabarlar roʻyxati **bazada** (`bot_drafts`, model
@@ -190,8 +191,9 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   - Qoralama kunlar oʻtib saqlanishi mumkin: vaqti aytilmagan xabar **kelgan** vaqti bilan yoziladi (`arrived`),
     bosilgan vaqti bilan emas; «Bank aytgan qoldiq» satri faqat 1 soatdan yangi amalda chiqadi; hisob va keshbek
     hisobi va oʻxshash amal ham saqlashda qayta tekshiriladi.
-- **Oʻxshash amal (ehtimoliy dublikat)** — qoida bitta joyda, `internal/ledger/duplicate.go` boshida: turi,
-  summasi va valyutasi bir xil, bogʻlangan komissiya yoki keshbek emas, vaqti ±5 daqiqa ichida **yoki** amal
+- **Oʻxshash amal (ehtimoliy dublikat)** — qoida bitta joyda, `internal/ledger/duplicate.go` boshida: summasi va
+  valyutasi bir xil; turi ham bir xil — yoki shu pulni qoralamaning oʻz hisobida shu yoʻnalishda oʻtkazma yoki qarz
+  amali sifatida harakatlantirgan (yozilgan oʻtkazmaning ikkinchi xabari kirim boʻlib qoʻshilmasin); bogʻlangan komissiya yoki keshbek emas, vaqti ±5 daqiqa ichida **yoki** amal
   kuni boshidan (xonadon vaqtida) undan 24 soat keyingacha (qoʻlda yozilgani odatda kechroq vaqt bilan
   tushadi). Ikkinchi holatda bank aytgan boshqa qoldigʻi bor amal kirmaydi: u bankning boshqa amali (bir xil
   yoʻl haqi). Faqat ogohlantirish: hech narsa rad etilmaydi, qarorni foydalanuvchi qiladi.
@@ -839,7 +841,7 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
 - **Oʻz kartalari orasidagi oʻtkazmalar** (`ownMoves.ts`, sof; `OwnMovesBar.tsx`): bank boti chatida hamma karta bor,
   shuning uchun bunday oʻtkazmaning ikkala tomoni ham bitta faylda. Izoh bu yerda hech narsani aytmaydi (bank bir xil
   xizmat nomini oddiy xarajatga ham yozadi), ikkinchi tomoni esa aytadi.
-  - Juft: bir kartada chiqim, boshqasida aynan shu summada kirim, orasi ≤ 2 daqiqa. Bir-biriga juft boʻla oladigan
+  - Juft (`src/lib/cardPairs.ts`): bir kartada chiqim, boshqasida aynan shu summada kirim, orasi ≤ 2 daqiqa. Bir-biriga juft boʻla oladigan
     qatorlar birga hal qilinadi: faqat ikki kartaniki va chiqim-kirim soni teng boʻlsa — juft; aks holda taklif yoʻq.
   - Karta hisobi — `cardLast4` boʻyicha yagona faol, bir valyutadagi hisob; topilmasa qatorlar karta boʻyicha sanaladi.
     Ikkinchi tomoni ilovada alohida amal boʻlib yozilgan (oʻsha kartaning oʻz solishtirishida mos keladigan) qator
@@ -905,14 +907,37 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   tilda yozilgan (Go va TS), umumiy vektorlar — `internal/ledger/testdata/notekeys.json` (ikkala test toʻplami oʻqiydi,
   CI'ning web kirishlarida bor): biri oʻzgarsa, ikkinchisi va vektorlar ham. Yagona farq — Go `exact` solishtirishda chetdagi
   tinish belgilarini tashlaydi, chunki xabar parseri ularni olib tashlaydi.
-- **Oʻtkazma qoidasi qoralamani oʻtkazmaga aylantirmaydi** — faqat `ruleTransferAccountId`: bot va web buni saqlashdan
-  oldin hisob nomi bilan aytadi, tarixdan toifa taklif qilinmaydi, bot roʻyxatida «Hammasini yozish» uni yozmaydi (↔️,
-  `transferBy`). Hisob qoʻlda almashtirilsa yoki ikkinchi hisob arxivlansa, qoida gapirmaydi. Bot oʻtkazma yozmaydi.
+- Oʻtkazma qoidasi toifa bermaydi — `ruleTransferAccountId` qaytadi, tarixdan toifa taklif qilinmaydi va qoralama
+  oʻtkazma boʻlib ochiladi (keyingi boʻlim). Hisob qoʻlda almashtirilsa yoki ikkinchi hisob arxivlansa, qoida gapirmaydi.
 - «Boshqa xarajat / daromad» va «Sirli xarajat» toifalari hech qachon taklif boʻlmaydi, lekin «Boshqa»dagi amallar
   sanaladi: hammaga ishlatiladigan toʻlov xizmati (Click, Payme) toifa taklif qilmasin.
 - Qoidalarni faqat owner va adult qoralamasi koʻradi (kod va RLS); proxy — ibora va tarix; bola — hech biri. Qoidalar bir
   soʻrovga bir marta oʻqiladi. Soxta server (`mockSmart.ts`, `suggestBankCategory`) qoidani takrorlaydi: oʻzgarsa, u ham shu
   PR'da oʻzgaradi.
+
+## Bank xabari — oʻtkazma
+
+- Oʻz hisoblari orasidagi oʻtkazma haqida ikki xabar keladi: bir kartadan chiqim, boshqasiga kirim. Alohida yozilsa,
+  qoldiqlar toʻgʻri, lekin oyning xarajati ham, daromadi ham shuncha shishadi. Shuning uchun bank xabari qoralamasi bitta
+  `transfer` boʻlib yozilishi mumkin. Bot — `internal/bot/bank_moves.go` (qoidalari fayl boshida), web —
+  `features/transactions/smartMove.ts` va `features/smart/model.ts` (`bankMove`, `batchPairs`).
+- **Oʻtkazma deb faqat uch narsa aytadi:** xonadonning izoh qoidasi; ikkinchi hisobning xabari (shu summa, teskari
+  yoʻnalish, ≤ 2 daqiqa: botda — saqlanishini kutayotgan qoralama yoki shu roʻyxatdagi xabar, webda — bir marta
+  qoʻyilgan xabarlar orasida); foydalanuvchining oʻzi. Nomining «P2P» ekani — faqat maslahat. Bir nechta hisob ikkinchi
+  tomon boʻla olsa, hech narsa aytilmaydi. Roʻyxatdagi juftlik qoidasi ikki tilda bir xil: `pairHalves` va
+  `src/lib/cardPairs.ts` (koʻchirma vositasi ham shundan) — biri oʻzgarsa, ikkinchisi ham.
+- Yoʻnalish xabardan: chiqim — xabar hisobidan, kirim — xabar hisobiga; bank aytgan qoldiq oʻz hisobida qoladi. Webda
+  ikkinchi hisob nomaʼlum boʻlsa boʻsh turadi (standart hisob qoʻyilmaydi).
+- Bosilmaguncha hech narsa yozilmaydi va qoralama bitta tugma bilan oddiy yozuvga qaytadi (botda shundan keyin qayta
+  taklif qilinmaydi: `moveNot`). Botda tugma nima uchun chizilgan boʻlsa, faqat shuni yozadi: oʻtkazmaniki alohida amal
+  (`sm`, ichida ikkinchi hisob raqami), oddiy yozuvniki — `ss`; qoralama oʻzgargan boʻlsa qayta koʻrsatiladi. «Baribir
+  saqlash» (`sd`) raqami — amalniki: boshqa tugmaning raqami ogohlantirishni chetlab oʻtmaydi.
+- Oʻtkazma bir marta, bosilgan xabarning `clientId`si bilan yoziladi. Ikkinchi xabar uni oʻxshash amal deb topadi va
+  ogohlantirishsiz yozilmaydi. «Hammasini yozish» juftni bitta oʻtkazma qiladi; qoida boʻyicha oʻtkazmani esa faqat
+  yozuvchining oʻz va umumiy hisoblari orasida: boshqa aʼzoning hisobi bilan boʻlsa, qator alohida ochiladi (egasidan
+  tasdiq soʻralishi mumkin, qoralama buni aytadi).
+- Faqat bir valyutadagi faol hisoblar bilan; komissiya, maqsad va keshbek oʻtkazma qoralamasida yoʻq (webda formada
+  kiritiladi). Bola oʻtkazma yozmaydi.
 
 ## Muntazam toʻlovlarni tarixdan topish (ekspert rejimda)
 

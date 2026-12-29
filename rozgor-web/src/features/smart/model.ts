@@ -6,9 +6,11 @@
 import { ApiError } from '../../api/errors';
 import type { Account, Category } from '../../api/types';
 import { minorToInput } from '../../lib/amount';
+import { cardPairs, type Side } from '../../lib/cardPairs';
 import { dayKey } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 import { suggestCashbackAccount, type TxFormState } from '../transactions/form';
+import type { SmartMove } from '../transactions/smartMove';
 import type { BankDraft, ReceiptContent, ReceiptDraft, ReceiptItemInput } from './api';
 
 export const BANK_TEXT_MAX = 2000;
@@ -123,6 +125,41 @@ export function bankToForm(draft: BankDraft, ctx: { accounts: readonly Account[]
       ? { statedBalance: minorToInput(draft.balanceAfterMinor, draft.currency), statedBalanceSource: 'bank' as const }
       : {}),
   };
+}
+
+/** A bank draft as one side of a transfer; `other` is the other card's message, when it came along. */
+export function bankMove(draft: BankDraft, initial: TxFormState, partnerId: number | null, other?: BankDraft): SmartMove {
+  return {
+    accountId: initial.accountId,
+    type: draft.type,
+    partnerId,
+    balance: initial.statedBalance ?? '',
+    partnerBalance: other && other.balanceAfterMinor !== null ? minorToInput(other.balanceAfterMinor, other.currency) : '',
+    start: { categoryId: initial.categoryId, cashback: initial.cashback, cashbackAccountId: initial.cashbackAccountId },
+  };
+}
+
+/**
+ * The messages of one paste that are the two sides of one transfer (lib/cardPairs.ts), both ways, by
+ * their place in the list. Only what is still to be written: not recorded, no similar entry to look at.
+ */
+export function batchPairs(items: readonly BankDraft[], saved: Readonly<Record<string, number>>): Map<number, number> {
+  const pairs = new Map<number, number>();
+  const cards = new Map<string, Map<number, Side[]>>(); // by currency, then by account
+  items.forEach((d, source) => {
+    if (d.accountId === null || d.occurredAt === null || d.existingTransactionId !== null || d.possibleDuplicateId !== null || saved[d.clientId] !== undefined) return;
+    const byAccount = cards.get(d.currency) ?? new Map<number, Side[]>();
+    cards.set(d.currency, byAccount);
+    const delta = BigInt(d.amountMinor);
+    byAccount.set(d.accountId, [...(byAccount.get(d.accountId) ?? []), { source, at: Date.parse(d.occurredAt), delta: d.type === 'income' ? delta : -delta }]);
+  });
+  for (const byAccount of cards.values()) {
+    for (const [account, own] of byAccount) {
+      const others = [...byAccount].filter(([a]) => a !== account).map(([, rows]) => rows);
+      for (const p of cardPairs(own, others)) pairs.set(p.source, p.other);
+    }
+  }
+  return pairs;
 }
 
 /**

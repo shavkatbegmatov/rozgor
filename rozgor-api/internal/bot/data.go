@@ -133,11 +133,21 @@ func (d *DBData) TeachAlias(ctx context.Context, userID, householdID int64, phra
 // Members lists the active members' display names (as the user, under RLS:
 // another household's members are simply absent).
 func (d *DBData) Members(ctx context.Context, userID, householdID int64) (map[int64]string, error) {
+	return d.members(ctx, userID, householdID, true)
+}
+
+func (d *DBData) AskedMembers(ctx context.Context, userID, householdID int64) (map[int64]string, error) {
+	return d.members(ctx, userID, householdID, false)
+}
+
+func (d *DBData) members(ctx context.Context, userID, householdID int64, virtual bool) (map[int64]string, error) {
 	out := map[int64]string{}
 	err := d.Store.WithUser(ctx, userID, func(tx *store.Tx) error {
 		rows, err := tx.ListHouseholdMembers(ctx, householdID)
 		for _, r := range rows {
-			out[r.ID] = r.DisplayName
+			if virtual || r.UserID != nil {
+				out[r.ID] = r.DisplayName
+			}
 		}
 		return err
 	})

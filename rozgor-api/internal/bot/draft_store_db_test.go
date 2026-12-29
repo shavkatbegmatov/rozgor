@@ -337,6 +337,9 @@ func (failingDrafts) SaveDraft(context.Context, int64, DraftRow, time.Time) (boo
 	return false, errNoDatabase
 }
 func (failingDrafts) DropDraft(context.Context, int64, int64) error { return errNoDatabase }
+func (failingDrafts) HalfDrafts(context.Context, int64, int64, storedBank, time.Time) ([]DraftRow, error) {
+	return nil, errNoDatabase
+}
 
 // halfDrafts reads drafts but cannot write them.
 type halfDrafts struct {
@@ -346,6 +349,9 @@ type halfDrafts struct {
 
 func (h halfDrafts) Draft(ctx context.Context, u, hh, tok int64, now time.Time) (DraftRow, bool, error) {
 	return h.from.Draft(ctx, u, hh, tok, now)
+}
+func (h halfDrafts) HalfDrafts(ctx context.Context, u, hh int64, b storedBank, now time.Time) ([]DraftRow, error) {
+	return h.from.HalfDrafts(ctx, u, hh, b, now)
 }
 
 // A database error is never told as "the draft is gone": the buttons stay

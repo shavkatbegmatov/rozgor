@@ -355,6 +355,14 @@ bosildi — bitta xarajat yozildi, xabarning oʻz vaqti bilan, tugma yoʻqoldi, 
 23-dekabrda egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
+**2026-12-29: bank xabaridan oʻtkazma** (tarmoq `feat/bot-otkazma`; migratsiya yoʻq). Shu paytgacha bot oʻtkazma yoza
+olmasdi, oʻz kartalari orasidagi oʻtkazmaning ikki xabari esa bitta xarajat va bitta daromad boʻlib tushardi. Endi qoralama
+bitta oʻtkazma boʻlib yoziladi: izoh qoidasi aytsa, ikkinchi kartaning xabari ham kelgan boʻlsa (shu summa, ≤ 2 daqiqa)
+yoki «↔️ Oʻtkazma» bosilsa. «Hammasini yozish» juftni bitta amal qiladi; keyin kelgan ikkinchi xabar yozilgan oʻtkazmani
+oʻxshash amal deb topadi. Web «Bank xabaridan» ham shunday ochiladi va turi almashtirilganda xabarning hisobi, yoʻnalishi va
+bank qoldigʻi saqlanadi. Qoidalar — CLAUDE.md, "Bank xabari — oʻtkazma". Lokalda tekshirildi: Go testlari haqiqiy baza bilan,
+web testlari va headless Edge soxta server bilan. Koʻrilmagan: haqiqiy Telegram va haqiqiy ikki kartaning xabarlari.
+
 **2026-12-29: bank xabarining toifasi izoh qoidalari va tarixdan** (PR #106, prod'da — `c4d4672`; migratsiya yoʻq). Shu paytgacha bot va web
 bank xabarida toifani faqat qoʻlda tanlab eslab qolingan ibora boʻyicha bilardi: koʻchirma vositasida saqlangan izoh
 qoidalari va yozilgan amallar hisobga olinmasdi, «Hammasini yozish» esa notanish nomlarni «Boshqa xarajat»ga yozardi. Endi

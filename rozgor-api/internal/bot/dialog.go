@@ -240,7 +240,7 @@ type smartDraft struct {
 	categoryID        int64  // 0: the catch-all of the kind when saved
 	learned           bool   // the category came from the merchant's learned phrase
 	catFrom           string // bank: it came from a note rule or the entries of this merchant (ledger.CategorySource…, "" otherwise)
-	ruleTransfer      int64  // bank: a note rule says it is a transfer with this account (0: none); Saqlash does not make it one
+	ruleTransfer      int64  // bank: a note rule says it is a transfer with this account (0: none)
 	picked            bool   // the user chose the category: the merchant is remembered
 	balanceAfter      *int64
 	suggestedTransfer bool
@@ -249,8 +249,14 @@ type smartDraft struct {
 	cashbackAccountID int64 // 0: skip cashback income on save
 	possibleDupID     int64
 	clientID          string // bank: the content-derived idempotency key
-	receiptRef        string // receipt: transactions.receipt_ref
-	url               string // receipt: the link rebuilt from its parts
+	// Bank: a transfer (bank_moves.go) to the account other (an expense) or
+	// from it (an income); 0: an ordinary entry. moveBy: who said so.
+	other        int64
+	otherBalance *int64 // what the other half's message says of that account
+	moveBy       string
+	asks         string // the member who will be asked to confirm; not stored: looked up for each view
+	receiptRef   string // receipt: transactions.receipt_ref
+	url          string // receipt: the link rebuilt from its parts
 	// Receipt fetched from the tax system on the user's request: the shop
 	// (the note when saved; never a remembered phrase) and its lines.
 	fetched bool

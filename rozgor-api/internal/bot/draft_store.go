@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/ledger"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store"
 	"github.com/shavkatbegmatov/rozgor/rozgor-api/internal/store/db"
 )
@@ -59,7 +60,13 @@ type DraftStore interface {
 	// SaveDraft replaces the body of an open draft; false: it is gone.
 	SaveDraft(ctx context.Context, userID int64, r DraftRow, now time.Time) (bool, error)
 	DropDraft(ctx context.Context, userID, token int64) error
+	// HalfDrafts are the open drafts of bank messages in the household with
+	// b's sum and currency, the other way (bank_moves.go), at most halfRows.
+	HalfDrafts(ctx context.Context, userID, householdID int64, b storedBank, now time.Time) ([]DraftRow, error)
 }
+
+// halfRows bounds HalfDrafts: more messages of one sum tell nothing.
+const halfRows = 50
 
 var _ DraftStore = (*DBData)(nil)
 
@@ -111,6 +118,24 @@ func (d *DBData) DropDraft(ctx context.Context, userID, token int64) error {
 	})
 }
 
+func (d *DBData) HalfDrafts(ctx context.Context, userID, householdID int64, b storedBank, now time.Time) ([]DraftRow, error) {
+	other := ledger.TypeIncome
+	if b.Type == ledger.TypeIncome {
+		other = ledger.TypeExpense
+	}
+	var out []DraftRow
+	err := d.Store.WithUser(ctx, userID, func(tx *store.Tx) error {
+		rows, err := tx.FindBotDraftHalves(ctx, db.FindBotDraftHalvesParams{
+			UserID: userID, HouseholdID: householdID, Now: now, Type: other, AmountMinor: b.Amount, Currency: b.Currency, MaxRows: halfRows,
+		})
+		for _, r := range rows {
+			out = append(out, DraftRow{HouseholdID: householdID, Token: r.Token, Kind: storedKinds[draftBank], Body: r.Body})
+		}
+		return err
+	})
+	return out, err
+}
+
 // PurgeDrafts deletes the drafts expired at now, at most purgeBatch of them,
 // on the system path (the scheduler); it returns how many.
 func PurgeDrafts(ctx context.Context, st *store.Store, now time.Time) (int64, error) {
@@ -160,6 +185,9 @@ type storedBank struct {
 	CashbackAccountID int64      `json:"cashbackAccountId,omitempty"`
 	PossibleDupID     int64      `json:"possibleDupId,omitempty"`
 	ClientID          string     `json:"clientId,omitempty"`
+	Other             int64      `json:"other,omitempty"`
+	OtherBalance      *int64     `json:"otherBalance,omitempty"`
+	MoveBy            string     `json:"moveBy,omitempty"`
 }
 
 // storedItem is one message of a list and what became of it.
@@ -176,6 +204,7 @@ func bankBody(d smartDraft) storedBank {
 		Card: d.card, Merchant: d.merchant, AccountID: d.accountID, CategoryID: d.categoryID,
 		Learned: d.learned, CatFrom: d.catFrom, RuleTransfer: d.ruleTransfer, Picked: d.picked, BalanceAfter: d.balanceAfter, SuggestedTransfer: d.suggestedTransfer, Assumed: d.assumed,
 		Cashback: d.cashback, CashbackAccountID: d.cashbackAccountID, PossibleDupID: d.possibleDupID, ClientID: d.clientID,
+		Other: d.other, OtherBalance: d.otherBalance, MoveBy: d.moveBy,
 	}
 }
 
@@ -186,6 +215,7 @@ func (b storedBank) draft(hh int64) smartDraft {
 		card: b.Card, merchant: b.Merchant, accountID: b.AccountID, categoryID: b.CategoryID,
 		learned: b.Learned, catFrom: b.CatFrom, ruleTransfer: b.RuleTransfer, picked: b.Picked, balanceAfter: b.BalanceAfter, suggestedTransfer: b.SuggestedTransfer, assumed: b.Assumed,
 		cashback: b.Cashback, cashbackAccountID: b.CashbackAccountID, possibleDupID: b.PossibleDupID, clientID: b.ClientID,
+		other: b.Other, otherBalance: b.OtherBalance, moveBy: b.MoveBy,
 	}
 }
 

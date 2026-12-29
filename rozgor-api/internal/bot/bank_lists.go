@@ -183,14 +183,6 @@ func isTwin(items []batchItem, i int) bool {
 	})
 }
 
-// itemReady reports whether item i of a list can be written as it is: not yet
-// recorded, no similar entry to look at first, not a second message about the
-// same money, not a transfer by a note rule, with an account the member may use.
-func itemReady(items []batchItem, i int, accs []ledger.Account, m Membership) bool {
-	it := items[i]
-	return it.tx == 0 && it.draft.possibleDupID == 0 && !isTwin(items, i) && it.draft.transferBy(accs) == nil && accountByID(usableAccounts(accs, m.MemberID, it.draft.currency), it.draft.accountID) != nil
-}
-
 // itemCategory is the category a ready item is written with.
 func itemCategory(d smartDraft, cats []ledger.Category) *ledger.Category {
 	if cc := categoryByID(cats, d.categoryID); cc != nil && cc.Kind == d.typ && !cc.Archived {
@@ -209,45 +201,84 @@ const (
 	stateUnset                     // no account: waits to be opened
 	stateSimilar                   // a similar entry exists: waits to be opened
 	stateTwin                      // a second message about another item's money (isTwin)
-	stateTransfer                  // a transfer by a note rule (transferBy): waits to be opened
+	stateTransfer                  // a note rule's transfer with another member's account: waits to be opened
+	stateHalf                      // written with its other half as one transfer (bank_moves.go)
 )
 
-// listCounts counts a list's items by state; assumed: the ready ones whose
-// message does not say the direction.
-type listCounts struct{ ready, written, found, unset, similar, twin, transfer, assumed int }
+// listCounts counts a list's items by state; ready: the messages written by
+// «Hammasini yozish» (a transfer's both halves), of them assumed: whose
+// message does not say the direction, moves: the transfers they make.
+type listCounts struct{ ready, written, found, unset, similar, twin, transfer, assumed, moves int }
 
-// listStates is the state of each item of a list and their counts.
-func listStates(d smartDraft, accs []ledger.Account, m Membership) ([]itemState, listCounts) {
-	states := make([]itemState, len(d.batch))
-	var n listCounts
+// listPlan is where the items of a list stand and what will be written.
+type listPlan struct {
+	states []itemState
+	moves  []itemMove // of each item: the transfer it is written as, if one
+	n      listCounts
+}
+
+// planList works out the state of each item of a list. An item is ready when
+// it is not recorded yet, has no similar entry to look at first, is not a
+// second message about the same money, and has an account the member may use.
+func planList(d smartDraft, accs []ledger.Account, m Membership) listPlan {
+	p := listPlan{states: make([]itemState, len(d.batch)), moves: make([]itemMove, len(d.batch))}
+	child := m.Role == access.RoleChild
+	var free []int
 	for i, it := range d.batch {
+		p.moves[i].half = -1
+		usable := usableAccounts(accs, m.MemberID, it.draft.currency)
+		by := it.draft.transferBy(accs)
 		switch {
 		case it.done:
-			states[i] = stateWritten
-			n.written++
-		case it.tx != 0:
-			states[i] = stateFound
-			n.found++
+			p.states[i] = stateWritten
+			p.n.written++
+		case it.tx != 0, halfRecorded(d.batch, i):
+			p.states[i] = stateFound
+			p.n.found++
 		case it.draft.possibleDupID != 0:
-			states[i] = stateSimilar
-			n.similar++
+			p.states[i] = stateSimilar
+			p.n.similar++
 		case isTwin(d.batch, i):
-			states[i] = stateTwin
-			n.twin++
-		case it.draft.transferBy(accs) != nil:
-			states[i] = stateTransfer
-			n.transfer++
-		case !itemReady(d.batch, i, accs, m):
-			states[i] = stateUnset
-			n.unset++
+			p.states[i] = stateTwin
+			p.n.twin++
+		case accountByID(usable, it.draft.accountID) == nil:
+			p.states[i] = stateUnset
+			p.n.unset++
 		default:
-			n.ready++
-			if it.draft.assumed {
-				n.assumed++
+			free = append(free, i) // stateReady, unless the rule's transfer below
+			if by != nil && !child {
+				p.moves[i].other, p.moves[i].by = by, moveRule
+				if accountByID(usable, by.ID) == nil {
+					p.states[i] = stateTransfer
+				}
 			}
 		}
 	}
-	return states, n
+	if d.kind == draftBatch && !child {
+		// The other half's message outweighs a rule: it says where the money went.
+		for i, j := range pairHalves(d.batch, free) {
+			other := d.batch[j].draft
+			p.moves[i] = itemMove{other: accountByID(accs, other.accountID), balance: other.balanceAfter, by: moveHalf, half: j}
+			p.states[i] = stateReady
+			if d.batch[i].draft.typ == ledger.TypeIncome {
+				p.states[i] = stateHalf // the message of the money that left is the one recorded
+			}
+		}
+	}
+	for _, i := range free {
+		if p.states[i] == stateTransfer {
+			p.n.transfer++
+			continue
+		}
+		p.n.ready++
+		if d.batch[i].draft.assumed {
+			p.n.assumed++
+		}
+		if p.states[i] == stateReady && p.moves[i].other != nil {
+			p.n.moves++
+		}
+	}
+	return p
 }
 
 // itemLine marks an item's line with its state; ready is what a ready item
@@ -298,6 +329,9 @@ func listFooter(locale string, d smartDraft, n listCounts, unread string, small 
 	if n.twin > 0 {
 		lines = append(lines, T(locale, msgBatchHintTwin))
 	}
+	if n.moves > 0 {
+		lines = append(lines, T(locale, msgBatchHintPair))
+	}
 	if n.transfer > 0 {
 		lines = append(lines, T(locale, msgBatchHintMove))
 	}
@@ -328,7 +362,8 @@ func listKeysOf(k draftKind) listKeys {
 // item with what will happen to it, «Hammasini yozish» while anything is
 // ready, and a numbered button per item.
 func (c *Money) batchView(locale string, m Membership, d smartDraft, accs []ledger.Account, cats []ledger.Category) reply {
-	states, n := listStates(d, accs, m)
+	p := planList(d, accs, m)
+	states, n := p.states, p.n
 	var text string
 	if d.kind == draftLines {
 		text = c.linesText(locale, m, d, states, n, accs, cats)
@@ -346,6 +381,12 @@ func (c *Money) batchView(locale string, m Membership, d smartDraft, accs []ledg
 				line += " · " + esc(clip(dr.merchant, 32))
 			}
 			lines = append(lines, itemLine(locale, states[i], line, func() string {
+				if mv := p.moves[i]; states[i] == stateHalf {
+					return " — ↔️ " + T(locale, msgBatchHalf, mv.half+1)
+				} else if mv.other != nil {
+					from, to := dr.way(accs, mv.other)
+					return " — ↔️ " + T(locale, msgBatchMoveWay, esc(clip(from, 20)), esc(clip(to, 20)))
+				}
 				if cc := itemCategory(dr, cats); cc != nil {
 					return " → " + esc(cc.Name)
 				}
@@ -423,7 +464,15 @@ func (c *Money) bankListAction(ctx context.Context, u BotUser, a action, cb Call
 		if i < 0 || i >= len(d.batch) {
 			return callbackResult{Toast: T(locale, msgStaleButton)}, nil
 		}
-		r, err := c.showItem(ctx, u, m, tg, d.batch[i], bankLists{}, locale)
+		it, l := d.batch[i], bankLists{}
+		if d.kind == draftBatch {
+			accs, cats, err := c.lists(ctx, u, m)
+			if err != nil {
+				return callbackResult{}, err
+			}
+			it.draft, l = planList(d, accs, m).moveOf(d.batch, i), bankLists{accs, cats}
+		}
+		r, err := c.showItem(ctx, u, m, tg, it, l, locale)
 		return callbackResult{Send: &r}, err
 	case cbBatchSave:
 		return c.saveBatch(ctx, u, m, tg, d, locale)
@@ -441,7 +490,8 @@ func (c *Money) bankListAction(ctx context.Context, u BotUser, a action, cb Call
 // again. What was written stays marked in the list, so a second press writes
 // nothing more. A message whose operation may have been recorded another way
 // meanwhile is marked and left to be opened: all are looked up before the
-// first one is written, so the list's own entries do not count. Unlike a
+// first one is written, so the list's own entries do not count. The two
+// messages of a transfer are written as one and both marked. Unlike a
 // single entry, a list teaches no phrase and adds no budget lines or gift
 // button to its answer (one answer for many entries; the scheduler's budget
 // alerts still come).
@@ -451,50 +501,39 @@ func (c *Money) saveBatch(ctx context.Context, u BotUser, m Membership, tg int64
 		return callbackResult{}, err
 	}
 	d.batch = slices.Clone(d.batch) // the stored draft changes only through Put
+	p := planList(d, accs, m)
 	var ready []int
 	var drafts []smartDraft
 	var own []int64
 	for i, it := range d.batch {
-		switch {
-		case it.done:
+		switch p.states[i] {
+		case stateWritten:
 			own = append(own, it.tx)
-		case itemReady(d.batch, i, accs, m):
-			ready, drafts = append(ready, i), append(drafts, it.draft)
+		case stateReady:
+			ready, drafts = append(ready, i), append(drafts, p.moveOf(d.batch, i))
 		}
 	}
 	dups, err := c.duplicates(ctx, u, m.HouseholdID, drafts, own)
 	if err != nil {
 		return callbackResult{}, err
 	}
-	for k, i := range ready {
-		d.batch[i].draft.possibleDupID = dups[k]
-	}
 	written := 0
 	var failed error
-	for i := range d.batch {
-		it := &d.batch[i]
-		if !itemReady(d.batch, i, accs, m) {
+	for k, i := range ready {
+		it, half := &d.batch[i], p.moves[i].half
+		if dups[k] != 0 {
+			it.draft.possibleDupID = dups[k]
+			if half >= 0 {
+				d.batch[half].draft.possibleDupID = dups[k]
+			}
 			continue
 		}
-		dr := it.draft
+		dr := drafts[k]
 		cat := itemCategory(dr, cats)
-		if cat == nil {
+		if cat == nil && dr.other == 0 {
 			continue
 		}
-		in := ledger.NewTransaction{
-			Type: dr.typ, AmountMinor: dr.amount, AccountID: dr.accountID, CategoryID: cat.ID,
-			Note: dr.noteText(), ClientID: dr.clientID, Source: ledger.SourceBot,
-		}
-		if l := dr.linkFor(cat); l != nil {
-			in.UtilityServiceID = l.ID
-		}
-		in.OccurredAt = dr.writtenAt(c.now())
-		if dr.balanceAfter != nil && m.Role != access.RoleChild {
-			bal := *dr.balanceAfter
-			in.StatedBalanceMinor = &bal
-			in.StatedBalanceSource = ledger.BalanceSourceBank
-		}
-		tx, created, err := c.createDraft(ctx, u.ID, m.HouseholdID, in)
+		tx, created, err := c.createDraft(ctx, u.ID, m.HouseholdID, c.entryOf(dr, cat, m))
 		var ve *access.ValidationError
 		switch {
 		case errors.Is(err, access.ErrConflict), errors.As(err, &ve):
@@ -506,6 +545,12 @@ func (c *Money) saveBatch(ctx context.Context, u BotUser, m Membership, tg int64
 			written++
 		default:
 			it.tx = tx.ID
+		}
+		if half >= 0 && it.tx != 0 && tx.Type == ledger.TypeTransfer {
+			d.batch[half].tx, d.batch[half].done = it.tx, it.done
+			if it.done {
+				written++
+			}
 		}
 		if failed != nil {
 			break

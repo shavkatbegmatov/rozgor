@@ -276,6 +276,10 @@ func (d fakeData) Members(_ context.Context, userID, hh int64) (map[int64]string
 	return out, nil
 }
 
+func (d fakeData) AskedMembers(ctx context.Context, userID, hh int64) (map[int64]string, error) {
+	return d.Members(ctx, userID, hh)
+}
+
 func (d fakeData) LastBotAccount(_ context.Context, _, hh, member int64) (int64, bool, error) {
 	d.w.dataCalls++
 	id, ok := d.w.lastAcc[[2]int64{hh, member}]

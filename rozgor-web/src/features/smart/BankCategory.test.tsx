@@ -25,6 +25,9 @@ beforeEach(() => {
 
 const message = (shop: string, sign = '➖', sum = '45.000,00') => `💸 To'lov\n${sign} ${sum} UZS\n📍 ${shop}\n💳 HUMOCARD *4417\n🕒 09:32 19.11.2026\n💰 1.426.851,28 UZS`;
 
+let names: () => Promise<(name: string) => number>;
+const type = (value: 'expense' | 'income' | 'transfer') => screen.getByRole('radio', { name: uz[`tx.type.${value}`] });
+
 async function open(prepare: (api: { call: <T>(method: string, path: string, body?: unknown) => Promise<T>; category: (name: string) => number; account: (name: string) => number }) => Promise<void>) {
   const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
   const mock: Mock = recordingMock({ smartSeed: true });
@@ -42,6 +45,10 @@ async function open(prepare: (api: { call: <T>(method: string, path: string, bod
     category: (name) => categories.find((c) => c.name === name)!.id,
     account: (name) => accounts.find((a) => a.name === name && !a.archived)!.id,
   });
+  names = async () => {
+    const { items } = await call<{ items: Account[] }>('GET', `${base}/accounts`);
+    return (name) => items.find((a) => a.name === name && !a.archived)!.id;
+  };
   renderWithApp(<App />, mock.fetch, undefined, '/tx/bank');
   const paste = async (text: string) => {
     await user.click(await screen.findByLabelText(uz['smart.bank.label']));
@@ -80,8 +87,8 @@ describe('a bank message’s category', () => {
     expect(remember()).toBeChecked();
   });
 
-  it('a rule that calls it a transfer: named with the account, still an expense until the user says otherwise', async () => {
-    const { user, paste } = await open(async (api) => {
+  it('a rule that calls it a transfer: opened as one with both accounts, and one press back to an expense', async () => {
+    const { user, mock, paste } = await open(async (api) => {
       await api.call('POST', '/statement-rules', { kind: 'expense', match: 'exact', text: 'BRB P2P HUMODAN HUMO', accountId: api.account('Humo karta'), transferAccountId: api.account('Uzcard') });
     });
     await paste(`${message('BRB P2P HUMODAN HUMO')}\n\n${message('OLMA', '➖', '12.000,00')}`);
@@ -89,10 +96,57 @@ describe('a bank message’s category', () => {
     expect(await screen.findByText(uz['smart.bank.ruleTransferOut'].replace('{account}', 'Uzcard'))).toBeInTheDocument();
     expect(screen.queryByText(uz['smart.bank.p2pHint'])).not.toBeInTheDocument();
     expect(screen.queryByText(uz['smart.bank.categoryHistory'])).not.toBeInTheDocument();
+    expect(type('transfer')).toBeChecked();
     await user.click(screen.getByText(uz['smart.batch.backToList']));
     const row = (await screen.findByText(/BRB P2P HUMODAN HUMO/)).closest('button')!;
     expect(within(row).getByText(uz['smart.batch.transferBadge'])).toBeInTheDocument();
     expect(screen.queryByText(uz['smart.batch.p2pBadge'])).not.toBeInTheDocument();
+
+    await user.click(row);
+    await user.click(await screen.findByRole('radio', { name: uz['tx.type.expense'] }));
+    await user.click(screen.getByRole('radio', { name: uz['tx.type.transfer'] }));
+    await user.click(screen.getByRole('button', { name: uz['common.save'] }));
+    await waitFor(() => expect(mock.find('POST', /\/transactions$/)[0]?.status).toBe(201));
+    const accounts = await names();
+    const body = mock.find('POST', /\/transactions$/)[0]!.body as Record<string, unknown>;
+    expect(body).toMatchObject({ type: 'transfer', amountMinor: 4_500_000, accountId: accounts('Humo karta'), toAccountId: accounts('Uzcard'), statedBalanceMinor: 142_685_128, statedBalanceSource: 'bank' });
+    expect(body).not.toHaveProperty('categoryId');
+    expect(body).not.toHaveProperty('rememberPhrase');
+  });
+
+  it('an income switched to a transfer: into the message’s account, from one the user names', async () => {
+    const { user, mock, paste } = await open(async () => {});
+    await paste(message('PERECHISLENIYE', '➕', '70.000,00'));
+    await user.click(await screen.findByRole('radio', { name: uz['tx.type.transfer'] }));
+    await user.click(screen.getByRole('button', { name: uz['common.save'] }));
+    expect(mock.find('POST', /\/transactions$/)).toHaveLength(0); // where it came from is not guessed
+    await user.click(within(screen.getByRole('radiogroup', { name: uz['tx.fromAccount'] })).getByRole('radio', { name: /Uzcard/ }));
+    await user.click(screen.getByRole('button', { name: uz['common.save'] }));
+    await waitFor(() => expect(mock.find('POST', /\/transactions$/)[0]?.status).toBe(201));
+    const accounts = await names();
+    const body = mock.find('POST', /\/transactions$/)[0]!.body as Record<string, unknown>;
+    expect(body).toMatchObject({ type: 'transfer', accountId: accounts('Uzcard'), toAccountId: accounts('Humo karta'), toStatedBalanceMinor: 142_685_128, statedBalanceSource: 'bank' });
+    expect(body).not.toHaveProperty('statedBalanceMinor');
+  });
+
+  it('both messages of a transfer in one paste: one transfer, both done; the other half alone finds it', async () => {
+    const { user, mock, paste } = await open(async () => {});
+    const other = `💸 Kirim\n➕ 45.000,00 UZS\n📍 BRB P2P\n💳 UZCARD *8812\n🕒 09:33 19.11.2026\n💰 95.000,00 UZS`;
+    await paste(`${message('BRB P2P HUMODAN')}\n\n${other}`);
+    expect(await screen.findAllByText(uz['smart.batch.transferBadge'])).toHaveLength(2);
+    await user.click(screen.getByText(/UZCARD|•••• 8812/));
+    expect(await screen.findByText(uz['smart.bank.pairTransfer'].replace('{account}', 'Humo karta'))).toBeInTheDocument();
+    expect(type('transfer')).toBeChecked();
+    await user.click(screen.getByRole('button', { name: uz['common.save'] }));
+    expect(await screen.findAllByText(uz['smart.batch.saved'])).toHaveLength(2);
+    expect(screen.getAllByText(uz['smart.batch.transferBadge'])).toHaveLength(2);
+    const accounts = await names();
+    const posts = mock.find('POST', /\/transactions$/);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.body).toMatchObject({ type: 'transfer', accountId: accounts('Humo karta'), toAccountId: accounts('Uzcard'), statedBalanceMinor: 142_685_128, toStatedBalanceMinor: 9_500_000 });
+    await user.click(screen.getByRole('button', { name: uz['smart.bank.another'] }));
+    await paste(message('BRB P2P HUMODAN'));
+    expect(await screen.findByText(uz['smart.bank.possibleDuplicate'])).toBeInTheDocument();
   });
 
   it('nothing is known: nothing is said', async () => {

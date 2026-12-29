@@ -165,33 +165,41 @@ const findPossibleDuplicate = `-- name: FindPossibleDuplicate :one
 SELECT t.id
 FROM transactions t
 WHERE t.household_id = $1
-  AND t.type = $2
-  AND t.amount_minor = $3
-  AND t.currency = $4
-  AND t.occurred_at BETWEEN $5 AND $6
+  AND ((t.amount_minor = $2 AND t.currency = $3
+        AND ((t.type = $4 AND NOT $5::boolean)
+             OR (t.type IN ('expense', 'debt_out', 'transfer') AND t.account_id = $6::bigint)
+             OR (t.type IN ('income', 'debt_in') AND t.account_id = $7::bigint)))
+       OR (t.type = 'transfer' AND t.to_account_id = $7::bigint
+           AND t.to_amount_minor = $2 AND t.to_currency = $3))
+  AND t.occurred_at BETWEEN $8 AND $9
   AND t.related_id IS NULL
-  AND t.id > $7
-  AND t.id <> ALL ($8::bigint[])
-  AND ($9::text IS NULL OR t.receipt_ref IS NULL)
-  AND (t.occurred_at BETWEEN $10 AND $11
+  AND t.id > $10
+  AND t.id <> ALL ($11::bigint[])
+  AND ($12::text IS NULL OR t.receipt_ref IS NULL)
+  AND (t.occurred_at BETWEEN $13 AND $14
        OR NOT EXISTS (
          SELECT 1
          FROM transaction_balances b
          WHERE b.transaction_id = t.id
            AND b.stated_source = 'bank'
-           AND b.stated_balance_minor IS DISTINCT FROM $12::bigint))
+           AND b.stated_balance_minor IS DISTINCT FROM $15::bigint
+           AND ((t.type = $4 AND NOT $5::boolean) OR b.account_id = $16::bigint)))
 ORDER BY
-  CASE WHEN $13::bigint IS NOT NULL AND t.account_id = $13::bigint THEN 0 ELSE 1 END,
-  ABS(EXTRACT(EPOCH FROM (t.occurred_at - $14::timestamptz))),
+  CASE WHEN t.account_id = $6::bigint OR t.account_id = $7::bigint
+            OR t.to_account_id = $7::bigint THEN 0 ELSE 1 END,
+  ABS(EXTRACT(EPOCH FROM (t.occurred_at - $17::timestamptz))),
   t.id
 LIMIT 1
 `
 
 type FindPossibleDuplicateParams struct {
 	HouseholdID  int64
-	Type         string
 	AmountMinor  int64
 	Currency     string
+	Type         string
+	IsMove       bool
+	OutAccount   *int64
+	InAccount    *int64
 	WideFrom     time.Time
 	WideTo       time.Time
 	AfterID      int64
@@ -206,13 +214,17 @@ type FindPossibleDuplicateParams struct {
 
 // The rule is in internal/ledger/duplicate.go: close_from..close_to is the
 // ±5 minutes, wide_from..wide_to the hours in which a hand-written entry of
-// the same operation is expected (it includes the former).
+// the same operation is expected (it includes the former). out_account and
+// in_account are the draft's accounts the money left and came to.
 func (q *Queries) FindPossibleDuplicate(ctx context.Context, arg FindPossibleDuplicateParams) (int64, error) {
 	row := q.db.QueryRow(ctx, findPossibleDuplicate,
 		arg.HouseholdID,
-		arg.Type,
 		arg.AmountMinor,
 		arg.Currency,
+		arg.Type,
+		arg.IsMove,
+		arg.OutAccount,
+		arg.InAccount,
 		arg.WideFrom,
 		arg.WideTo,
 		arg.AfterID,

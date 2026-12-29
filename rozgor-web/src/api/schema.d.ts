@@ -5930,8 +5930,9 @@ export interface components {
             existingTransactionId: number | null;
             /**
              * Format: int64
-             * @description Shu operatsiya boʻlishi mumkin boʻlgan, boshqa yoʻl bilan yozilgan amal: turi, summasi va
-             *     valyutasi bir xil va vaqti xabarnikidan ±5 daqiqa ichida — yoki shu kunning boshidan
+             * @description Shu operatsiya boʻlishi mumkin boʻlgan, boshqa yoʻl bilan yozilgan amal: summasi va valyutasi
+             *     bir xil, turi ham bir xil — yoki shu pulni `accountId` hisobida shu yoʻnalishda oʻtkazma yoki
+             *     qarz amali sifatida harakatlantirgan (chiqim — shu hisobdan, kirim — shu hisobga) — va vaqti xabarnikidan ±5 daqiqa ichida — yoki shu kunning boshidan
              *     (xonadon vaqtida) xabar vaqtidan keyingi 24 soatgacha (qoʻlda yozilgan xarajat koʻpincha
              *     keyinroq va yozilgan vaqti bilan tushadi). Ikkinchi holda bank aytgan qoldigʻi bor va u
              *     xabardagidan boshqa boʻlgan amal kirmaydi — u bankning boshqa operatsiyasi. Xabarda vaqt

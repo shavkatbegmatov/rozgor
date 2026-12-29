@@ -41,6 +41,60 @@ func (q *Queries) DeleteBotDraft(ctx context.Context, arg DeleteBotDraftParams) 
 	return err
 }
 
+const findBotDraftHalves = `-- name: FindBotDraftHalves :many
+SELECT token, body FROM bot_drafts
+WHERE user_id = $1 AND household_id = $2 AND kind = 'bank'
+  AND expires_at > $3::timestamptz
+  AND body @> jsonb_build_object('type', $4::text, 'amount', $5::bigint, 'currency', $6::text)
+ORDER BY created_at DESC, token
+LIMIT $7
+`
+
+type FindBotDraftHalvesParams struct {
+	UserID      int64
+	HouseholdID int64
+	Now         time.Time
+	Type        string
+	AmountMinor int64
+	Currency    string
+	MaxRows     int32
+}
+
+type FindBotDraftHalvesRow struct {
+	Token int64
+	Body  []byte
+}
+
+// Open drafts of single bank messages with this direction, sum and currency
+// (bank_moves.go: the other half of a transfer); accounts and times are the bot's to compare.
+func (q *Queries) FindBotDraftHalves(ctx context.Context, arg FindBotDraftHalvesParams) ([]FindBotDraftHalvesRow, error) {
+	rows, err := q.db.Query(ctx, findBotDraftHalves,
+		arg.UserID,
+		arg.HouseholdID,
+		arg.Now,
+		arg.Type,
+		arg.AmountMinor,
+		arg.Currency,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindBotDraftHalvesRow{}
+	for rows.Next() {
+		var i FindBotDraftHalvesRow
+		if err := rows.Scan(&i.Token, &i.Body); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getBotDraft = `-- name: GetBotDraft :one
 SELECT kind, body FROM bot_drafts
 WHERE user_id = $1 AND token = $2 AND household_id = $3

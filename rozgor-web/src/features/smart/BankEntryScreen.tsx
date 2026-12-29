@@ -22,6 +22,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { useAdjustAccount, useCreateAccount } from '../../api/ledger';
+import type { Transaction } from '../../api/types';
 import { ScreenHeader } from '../../app/layout';
 import { useT } from '../../i18n/context';
 import { errorKey } from '../../lib/errorMessage';
@@ -38,6 +39,7 @@ import { walletOf } from '../kids/model';
 import { Notice } from '../transactions/formParts';
 import { useLookups } from '../transactions/lookups';
 import { TransactionForm } from '../transactions/TransactionFormScreen';
+import { switchDraft } from '../transactions/smartMove';
 import { defaultAccountId } from '../transactions/accountMemory';
 import { useParsers, type BankBalanceSyncDraft, type BankDraft, type BankDraftBatch, type CardBalanceDraft } from './api';
 import { NoAccountInCurrency } from './NoAccountInCurrency';
@@ -48,7 +50,9 @@ import {
   PDF_MAX_BYTES,
   accountsInCurrency,
   balanceHint,
+  bankMove,
   bankToForm,
+  batchPairs,
   detectBankPasteMode,
   fileToBase64,
   isUnrecognized,
@@ -255,16 +259,24 @@ function BankEntry() {
     if (phase.activeIndex !== null) {
       const draft = phase.batch.items[phase.activeIndex];
       if (draft) {
+        const half = batchPairs(phase.batch.items, phase.saved).get(phase.activeIndex);
+        const other = half === undefined ? undefined : phase.batch.items[half];
         return (
           <DraftForm
             key={draft.clientId}
             draft={draft}
+            {...(other ? { other } : {})}
             findRecorded={() => Promise.resolve(null)}
             onBackToBatch={() => setPhase({ ...phase, activeIndex: null })}
-            onSaved={(txId) =>
+            onSaved={(tx) =>
               setPhase({
                 ...phase,
-                saved: { ...phase.saved, [draft.clientId]: txId },
+                // A transfer between the two accounts is both messages.
+                saved: {
+                  ...phase.saved,
+                  [draft.clientId]: tx.id,
+                  ...(other && tx.type === 'transfer' && (tx.accountId === other.accountId || tx.toAccountId === other.accountId) ? { [other.clientId]: tx.id } : {}),
+                },
                 activeIndex: null,
               })
             }
@@ -621,6 +633,9 @@ function BatchReviewView({
 }) {
   const { t } = useT();
   const remaining = batch.items.filter((d) => d.existingTransactionId === null && !saved[d.clientId]).length;
+  const pairs = batchPairs(batch.items, saved);
+  // One entry for two messages: a transfer saved as both of them.
+  const both = (id: number | undefined) => id !== undefined && Object.values(saved).filter((x) => x === id).length > 1;
 
   return (
     <>
@@ -639,6 +654,7 @@ function BatchReviewView({
             const isRecorded = draft.existingTransactionId !== null;
             const done = isSaved || isRecorded;
             const sign = draft.type === 'income' ? '+' : '−';
+            const transfer = draft.ruleTransferAccountId !== null || pairs.has(i) || both(saved[draft.clientId]);
 
             return (
               <button
@@ -654,9 +670,9 @@ function BatchReviewView({
                       {sign}
                       {formatMoney(draft.amountMinor, draft.currency)}
                     </span>
-                    {draft.suggestedTransfer || draft.ruleTransferAccountId !== null ? (
+                    {draft.suggestedTransfer || transfer ? (
                       <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent">
-                        {t(draft.ruleTransferAccountId !== null ? 'smart.batch.transferBadge' : 'smart.batch.p2pBadge')}
+                        {t(transfer ? 'smart.batch.transferBadge' : 'smart.batch.p2pBadge')}
                       </span>
                     ) : null}
                     {!done && draft.possibleDuplicateId !== null ? (
@@ -713,17 +729,22 @@ function AlreadyRecorded({ id, onAnother }: { id: number; onAnother: () => void 
   );
 }
 
-/** The normal form with the draft in it (the child's short form for a child). */
+/**
+ * The normal form with the draft in it (the child's short form for a child). It opens as a transfer when
+ * a note rule names the other account or the other card's message came in the same paste (`other`).
+ */
 function DraftForm({
   draft,
+  other,
   findRecorded,
   onBackToBatch,
   onSaved,
 }: {
   draft: BankDraft;
+  other?: BankDraft;
   findRecorded: () => Promise<number | null>;
   onBackToBatch?: () => void;
-  onSaved?: (txId: number) => void;
+  onSaved?: (tx: Transaction) => void;
 }) {
   const { t } = useT();
   const current = useCurrentHousehold();
@@ -735,7 +756,11 @@ function DraftForm({
   // Never the same digits in another currency: only accounts in the message's currency.
   const candidates = accountsInCurrency(isChild ? walletOf(lookups.accounts, household.myMemberId) : lookups.accounts, draft.currency);
   if (candidates.length === 0) return <NoAccountInCurrency title={t('smart.bank.title')} currency={draft.currency} />;
-  const initial = bankToForm(draft, { accounts: candidates, categories: lookups.categories, timezone, myMemberId: household.myMemberId });
+  const read = bankToForm(draft, { accounts: candidates, categories: lookups.categories, timezone, myMemberId: household.myMemberId });
+  const partnerId = isChild || read.accountId === null ? null : (other?.accountId ?? draft.ruleTransferAccountId);
+  const partner = partnerId === null ? undefined : candidates.find((a) => a.id === partnerId && a.id !== read.accountId && !a.archived);
+  const move = bankMove(draft, read, partner?.id ?? null, other);
+  const initial = partner ? { ...read, ...switchDraft(read, 'transfer', move) } : read;
   const hint = balanceHint(draft);
   const notices: ReactNode[] = [];
   if (onBackToBatch) {
@@ -758,11 +783,10 @@ function DraftForm({
       </Notice>,
     );
   }
-  const partner = draft.ruleTransferAccountId === null ? undefined : lookups.accounts.find((a) => a.id === draft.ruleTransferAccountId && !a.archived);
   if (partner) {
     notices.push(
       <Notice key="ruleTransfer" icon={<ArrowLeftRight size={18} aria-hidden="true" />}>
-        {t(draft.type === 'income' ? 'smart.bank.ruleTransferIn' : 'smart.bank.ruleTransferOut', { account: partner.name })}
+        {t(other ? 'smart.bank.pairTransfer' : draft.type === 'income' ? 'smart.bank.ruleTransferIn' : 'smart.bank.ruleTransferOut', { account: partner.name })}
       </Notice>,
     );
   } else if (draft.suggestedTransfer && !isChild) {
@@ -837,7 +861,8 @@ function DraftForm({
         remember: rememberOffer(draft, false),
         notices: notices.length > 0 ? notices : null,
         findRecorded,
-        ...(onSaved ? { onSaved: (tx) => onSaved(tx.id) } : {}),
+        move,
+        ...(onSaved ? { onSaved } : {}),
       }}
     />
   );

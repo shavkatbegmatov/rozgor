@@ -360,7 +360,7 @@ deploy qadami serverni topa olmay yiqildi (image ghcr'ga yuklangan edi). 11:44 d
 yurgizildi (`gh run rerun <id> --failed`) va prod `fdb0488` ga oʻtdi. Shunday holatda kodga tegilmaydi: server qaytishi
 kutiladi, keyin shu buyruq.
 
-**2026-12-29: server javob bermaganda ilova ishlayveradi** (faqat web, migratsiya yoʻq). Uzilish koʻrsatgan kamchilik: ilova
+**2026-12-29: server javob bermaganda ilova ishlayveradi** (PR #101, prod'da — `33a2607`; faqat web, migratsiya yoʻq). Uzilish koʻrsatgan kamchilik: ilova
 faqat qurilmada internet yoʻqligini bilardi. Server oʻchganda qurilma "onlayn" boʻlib turadi, shuning uchun deploy paytida
 (20–40 soniya, har safar) «Nimadir notoʻgʻri ketdi» chiqardi, oʻchgan VPS'da esa boʻsh ekran turardi va server qaytgach ham
 oʻzi ochilmasdi. Endi «Server bilan aloqa yoʻq» sahifasi chiqadi, xarajat va daromad navbatga yoziladi, aloqa tiklangach
@@ -375,7 +375,8 @@ hammasi oʻzi davom etadi. Haqiqiy server, baza va service worker bilan (Edge) u
 Uchalasida ham uzilish paytida yozilgan xarajat server qaytgach 2–4 soniyada, hech narsa bosmasdan, bir marta yozildi.
 Oʻlchovdagi uzilish yarim daqiqadan qisqa edi; uzoq uzilishdan keyin ilova 30 soniyagacha kechikib sezadi (ekran qayta
 ochilsa — darhol).
-Telefonda va haqiqiy deploy paytida hali koʻrilmagan. Qoidalar — CLAUDE.md, "Bolalar rejimi va aqlli kiritish" (PWA oflayn).
+Shu PR'ning oʻz deployida prod ~15 soniya `503 text/html` (Coolify sahifasi) qaytardi — kod aynan shunday javobni uzilish
+deb taniydi. Ilovaning oʻzi telefonda va haqiqiy deploy paytida hali koʻrilmagan. Qoidalar — CLAUDE.md, "Bolalar rejimi va aqlli kiritish" (PWA oflayn).
 
 **2026-12-25: katta qoralama bitta «Saqlash» bilan yoziladi** (PR #100, prod'da 2026-12-29 dan — `fdb0488`; faqat web, migratsiya yoʻq). Bir yillik karta tarixi bir necha
 yuzdan ikki mingtagacha qator beradi, bitta toʻplamga esa 500 tasi sigʻadi: shu paytgacha har 500 tasini «Keyingi qism»

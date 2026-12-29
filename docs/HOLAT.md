@@ -355,7 +355,7 @@ bosildi — bitta xarajat yozildi, xabarning oʻz vaqti bilan, tugma yoʻqoldi, 
 23-dekabrda egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
-**2026-12-29: bank xabaridan oʻtkazma** (tarmoq `feat/bot-otkazma`; migratsiya yoʻq). Shu paytgacha bot oʻtkazma yoza
+**2026-12-29: bank xabaridan oʻtkazma** (PR #108, prod'da — `b5bcbae`; migratsiya yoʻq). Shu paytgacha bot oʻtkazma yoza
 olmasdi, oʻz kartalari orasidagi oʻtkazmaning ikki xabari esa bitta xarajat va bitta daromad boʻlib tushardi. Endi qoralama
 bitta oʻtkazma boʻlib yoziladi: izoh qoidasi aytsa, ikkinchi kartaning xabari ham kelgan boʻlsa (shu summa, ≤ 2 daqiqa)
 yoki «↔️ Oʻtkazma» bosilsa. «Hammasini yozish» juftni bitta amal qiladi; keyin kelgan ikkinchi xabar yozilgan oʻtkazmani

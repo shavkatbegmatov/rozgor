@@ -8,7 +8,8 @@ import { useApi } from '../api/ApiContext';
 import { ledgerKeys } from '../api/ledger';
 import type { Account, Category, MeResponse } from '../api/types';
 import type { CurrentHousehold } from '../features/households/current';
-import { isOnline } from './online';
+import { isOnline, subscribeConnection } from './online';
+import { isServerDown, subscribeServer } from './server';
 import { pendingFor, readOutbox, setPaused } from './outbox';
 import { pruneSnapshots, saveSnapshot, setSessionMarker, snapshotUserId, toSnapshot, wipeSnapshot } from './snapshot';
 
@@ -50,8 +51,23 @@ export function useKeepSnapshot(me: MeResponse, current: CurrentHousehold): void
 }
 
 /**
- * Sends what waits in the outbox: on start, when the connection comes back and when the app is
- * shown again. Only after the session is known (signed in as this user).
+ * The server answers again: whatever failed meanwhile is asked for again, the session check included —
+ * a screen left open during an outage comes back by itself.
+ */
+export function useRefetchOnRecovery(): void {
+  const queryClient = useQueryClient();
+  useEffect(
+    () =>
+      subscribeServer(() => {
+        if (!isServerDown()) void queryClient.refetchQueries({ type: 'active', predicate: (q) => q.state.status === 'error' });
+      }),
+    [queryClient],
+  );
+}
+
+/**
+ * Sends what waits in the outbox: on start, when the connection (or the server) comes back and when
+ * the app is shown again. Only after the session is known (signed in as this user).
  */
 export function useOutboxReplay(me: MeResponse, enabled: boolean): void {
   const api = useApi();
@@ -74,10 +90,10 @@ export function useOutboxReplay(me: MeResponse, enabled: boolean): void {
       if (document.visibilityState === 'visible') run();
     };
     run();
-    window.addEventListener('online', run);
+    const unsubscribe = subscribeConnection(run);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      window.removeEventListener('online', run);
+      unsubscribe();
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [api, queryClient, userId, enabled]);

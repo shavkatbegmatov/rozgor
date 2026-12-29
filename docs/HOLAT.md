@@ -1,6 +1,6 @@
 # Roʻzgʻor — hozirgi holat va davom ettirish
 
-Yangilangan: 2026-12-25.
+Yangilangan: 2026-12-29.
 
 Bu fayl ishni boshqa kompyuterda yoki yangi sessiyada (Claude Code, Gemini) davom ettirish uchun: nima
 tayyor, nima sinalmagan, navbatda nima turibdi — eng qisqasi "Navbatdagi ish" boshidagi «Hozirgi nuqta». Qoidalar — [CLAUDE.md](../CLAUDE.md), reja —
@@ -355,7 +355,29 @@ bosildi — bitta xarajat yozildi, xabarning oʻz vaqti bilan, tugma yoʻqoldi, 
 23-dekabrda egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
-**2026-12-25: katta qoralama bitta «Saqlash» bilan yoziladi** (faqat web, migratsiya yoʻq). Bir yillik karta tarixi bir necha
+**2026-12-29: Eskiz uzilishi.** Ertalab Eskiz'ning DNS'i va VPS'i ishlamadi: sayt ochilmadi, PR #100 birlashtirildi, lekin
+deploy qadami serverni topa olmay yiqildi (image ghcr'ga yuklangan edi). 11:44 da hammasi oʻzi tiklandi; yiqilgan run qayta
+yurgizildi (`gh run rerun <id> --failed`) va prod `fdb0488` ga oʻtdi. Shunday holatda kodga tegilmaydi: server qaytishi
+kutiladi, keyin shu buyruq.
+
+**2026-12-29: server javob bermaganda ilova ishlayveradi** (faqat web, migratsiya yoʻq). Uzilish koʻrsatgan kamchilik: ilova
+faqat qurilmada internet yoʻqligini bilardi. Server oʻchganda qurilma "onlayn" boʻlib turadi, shuning uchun deploy paytida
+(20–40 soniya, har safar) «Nimadir notoʻgʻri ketdi» chiqardi, oʻchgan VPS'da esa boʻsh ekran turardi va server qaytgach ham
+oʻzi ochilmasdi. Endi «Server bilan aloqa yoʻq» sahifasi chiqadi, xarajat va daromad navbatga yoziladi, aloqa tiklangach
+hammasi oʻzi davom etadi. Haqiqiy server, baza va service worker bilan (Edge) uch xil uzilishda oʻlchandi:
+
+| Uzilish | Oldin | Endi |
+|---|---|---|
+| proksi `503` (deploy) | «Nimadir notoʻgʻri ketdi», oʻzi tiklanmaydi | sahifa 1 soniya ichida, server qaytgach 5–15 soniyada oʻzi ochiladi |
+| server umuman jim (oʻchgan VPS) | boʻsh ekran, oʻzi tiklanmaydi | sahifa 8–14 soniyada, tiklanishi — yuqoridagidek |
+| ulanish rad etiladi (domen, port) | «Internet yoʻq», oʻzi tiklanmaydi | toʻgʻri matn, tiklanishi — yuqoridagidek |
+
+Uchalasida ham uzilish paytida yozilgan xarajat server qaytgach 2–4 soniyada, hech narsa bosmasdan, bir marta yozildi.
+Oʻlchovdagi uzilish yarim daqiqadan qisqa edi; uzoq uzilishdan keyin ilova 30 soniyagacha kechikib sezadi (ekran qayta
+ochilsa — darhol).
+Telefonda va haqiqiy deploy paytida hali koʻrilmagan. Qoidalar — CLAUDE.md, "Bolalar rejimi va aqlli kiritish" (PWA oflayn).
+
+**2026-12-25: katta qoralama bitta «Saqlash» bilan yoziladi** (PR #100, prod'da 2026-12-29 dan — `fdb0488`; faqat web, migratsiya yoʻq). Bir yillik karta tarixi bir necha
 yuzdan ikki mingtagacha qator beradi, bitta toʻplamga esa 500 tasi sigʻadi: shu paytgacha har 500 tasini «Keyingi qism»
 bilan qoʻlda tanlab saqlash kerak edi. Endi bitta tasdiqdan keyin qismlar ketma-ket oʻzi yoziladi, tugmada nechtasi
 yozilgani koʻrinadi; biror qism yozilmasa shu yerda toʻxtaydi, qolgani qoralamada qoladi. Yoʻl-yoʻlakay ikki xato
@@ -556,6 +578,7 @@ kerak boʻlsa, egasi uni bank ilovasidan qayta oladi. Kod faqat oʻylab topilgan
 | Oʻxshash amal ogohlantirishi (2026-12-24) | haqiqiy baza, soxta Telegram: qoʻlda yozilgan xarajat keyinroq vaqt bilan, qoralama kutayotganda yozilgan amal, roʻyxat, soliq cheki, bir xil yoʻl haqi, izolyatsiya; web — soxta server bilan brauzerda | prod'da: xarajatni qoʻlda yozib, keyin shu toʻlovning bank xabarini forward qilib |
 | Avto-yuborish: telefon tokeni va `tools/tg-bridge` koʻprigi | server prod'da (PR #84, 2026-12-21), egasi hali sinamagan. Koʻprik haqiqiy Telegram akkaunti bilan hech qachon yurgizilmagan: testlarda — soxta Telegram va soxta server, jonli oqim `gotd`ning oʻz boshqaruvchisi orqali (uzilishda tartib, qayta ishga tushish, oqim tashlab ketgan oraliq, rad etilgan xabar, bekor qilingan token). Docker image bu kompyuterda yigʻilmagan (Docker ishlamaydi); shu buyruq bilan Linux uchun yigʻilgan fayl WSL'da ishga tushdi | egasi koʻprikni oʻz akkaunti bilan ishga tushirganda |
 | PWA: oʻrnatish, oflayn navbat, "ulashish" | kompyuter brauzerida | telefonda |
+| Server javob bermaganda ishlash (2026-12-29) | lokalda: haqiqiy server, baza va service worker, uch xil uzilish (Edge) | telefonda, Telegram Mini App'da va prod'dagi deploy paytida |
 | API p95 va yuklama ostidagi RAM | lokalda oʻlchangan (2026-11-23, pastda "Unumdorlik"): 3 yillik tarixda hamma endpoint p95 ≤ 18 ms, ilova xotirasi ≤ 31 MB; prod'da — faqat boʻsh holatdagi RAM (yuqorida) | prod'da, real ishlatishda |
 | Gap, sirli xarajat, choʻntak puli, xonadonlararo kommunal (2026-11-17) | prod'da 2026-11-17 dan; lokal va CI testlarida (bot — soxta Telegram bilan), har biri mustaqil review'dan oʻtgan, birgalikda integratsiya PR #27 da sinalgan | real ishlatishda |
 | Botdan sirli xarajat (`/sirli`) | prod'da 2026-11-23 dan (PR #30); lokal testlarda: haqiqiy baza va ledger, soxta Telegram (webhook orqali); qoralama, tugmalar, yozilgan sana, Toshkent yarim tunida sana, guruh ogohlantirishi va oylik hisobotda muhr | haqiqiy Telegram'da |
@@ -781,6 +804,8 @@ chegarasiga uriladi:
   `npx vitest run --pool=threads`. Shunda ham `Utilities.test.tsx` dagi bitta test 5 soniyalik
   chegaradan oshishi mumkin; alohida yurgizilsa oʻtadi, CI'da ham oʻtadi:
   `npx vitest run src/features/utilities/Utilities.test.tsx --pool=threads --testTimeout=30000`.
+  Kompyuter band boʻlsa boshqa ogʻir testlar ham (ayniqsa `Expert.test.tsx`) shu chegaradan oshadi — `master`da ham
+  (2026-12-29 da solishtirildi). Butun toʻplam uchun: `--testTimeout=30000 --maxWorkers=4`.
 - `npm run lint` va `npm run build` oʻtadi, faqat sekin (bir necha daqiqa).
 
 ### Testlar haqida

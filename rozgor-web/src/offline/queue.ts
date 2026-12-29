@@ -24,11 +24,6 @@ export function offlineEligible(body: TransactionCreate): boolean {
   );
 }
 
-/** fetch() itself failed: no connection (or none that reaches the server). */
-export function isNetworkError(error: unknown): boolean {
-  return error instanceof TypeError;
-}
-
 /** Puts a create body into the outbox (its clientId is the outbox key) and sends it at once if it can. */
 export function useQueueTransaction(userId: number) {
   const api = useApi();

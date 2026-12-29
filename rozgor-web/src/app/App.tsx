@@ -3,9 +3,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link, Route, Routes } from 'react-router';
 import { CloudOff, RotateCw, ShieldAlert, X } from 'lucide-react';
 import { useMe } from '../api/queries';
-import { isNetworkError } from '../offline/queue';
+import { isNetworkError } from '../api/errors';
 import { EntryOr, OnlineOr } from '../offline/OnlineOr';
-import { useKeepSnapshot, useOutboxReplay } from '../offline/session';
+import { useConnection } from '../offline/online';
+import { useKeepSnapshot, useOutboxReplay, useRefetchOnRecovery } from '../offline/session';
 import { useOfflineEditing } from '../offline/editing';
 import { useOutbox } from '../offline/outbox';
 import { clearSessionMarker, dropSnapshot, readSnapshot, sessionMarker, snapshotLocale } from '../offline/snapshot';
@@ -114,6 +115,7 @@ const GiftPersonScreen = lazy(() => withStrings(import('../features/gifts/GiftPe
 /**
  * Session gate:
  *   loading            → splash (same markup as index.html, so no jump)
+ *   server not reached → the offline app (OfflineStart), until it answers
  *   not signed in      → Login (browser) / "could not sign in" (Telegram)
  *   no households      → Onboarding
  *   otherwise          → routed app
@@ -123,7 +125,12 @@ export function App() {
   const { kind } = useShell();
   const editingOffline = useOfflineEditing();
   const [startedOffline, setStartedOffline] = useState(false);
-  const offlineNow = (me.isPending && me.fetchStatus === 'paused') || (me.isError && isNetworkError(me.error));
+  const link = useConnection();
+  useRefetchOnRecovery();
+  // Only while nothing is known about the session: a later check that fails (the app was already open)
+  // must not take away the screen, and what is being typed there.
+  const unknown = me.data === undefined;
+  const offlineNow = unknown && (me.isPending ? me.fetchStatus === 'paused' || link !== 'online' : isNetworkError(me.error));
   if (offlineNow && !startedOffline) setStartedOffline(true);
   // The session is known to be gone: the offline app must not open for that user any more.
   const signedOut = me.isSuccess && me.data === null;
@@ -131,12 +138,13 @@ export function App() {
     if (signedOut) clearSessionMarker();
   }, [signedOut]);
 
-  // No connection at start: the session cannot be checked. With a snapshot of this device's last
-  // household the outbox and the short entry form still work; otherwise a calm explanation. A form
-  // being filled in offline stays until the user leaves it, even when the connection is back.
+  // No connection (or no answer from the server) at start: the session cannot be checked. With a
+  // snapshot of this device's last household the outbox and the short entry form still work; otherwise
+  // a calm explanation. A form being filled in offline stays until the user leaves it, even when the
+  // connection is back.
   if (offlineNow || (startedOffline && editingOffline)) return <OfflineStart onRetry={() => void me.refetch()} />;
   if (me.isPending) return <Splash />;
-  if (me.isError) {
+  if (me.isError && unknown) {
     return (
       <div className="flex min-h-dvh items-center justify-center pt-safe pb-safe px-safe">
         <ErrorState error={me.error} onRetry={() => void me.refetch()} />
@@ -307,6 +315,7 @@ function KeepSnapshot({ me, current }: { me: MeResponse; current: CurrentHouseho
 /** Started with no connection: the offline app from this device's snapshot, or an explanation. */
 function OfflineStart({ onRetry }: { onRetry: () => void }) {
   const { t } = useT();
+  const offline = useConnection() === 'offline';
   const snapshot = readSnapshot();
   // Only for the user last signed in here, while their session is not known to be gone.
   if (snapshot && sessionMarker() === snapshot.userId) {
@@ -320,8 +329,8 @@ function OfflineStart({ onRetry }: { onRetry: () => void }) {
     <div className="flex min-h-dvh items-center justify-center pt-safe pb-safe px-safe">
       <div className="flex max-w-sm flex-col items-center gap-4 text-center" role="status">
         <CloudOff size={36} className="text-ink-muted" aria-hidden="true" />
-        <h1 className="text-[20px] font-semibold">{t('offline.startTitle')}</h1>
-        <p className="text-ink-muted">{t('offline.startBody')}</p>
+        <h1 className="text-[20px] font-semibold">{t(offline ? 'offline.startTitle' : 'offline.startTitleServer')}</h1>
+        <p className="text-ink-muted">{t(offline ? 'offline.startBody' : 'offline.startBodyServer')}</p>
         <Button variant="secondary" onClick={onRetry} icon={<RotateCw size={18} aria-hidden="true" />}>
           {t('common.retry')}
         </Button>

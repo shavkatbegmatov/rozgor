@@ -3,7 +3,7 @@
  * names it with `details.index` (and the field with `details.fields` / `details.field`), so the error
  * goes back to the row and the cell it came from; the draft stays as it was.
  */
-import { ApiError } from '../../../api/errors';
+import { ApiError, isNetworkError } from '../../../api/errors';
 import type { ExpertKey } from '../i18n';
 import { transactionErrorKey } from '../../../lib/errorMessage';
 import type { EditField, RowKey, Transaction } from './types';
@@ -54,7 +54,8 @@ export function errorField(error: ApiError): EditField | null {
 const DEBT_TYPES: ReadonlySet<Transaction['type']> = new Set(['debt_out', 'debt_in', 'debt_charge', 'debt_opening']);
 
 export function classifySaveError(error: unknown, keys: readonly RowKey[], rowOf: (key: RowKey) => Transaction | null): SaveFailure {
-  if (!(error instanceof ApiError)) return error instanceof TypeError ? { kind: 'network' } : { kind: 'general', message: 'error.generic' };
+  if (isNetworkError(error)) return { kind: 'network' };
+  if (!(error instanceof ApiError)) return { kind: 'general', message: 'error.generic' };
   if (isRetryClash(error)) return { kind: 'busy' };
   const index = error.details?.index;
   const key = typeof index === 'number' && Number.isInteger(index) ? (keys[index] ?? null) : null;
@@ -66,9 +67,9 @@ export function classifySaveError(error: unknown, keys: readonly RowKey[], rowOf
   return { kind: 'row', error: { key, field: errorField(error), message: transactionErrorKey(error, debtMovement) } };
 }
 
-/** Network errors and 5xx/502-like answers with no body: the batch may or may not have been applied. */
+/** Network errors, the proxy's 502–504 and 5xx answers with no body: the batch may or may not have been applied. */
 export function isUnknownOutcome(error: unknown): boolean {
-  return error instanceof TypeError || (error instanceof ApiError && error.status >= 500 && error.code === 'internal' && !error.details);
+  return isNetworkError(error) || (error instanceof ApiError && error.status >= 500 && error.code === 'internal' && !error.details);
 }
 
 /**

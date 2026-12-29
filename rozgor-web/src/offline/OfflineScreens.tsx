@@ -30,9 +30,10 @@ import { defaultAccountId } from '../features/transactions/accountMemory';
 import { CategoryPicker, FieldError } from '../features/transactions/formParts';
 import { setOfflineEditing } from './editing';
 import { OfflineBar } from './OfflineBar';
-import { useOnline } from './online';
+import { useConnection, useOnline } from './online';
 import { removeItem, updateItem, useOutbox, wipeOutbox, type OutboxItem } from './outbox';
 import { useQueueTransaction } from './queue';
+import { checkServer } from './server';
 import { readSnapshot, type OfflineSnapshot } from './snapshot';
 
 /** Roles that record transactions (the contract's table): the others get no offline entry. */
@@ -59,20 +60,25 @@ export function OfflineApp({ snapshot, onRetry }: { snapshot: OfflineSnapshot; o
   );
 }
 
-/** In place of home, history and accounts while offline: says so, and offers what still works. */
+/**
+ * In place of home, history and accounts while offline or with the server down: says which, and offers
+ * what still works. "Qayta urinish" only where a tap can help — not for a device with no connection.
+ */
 export function OfflineHome({ householdId, onRetry }: { householdId?: number; onRetry?: () => void }) {
   const { t } = useT();
+  const offline = useConnection() === 'offline';
+  const retry = onRetry ?? (offline ? undefined : () => void checkServer());
   const outbox = useOutbox();
   const snapshot = readSnapshot(householdId);
   const writer = !!snapshot && WRITERS.includes(snapshot.role);
   const child = snapshot?.role === 'child';
   return (
     <>
-      <ScreenHeader title={snapshot?.householdName ?? t('offline.startTitle')} />
+      <ScreenHeader title={snapshot?.householdName ?? t(offline ? 'offline.startTitle' : 'offline.startTitleServer')} />
       <section className="mb-4 flex flex-col items-center gap-3 rounded-2xl bg-surface px-6 py-8 text-center">
         <CloudOff size={36} className="text-ink-muted" aria-hidden="true" />
-        <h2 className="text-[18px] font-semibold">{t('offline.home.title')}</h2>
-        <p className="text-ink-muted">{t('offline.home.body')}</p>
+        <h2 className="text-[18px] font-semibold">{t(offline ? 'offline.home.title' : 'offline.startTitleServer')}</h2>
+        <p className="text-ink-muted">{t(offline ? 'offline.home.body' : 'offline.home.bodyServer')}</p>
         {writer ? <p className="text-ink-muted">{t(child ? 'offline.home.childCan' : 'offline.home.can')}</p> : null}
         {!snapshot ? <p className="text-ink-muted">{t('offline.home.noSnapshot')}</p> : null}
       </section>
@@ -93,8 +99,8 @@ export function OfflineHome({ householdId, onRetry }: { householdId?: number; on
           {t('offline.outbox.title')} ({outbox.items.length})
         </Link>
       ) : null}
-      {onRetry ? (
-        <Button variant="ghost" block className="mt-3" icon={<RotateCw size={18} aria-hidden="true" />} onClick={onRetry}>
+      {retry ? (
+        <Button variant="ghost" block className="mt-3" icon={<RotateCw size={18} aria-hidden="true" />} onClick={retry}>
           {t('common.retry')}
         </Button>
       ) : null}

@@ -1,6 +1,7 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { ApiError, isUnauthorized } from '../api/errors';
 import { queryKeys } from '../api/queries';
+import { isServerDown } from '../offline/server';
 
 export function createQueryClient(): QueryClient {
   const onError = (error: unknown) => {
@@ -12,8 +13,9 @@ export function createQueryClient(): QueryClient {
     mutationCache: new MutationCache({ onError }),
     defaultOptions: {
       queries: {
-        // 4xx answers are final; retry network/5xx once.
-        retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 1,
+        // 4xx answers are final; retry network/5xx once — not while the server is known to be down
+        // (what failed is asked for again when it is back: useRefetchOnRecovery).
+        retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 1 && !isServerDown(),
         refetchOnWindowFocus: false,
       },
       mutations: { retry: false },

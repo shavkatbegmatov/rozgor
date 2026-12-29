@@ -355,6 +355,15 @@ bosildi — bitta xarajat yozildi, xabarning oʻz vaqti bilan, tugma yoʻqoldi, 
 23-dekabrda egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
+**2026-12-29: bank xabarining toifasi izoh qoidalari va tarixdan** (migratsiya yoʻq). Shu paytgacha bot va web
+bank xabarida toifani faqat qoʻlda tanlab eslab qolingan ibora boʻyicha bilardi: koʻchirma vositasida saqlangan izoh
+qoidalari va yozilgan amallar hisobga olinmasdi, «Hammasini yozish» esa notanish nomlarni «Boshqa xarajat»ga yozardi. Endi
+tartib: ibora → izoh qoidasi → shu izohli oldingi amallar → kalit soʻzlar; qayerdan olingani qoralamada yoziladi. Qoida
+bu oʻtkazma desa, bot va web hisob nomi bilan aytadi va «Hammasini yozish» uni xarajat qilib yozmaydi. Qoidalar —
+CLAUDE.md, "Bank xabarining toifasi". Lokalda tekshirildi: Go testlari haqiqiy baza bilan (moslik, ustunlik, rollar, boshqa
+xonadon, roʻyxatni yozish), web testlari va headless Edge soxta server bilan (yorugʻ va qorongʻi). Koʻrilmagan: haqiqiy
+Telegram va egasining oʻz qoidalari hamda izohlarida taklif qanchalik toʻgʻri chiqishi.
+
 **2026-12-29: yangi yil chegarasi mashq qilindi** (PR #104, prod'da — `9c06718`; migratsiya yoʻq). Birinchi yil hisoboti 2027-yil 1-yanvar 12:00 da
 keladi, shuning uchun 30-dekabr – 4-yanvar oldindan yurgizildi: bot va rejalashtirgich yarim soatlik qadamlar bilan (shaxsiy
 chat va guruh, uz va ru), Go va web testlarining hammasi 31-dekabr va 1-yanvarga surilgan soatda, web ekranlari ham

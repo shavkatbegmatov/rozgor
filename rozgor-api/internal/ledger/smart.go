@@ -39,6 +39,8 @@ type BankDraft struct {
 	AccountID             *int64     `json:"accountId"`
 	Merchant              *string    `json:"merchant"`
 	CategoryID            *int64     `json:"categoryId"`
+	CategorySource        *string    `json:"categorySource"`        // bankcategory.go
+	RuleTransferAccountID *int64     `json:"ruleTransferAccountId"` // bankcategory.go
 	BalanceAfterMinor     *int64     `json:"balanceAfterMinor"`
 	BalanceDiffMinor      *int64     `json:"balanceDiffMinor"`
 	CashbackMinor         *int64     `json:"cashbackMinor"`
@@ -169,7 +171,7 @@ func (s *Service) DraftBankMessage(ctx context.Context, userID, householdID int6
 			return errUnrecognized
 		}
 		b.OccurredAt = b.OccurredIn(location(m.Timezone))
-		out, err = s.bankDraft(ctx, tx, m, b, clientID, distinct)
+		out, err = s.bankDraft(ctx, tx, m, b, clientID, distinct, &noteRules{})
 		return err
 	})
 	return out, err
@@ -233,7 +235,7 @@ func (s *Service) draftBankPDF(ctx context.Context, userID, householdID int64, r
 		distinct := b.Reference != "" || b.When != nil || b.BalanceAfterMinor != nil
 		clientID := bankClientKey(householdID, b, fmt.Sprintf("%s:%d:%s:%s:%v", b.Direction, b.AmountMinor, b.Currency, b.CardLast4, b.When), distinct)
 		b.OccurredAt = b.OccurredIn(location(m.Timezone))
-		out, err = s.bankDraft(ctx, tx, m, b, clientID, distinct)
+		out, err = s.bankDraft(ctx, tx, m, b, clientID, distinct, &noteRules{})
 		return err
 	})
 	return out, err
@@ -265,7 +267,9 @@ func decodePDFBase64(encoded string) ([]byte, error) {
 	return raw, nil
 }
 
-func (s *Service) bankDraft(ctx context.Context, tx *store.Tx, m access.Membership, b smartentry.Bank, clientID string, lookup bool) (BankDraft, error) {
+// bankDraft makes the draft of one parsed message; rules is shared by the
+// messages of a request.
+func (s *Service) bankDraft(ctx context.Context, tx *store.Tx, m access.Membership, b smartentry.Bank, clientID string, lookup bool, rules *noteRules) (BankDraft, error) {
 	// The account: exactly one active account the caller sees with this card
 	// and currency (a child: one of its own).
 	var accounts []db.ListAccountsRow
@@ -296,16 +300,8 @@ func (s *Service) bankDraft(ctx context.Context, tx *store.Tx, m access.Membersh
 	if b.Merchant != "" {
 		out.Merchant = &b.Merchant
 	}
-	if b.Merchant != "" {
-		if phrase, reason := AliasPhrase(b.Merchant); reason == "" {
-			id, err := LearnedCategory(ctx, tx, m.HouseholdID, phrase, b.Direction)
-			if err != nil {
-				return out, err
-			}
-			if id != 0 {
-				out.CategoryID = &id
-			}
-		}
+	if err := s.suggestCategory(ctx, tx, m, &out, rules); err != nil {
+		return out, err
 	}
 	if u, ok := parseUUID(clientID); ok && lookup {
 		row, err := tx.GetTransactionByClientID(ctx, db.GetTransactionByClientIDParams{HouseholdID: m.HouseholdID, CreatedBy: m.ID, ClientID: u})
@@ -478,9 +474,10 @@ func (s *Service) DraftBankBatch(ctx context.Context, userID, householdID int64,
 		loc := location(m.Timezone)
 		out.Items = make([]BankDraft, 0, len(items))
 		out.Unrecognized = unrecognized
+		var rules noteRules
 		for _, it := range items {
 			it.b.OccurredAt = it.b.OccurredIn(loc)
-			d, err := s.bankDraft(ctx, tx, m, it.b, it.clientID, it.distinct)
+			d, err := s.bankDraft(ctx, tx, m, it.b, it.clientID, it.distinct, &rules)
 			if err != nil {
 				return err
 			}

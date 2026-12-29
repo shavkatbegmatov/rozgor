@@ -86,6 +86,7 @@ import {
   receiptSample,
   receiptUrlOf,
   splitBankMessagesMock,
+  suggestBankCategory,
   type ParsedBank,
 } from './mockSmart';
 
@@ -1696,7 +1697,13 @@ export function createMockFetch(options: MockOptions = {}) {
         possibleDuplicateId = candidates[0]?.id ?? null;
       }
       const remembered = p.merchant ? l.phrases.get(p.merchant.toLowerCase()) : undefined;
-      const category = l.categories.find((c) => c.id === remembered && c.kind === p.type && !c.archived);
+      const proposed = child
+        ? { categoryId: null, categorySource: null, ruleTransferAccountId: null }
+        : suggestBankCategory({
+            merchant: p.merchant, kind: p.type, account, remembered,
+            rules: h.myRole === 'owner' || h.myRole === 'adult' ? l.statementRules : [],
+            categories: l.categories, accounts: l.accounts, txs: l.txs, now: clock(),
+          });
       const after = account ? account.balanceMinor + (p.type === 'expense' ? -p.amountMinor : p.amountMinor) : 0;
       return {
         type: p.type,
@@ -1706,7 +1713,7 @@ export function createMockFetch(options: MockOptions = {}) {
         cardLast4: p.cardLast4,
         accountId: account?.id ?? null,
         merchant: p.merchant,
-        categoryId: category?.id ?? null,
+        ...proposed,
         cashbackMinor: child ? null : (p.cashbackMinor ?? null),
         feeMinor: p.feeMinor ?? null,
         balanceAfterMinor: p.balanceAfterMinor,

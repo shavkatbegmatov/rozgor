@@ -185,10 +185,10 @@ func isTwin(items []batchItem, i int) bool {
 
 // itemReady reports whether item i of a list can be written as it is: not yet
 // recorded, no similar entry to look at first, not a second message about the
-// same money, with an account the member may use.
+// same money, not a transfer by a note rule, with an account the member may use.
 func itemReady(items []batchItem, i int, accs []ledger.Account, m Membership) bool {
 	it := items[i]
-	return it.tx == 0 && it.draft.possibleDupID == 0 && !isTwin(items, i) && accountByID(usableAccounts(accs, m.MemberID, it.draft.currency), it.draft.accountID) != nil
+	return it.tx == 0 && it.draft.possibleDupID == 0 && !isTwin(items, i) && it.draft.transferBy(accs) == nil && accountByID(usableAccounts(accs, m.MemberID, it.draft.currency), it.draft.accountID) != nil
 }
 
 // itemCategory is the category a ready item is written with.
@@ -203,17 +203,18 @@ func itemCategory(d smartDraft, cats []ledger.Category) *ledger.Category {
 type itemState uint8
 
 const (
-	stateReady   itemState = iota // written by «Hammasini yozish»
-	stateWritten                  // written by this list
-	stateFound                    // found recorded before
-	stateUnset                    // no account: waits to be opened
-	stateSimilar                  // a similar entry exists: waits to be opened
-	stateTwin                     // a second message about another item's money (isTwin)
+	stateReady    itemState = iota // written by «Hammasini yozish»
+	stateWritten                   // written by this list
+	stateFound                     // found recorded before
+	stateUnset                     // no account: waits to be opened
+	stateSimilar                   // a similar entry exists: waits to be opened
+	stateTwin                      // a second message about another item's money (isTwin)
+	stateTransfer                  // a transfer by a note rule (transferBy): waits to be opened
 )
 
 // listCounts counts a list's items by state; assumed: the ready ones whose
 // message does not say the direction.
-type listCounts struct{ ready, written, found, unset, similar, twin, assumed int }
+type listCounts struct{ ready, written, found, unset, similar, twin, transfer, assumed int }
 
 // listStates is the state of each item of a list and their counts.
 func listStates(d smartDraft, accs []ledger.Account, m Membership) ([]itemState, listCounts) {
@@ -233,6 +234,9 @@ func listStates(d smartDraft, accs []ledger.Account, m Membership) ([]itemState,
 		case isTwin(d.batch, i):
 			states[i] = stateTwin
 			n.twin++
+		case it.draft.transferBy(accs) != nil:
+			states[i] = stateTransfer
+			n.transfer++
 		case !itemReady(d.batch, i, accs, m):
 			states[i] = stateUnset
 			n.unset++
@@ -260,6 +264,8 @@ func itemLine(locale string, st itemState, line string, ready func() string) str
 		return line + " — ⚠️ " + T(locale, msgBatchDup)
 	case stateTwin:
 		return line + " — ⚠️ " + T(locale, msgBatchTwin)
+	case stateTransfer:
+		return line + " — ↔️ " + T(locale, msgBatchMove)
 	}
 	return line + ready()
 }
@@ -291,6 +297,9 @@ func listFooter(locale string, d smartDraft, n listCounts, unread string, small 
 	}
 	if n.twin > 0 {
 		lines = append(lines, T(locale, msgBatchHintTwin))
+	}
+	if n.transfer > 0 {
+		lines = append(lines, T(locale, msgBatchHintMove))
 	}
 	if small {
 		lines = append(lines, T(locale, msgLinesSmall, esc(money(locale, smallSomLimit, quickentry.CurrencyUZS))))
@@ -358,6 +367,8 @@ func (c *Money) batchView(locale string, m Membership, d smartDraft, accs []ledg
 			label = "❔" + label
 		case stateSimilar, stateTwin:
 			label = "⚠️" + label
+		case stateTransfer:
+			label = "↔️" + label
 		}
 		nums[i] = models.InlineKeyboardButton{Text: label, CallbackData: cbData(cbBatchOpen, d.hh, d.token, int64(i+1))}
 	}

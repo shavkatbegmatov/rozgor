@@ -20,6 +20,10 @@ const (
 	msgDraftCategory      = "draft_category"
 	msgDraftCategoryNone  = "draft_category_none"
 	msgDraftCategoryLearn = "draft_category_learned"
+	msgDraftCategoryRule  = "draft_category_rule"
+	msgDraftCategoryUsual = "draft_category_usual"
+	msgDraftRuleMoveOut   = "draft_rule_transfer_out"
+	msgDraftRuleMoveIn    = "draft_rule_transfer_in"
 	msgDraftTime          = "draft_time"
 	msgDraftHint          = "draft_hint"
 	msgDraftHintAccount   = "draft_hint_account"
@@ -146,6 +150,10 @@ var smartCatalog = map[string]map[string]string{
 		msgDraftFull:          "Ochiq qoralamalar juda koʻp. Birozdan keyin qayta yuboring yoki qoʻlda yozing.",
 		msgDraftRemembered:    "🧠 «%s» bundan keyin «%s» toifasiga tushadi.", // HTML
 		msgDraftAssumed:       "ℹ️ Bank bu xabarda kirim yoki chiqim ekanini yozmagan. Bunday xabar odatda kirim — saqlashdan oldin tekshiring.",
+		msgDraftCategoryRule:  "🏷 %s (izoh qoidangiz boʻyicha)",                                                                                                                 // HTML
+		msgDraftCategoryUsual: "🏷 %s (bu nom bilan odatda shunday yozilgan)",                                                                                                    // HTML
+		msgDraftRuleMoveOut:   "↔️ Izoh qoidangiz boʻyicha bu — «%s» hisobiga oʻtkazma. «Saqlash» uni xarajat qilib yozadi: oʻtkazma boʻlsa, ilovada «Oʻtkazma» qilib yozing.",  // HTML
+		msgDraftRuleMoveIn:    "↔️ Izoh qoidangiz boʻyicha bu — «%s» hisobidan oʻtkazma. «Saqlash» uni daromad qilib yozadi: oʻtkazma boʻlsa, ilovada «Oʻtkazma» qilib yozing.", // HTML
 		msgDraftP2PHint:       "↔️ Kartadan kartaga (P2P) oʻtkazmaga oʻxshaydi — oʻz kartalaringiz orasida boʻlsa, ilovada «Oʻtkazma» qilib yozing.",
 
 		msgBankUnreadable: "Bu bank xabariga oʻxshaydi, lekin uni oʻqiy olmadim — hech narsa yozilmadi. " + // HTML

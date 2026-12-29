@@ -418,8 +418,17 @@ func (c *Money) buildBankDraft(ctx context.Context, u BotUser, m Membership, d l
 	}
 	if d.CategoryID != nil && m.Role != access.RoleChild {
 		if cc := categoryByID(l.cats, *d.CategoryID); cc != nil && cc.Kind == d.Type && !cc.Archived {
-			draft.categoryID, draft.learned = cc.ID, true
+			draft.categoryID = cc.ID
+			switch src := *d.CategorySource; src {
+			case ledger.CategorySourcePhrase:
+				draft.learned = true
+			default:
+				draft.catFrom = src
+			}
 		}
+	}
+	if d.RuleTransferAccountID != nil {
+		draft.ruleTransfer = *d.RuleTransferAccountID
 	}
 	if draft.categoryID == 0 {
 		draft.categoryID = guessCategory(l.cats, d.Type, draft.merchant)
@@ -658,6 +667,10 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 		lines = append(lines, T(locale, msgShopDraftNoCategory))
 	case cc != nil && d.learned:
 		lines = append(lines, T(locale, msgDraftCategoryLearn, esc(cc.Name)))
+	case cc != nil && d.catFrom == ledger.CategorySourceRule:
+		lines = append(lines, T(locale, msgDraftCategoryRule, esc(cc.Name)))
+	case cc != nil && d.catFrom == ledger.CategorySourceHistory:
+		lines = append(lines, T(locale, msgDraftCategoryUsual, esc(cc.Name)))
 	case cc != nil:
 		lines = append(lines, T(locale, msgDraftCategory, esc(cc.Name)))
 	default:
@@ -675,7 +688,13 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 		t := at.In(loc)
 		lines = append(lines, T(locale, msgDraftTime, dayLabel(locale, t, now)+", "+t.Format("15:04")))
 	}
-	if d.suggestedTransfer && m.Role != access.RoleChild {
+	if to := d.transferBy(accs); to != nil {
+		key := msgDraftRuleMoveOut
+		if d.typ == ledger.TypeIncome {
+			key = msgDraftRuleMoveIn
+		}
+		lines = append(lines, T(locale, key, esc(accountName(*to))))
+	} else if d.suggestedTransfer && m.Role != access.RoleChild {
 		lines = append(lines, T(locale, msgDraftP2PHint))
 	}
 	if d.cashback > 0 && d.typ == ledger.TypeExpense {
@@ -725,6 +744,19 @@ func (c *Money) draftView(locale string, m Membership, d smartDraft, accs []ledg
 	}
 	rows = append(rows, last)
 	return reply{Text: strings.Join(lines, "\n"), HTML: true, Markup: &models.InlineKeyboardMarkup{InlineKeyboard: rows}}
+}
+
+// transferBy is the account a note rule says the money went to or came from
+// (nil: no such rule, or the account is gone or archived since). The bot
+// writes no transfers: the draft says so, and «Hammasini yozish» leaves it.
+func (d smartDraft) transferBy(accs []ledger.Account) *ledger.Account {
+	if d.ruleTransfer == 0 {
+		return nil
+	}
+	if a := accountByID(accs, d.ruleTransfer); a != nil && !a.Archived && a.Currency == d.currency && a.ID != d.accountID {
+		return a
+	}
+	return nil
 }
 
 // draftCategoryOK reports whether the draft's category is one of the active
@@ -827,7 +859,7 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		if cat == nil || cat.Kind != d.typ || cat.Archived {
 			return callbackResult{Toast: T(locale, msgStaleButton)}, nil
 		}
-		d.categoryID, d.learned, d.picked = cat.ID, false, true
+		d.categoryID, d.learned, d.catFrom, d.picked = cat.ID, false, "", true
 		if ok, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil || !ok {
 			return gone, err
 		}
@@ -847,6 +879,9 @@ func (c *Money) draftAction(ctx context.Context, u BotUser, a action, cb Callbac
 		acc := accountByID(options, a.arg)
 		if acc == nil {
 			return callbackResult{Toast: T(locale, msgStaleButton)}, nil
+		}
+		if acc.ID != d.accountID {
+			d.ruleTransfer = 0 // a transfer rule speaks of one account's messages
 		}
 		d.accountID = acc.ID
 		if ok, err := c.putDraft(ctx, u, cb.From.ID, d); err != nil || !ok {

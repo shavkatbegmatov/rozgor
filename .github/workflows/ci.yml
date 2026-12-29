@@ -153,12 +153,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Inputs: the app, the transliteration vectors src/i18n/translit.test.ts reads from the
-      # Go side, the workflow itself and the checkout's line-ending rules. The web checks do
+      # Inputs: the app, the vectors its tests read from the Go side (src/i18n/translit.test.ts,
+      # features/expert/tools/statement/suggest.test.ts), the workflow itself and the checkout's line-ending rules. The web checks do
       # not read docs/openapi.yaml (src/api/schema.d.ts is committed; gen:api is not run here).
       - name: Already passed?
         id: scope
-        run: bash "$GITHUB_WORKSPACE/.github/ci-scope.sh" web rozgor-web rozgor-api/internal/i18n/translit.json .github .gitattributes
+        run: bash "$GITHUB_WORKSPACE/.github/ci-scope.sh" web rozgor-web rozgor-api/internal/i18n/translit.json rozgor-api/internal/ledger/testdata/notekeys.json .github .gitattributes
         env:
           GH_TOKEN: ${{ github.token }}
           CI_FULL: ${{ inputs.full }}

@@ -355,7 +355,7 @@ bosildi — bitta xarajat yozildi, xabarning oʻz vaqti bilan, tugma yoʻqoldi, 
 23-dekabrda egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
-**2026-12-29: yangi yil chegarasi mashq qilindi** (migratsiya yoʻq). Birinchi yil hisoboti 2027-yil 1-yanvar 12:00 da
+**2026-12-29: yangi yil chegarasi mashq qilindi** (PR #104, prod'da — `9c06718`; migratsiya yoʻq). Birinchi yil hisoboti 2027-yil 1-yanvar 12:00 da
 keladi, shuning uchun 30-dekabr – 4-yanvar oldindan yurgizildi: bot va rejalashtirgich yarim soatlik qadamlar bilan (shaxsiy
 chat va guruh, uz va ru), Go va web testlarining hammasi 31-dekabr va 1-yanvarga surilgan soatda, web ekranlari ham
 (headless Edge, soxta server). Tartib toʻgʻri: 09:00 oylik hisobot, 10:00 xonadon nusxasi, 12:00 yil yakuni — har biri bir

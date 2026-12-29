@@ -1,9 +1,20 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-const backend = 'http://127.0.0.1:8080';
+/**
+ * Where the dev server sends /api: the local API's port, 8080 unless ROZGOR_API_PORT says otherwise
+ * (in the shell, or in rozgor-web/.env.local, which git ignores; the shell wins). The API itself is
+ * moved with HTTP_ADDR. Development only: the built app talks to its own origin.
+ */
+function backend(mode: string): string {
+  const port = loadEnv(mode, import.meta.dirname, 'ROZGOR_API_PORT').ROZGOR_API_PORT?.trim() || '8080';
+  if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65_535) {
+    throw new Error(`ROZGOR_API_PORT must be a port number (1-65535), got "${port}"`);
+  }
+  return `http://127.0.0.1:${port}`;
+}
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
@@ -13,8 +24,8 @@ export default defineConfig(({ mode }) => ({
     port: 5173,
     strictPort: true,
     proxy: {
-      '/api': { target: backend, changeOrigin: false },
-      '/healthz': { target: backend, changeOrigin: false },
+      '/api': { target: backend(mode), changeOrigin: false },
+      '/healthz': { target: backend(mode), changeOrigin: false },
     },
   },
   preview: {

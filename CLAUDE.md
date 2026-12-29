@@ -33,7 +33,7 @@ go run ./cmd/server          # API :8080 (migratsiyalar startda qoʻllanadi)
 go vet ./... && go test ./...
 
 cd rozgor-web
-npm run dev                  # Vite :5173, /api → :8080 proxy
+npm run dev                  # Vite :5173, /api → :8080 proxy (boshqa port: ROZGOR_API_PORT)
 npm run gen:api              # docs/openapi.yaml → src/api/schema.d.ts
 npm run typecheck && npm run lint && npm test && npm run build
 

@@ -763,6 +763,8 @@ go vet ./... && go test ./...
 - **Ishga tushirish:** `go run ./cmd/server` (:8080) va `npm run dev` (http://localhost:5173).
   Lokal standartlar yetarli, `.env` shart emas. Parolsiz kirish uchun `AUTH_DEV_LOGIN=true`
   (faqat `APP_ENV=development` da ishlaydi) — kirish ekranida dev forma chiqadi.
+- **8080 band boʻlsa:** API `HTTP_ADDR=127.0.0.1:8081` bilan, web `ROZGOR_API_PORT=8081` bilan ishga tushiriladi —
+  terminalda yoki doimiy qilib `rozgor-web/.env.local` faylida (git'ga tushmaydi; terminaldagisi ustun).
 - **Bitta binar ichida koʻrish** (SPA embed): `rozgor-web/dist` ni
   `rozgor-api/internal/webui/dist` ga nusxalab, serverni qayta ishga tushiring. U papka git'ga kirmaydi.
 - **Bot bilan lokal sinov:** `TELEGRAM_BOT_TOKEN` berilsa, lokalda long-polling ishlaydi. Prod

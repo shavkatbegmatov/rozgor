@@ -19,7 +19,7 @@ go run ./cmd/server          # API :8080, migratsiyalar startda qoʻllanadi
 
 cd rozgor-web
 npm ci
-npm run dev                  # http://localhost:5173, /api → :8080
+npm run dev                  # http://localhost:5173, /api → :8080 (boshqa port: ROZGOR_API_PORT)
 ```
 
 Muhit oʻzgaruvchilari: [.env.example](.env.example). Tekshiruvlar:

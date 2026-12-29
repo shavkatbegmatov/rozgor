@@ -244,6 +244,8 @@ export const uzPlan = {
   'year.change.none': 'oʻtgan yil yozuv yoʻq',
   'year.compared': 'Solishtirish — {year}-yilning shu kunlari bilan ({period}).',
   'year.comparedWhole': 'Solishtirish — {year}-yil bilan.',
+  'year.notCompared': '{year}-yilning shu davri toʻliq yozilmagan, shuning uchun solishtirilmadi.',
+  'year.notComparedWhole': '{year}-yil toʻliq yozilmagan, shuning uchun solishtirilmadi.',
   'year.busiest': 'Eng koʻp sarflangan oy — {month}: {amount}',
   'year.monthFuture': '{month}: hali oldinda',
   'year.monthHint': 'Ustunni bosing — oʻsha oy «Tahlil»da ochiladi.',

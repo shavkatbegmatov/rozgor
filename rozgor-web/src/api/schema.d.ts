@@ -2075,6 +2075,10 @@ export interface paths {
          *     - Oʻtgan yil bilan solishtirish (`prev…` maydonlari) — oldingi yilning xuddi shu kunlari:
          *       1-yanvardan `throughDate`ning oʻsha yildagi kunigacha (29-fevral — 28-fevral). Shu tufayli
          *       tugamagan yil ham toʻliq yil bilan emas, teng davr bilan solishtiriladi.
+         *     - `prevRecorded` — oldingi yilning shu davri yozib borilganmi: unda xarajat bor va uning har bir
+         *       butun oyida ham (istalgan valyutada; davr oxiridagi tugamagan oy talab qilinmaydi). Yarim yildan
+         *       boshlangan yoki chala kiritilgan tarixda `false`: `prev…` summalari baribir qaytadi, lekin mijoz
+         *       ular bilan solishtirmaydi — aks holda butun yil bir necha oyga nisbatan "koʻp" chiqardi.
          *     - Valyuta faqat davrda shu valyutada toifa yozuvi boʻlsa qaytadi. Tartib: valyuta (alifbo).
          *     - `categories` — yuqori darajadagi xarajat toifalari: ichki toifaning sarfi ota toifasiga
          *       qoʻshiladi (arxivlanganlari ham). Yigʻindisi musbatlari, kattasidan (teng boʻlsa —
@@ -4969,6 +4973,8 @@ export interface components {
              * @description Solishtiriladigan oldingi yil davrining oxirgi kuni (kiradi)
              */
             prevThroughDate: string;
+            /** @description Oldingi yilning shu davri yozib borilgan (har butun oyida xarajat bor); `false` — solishtirilmaydi */
+            prevRecorded: boolean;
             /** @description Davrdagi kunlar soni (1-yanvardan `throughDate`gacha, ikkalasi ham) */
             days: number;
             /** @description Davrning nechta kunida (xonadon vaqtida) toifa yozuvi bor amal boʻlgan */

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { YearCurrency } from '../../api/types';
+import type { YearCurrency, YearSummary } from '../../api/types';
 import { loadLocale } from '../../i18n';
 import { translatePlan, type PT } from './i18n';
 import {
@@ -8,6 +8,7 @@ import {
   changeOf,
   changeTone,
   comparedLabel,
+  comparedLine,
   memberRows,
   monthBars,
   opensInAnalytics,
@@ -43,6 +44,22 @@ const currency = (over: Partial<YearCurrency> = {}): YearCurrency => ({
   ...over,
 });
 
+describe('year: what it is compared with', () => {
+  beforeAll(() => loadLocale('ru'));
+  const line = (t: PT, over: Partial<YearSummary>) => comparedLine(t, { year: 2026, complete: true, prevThroughDate: '2025-12-31', prevRecorded: true, ...over });
+
+  it('a recorded year: the whole of it, or the same days', () => {
+    expect(line(tUz, {})).toBe('Solishtirish — 2025-yil bilan.');
+    expect(line(tUz, { complete: false, prevThroughDate: '2025-10-15' })).toBe('Solishtirish — 2025-yilning shu kunlari bilan (1-yanvar – 15-oktabr).');
+  });
+
+  it('not recorded, or only in part: says why there is no comparison', () => {
+    expect(line(tUz, { prevRecorded: false })).toBe('2025-yil toʻliq yozilmagan, shuning uchun solishtirilmadi.');
+    expect(line(tRu, { prevRecorded: false })).toBe('2025 год записан не полностью, поэтому сравнения нет.');
+    expect(line(tUz, { prevRecorded: false, complete: false })).toBe('2025-yilning shu davri toʻliq yozilmagan, shuning uchun solishtirilmadi.');
+  });
+});
+
 describe('year: which one, and the switcher', () => {
   it('?year= is four digits from 2000 to the current year; anything else is the current year', () => {
     expect(parseYearParam(null, 2026)).toBe(2026);
@@ -74,6 +91,9 @@ describe('year: the period line', () => {
     expect(periodLabel(tUz, { year: 2025, throughDate: '2025-12-31' })).toBe('1-yanvar – 31-dekabr');
     expect(periodLabel(tUz, { year: 2026, throughDate: '2026-12-14' })).toBe('1-yanvar – 14-dekabr');
     expect(periodLabel(tRu, { year: 2026, throughDate: '2026-12-14' })).toBe('1 января – 14 декабря');
+    // New Year's Day: one day, not a range from itself to itself.
+    expect(periodLabel(tUz, { year: 2027, throughDate: '2027-01-01' })).toBe('1-yanvar');
+    expect(comparedLabel(tRu, { year: 2027, prevThroughDate: '2026-01-01' })).toBe('1 января');
   });
 
   it('last year`s same days: 29 February has none, the server says 28 February', () => {
@@ -185,6 +205,7 @@ describe('year: saved, categories, members', () => {
           { categoryId: 9, amountMinor: 2, percent: 0, prevAmountMinor: 2, count: 1 },
         ],
       }),
+      true,
     );
     expect(rows.map((r) => [r.categoryId, r.width, r.percent, r.count])).toEqual([
       [7, 100, 61, 12],
@@ -192,6 +213,14 @@ describe('year: saved, categories, members', () => {
       [9, 1, 0, 1],
     ]);
     expect(rows.map((r) => r.change)).toEqual([{ kind: 'down', percent: 20 }, { kind: 'new' }, { kind: 'same' }]);
+  });
+
+  it('last year recorded only in part: no category claims a change, or to be new', () => {
+    const categories = [
+      { categoryId: 7, amountMinor: 800, percent: 66, prevAmountMinor: 10, count: 12 },
+      { categoryId: 3, amountMinor: 400, percent: 33, prevAmountMinor: 0, count: 4 },
+    ];
+    expect(categoryRows(currency({ categories }), false).map((r) => r.change)).toEqual([null, null]);
   });
 
   it('members: the share of the currency`s expense, floored; earning only — no share', () => {

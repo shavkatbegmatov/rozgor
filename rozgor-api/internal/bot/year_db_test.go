@@ -15,7 +15,13 @@ import (
 func TestDBYearSummary(t *testing.T) {
 	ctx := context.Background()
 	pf := newPlanDBFx(t, "2026-12-20T07:00:00Z")
-	pf.expense("food", 1_000_000_00, pf.cash, "2025-03-05T07:00:00Z")
+	for m := time.January; m <= time.December; m++ { // the whole of 2025 is recorded: 1 000 000 in all
+		amount := int64(10_000_00)
+		if m == time.March {
+			amount = 890_000_00
+		}
+		pf.expense("food", amount, pf.cash, time.Date(2025, m, 5, 7, 0, 0, 0, time.UTC).Format(time.RFC3339))
+	}
 	pf.expense("food", 1_140_000_00, pf.cash, "2026-03-05T07:00:00Z")
 	pf.expense("transport", 500_000_00, pf.cash, "2026-07-06T07:00:00Z")
 	on := time.Date(2026, 2, 1, 7, 0, 0, 0, time.UTC)
@@ -46,7 +52,7 @@ func TestDBYearSummary(t *testing.T) {
 	}
 	showText(t, "DB /yil", r.Text)
 	mustContain(t, pf.send("/yil 2025").Text, "🎆 <b>2025-yil yakuni</b> · «Uy»", "Xarajat: <b>1 000 000 soʻm</b>",
-		"📈 2024-yilda xarajat yozilmagan edi (soʻm)", "✍️ 1 kunda yozuv · 1 ta amal")
+		"📈 2024-yilda xarajat yozilmagan edi (soʻm)", "✍️ 12 kunda yozuv · 12 ta amal")
 
 	// In the linked group: household level.
 	if _, ok := pf.group(pf.tg, pf.chat, "/ulash"); !ok {
@@ -99,4 +105,59 @@ func TestDBYearSummary(t *testing.T) {
 		t.Fatalf("single expenses in the group:\n%s", text)
 	}
 	showText(t, "DB year_report (guruh)", text)
+}
+
+// New Year's Day of a household without a group whose history starts in
+// December of the year before last: stepped through every half hour, its
+// owner gets December's report at 09:00, the copy at 10:00 and the year at
+// 12:00, each once and about the right period; and Sunday's evening sends
+// nothing (the digest is the group's).
+func TestDBNewYearsDay(t *testing.T) {
+	ctx := context.Background()
+	pf := newPlanDBFx(t, "2026-12-31T18:55:00Z") // 23:55 in Tashkent
+	pf.expense("food", 900_000_00, pf.cash, "2025-12-10T07:00:00Z")
+	pf.expense("food", 700_000_00, pf.cash, "2026-11-10T07:00:00Z")
+	pf.expense("food", 2_500_000_00, pf.cash, "2026-12-29T15:00:00Z")
+	pf.expense("transport", 45_000_00, pf.cash, "2026-12-31T18:50:00Z") // 23:50, the old year's last expense
+	pf.expense("transport", 20_000_00, pf.cash, "2026-12-31T19:05:00Z") // 00:05: already 2027, in UTC not yet
+	type got struct{ at, method, text string }
+	var all []got
+	tk := time.FixedZone("Tashkent", 5*3600)
+	start := time.Date(2027, 1, 1, 0, 0, 0, 0, tk)
+	for pf.now = start; pf.now.Before(start.AddDate(0, 0, 3)); pf.now = pf.now.Add(30 * time.Minute) {
+		if _, err := pf.sched.EnqueuePlanning(ctx); err != nil {
+			t.Fatal(err)
+		}
+		pf.drain()
+		pf.api.mu.Lock()
+		calls := pf.api.calls
+		pf.api.calls = nil
+		pf.api.mu.Unlock()
+		for _, c := range calls {
+			if c.fields["chat_id"] == id64(pf.tg) {
+				all = append(all, got{pf.now.Format("2006-01-02 15:04"), c.method, c.fields["text"] + c.fields["caption"]})
+			}
+		}
+	}
+	want := []struct {
+		at, method string
+		has        []string
+	}{
+		{"2027-01-01 09:00", "sendMessage", []string{"📊 <b>Oylik hisobot: dekabr 2026</b> · «Uy»", "Xarajat: <b>2 545 000 soʻm</b>"}},
+		{"2027-01-01 10:00", "sendDocument", []string{"2027"}},
+		{"2027-01-01 12:00", "sendMessage", []string{"🎆 <b>2026-yil yakuni</b> · «Uy»", "Xarajat: <b>3 245 000 soʻm</b>",
+			"ℹ️ 2025-yil toʻliq yozilmagan, shuning uchun solishtirilmadi\n📅 Eng koʻp sarflangan oy: dekabr — 2 545 000 soʻm",
+			"<b>Eng koʻp xarajat (soʻm)</b>\n1. Oziq-ovqat — 3 200 000 soʻm (98%)\n2. Transport — 45 000 soʻm (1%)\n",
+			"✍️ 3 kunda yozuv · 3 ta amal\n\nYangi yil muborak! 🎄"}},
+	}
+	if len(all) != len(want) {
+		t.Fatalf("got %d: %+v", len(all), all)
+	}
+	for i, w := range want {
+		if all[i].at != w.at || all[i].method != w.method {
+			t.Fatalf("%d: %+v, want %s %s", i, all[i], w.at, w.method)
+		}
+		mustContain(t, all[i].text, w.has...)
+		showText(t, "1-yanvar "+all[i].at, all[i].text)
+	}
 }

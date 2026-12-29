@@ -31,10 +31,12 @@ import (
 // per currency what was saved, how spending compares with the year before,
 // the busiest month and the top categories — is never cut. Then the biggest
 // single expenses and who spent how much, which shrink until it fits
-// (fitLines). A group never sees single transactions, so never the biggest
-// expenses; who spent how much it sees as with the monthly report: in the
-// 1 January report, not in /yil (household level, as /hisobot). No note of any
-// transaction is shown anywhere.
+// (fitLines). A year before that was recorded only in part is not compared
+// with: one line says so, and the categories carry no change
+// (planning.YearSummary.PrevRecorded). A group never sees single
+// transactions, so never the biggest expenses; who spent how much it sees as
+// with the monthly report: in the 1 January report, not in /yil (household
+// level, as /hisobot). No note of any transaction is shown anywhere.
 
 // Sizes of the year message.
 const (
@@ -173,24 +175,38 @@ func (c *Money) yearText(ctx context.Context, userID int64, m Membership, s plan
 	// categories (a long list of currencies cuts the last ones, never the
 	// base currency's).
 	prevYear := s.Year - 1
-	topTitle := msgYearTopTitle
+	topTitle, partial := msgYearTopTitle, msgYearVsPartial
 	if !s.Complete {
-		topTitle = msgYearPartTopTitle
+		topTitle, partial = msgYearPartTopTitle, msgYearPartVsPartial
 	}
+	notCompared := T(locale, partial, prevYear) // said once, however many currencies
 	for _, cur := range currencies {
-		if facts := yearFacts(locale, cur, prevYear, s.Complete); len(facts) > 0 {
+		instead := ""
+		if !s.PrevRecorded && cur.PrevExpenseMinor > 0 {
+			instead, notCompared = notCompared, ""
+		}
+		if facts := yearFacts(locale, cur, prevYear, s.Complete, s.PrevRecorded, instead); len(facts) > 0 {
 			head = append(append(head, ""), facts...)
 		}
 		if len(cur.Categories) == 0 {
 			continue
 		}
-		head = append(head, "", T(locale, topTitle, currencyLabel(locale, cur.Currency), prevYear))
+		if s.PrevRecorded {
+			head = append(head, "", T(locale, topTitle, currencyLabel(locale, cur.Currency), prevYear))
+		} else {
+			head = append(head, "", T(locale, msgTopExpenses, currencyLabel(locale, cur.Currency)))
+		}
 		for i, yc := range cur.Categories[:min(len(cur.Categories), yearTopCategories)] {
+			name, amount := catName(yc.CategoryID), esc(money(locale, yc.AmountMinor, cur.Currency))
+			if !s.PrevRecorded {
+				head = append(head, T(locale, msgTopExpenseLine, i+1, name, amount, yc.Percent))
+				continue
+			}
 			change := T(locale, msgYearNew)
 			if yc.PrevAmountMinor > 0 {
 				change = signedChange(yc.AmountMinor, yc.PrevAmountMinor)
 			}
-			head = append(head, T(locale, msgYearTopLine, i+1, catName(yc.CategoryID), esc(money(locale, yc.AmountMinor, cur.Currency)), yc.Percent, change))
+			head = append(head, T(locale, msgYearTopLine, i+1, name, amount, yc.Percent, change))
 		}
 	}
 
@@ -240,8 +256,9 @@ func (c *Money) yearText(ctx context.Context, userID int64, m Membership, s plan
 }
 
 // yearFacts are one currency's lines: saved (or overspent) when there was
-// income, spending against the year before, the busiest month.
-func yearFacts(locale string, cur planning.YearCurrency, prevYear int, complete bool) []string {
+// income, spending against the year before (instead, when not empty, stands
+// for it after a year recorded only in part), the busiest month.
+func yearFacts(locale string, cur planning.YearCurrency, prevYear int, complete, prevRecorded bool, instead string) []string {
 	var out []string
 	code := cur.Currency
 	switch {
@@ -260,6 +277,10 @@ func yearFacts(locale string, cur planning.YearCurrency, prevYear int, complete 
 	case before <= 0:
 		if now > 0 {
 			out = append(out, T(locale, keys[0], prevYear, currencyLabel(locale, code)))
+		}
+	case !prevRecorded:
+		if instead != "" {
+			out = append(out, instead)
 		}
 	case changePercent(now, before) == 0: // within 1 %: as the year before
 		out = append(out, T(locale, keys[1], prevYear, esc(money(locale, before, code))))

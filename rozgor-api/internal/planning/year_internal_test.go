@@ -56,6 +56,61 @@ func TestYearWindow(t *testing.T) {
 	}
 }
 
+// prevRecorded: an expense in every whole month of the previous period, in
+// any currency; the month it stops in is not asked for.
+func TestPrevRecorded(t *testing.T) {
+	window := func(y int, m time.Month, d int) yearWindow {
+		w, err := newYearWindow(y, time.Date(y, m, d, 12, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	rows := func(months ...string) (out []db.YearMonthsRow) {
+		for i, m := range months {
+			out = append(out, db.YearMonthsRow{Month: m, Currency: []string{"UZS", "USD"}[i%2], ExpenseMinor: 5})
+		}
+		return
+	}
+	var all []string
+	for m := range 12 {
+		all = append(all, time.Date(2025, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC).Format(monthLayout))
+	}
+	december := window(2026, 12, 31)
+	incomes := rows(all...)
+	for i := range incomes {
+		incomes[i].ExpenseMinor, incomes[i].IncomeMinor = 0, 5
+	}
+	current := rows(all...)
+	for i := range current {
+		current[i].Current = true
+	}
+	for _, c := range []struct {
+		name string
+		w    yearWindow
+		rows []db.YearMonthsRow
+		want bool
+	}{
+		{"every month, two currencies in turn", december, rows(all...), true},
+		{"nothing", december, nil, false},
+		{"incomes only", december, incomes, false},
+		{"this year's rows say nothing", december, current, false},
+		{"started in February", december, rows(all[1:]...), false},
+		{"only the last two months", december, rows(all[10:]...), false},
+		{"a month missing", december, append(rows(all[:6]...), rows(all[7:]...)...), false},
+		{"stops on 1 February", window(2026, 2, 1), rows("2025-01"), true},
+		{"stops on the last day of February", window(2026, 2, 28), rows("2025-01"), false},
+		{"the same, recorded", window(2026, 2, 28), rows("2025-01", "2025-02"), true},
+		{"29 February is the whole month", window(2028, 2, 29), rows("2027-01"), false},
+		{"no whole month yet", window(2026, 1, 15), rows("2025-01"), true},
+		{"no whole month, nothing", window(2026, 1, 15), nil, false},
+	} {
+		if got := c.w.prevRecorded(c.rows); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
 func TestTruncPercent(t *testing.T) {
 	for _, c := range []struct {
 		part, whole int64

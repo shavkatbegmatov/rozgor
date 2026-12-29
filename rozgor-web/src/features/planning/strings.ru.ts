@@ -245,6 +245,8 @@ export const ruPlan: Record<keyof typeof uzPlan, string> = {
   'year.change.none': 'в прошлом году записей нет',
   'year.compared': 'Сравнение — с теми же днями {year} года ({period}).',
   'year.comparedWhole': 'Сравнение — с {year} годом.',
+  'year.notCompared': 'Тот же период {year} года записан не полностью, поэтому сравнения нет.',
+  'year.notComparedWhole': '{year} год записан не полностью, поэтому сравнения нет.',
   'year.busiest': 'Самый затратный месяц — {month}: {amount}',
   'year.monthFuture': '{month}: ещё впереди',
   'year.monthHint': 'Нажмите на столбец — месяц откроется в «Анализе».',

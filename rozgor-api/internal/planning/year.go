@@ -29,6 +29,13 @@ import (
 // day in that year (29 February → 28 February). An unfinished year is
 // compared with as many days of the year before, not with a whole year.
 //
+// prevRecorded: whether that previous period was recorded at all — it has an
+// expense, and so has each of its whole calendar months (in any currency;
+// the month it stops in is not asked for). A household that started half-way
+// through the year before, or is still entering its history, is not compared:
+// the prev… sums are returned as they are, but a whole year against two
+// months of the year before would read as a huge rise.
+//
 // Per currency (only a currency with a category posting in the period;
 // ordered by code):
 //
@@ -74,7 +81,8 @@ type YearSummary struct {
 	ThroughDate      string         `json:"throughDate"` // YYYY-MM-DD, included
 	Complete         bool           `json:"complete"`    // throughDate is 31 December
 	PrevThroughDate  string         `json:"prevThroughDate"`
-	Days             int            `json:"days"` // 1 January … throughDate, both included
+	PrevRecorded     bool           `json:"prevRecorded"` // false: clients compare nothing with the previous period
+	Days             int            `json:"days"`         // 1 January … throughDate, both included
 	EntryDays        int            `json:"entryDays"`
 	TransactionCount int            `json:"transactionCount"`
 	Currencies       []YearCurrency `json:"currencies"`
@@ -218,6 +226,27 @@ func (w yearWindow) complete() bool {
 	return w.through.Month() == time.December && w.through.Day() == 31
 }
 
+// prevRecorded: the previous period has an expense, and so has each of its
+// whole calendar months, in any currency (see the top of the file).
+func (w yearWindow) prevRecorded(rows []db.YearMonthsRow) bool {
+	spent := map[string]bool{}
+	for _, r := range rows {
+		if !r.Current && r.ExpenseMinor > 0 {
+			spent[r.Month] = true
+		}
+	}
+	if len(spent) == 0 {
+		return false
+	}
+	whole := w.prevThrough.AddDate(0, 0, 1) // the first day not compared
+	for m := time.Date(w.year-1, time.January, 1, 0, 0, 0, 0, time.UTC); !m.AddDate(0, 1, 0).After(whole); m = m.AddDate(0, 1, 0) {
+		if !spent[m.Format(monthLayout)] {
+			return false
+		}
+	}
+	return true
+}
+
 // yearRows is what the four queries returned.
 type yearRows struct {
 	months     []db.YearMonthsRow
@@ -230,7 +259,7 @@ type yearRows struct {
 func buildYear(w yearWindow, in yearRows) YearSummary {
 	out := YearSummary{
 		Year: w.year, ThroughDate: w.through.Format(time.DateOnly), Complete: w.complete(),
-		PrevThroughDate: w.prevThrough.Format(time.DateOnly), Days: w.through.YearDay(),
+		PrevThroughDate: w.prevThrough.Format(time.DateOnly), PrevRecorded: w.prevRecorded(in.months), Days: w.through.YearDay(),
 		Currencies: []YearCurrency{},
 	}
 	byCurrency := map[string]*YearCurrency{}

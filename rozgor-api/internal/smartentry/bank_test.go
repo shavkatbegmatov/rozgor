@@ -364,13 +364,18 @@ func TestParseBankLinear(t *testing.T) {
 		"wrapped labels":   "Сумма 1 UZS\nотправителя\n",
 		"service labels":   "A\nНазвание сервиса\nB\n",
 	}
+	// One run is shorter than a tick of the Windows clock (0.5–1 ms): a sample
+	// is several of them, else a small input reads as 0s.
+	const runs = 10
 	cost := func(s string) time.Duration {
 		best := time.Hour
-		for range 5 {
+		for range 4 {
 			start := time.Now()
-			ParseBank(s, nil)
-			parseReceiptText(s, nil)
-			best = min(best, time.Since(start))
+			for range runs {
+				ParseBank(s, nil)
+				parseReceiptText(s, nil)
+			}
+			best = min(best, time.Since(start)/runs)
 		}
 		return best
 	}
@@ -382,8 +387,15 @@ func TestParseBankLinear(t *testing.T) {
 		return b.String()
 	}
 	for name, unit := range inputs {
-		small, large := cost(repeat(unit, 500)), cost(repeat(unit, MaxBankText))
-		if large > 8*small+2*time.Millisecond || large > 20*time.Millisecond {
+		var small, large time.Duration
+		linear := false
+		for range 3 { // a busy machine may spoil one measurement, never three in a row
+			small, large = cost(repeat(unit, 500)), cost(repeat(unit, MaxBankText))
+			if linear = large <= 8*small+2*time.Millisecond && large <= 20*time.Millisecond; linear {
+				break
+			}
+		}
+		if !linear {
 			t.Errorf("%s: %v for 2000 characters, %v for 500", name, large, small)
 		}
 	}

@@ -321,7 +321,7 @@ func TestPlanningAPIContract(t *testing.T) {
 		}
 	}
 	r = o.do("GET", w.pa+"/analytics/year?year=2001", nil, nil)
-	if r.status != 200 || r.raw != `{"year":2001,"throughDate":"2001-12-31","complete":true,"prevThroughDate":"2000-12-31","days":365,"entryDays":0,"transactionCount":0,"currencies":[]}`+"\n" {
+	if r.status != 200 || r.raw != `{"year":2001,"throughDate":"2001-12-31","complete":true,"prevThroughDate":"2000-12-31","prevRecorded":false,"days":365,"entryDays":0,"transactionCount":0,"currencies":[]}`+"\n" {
 		t.Fatalf("empty year: %d %s", r.status, r.raw)
 	}
 	// The current year runs to today (Asia/Tashkent); skipped when the

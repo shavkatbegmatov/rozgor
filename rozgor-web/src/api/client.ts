@@ -4,6 +4,7 @@ import type { AuthSession } from './types';
 import type { ShellKind } from '../shell/detect';
 import { errorFromResponse } from './errors';
 import { STORAGE_KEYS, storageGet, storageRemove, storageSet } from '../lib/storage';
+import { watchServer } from '../offline/server';
 
 export type FetchLike = (request: Request) => Promise<Response>;
 
@@ -47,6 +48,8 @@ export interface Api {
 }
 
 const TELEGRAM_AUTH_PATH = '/api/v1/auth/telegram';
+/** Public and light: asked when it is unclear whether the server answers at all (offline/server.ts). */
+const PROBE_PATH = '/api/v1/config';
 
 function isPublicAuthRequest(request: Request): boolean {
   const path = new URL(request.url).pathname;
@@ -68,9 +71,9 @@ function withBearer(request: Request, token: string | null): Request {
  * request; a second failure is returned to the caller (the UI shows the "could not sign in" screen).
  */
 export function createApi(options: ApiOptions): Api {
-  const baseFetch: FetchLike = options.fetch ?? ((request) => globalThis.fetch(request));
   const tokens = options.tokens ?? createTokenStore();
   const baseUrl = options.baseUrl.replace(/\/$/, '');
+  const baseFetch = watchServer(options.fetch ?? ((request) => globalThis.fetch(request)), baseUrl + PROBE_PATH);
   let inflight: Promise<void> | null = null;
 
   function authenticateTelegram(): Promise<void> {

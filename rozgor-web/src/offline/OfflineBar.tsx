@@ -1,18 +1,19 @@
 import { Link } from 'react-router';
 import { CloudOff, RefreshCw } from 'lucide-react';
 import { useT } from '../i18n/context';
-import { useOnline } from './online';
+import { useConnection } from './online';
 import { useOutbox } from './outbox';
 import { applyUpdate, useUpdateState } from './swState';
 
 /**
- * A quiet strip above every screen: no connection, what waits in the outbox (or failed, or waits
+ * A quiet strip above every screen: no connection (or no answer from the server), what waits in the outbox (or failed, or waits
  * for a sign-in), a new version ready — or already active in another tab, so this one must reload.
  * Renders nothing when all is well.
  */
 export function OfflineBar({ canQueue = true, userId }: { canQueue?: boolean; userId?: number }) {
   const { t } = useT();
-  const online = useOnline();
+  const link = useConnection();
+  const online = link === 'online';
   const outbox = useOutbox();
   const update = useUpdateState();
   // Only this user's items (another user's wait behind ForeignOutboxGate).
@@ -26,7 +27,7 @@ export function OfflineBar({ canQueue = true, userId }: { canQueue?: boolean; us
         <p role="status" className="flex items-start gap-2 rounded-xl bg-surface-muted px-3.5 py-2.5 text-[14px]">
           <CloudOff size={18} className="mt-0.5 shrink-0 text-ink-muted" aria-hidden="true" />
           <span>
-            <span className="font-medium">{t('offline.bar')}</span>
+            <span className="font-medium">{t(link === 'server' ? 'offline.barServer' : 'offline.bar')}</span>
             {canQueue ? <span className="text-ink-muted"> {t('offline.barHint')}</span> : null}
           </span>
         </p>

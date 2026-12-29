@@ -233,13 +233,16 @@ export const ruCore: Record<keyof typeof uzCore, string> = {
 
   // Phase 6: the offline strip, the update prompt and the screens shown instead of numbers offline.
   'offline.bar': 'Нет интернета.',
+  'offline.barServer': 'Нет связи с сервером.',
   'offline.barHint': 'Всё, что вы запишете, встанет в очередь и отправится само, когда связь восстановится.',
   'offline.queued': '{count} {count:запись|записи|записей} в очереди',
   'offline.failed': '{count} {count:запись не отправлена|записи не отправлены|записей не отправлено}',
   'offline.paused': 'Войдите снова, чтобы отправить записи из очереди',
   'offline.open': 'Посмотреть',
   'offline.startTitle': 'Нет интернета',
+  'offline.startTitleServer': 'Нет связи с сервером',
   'offline.startBody': 'Чтобы открыть приложение в первый раз, нужен интернет. Когда связь восстановится, оно откроется само.',
+  'offline.startBodyServer': 'Сбой на сервере или в интернете. Когда связь восстановится, приложение откроется само.',
   'sw.update': 'Доступна новая версия',
   'sw.apply': 'Обновить',
   'sw.reloadNeeded': 'Приложение обновлено в другом окне — перезагрузите страницу, чтобы продолжить',

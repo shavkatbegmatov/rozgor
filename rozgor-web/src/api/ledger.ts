@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClie
 import { useApi } from './ApiContext';
 import { unwrap } from './errors';
 import { queryKeys } from './queries';
+import { abandonable } from '../offline/server';
 import type {
   Account,
   AccountCreate,
@@ -174,8 +175,11 @@ export function useCreateTransaction(hid: number) {
   const { client } = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (body: TransactionCreate): Promise<Transaction> =>
-      unwrap(await client.POST('/api/v1/households/{householdId}/transactions', { params: hidParams(hid), body })),
+    mutationFn: async (body: TransactionCreate): Promise<Transaction> => {
+      const send = (signal?: AbortSignal) => client.POST('/api/v1/households/{householdId}/transactions', { params: hidParams(hid), body, signal });
+      // With a clientId a repeat writes nothing twice, so the form need not wait for a dead server.
+      return unwrap(await (body.clientId ? abandonable(send) : send()));
+    },
     onSuccess: () => refreshLedger(queryClient, hid),
   });
 }

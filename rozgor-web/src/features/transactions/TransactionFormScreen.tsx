@@ -3,9 +3,9 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type React
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleX, Copy, Equal, Hourglass, Info, Lock, Plus, Trash, TriangleAlert } from 'lucide-react';
-import { ApiError } from '../../api/errors';
+import { ApiError, isNetworkError } from '../../api/errors';
 import { isOnline } from '../../offline/online';
-import { isNetworkError, offlineEligible, useQueueTransaction } from '../../offline/queue';
+import { offlineEligible, useQueueTransaction } from '../../offline/queue';
 import { receiptLinesFit, safeReceiptUrl } from '../../lib/receipt';
 import { ExternalLink } from '../../ui/ExternalLink';
 import { DuplicateReceiptLink, SmartEntryLinks } from '../smart/SmartLinks';

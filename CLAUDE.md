@@ -215,6 +215,17 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
 - PWA oflayn: service worker qoʻlda yozilgan (bogʻliqliksiz), faqat ilova qobigʻini keshlaydi —
   API javoblari (moliyaviy maʼlumot) keshga tushmaydi. Oflayn kiritilgan xarajat navbatda turadi
   va `clientId` bilan bir marta yoziladi; chiqishda (logout) navbat va kesh tozalanadi.
+- **Server javob bermasa** (deploy, oʻchgan VPS, ishlamayotgan domen) ilova oflayndagidek ishlaydi, faqat matni boshqa:
+  «Server bilan aloqa yoʻq». Holat bitta joyda — `rozgor-web/src/offline/server.ts` (qoidalari fayl boshida), ekranlar
+  uni `online.ts` orqali oladi (`useConnection`: `online`, `offline`, `server`); `navigator.onLine` toʻgʻridan-toʻgʻri
+  oʻqilmaydi — u faqat qurilmani biladi.
+  - «Oʻchgan» deb faqat ikkinchi savol (`GET /api/v1/config`) ham javobsiz qolganda aytiladi: bitta yoʻqolgan soʻrov
+    uzilish emas. Serverning har qanday oʻz javobi (401, 500 ham) holatni tugatadi. Proksi javobi — 502–504 va tanasi JSON
+    emas (`ApiError` kodi `unavailable`); serverning oʻz 502/503 javobi doim JSON — yangi xato ham shunday yoziladi.
+  - Javobsiz soʻrov faqat takrorlash xavfsiz boʻlsa uziladi: `GET`, Telegram orqali kirish va `clientId` li yangi amal
+    (`abandonable`). Boshqa yozuvlar avvalgidek kutadi: natijasi nomaʼlum soʻrov jim qayta yuborilmaydi.
+  - Tiklanganini ilova oʻzi biladi (5, 10, 20, keyin har 30 soniyada; yashirin oynada soʻramaydi): xato bilan qolgan
+    soʻrovlar qayta olinadi, navbat yuboriladi. Ochiq ekran va toʻldirilayotgan forma fondagi xato tufayli yopilmaydi.
 
 ## Avto-yuborish: telefon tokenlari va Telegram koʻprigi
 

@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Info, LayoutGrid, Trash } from 'lucide-react';
-import { ApiError } from '../../api/errors';
+import { ApiError, isNetworkError } from '../../api/errors';
 import { useAccounts, useCategories, useCreateTransaction, useDeleteTransaction, useTransaction, useUpdateTransaction } from '../../api/ledger';
 import type { Account, Category, CategoryKind, Transaction, TransactionCreate, TransactionUpdate } from '../../api/types';
 import { ScreenHeader, StickyActions } from '../../app/layout';
@@ -17,7 +17,7 @@ import { safeReceiptUrl } from '../../lib/receipt';
 import { uuid } from '../../lib/uuid';
 import { EntryOr } from '../../offline/OnlineOr';
 import { isOnline } from '../../offline/online';
-import { isNetworkError, offlineEligible, useQueueTransaction } from '../../offline/queue';
+import { offlineEligible, useQueueTransaction } from '../../offline/queue';
 import { useShell } from '../../shell/ShellContext';
 import { Button } from '../../ui/Button';
 import { CategoryIcon } from '../../ui/CategoryIcon';

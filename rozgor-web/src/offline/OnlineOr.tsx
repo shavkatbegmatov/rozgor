@@ -7,8 +7,8 @@ const OfflineHome = lazy(() => import('./OfflineScreens').then((m) => ({ default
 const OfflineEntryScreen = lazy(() => import('./OfflineScreens').then((m) => ({ default: m.OfflineEntryScreen })));
 
 /**
- * Screens built on balances and history (home, history, accounts): without a connection they give
- * way to a calm "Internet yoʻq" page with what can still be done, instead of numbers that may be stale.
+ * Screens built on balances and history (home, history, accounts): without a connection, or with the
+ * server not answering, they give way to a calm page that says so with what can still be done, instead of numbers that may be stale.
  */
 export function OnlineOr({ children }: { children: ReactNode }) {
   const online = useOnline();

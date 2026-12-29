@@ -234,13 +234,16 @@ export const uzCore = {
 
   // Phase 6: the offline strip, the update prompt and the screens shown instead of numbers offline.
   'offline.bar': 'Internet yoʻq.',
+  'offline.barServer': 'Server bilan aloqa yoʻq.',
   'offline.barHint': 'Yozganingiz navbatda turadi va aloqa tiklanganda oʻzi yuboriladi.',
   'offline.queued': '{count} ta yozuv navbatda',
   'offline.failed': '{count} ta yozuv yuborilmadi',
   'offline.paused': 'Navbatdagi yozuvlarni yuborish uchun qayta kiring',
   'offline.open': 'Koʻrish',
   'offline.startTitle': 'Internet yoʻq',
+  'offline.startTitleServer': 'Server bilan aloqa yoʻq',
   'offline.startBody': 'Ilovani birinchi marta ochish uchun internet kerak. Aloqa tiklanganda u oʻzi ochiladi.',
+  'offline.startBodyServer': 'Serverda yoki internetda uzilish bor. Aloqa tiklanganda ilova oʻzi ochiladi.',
   'sw.update': 'Yangi versiya bor',
   'sw.apply': 'Yangilash',
   'sw.reloadNeeded': 'Ilova boshqa oynada yangilandi — davom etish uchun qayta yuklang',

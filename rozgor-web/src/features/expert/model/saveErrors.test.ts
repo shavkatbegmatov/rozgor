@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError } from '../../../api/errors';
+import { ApiError, toApiError } from '../../../api/errors';
 import { classifySaveError, isRetryClash, isUnknownOutcome } from './saveErrors';
 import { tx } from './testkit';
 
@@ -44,7 +44,9 @@ describe('classifySaveError', () => {
 
   it('knows when the outcome is unknown', () => {
     expect(isUnknownOutcome(new TypeError('Failed to fetch'))).toBe(true);
-    expect(isUnknownOutcome(new ApiError(502, 'internal', 'HTTP 502'))).toBe(true);
+    // As the client builds them: a proxy's answer (a deploy in the middle of a save) and a bare 500.
+    for (const status of [500, 502, 503, 504]) expect(isUnknownOutcome(toApiError(status, 'Bad Gateway')), String(status)).toBe(true);
+    expect(classifySaveError(toApiError(502, 'Bad Gateway'), keys, rowOf)).toEqual({ kind: 'network' });
     expect(isUnknownOutcome(new ApiError(500, 'internal', 'boom', { index: 0 }))).toBe(false);
     expect(isUnknownOutcome(new ApiError(422, 'validation_failed', 'x'))).toBe(false);
   });

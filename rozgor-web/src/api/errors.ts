@@ -26,7 +26,9 @@ export function toApiError(status: number, body: unknown): ApiError {
     const { code, message, details } = body.error;
     return new ApiError(status, code, message, details);
   }
-  return new ApiError(status, status === 401 ? 'unauthorized' : 'internal', `HTTP ${status}`);
+  // 502–504 without the contract's body: the proxy answered, the server did not (offline/server.ts).
+  const code = status === 401 ? 'unauthorized' : status >= 502 && status <= 504 ? 'unavailable' : 'internal';
+  return new ApiError(status, code, `HTTP ${status}`);
 }
 
 export async function errorFromResponse(res: Response): Promise<ApiError> {
@@ -43,6 +45,14 @@ export async function errorFromResponse(res: Response): Promise<ApiError> {
 export function unwrap<D>(result: { data?: D; error?: unknown; response: Response }): D {
   if (result.response.ok) return result.data as D;
   throw toApiError(result.response.status, result.error);
+}
+
+/**
+ * The server was not reached: fetch() itself failed, or the proxy answered in its place. A write may
+ * still have been applied (the answer was lost on the way back).
+ */
+export function isNetworkError(error: unknown): boolean {
+  return error instanceof TypeError || (error instanceof ApiError && error.code === 'unavailable');
 }
 
 export function isUnauthorized(err: unknown): boolean {

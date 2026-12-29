@@ -15,6 +15,8 @@ const BY_CODE: Partial<Record<string, MessageKey>> = {
   archived: 'error.archived',
   limit_reached: 'error.limit_reached',
   duplicate_receipt: 'error.duplicate_receipt',
+  // Not from the contract: the proxy's answer while the server is down (api/errors.ts).
+  unavailable: 'error.network',
 };
 
 /** `422 validation_failed` with a field whose reason is `reason` (contract: details.fields). */

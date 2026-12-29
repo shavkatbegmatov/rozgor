@@ -2958,8 +2958,17 @@ export interface paths {
          *     ajratib oladi. Hech narsa yozilmaydi va saqlanmaydi.
          *     - `accountId`: soʻrovchi koʻra oladigan arxivlanmagan hisoblar ichida `cardLast4` va
          *       valyuta aynan bittasiga mos kelsa — oʻsha; aks holda `null` (foydalanuvchi tanlaydi).
-         *     - `categoryId`: shu savdo nuqtasi uchun avval eslab qolingan toifa (`rememberPhrase`),
-         *       yoʻnalishga mos turdagi; boʻlmasa `null`.
+         *     - `categoryId`: shu savdo nuqtasi (`merchant`) uchun taklif, yoʻnalishga mos turdagi, hozir
+         *       tanlab boʻladigan toifa; boʻlmasa `null`. Manbasi — `categorySource`, birinchi topilgani:
+         *       `phrase` — avval eslab qolingan (`rememberPhrase`); `rule` — xonadonning izoh qoidasi
+         *       (`listStatementRules`, koʻchirma vositasidagi moslik va ustunlik bilan: `exact`, keyin shu
+         *       hisobniki, keyin uzunroq matn); `history` — oxirgi 180 kunda xonadonning aynan shu izohli
+         *       amallari kamida 2 ta va ularning yarmidan koʻpi shu toifada boʻlsa («Boshqa» toifalari
+         *       taklif qilinmaydi). `rule` — faqat owner va adult uchun (qoidalarni boshqalar koʻrmaydi);
+         *       bola uchun hech biri.
+         *     - `ruleTransferAccountId`: izoh qoidasi bu harakatni shu hisob bilan oʻtkazma deydi. Bu faqat
+         *       ogohlantirish — qoralama baribir `expense` yoki `income`: oʻtkazma qilishni foydalanuvchi
+         *       tanlaydi. Bunda `categoryId` faqat eslab qolingan ibora boʻyicha beriladi.
          *     - `clientId`: xabar mazmunidan hosil qilingan barqaror kalit. Uni `createTransaction`ga
          *       bering — oʻsha xabar ikki marta yuborilsa ham amal bitta boʻladi.
          *       `existingTransactionId` — soʻrovchi shu xabar boʻyicha amalni allaqachon yozgan boʻlsa.
@@ -5895,6 +5904,18 @@ export interface components {
             merchant: string | null;
             /** Format: int64 */
             categoryId: number | null;
+            /**
+             * @description Taklif qilingan toifa qayerdan (`parseBankMessage`); toifa boʻlmasa — `null`
+             * @enum {string|null}
+             */
+            categorySource: "phrase" | "rule" | "history" | null;
+            /**
+             * Format: int64
+             * @description Saqlangan izoh qoidasi boʻyicha bu — shu hisob bilan oʻtkazma (faol, `accountId` bilan bir
+             *     valyutada va undan boshqa). Hech narsa oʻzi oʻtkazma boʻlmaydi: mijoz buni saqlashdan oldin
+             *     aytadi. Qoida yoʻq, `accountId` nomaʼlum yoki soʻrovchi qoidalarni koʻrmasa — `null`.
+             */
+            ruleTransferAccountId: number | null;
             /** Format: int64 */
             balanceAfterMinor: number | null;
             /** Format: int64 */

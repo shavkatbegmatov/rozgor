@@ -1,10 +1,21 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { categories, tx } from '../../model/testkit';
 import { buildCategoryIndex, noteKey, suggestCategory, wordsKey } from './suggest';
 
 const category = (id: number) => categories.find((c) => c.id === id);
 
+// The server matches a bank message's merchant with the same rules (rozgor-api/internal/ledger/bankcategory.go):
+// both sides are tested with one file. Tests run from rozgor-web (npm test).
+const shared = JSON.parse(readFileSync(join(process.cwd(), '..', 'rozgor-api', 'internal', 'ledger', 'testdata', 'notekeys.json'), 'utf8')) as { keys: [string, string][] };
+
 describe('note keys', () => {
+  it.each(shared.keys)('%j (shared with the server)', (note, key) => {
+    expect(noteKey(note)).toBe(key);
+  });
+
   it('drops digits, case and spacing', () => {
     expect(noteKey('PAYME  *Korzinka 12345')).toBe('payme korzinka');
     expect(wordsKey('Payme: Korzinka №17 Chilonzor')).toBe('payme korzinka');

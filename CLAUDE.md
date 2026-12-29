@@ -865,8 +865,8 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   (`ledger`da emas: bu pul emas, sozlama), web — `tools/statement/rules.ts` (sof), `RuleManager.tsx`,
   `data/useStatementRules.ts`.
   - Server qoidani faqat saqlaydi va tekshiradi (`…/statement-rules`, faqat owner va adult; proxy,
-    viewer va child — `403`, RLS'da ham ularga siyosat yoʻq). Solishtirish — mijozda: koʻchirma serverga
-    bormaydi. Qoida hech narsa yozmaydi — u qoralama qatoriga maqsad beradi, xolos. Qoida matni — bank
+    viewer va child — `403`, RLS'da ham ularga siyosat yoʻq). Koʻchirma qatorlari bilan solishtirish — mijozda:
+    koʻchirma serverga bormaydi. Bank xabarida esa serverda (pastda). Qoida hech narsa yozmaydi — u qoralama qatoriga maqsad beradi, xolos. Qoida matni — bank
     izohining boʻlagi: logga, xato matniga va `audit_log`ga tushmaydi.
   - Moslik ikki tomonda ham `noteKey` orqali (registr, raqamlar va belgilar hisobga olinmaydi): `exact` —
     kalitlar teng; `contains` — qator kalitida qoida kaliti bor (kamida 3 belgi). Server faqat boʻshliqlarni
@@ -888,11 +888,31 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
     orasida hech qachon jim koʻchirmaydi.
   - Qoidalar faqat react-query xotirasida (brauzer xotirasiga yozilmaydi, chiqishda tozalanadi);
     birinchi yuklanish tugamaguncha qatorlar rejalanmaydi, yuklanmasa — ogohlantirish va qoidalarsiz davom.
-  - Xonadonda koʻpi bilan 500 qoida. Bot va boshqa kiritish yoʻllari qoidalarni ishlatmaydi (faqat
-    koʻchirma vositasi).
+  - Xonadonda koʻpi bilan 500 qoida. Koʻchirmadan tashqari ularni faqat bank xabari qoralamasi ishlatadi
+    («Bank xabarining toifasi», pastda); qoʻlda yoziladigan matn, chek va xarid — yoʻq.
 - Hali yoʻq (haqiqiy namunalar kelgach, alohida PR): bank ilovalari ekranidan tanilgan matnni va
   PDF'ni oʻqish, HTML koʻrinishidagi `.xls`. Qaysi haqiqiy bank
   fayllari bilan sinalgani — `docs/HOLAT.md`.
+
+## Bank xabarining toifasi
+
+- Bank xabari qoralamasi (bot, avto-yuborish, web «Bank xabaridan», PDF chek) savdo nuqtasi uchun toifani uch
+  manbadan, birinchi topilganidan oladi (`BankDraft.categorySource`): `phrase` — qoʻlda tanlab eslab qolingan ibora;
+  `rule` — xonadonning izoh qoidasi; `history` — oxirgi 180 kunda izohi aynan shunday amallarning (kamida 2 ta) yarmidan
+  koʻpi shu toifada. Hech biri boʻlmasa — bot kalit soʻzlar jadvali, keyin «Boshqa». Qoida bitta joyda —
+  `rozgor-api/internal/ledger/bankcategory.go` boshida; hamma yoʻl `bankDraft` orqali, alohida taxmin qoʻshilmaydi.
+- Izoh qoidasining mosligi va ustunligi koʻchirma vositasinikidek (`rules.ts`): bir savol — bir javob. `noteKey` ikki
+  tilda yozilgan (Go va TS), umumiy vektorlar — `internal/ledger/testdata/notekeys.json` (ikkala test toʻplami oʻqiydi,
+  CI'ning web kirishlarida bor): biri oʻzgarsa, ikkinchisi va vektorlar ham. Yagona farq — Go `exact` solishtirishda chetdagi
+  tinish belgilarini tashlaydi, chunki xabar parseri ularni olib tashlaydi.
+- **Oʻtkazma qoidasi qoralamani oʻtkazmaga aylantirmaydi** — faqat `ruleTransferAccountId`: bot va web buni saqlashdan
+  oldin hisob nomi bilan aytadi, tarixdan toifa taklif qilinmaydi, bot roʻyxatida «Hammasini yozish» uni yozmaydi (↔️,
+  `transferBy`). Hisob qoʻlda almashtirilsa yoki ikkinchi hisob arxivlansa, qoida gapirmaydi. Bot oʻtkazma yozmaydi.
+- «Boshqa xarajat / daromad» va «Sirli xarajat» toifalari hech qachon taklif boʻlmaydi, lekin «Boshqa»dagi amallar
+  sanaladi: hammaga ishlatiladigan toʻlov xizmati (Click, Payme) toifa taklif qilmasin.
+- Qoidalarni faqat owner va adult qoralamasi koʻradi (kod va RLS); proxy — ibora va tarix; bola — hech biri. Qoidalar bir
+  soʻrovga bir marta oʻqiladi. Soxta server (`mockSmart.ts`, `suggestBankCategory`) qoidani takrorlaydi: oʻzgarsa, u ham shu
+  PR'da oʻzgaradi.
 
 ## Muntazam toʻlovlarni tarixdan topish (ekspert rejimda)
 

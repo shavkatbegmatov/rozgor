@@ -236,10 +236,12 @@ type smartDraft struct {
 	arrived           *time.Time // bank: when the message came, if it does not say when the money moved (when)
 	card              string     // last four digits ("" none)
 	merchant          string
-	accountID         int64 // 0: the user still has to choose
-	categoryID        int64 // 0: the catch-all of the kind when saved
-	learned           bool  // the category came from the merchant's learned phrase
-	picked            bool  // the user chose the category: the merchant is remembered
+	accountID         int64  // 0: the user still has to choose
+	categoryID        int64  // 0: the catch-all of the kind when saved
+	learned           bool   // the category came from the merchant's learned phrase
+	catFrom           string // bank: it came from a note rule or the entries of this merchant (ledger.CategorySource…, "" otherwise)
+	ruleTransfer      int64  // bank: a note rule says it is a transfer with this account (0: none); Saqlash does not make it one
+	picked            bool   // the user chose the category: the merchant is remembered
 	balanceAfter      *int64
 	suggestedTransfer bool
 	assumed           bool // bank: the message does not say the direction, typ is what it usually means

@@ -178,14 +178,15 @@ export function formatQuantity(q: number): string {
 }
 
 /**
- * "Bu doʻkonni eslab qol": offered for a merchant the household has not taught yet (on by default),
- * or when the user picks another category than the remembered one (off by default). Never to a child
- * (the server ignores it from them).
+ * "Bu doʻkonni eslab qol": offered for a merchant the household has not decided about yet (on by
+ * default; a category that only comes from earlier entries is no decision), or when the user picks
+ * another category than the remembered one or the note rule's (off by default). Never to a child (the
+ * server ignores it from them).
  */
 export function rememberOffer(draft: BankDraft, isChild: boolean): { phrase: string; on: boolean } | null {
   const phrase = draft.merchant?.trim();
   if (!phrase || isChild) return null;
-  return { phrase: phrase.slice(0, 60), on: draft.categoryId === null };
+  return { phrase: phrase.slice(0, 60), on: draft.categorySource === null || draft.categorySource === 'history' };
 }
 
 /** The quiet hint: what the bank says is on the account versus what Roʻzgʻor has (after this transaction). */

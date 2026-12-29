@@ -1,0 +1,28 @@
+{
+  "about": "Notes and the keys they are compared by. noteKey is written twice: in Go (internal/ledger/bankcategory.go) and in the web (features/expert/tools/statement/suggest.ts); the tests of both read this file.",
+  "keys": [
+    ["KORZINKA CHILONZOR", "korzinka chilonzor"],
+    ["  Korzinka   Chilonzor ", "korzinka chilonzor"],
+    ["CLICK KOMMUNAL>TASHK", "click kommunal>tashk"],
+    ["CLICK.UZ", "click.uz"],
+    ["OCTOBANK YANDEX DELI", "octobank yandex deli"],
+    ["SQB MOBILE HUMO KK W 0042", "sqb mobile humo kk w"],
+    ["АЗС №17 «Дорога»", "азс «дорога»"],
+    ["ОПЛАТА: такси", "оплата: такси"],
+    ["Toʻlov maʼlumoti", "to'lov ma'lumoti"],
+    ["To'lov ma`lumoti", "to'lov ma'lumoti"],
+    ["Дилшод (P2P)", "дилшод · p p"],
+    ["UZCARD - HUMO", "uzcard · humo"],
+    ["uzcard-humo", "uzcard-humo"],
+    ["Kafe|Bar", "kafe|bar"],
+    ["Kafe | Bar", "kafe · bar"],
+    ["Asaxiy•Books", "asaxiy · books"],
+    ["*Payme*", "payme"],
+    [":: do'kon ::", ":: do'kon"],
+    ["a b c", "a b c"],
+    ["one\ttwo\nthree", "one two three"],
+    ["8600 12** **** 3456", ""],
+    ["№ 15", ""],
+    ["", ""]
+  ]
+}

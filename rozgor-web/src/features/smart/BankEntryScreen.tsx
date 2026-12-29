@@ -18,6 +18,7 @@ import {
   Scale,
   ShieldCheck,
   Smartphone,
+  Tag,
   TriangleAlert,
 } from 'lucide-react';
 import { useAdjustAccount, useCreateAccount } from '../../api/ledger';
@@ -653,9 +654,9 @@ function BatchReviewView({
                       {sign}
                       {formatMoney(draft.amountMinor, draft.currency)}
                     </span>
-                    {draft.suggestedTransfer ? (
+                    {draft.suggestedTransfer || draft.ruleTransferAccountId !== null ? (
                       <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent">
-                        {t('smart.batch.p2pBadge')}
+                        {t(draft.ruleTransferAccountId !== null ? 'smart.batch.transferBadge' : 'smart.batch.p2pBadge')}
                       </span>
                     ) : null}
                     {!done && draft.possibleDuplicateId !== null ? (
@@ -757,11 +758,26 @@ function DraftForm({
       </Notice>,
     );
   }
-  if (draft.suggestedTransfer && !isChild) {
+  const partner = draft.ruleTransferAccountId === null ? undefined : lookups.accounts.find((a) => a.id === draft.ruleTransferAccountId && !a.archived);
+  if (partner) {
+    notices.push(
+      <Notice key="ruleTransfer" icon={<ArrowLeftRight size={18} aria-hidden="true" />}>
+        {t(draft.type === 'income' ? 'smart.bank.ruleTransferIn' : 'smart.bank.ruleTransferOut', { account: partner.name })}
+      </Notice>,
+    );
+  } else if (draft.suggestedTransfer && !isChild) {
     notices.push(
       <Notice key="p2p" icon={<ArrowLeftRight size={18} aria-hidden="true" />}>
         {t('smart.bank.p2pHint')}
       </Notice>,
+    );
+  }
+  if (initial.categoryId !== null && (draft.categorySource === 'rule' || draft.categorySource === 'history')) {
+    notices.push(
+      <p key="category" className="flex items-start gap-2 rounded-xl bg-surface px-4 py-3 text-[14px] text-ink-muted">
+        <Tag size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <span>{t(draft.categorySource === 'rule' ? 'smart.bank.categoryRule' : 'smart.bank.categoryHistory')}</span>
+      </p>,
     );
   }
   if (draft.possibleDuplicateId !== null) {
@@ -846,6 +862,8 @@ function ManualForm({ notices }: { notices: ReactNode }) {
         accountId: null,
         merchant: null,
         categoryId: null,
+        categorySource: null,
+        ruleTransferAccountId: null,
         cashbackMinor: null,
         feeMinor: null,
         balanceAfterMinor: null,

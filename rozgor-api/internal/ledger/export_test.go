@@ -48,3 +48,6 @@ func SetReconcileCap(n int) {
 
 // SetRevealHook sets the hook run before a due secret is opened.
 func SetRevealHook(f func(transactionID int64) error) { revealHook = f }
+
+// NoteKey is the key of a bank message's merchant and of a rule's text.
+var NoteKey = noteKey

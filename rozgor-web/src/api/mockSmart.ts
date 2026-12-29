@@ -8,7 +8,9 @@
  * a message already recorded, and an unrecognised text. `BANK_SAMPLES` / `receiptSample` give tests
  * and `npm run dev:mock` texts to paste.
  */
+import { buildRuleIndex } from '../features/expert/tools/statement/rules';
 import type { components } from './schema';
+import type { Account, Category, StatementRule, Transaction } from './types';
 
 const TASHKENT_OFFSET_MS = 5 * 3600_000;
 
@@ -129,6 +131,49 @@ export function parseBankText(raw: string): ParsedBank | null {
     suggestedTransfer: P2P.test(text),
     directionAssumed,
   };
+}
+
+/**
+ * What a bank draft proposes for its merchant — the server's rule (internal/ledger/bankcategory.go):
+ * the taught phrase, else the household's note rule (the statement tool's own matching), else the
+ * category of most entries with this very note (≥ 2 in 180 days and more than half; never a catch-all
+ * or the secret one). A transfer rule only names the account; history is not asked then.
+ */
+export function suggestBankCategory(q: {
+  merchant: string | null;
+  kind: 'expense' | 'income';
+  account: Account | null;
+  remembered: number | undefined;
+  rules: readonly StatementRule[];
+  categories: readonly Category[];
+  accounts: readonly Account[];
+  txs: readonly Transaction[];
+  now: Date;
+}): Pick<components['schemas']['BankDraft'], 'categoryId' | 'categorySource' | 'ruleTransferAccountId'> {
+  const none = { categoryId: null, categorySource: null, ruleTransferAccountId: null };
+  if (!q.merchant) return none;
+  const category = (id: number | null | undefined) => q.categories.find((c) => c.id === id);
+  const taught = category(q.remembered);
+  const phrase = taught && taught.kind === q.kind && !taught.archived ? { ...none, categoryId: taught.id, categorySource: 'phrase' as const } : null;
+  const index = buildRuleIndex(q.rules, q.account ?? { id: -1, currency: '' }, { category, account: (id) => q.accounts.find((a) => a.id === id) });
+  const rule = index.resolve(q.kind, q.merchant);
+  if (rule && rule.transferAccountId !== null) return { ...(phrase ?? none), ruleTransferAccountId: rule.transferAccountId };
+  if (phrase) return phrase;
+  if (rule) return { ...none, categoryId: rule.categoryId, categorySource: 'rule' };
+  const since = q.now.getTime() - 180 * 86_400_000;
+  const uses = q.txs.filter((x) => {
+    const at = Date.parse(x.occurredAt);
+    return x.type === q.kind && x.note === q.merchant && x.relatedId === null && !x.secret && at >= since && at <= q.now.getTime();
+  });
+  const counts = new Map<number, number>();
+  for (const x of uses) if (x.categoryId !== null) counts.set(x.categoryId, (counts.get(x.categoryId) ?? 0) + 1);
+  for (const [id, n] of counts) {
+    const c = category(id);
+    if (n >= 2 && 2 * n > uses.length && c && !c.archived && !['secret', 'other_expense', 'other_income'].includes(c.systemKey ?? '')) {
+      return { ...none, categoryId: id, categorySource: 'history' };
+    }
+  }
+  return none;
 }
 
 export function splitBankMessagesMock(raw: string): string[] {

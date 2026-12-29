@@ -150,6 +150,8 @@ type storedBank struct {
 	AccountID         int64      `json:"accountId,omitempty"`
 	CategoryID        int64      `json:"categoryId,omitempty"`
 	Learned           bool       `json:"learned,omitempty"`
+	CatFrom           string     `json:"catFrom,omitempty"`
+	RuleTransfer      int64      `json:"ruleTransfer,omitempty"`
 	Picked            bool       `json:"picked,omitempty"`
 	BalanceAfter      *int64     `json:"balanceAfter,omitempty"`
 	SuggestedTransfer bool       `json:"suggestedTransfer,omitempty"`
@@ -172,7 +174,7 @@ func bankBody(d smartDraft) storedBank {
 	return storedBank{
 		Type: d.typ, Amount: d.amount, Currency: d.currency, OccurredAt: d.occurredAt, Arrived: d.arrived,
 		Card: d.card, Merchant: d.merchant, AccountID: d.accountID, CategoryID: d.categoryID,
-		Learned: d.learned, Picked: d.picked, BalanceAfter: d.balanceAfter, SuggestedTransfer: d.suggestedTransfer, Assumed: d.assumed,
+		Learned: d.learned, CatFrom: d.catFrom, RuleTransfer: d.ruleTransfer, Picked: d.picked, BalanceAfter: d.balanceAfter, SuggestedTransfer: d.suggestedTransfer, Assumed: d.assumed,
 		Cashback: d.cashback, CashbackAccountID: d.cashbackAccountID, PossibleDupID: d.possibleDupID, ClientID: d.clientID,
 	}
 }
@@ -182,7 +184,7 @@ func (b storedBank) draft(hh int64) smartDraft {
 	return smartDraft{
 		kind: draftBank, hh: hh, typ: b.Type, amount: b.Amount, currency: b.Currency, occurredAt: b.OccurredAt, arrived: b.Arrived,
 		card: b.Card, merchant: b.Merchant, accountID: b.AccountID, categoryID: b.CategoryID,
-		learned: b.Learned, picked: b.Picked, balanceAfter: b.BalanceAfter, suggestedTransfer: b.SuggestedTransfer, assumed: b.Assumed,
+		learned: b.Learned, catFrom: b.CatFrom, ruleTransfer: b.RuleTransfer, picked: b.Picked, balanceAfter: b.BalanceAfter, suggestedTransfer: b.SuggestedTransfer, assumed: b.Assumed,
 		cashback: b.Cashback, cashbackAccountID: b.CashbackAccountID, possibleDupID: b.PossibleDupID, clientID: b.ClientID,
 	}
 }

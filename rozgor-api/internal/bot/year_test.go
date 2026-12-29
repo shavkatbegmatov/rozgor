@@ -35,7 +35,7 @@ func yearFixture(e *env) {
 	saved := 20
 	at := func(month time.Month, day int) time.Time { return time.Date(2026, month, day, 19, 30, 0, 0, time.UTC) } // the next day in Tashkent
 	pw.years[e.hh] = planning.YearSummary{
-		ThroughDate: "2026-11-15", PrevThroughDate: "2025-11-15", Days: 319, EntryDays: 210, TransactionCount: 1240,
+		ThroughDate: "2026-11-15", PrevThroughDate: "2025-11-15", PrevRecorded: true, Days: 319, EntryDays: 210, TransactionCount: 1240,
 		Currencies: []planning.YearCurrency{
 			{
 				Currency: "USD", ExpenseMinor: 500_00, Months: yearMonths("2026", map[int]int64{2: 200_00, 7: 300_00}),
@@ -179,6 +179,55 @@ func TestYearCommand(t *testing.T) {
 	e.tg = 9041
 	if r = e.send("/yil"); r.Text != T("uz", msgChildNotForYou) {
 		t.Fatalf("child: %q", r.Text)
+	}
+}
+
+// A year before that was recorded only in part (or not at all) is not
+// compared with: one line says why, and no category carries a change.
+func TestYearBeforeNotRecorded(t *testing.T) {
+	e := planEnv(t)
+	yearFixture(e)
+	pw := e.w.plan()
+	s := pw.years[e.hh]
+	s.PrevRecorded = false
+	s.Currencies[0].PrevExpenseMinor = 1_00 // the dollars too: still said once
+	pw.years[e.hh] = s
+	plain := "<b>Eng koʻp xarajat (soʻm)</b>\n1. Oziq-ovqat — 20 000 000 soʻm (50%)\n2. Transport — 6 000 000 soʻm (15%)\n3. Toifa — 1 000 000 soʻm (2%)\n"
+	text := e.send("/yil").Text
+	mustContain(t, text, "💰 Jamgʻarildi: <b>10 000 000 soʻm</b> — daromadning 20%\n"+
+		"ℹ️ 2025-yilning shu davri toʻliq yozilmagan, shuning uchun solishtirilmadi\n📅 Eng koʻp sarflangan oy: mart", plain)
+	check := func(text string) {
+		t.Helper()
+		if n := strings.Count(text, "ℹ️"); n != 1 {
+			t.Fatalf("said %d times:\n%s", n, text)
+		}
+		for _, no := range []string{"14%", "nisbatan", "yangi", "davridagidan", "yildagidan", "впервые", "больше", "сравнению"} {
+			if strings.Contains(text, no) {
+				t.Fatalf("%q:\n%s", no, text)
+			}
+		}
+	}
+	check(text)
+	s.Complete, s.ThroughDate, s.PrevThroughDate = true, "2025-12-31", "2024-12-31"
+	pw.years[e.hh] = s
+	text = e.send("/yil 2025").Text
+	mustContain(t, text, "\nℹ️ 2024-yil toʻliq yozilmagan, shuning uchun solishtirilmadi\n", plain)
+	check(text)
+	b, _ := json.Marshal(notify.YearReportPayload{HouseholdID: e.hh, Year: 2025,
+		From: time.Date(2024, 12, 31, 19, 0, 0, 0, time.UTC), To: time.Date(2025, 12, 31, 19, 0, 0, 0, time.UTC)})
+	ru, err := e.m.GroupNotice(context.Background(), notify.Notification{ID: 1, HouseholdID: e.hh, Kind: notify.KindYearReport, Payload: b, ChatID: testGroup}, e.user, "ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, ru.Text, "\nℹ️ 2024 год записан не полностью, поэтому сравнения нет\n", "<b>Крупнейшие расходы (сум)</b>\n1. Oziq-ovqat — 20 000 000 сум (50%)\n")
+	check(ru.Text)
+
+	// Nothing at all the year before: as ever, per currency.
+	s.Currencies[0].PrevExpenseMinor, s.Currencies[1].PrevExpenseMinor = 0, 0
+	text = e.send("/yil 2025").Text
+	mustContain(t, text, "📈 2024-yilda xarajat yozilmagan edi (soʻm)", "📈 2024-yilda xarajat yozilmagan edi (USD)", plain)
+	if strings.Contains(text, "ℹ️") {
+		t.Fatalf("both:\n%s", text)
 	}
 }
 

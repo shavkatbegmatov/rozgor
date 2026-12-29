@@ -372,6 +372,26 @@ describe('year summary: the rule', () => {
     expect(s.currencies[0]).toMatchObject({ expenseMinor: 300, prevExpenseMinor: 30 });
   });
 
+  it('last year is recorded: an expense in each of its whole months, in any currency', () => {
+    const now = yr('2026-01-05', 1);
+    const recorded = (days: string[], through = '2026-12-31', over: Partial<YearRow> = {}) =>
+      yearSummary([now, ...days.map((d) => yr(d, 10, over))], 2026, through).prevRecorded;
+    const all = Array.from({ length: 12 }, (_, i) => `2025-${String(i + 1).padStart(2, '0')}-10`);
+    expect(recorded(all)).toBe(true);
+    expect(recorded(all, '2026-12-31', { currency: 'USD' })).toBe(true);
+    expect(recorded(all, '2026-12-31', { kind: 'income' })).toBe(false); // incomes alone say nothing of the spending
+    expect(recorded(all.slice(1))).toBe(false); // started in February
+    expect(recorded(all.filter((d) => !d.startsWith('2025-07')))).toBe(false);
+    expect(recorded([])).toBe(false);
+    // The month the period stops in is not asked for, unless it stops on its last day.
+    expect(recorded(['2025-01-10'], '2026-02-01')).toBe(true);
+    expect(recorded(['2025-01-10'], '2026-02-28')).toBe(false);
+    expect(recorded(['2025-01-10', '2025-02-20'], '2026-02-28')).toBe(true);
+    // No whole month yet: any expense will do.
+    expect(recorded(['2025-01-10'], '2026-01-15')).toBe(true);
+    expect(recorded(['2025-01-20'], '2026-01-15')).toBe(false); // after the compared days
+  });
+
   it('a finished year is complete: 365 or 366 days', () => {
     expect(yearSummary([yr('2025-06-01', 1)], 2025, '2025-12-31')).toMatchObject({ complete: true, days: 365, prevThroughDate: '2024-12-31' });
     expect(yearSummary([], 2024, '2024-12-31')).toMatchObject({ complete: true, days: 366, entryDays: 0, transactionCount: 0, currencies: [] });
@@ -497,7 +517,7 @@ describe('year summary: the endpoint', () => {
   it('the current year up to today, against the same days of last year (with yearSeed, a full one)', async () => {
     const { status, body } = await (await setup({ yearSeed: true })).get('?year=2026');
     expect(status).toBe(200);
-    expect(body).toMatchObject({ year: 2026, throughDate: '2026-12-20', complete: false, prevThroughDate: '2025-12-20', days: 354 });
+    expect(body).toMatchObject({ year: 2026, throughDate: '2026-12-20', complete: false, prevThroughDate: '2025-12-20', prevRecorded: true, days: 354 });
     expect(body.currencies.map((c) => c.currency)).toEqual(['USD', 'UZS']);
     const uzs = uzsOf(body);
     expect(uzs.months).toHaveLength(12);
@@ -514,7 +534,7 @@ describe('year summary: the endpoint', () => {
 
   it('last year is whole: every month has income, compared with an empty 2024', async () => {
     const { body } = await (await setup({ yearSeed: true })).get('?year=2025');
-    expect(body).toMatchObject({ year: 2025, throughDate: '2025-12-31', complete: true, prevThroughDate: '2024-12-31', days: 365 });
+    expect(body).toMatchObject({ year: 2025, throughDate: '2025-12-31', complete: true, prevThroughDate: '2024-12-31', prevRecorded: false, days: 365 });
     const uzs = uzsOf(body);
     expect(uzs.months.every((m) => m.incomeMinor > 0 && m.expenseMinor > 0)).toBe(true);
     expect([uzs.prevExpenseMinor, uzs.prevIncomeMinor]).toEqual([0, 0]);

@@ -1044,6 +1044,11 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
 - Davr — 1-yanvardan `throughDate`gacha (oʻtgan yil — 31-dekabr, joriy yil — bugun, xonadon vaqtida;
   ertangi sanali amal kirmaydi). Oʻtgan yil bilan solishtirish — oldingi yilning xuddi shu kunlari
   (29-fevral → 28-fevral): tugamagan yil toʻliq yil bilan solishtirilmaydi.
+- **Chala yozilgan oʻtgan yil bilan solishtirilmaydi** (`prevRecorded`, qarori serverda): oldingi davrda xarajat
+  boʻlishi va uning har **butun** oyida xarajat boʻlishi kerak (istalgan valyutada; davr toʻxtagan chala oy
+  talab qilinmaydi). `false` boʻlsa web ham, bot ham oʻzgarish foizi va «yangi» belgisini koʻrsatmaydi, sababini
+  bitta qatorda aytadi; `prev…` summalari javobda baribir bor. Ikki oyi kiritilgan yil bilan solishtirish «773%
+  koʻp» deb koʻrsatardi.
 - «Sirli xarajat»: summasi jami, oylar va aʼzolar yigʻindisiga kiradi; tizim toifasi hech qachon toifalar
   roʻyxatiga chiqmaydi, muhrlangan sirli xarajat eng katta xarajatlarga chiqmaydi (ochilgandan keyin —
   oddiy xarajat). `secret_expenses` oʻqilmaydi. Ruxsat — tahlil kabi (bola — `403`).

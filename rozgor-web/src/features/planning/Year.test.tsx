@@ -108,10 +108,9 @@ describe('Yil yakuni: the year switcher', () => {
     await waitFor(() => expect(totals).toHaveTextContent(U['year.result']));
     const uzs = (mock.find('GET', /\/analytics\/year$/)[1]!.response as YearSummary).currencies[0]!;
     expect(within(totals).getByText(plain(fill('year.overspent', { amount: formatMoney(-uzs.savedMinor, 'UZS') })))).toHaveClass('text-warning');
-    // Nothing a year earlier: each figure says so instead of a percent.
-    expect(within(totals).getAllByText(U['year.change.none'])).toHaveLength(2);
-    // A whole year is compared with the whole year before: no day range to spell out.
-    expect(screen.getByText(fill('year.comparedWhole', { year: 2024 }))).toBeInTheDocument();
+    // Nothing recorded a year earlier: no change claimed, one line says why.
+    expect(within(totals).queryByText(U['year.change.none'])).toBeNull();
+    expect(screen.getByText(fill('year.notComparedWhole', { year: 2024 }))).toBeInTheDocument();
   });
 
   it('2000 is the first year: ‹ is disabled, and an empty year says so with the switcher still there', async () => {
@@ -139,6 +138,7 @@ describe('Yil yakuni: changes and the months (a fixed answer)', () => {
     throughDate: '2026-10-15',
     complete: false,
     prevThroughDate: '2025-10-15',
+    prevRecorded: true,
     days: 288,
     entryDays: 120,
     transactionCount: 480,
@@ -162,8 +162,9 @@ describe('Yil yakuni: changes and the months (a fixed answer)', () => {
       },
     ],
   };
-  const fixed = (inner: FetchLike): FetchLike => async (request) =>
-    /\/analytics\/year$/.test(new URL(request.url).pathname) ? jsonResponse(200, summary) : inner(request);
+  const answer = (body: YearSummary) => (inner: FetchLike): FetchLike => async (request) =>
+    /\/analytics\/year$/.test(new URL(request.url).pathname) ? jsonResponse(200, body) : inner(request);
+  const fixed = answer(summary);
 
   it('expense up warns, nothing last year is said in words, an overspent year names the gap', async () => {
     at(OCT_15);
@@ -176,6 +177,18 @@ describe('Yil yakuni: changes and the months (a fixed answer)', () => {
     expect(totals).toHaveTextContent(fill('year.overspent', { amount: '2 000 000 soʻm' }));
     expect(totals).not.toHaveTextContent(U['year.saved']);
     expect(screen.getByText(`1-yanvar – 15-oktabr · ${U['year.toDate']}`)).toBeInTheDocument();
+  });
+
+  it('last year recorded only in part: no change anywhere, one line says why', async () => {
+    at(OCT_15);
+    const category = { categoryId: 1, amountMinor: 1_200_000_000, percent: 100, prevAmountMinor: 1_000_000_000, count: 3 };
+    await open('/analytics/year', {}, answer({ ...summary, prevRecorded: false, currencies: [{ ...summary.currencies[0]!, categories: [category] }] }));
+    const totals = await sectionOf(U['year.totals']);
+    expect(totals).toHaveTextContent('12 000 000 soʻm');
+    expect(screen.getByText('2025-yilning shu davri toʻliq yozilmagan, shuning uchun solishtirilmadi.')).toBeInTheDocument();
+    await sectionOf(U['year.categories']);
+    expect(document.body).not.toHaveTextContent('20%');
+    expect(screen.queryByText(U['year.change.none'])).toBeNull();
   });
 
   it('twelve bars: the busiest month named, the months ahead dimmed, the rest open in Analytics', async () => {

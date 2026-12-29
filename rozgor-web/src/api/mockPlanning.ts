@@ -315,6 +315,8 @@ const truncPercent = (part: bigint, total: bigint) => Number((part * 100n) / tot
  * The contract's «Yil yakuni» over plain rows (exact integer arithmetic):
  * - the period is 1 January → `throughDate` (local days, both included); `prev…` — 1 January of the year
  *   before → the same day of that year (29 February → 28 February);
+ * - `prevRecorded`: that previous period has an expense, and so has each of its whole months (any
+ *   currency) — a year recorded only in part is not compared with;
  * - a currency is returned only with category amounts in the period; currencies A–Z; months always 12;
  * - categories: top-level expense categories (subcategories rolled up), positive totals only, largest
  *   first (then the smaller id), ≤ 10; "Sirli xarajat" never listed but counted in the totals;
@@ -329,6 +331,17 @@ export function yearSummary(rows: readonly YearRow[], year: number, throughDate:
   const prevThroughDate = prevYearDay(throughDate);
   const current = rows.filter((r) => r.day >= from && r.day <= throughDate);
   const previous = rows.filter((r) => r.day >= prevFrom && r.day <= prevThroughDate);
+  const spentIn = new Map<string, bigint>();
+  for (const r of previous) {
+    if (r.kind !== 'expense') continue;
+    const key = `${r.day.slice(0, 7)} ${r.currency}`;
+    spentIn.set(key, (spentIn.get(key) ?? 0n) + BigInt(r.amountMinor));
+  }
+  const recorded = new Set([...spentIn].filter(([, v]) => v > 0n).map(([key]) => Number(key.slice(5, 7))));
+  // The whole months of the previous period: its last one counts only when it ends on its last day.
+  const last = parseDayKey(prevThroughDate)!;
+  const whole = last.day === new Date(Date.UTC(last.year, last.month, 0)).getUTCDate() ? last.month : last.month - 1;
+  const prevRecorded = recorded.size > 0 && Array.from({ length: whole }, (_, i) => i + 1).every((m) => recorded.has(m));
   const currencies = [...new Set(current.map((r) => r.currency))].sort();
   const sum = (list: readonly YearRow[]) => list.reduce((s, r) => s + BigInt(r.amountMinor), 0n);
 
@@ -415,6 +428,7 @@ export function yearSummary(rows: readonly YearRow[], year: number, throughDate:
     throughDate,
     complete: throughDate === `${year}-12-31`,
     prevThroughDate,
+    prevRecorded,
     days: daysInto(throughDate),
     entryDays: new Set(current.map((r) => r.day)).size,
     transactionCount: new Set(current.map((r) => r.id)).size,

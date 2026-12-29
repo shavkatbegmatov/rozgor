@@ -355,6 +355,17 @@ bosildi — bitta xarajat yozildi, xabarning oʻz vaqti bilan, tugma yoʻqoldi, 
 23-dekabrda egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
+**2026-12-29: yangi yil chegarasi mashq qilindi** (migratsiya yoʻq). Birinchi yil hisoboti 2027-yil 1-yanvar 12:00 da
+keladi, shuning uchun 30-dekabr – 4-yanvar oldindan yurgizildi: bot va rejalashtirgich yarim soatlik qadamlar bilan (shaxsiy
+chat va guruh, uz va ru), Go va web testlarining hammasi 31-dekabr va 1-yanvarga surilgan soatda, web ekranlari ham
+(headless Edge, soxta server). Tartib toʻgʻri: 09:00 oylik hisobot, 10:00 xonadon nusxasi, 12:00 yil yakuni — har biri bir
+marta va toʻgʻri davr bilan. Sanaga bogʻliq xato topilmadi, ikkita kamchilik tuzatildi:
+- oʻtgan yil faqat qisman kiritilgan boʻlsa (tarix hali toʻldirilyapti), hisobot «773% koʻp» derdi. Endi bunday yil bilan
+  solishtirilmaydi va sababi aytiladi (`YearSummary.prevRecorded`; CLAUDE.md, "Yil yakuni");
+- 1-yanvarda yil sahifasidagi davr «1-yanvar – 1-yanvar» edi, endi «1-yanvar».
+
+1-yanvar tartibi doimiy test boʻlib qoldi (`TestDBNewYearsDay`). Prod'da tekshiriladigani: 1-yanvarda shu uchta xabar kelishi.
+
 **2026-12-29: Eskiz uzilishi.** Ertalab Eskiz'ning DNS'i va VPS'i ishlamadi: sayt ochilmadi, PR #100 birlashtirildi, lekin
 deploy qadami serverni topa olmay yiqildi (image ghcr'ga yuklangan edi). 11:44 da hammasi oʻzi tiklandi; yiqilgan run qayta
 yurgizildi (`gh run rerun <id> --failed`) va prod `fdb0488` ga oʻtdi. Shunday holatda kodga tegilmaydi: server qaytishi
@@ -836,6 +847,12 @@ chegarasiga uriladi:
   hammasi — cheklangan rol bilan.
 - Zaxira testi har jadvalda kamida bitta qator boʻlishini talab qiladi: yangi migratsiya jadval qoʻshsa,
   `dump_db_test.go` dagi `fill` ga shu jadval uchun qator qoʻshiladi — aks holda test yiqiladi.
+- `TestParseBankLinear` (smartentry) Windows'da yiqilardi (2026-12-29): soat qadami bitta oʻlchovdan katta, 500 belgili
+  matn `0s` chiqardi. Endi bitta namuna — 10 ta yurish, chegaradan oshsa oʻlchov uch martagacha takrorlanadi. Parser
+  oʻzgarmagan: 4 baravar uzun matn 3–6 baravar koʻp vaqt oladi.
+- Web testlarida `findBy…` / `waitFor` 1 emas, 3 soniya kutadi (`src/test/setup.ts`, 2026-12-29). Band kompyuterda 9 tagacha
+  test yiqilardi, «Ctrl+S» testi esa doim: xabar 0,2–0,35 soniyada chiqadi, lekin har muvaffaqiyatsiz urinish butun sahifani
+  matnga aylantirib vaqtni yeydi. Ilovada xato yoʻq edi.
 - **Backend testlari sanaga tekshirildi** (2026-11-17). Go'ning devor soati `go test -overlay` bilan
   surildi: GOROOT'dagi `time/time.go` ning nusxasida `Now()` `FAKE_NOW_UNIX` muhit oʻzgaruvchisidagi
   vaqtdan boshlanadi, monoton soat (taymerlar, `time.Since`) oʻzgarmaydi; nusxa repozitoriyga kirmaydi.

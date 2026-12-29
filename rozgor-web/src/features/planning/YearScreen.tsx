@@ -20,7 +20,7 @@ import {
   categoryRows,
   changeOf,
   changeTone,
-  comparedLabel,
+  comparedLine,
   memberRows,
   monthBars,
   orderCurrencies,
@@ -39,7 +39,7 @@ const shortMonth = (t: PT, month: number) => t(`plan.month.${month}` as 'plan.mo
 
 /**
  * «Yil yakuni»: one calendar year of the household (its time zone) — up to today for the current year —
- * against the same days of the year before. Totals and what was saved, the twelve months, the largest
+ * against the same days of the year before (when that year was recorded: `prevRecorded`). Totals and what was saved, the twelve months, the largest
  * categories and expenses, and who spent and earned what; every block per currency (the base currency
  * first), never added across currencies. All figures are the server's (`getYearSummary`); the screen
  * only arranges them (yearModel.ts). URL: ?year=YYYY (missing or invalid — the current year).
@@ -112,7 +112,7 @@ function YearBody({ summary, lookups }: { summary: YearSummary; lookups: Lookups
       <p className="mb-4 text-center text-[14px] text-ink-muted tabular">{t('year.facts', { days: summary.entryDays, count: summary.transactionCount })}</p>
 
       {currencies.map((c) => (
-        <Totals key={c.currency} currency={c} title={titled(t('year.totals'), c.currency)} />
+        <Totals key={c.currency} currency={c} compared={summary.prevRecorded} title={titled(t('year.totals'), c.currency)} />
       ))}
       <div className="-mt-4 mb-6 flex flex-col gap-1 px-4">
         {multi ? (
@@ -121,18 +121,14 @@ function YearBody({ summary, lookups }: { summary: YearSummary; lookups: Lookups
             <ApproxLine amounts={new Map(currencies.map((c) => [c.currency, c.expenseMinor]))} prefix={t('year.expense')} />
           </>
         ) : null}
-        <p className="text-[13px] text-ink-muted">
-          {summary.complete
-            ? t('year.comparedWhole', { year: summary.year - 1 })
-            : t('year.compared', { year: summary.year - 1, period: comparedLabel(t, summary) })}
-        </p>
+        <p className="text-[13px] text-ink-muted">{comparedLine(t, summary)}</p>
       </div>
 
       {currencies.map((c) => (
         <MonthsChart key={c.currency} currency={c} summary={summary} now={now} title={titled(t('an.byMonth'), c.currency)} />
       ))}
       {currencies.map((c) =>
-        c.categories.length > 0 ? <TopCategories key={c.currency} currency={c} lookups={lookups} title={titled(t('year.categories'), c.currency)} /> : null,
+        c.categories.length > 0 ? <TopCategories key={c.currency} currency={c} compared={summary.prevRecorded} lookups={lookups} title={titled(t('year.categories'), c.currency)} /> : null,
       )}
       {currencies.map((c) => (c.biggest.length > 0 ? <Biggest key={c.currency} currency={c} lookups={lookups} title={titled(t('year.biggest'), c.currency)} /> : null))}
       {currencies.map((c) => (c.members.length > 0 ? <Members key={c.currency} currency={c} lookups={lookups} title={titled(t('year.members'), c.currency)} /> : null))}
@@ -156,8 +152,8 @@ function EmptyYear({ t }: { t: PT }) {
 
 // ── Totals ─────────────────────────────────────────────────────────────────
 
-/** Income, expense (each against last year) and what the year left. */
-function Totals({ currency: c, title }: { currency: YearCurrency; title: string }) {
+/** Income, expense (each against last year, when it was recorded) and what the year left. */
+function Totals({ currency: c, compared, title }: { currency: YearCurrency; compared: boolean; title: string }) {
   const { t } = usePt();
   const savings = savingsOf(c);
   return (
@@ -167,14 +163,14 @@ function Totals({ currency: c, title }: { currency: YearCurrency; title: string 
           label={t('year.income')}
           value={signed(c.incomeMinor, c.currency, 'in')}
           valueClass={c.incomeMinor > 0 ? 'text-accent' : 'text-ink-muted'}
-          change={changeOf(c.incomeMinor, c.prevIncomeMinor)}
+          change={compared ? changeOf(c.incomeMinor, c.prevIncomeMinor) : null}
           metric="income"
         />
         <Stat
           label={t('year.expense')}
           value={signed(c.expenseMinor, c.currency, 'out')}
           valueClass={c.expenseMinor > 0 ? '' : 'text-ink-muted'}
-          change={changeOf(c.expenseMinor, c.prevExpenseMinor)}
+          change={compared ? changeOf(c.expenseMinor, c.prevExpenseMinor) : null}
           metric="expense"
         />
       </div>
@@ -331,12 +327,12 @@ function MonthsChart({ currency: c, summary, now, title }: { currency: YearCurre
 
 // ── Categories, expenses, members ──────────────────────────────────────────
 
-function TopCategories({ currency: c, lookups, title }: { currency: YearCurrency; lookups: Lookups; title: string }) {
+function TopCategories({ currency: c, compared, lookups, title }: { currency: YearCurrency; compared: boolean; lookups: Lookups; title: string }) {
   const { t } = usePt();
   return (
     <Section title={title} footer={t('year.categoriesHint')}>
       <ol>
-        {categoryRows(c).map((row) => {
+        {categoryRows(c, compared).map((row) => {
           const category = lookups.category(row.categoryId);
           return (
             <li key={row.categoryId} className="flex min-h-14 items-center gap-3 border-line px-4 py-2.5 [&+&]:border-t">

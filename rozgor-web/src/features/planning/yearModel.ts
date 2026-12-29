@@ -59,8 +59,21 @@ export function comparedLabel(t: PT, summary: Pick<YearSummary, 'year' | 'prevTh
   return rangeLabel(t, `${summary.year - 1}-01-01`, summary.prevThroughDate);
 }
 
+/**
+ * What the figures are compared with, in one line. A year before that was not recorded, or only in
+ * part (`prevRecorded`: started half-way, history still being entered), is not compared with at all:
+ * the line says why.
+ */
+export function comparedLine(t: PT, summary: Pick<YearSummary, 'year' | 'complete' | 'prevThroughDate' | 'prevRecorded'>): string {
+  const year = summary.year - 1;
+  if (!summary.prevRecorded) return t(summary.complete ? 'year.notComparedWhole' : 'year.notCompared', { year });
+  return summary.complete ? t('year.comparedWhole', { year }) : t('year.compared', { year, period: comparedLabel(t, summary) });
+}
+
 function rangeLabel(t: PT, from: string, to: string): string {
   // formatDay drops the year when "today" is in the same year: each end is its own "today".
+  // On 1 January the period is that one day.
+  if (from === to) return formatDay(t, to, to);
   return t('year.period', { from: formatDay(t, from, from), to: formatDay(t, to, to) });
 }
 
@@ -198,8 +211,8 @@ export interface YearCategoryRow {
   count: number;
 }
 
-/** The server's top categories in its order, with bar widths and the change against last year. */
-export function categoryRows(currency: Pick<YearCurrency, 'categories'>): YearCategoryRow[] {
+/** The server's top categories in its order, with bar widths and (when `compared`) the change against last year. */
+export function categoryRows(currency: Pick<YearCurrency, 'categories'>, compared: boolean): YearCategoryRow[] {
   const top = currency.categories.reduce((max, c) => (minor(c.amountMinor) > max ? minor(c.amountMinor) : max), 0n);
   return currency.categories.map((c) => {
     const amount = minor(c.amountMinor);
@@ -208,7 +221,7 @@ export function categoryRows(currency: Pick<YearCurrency, 'categories'>): YearCa
       amount,
       percent: c.percent,
       width: top > 0n && amount > 0n ? Math.max(1, Number((amount * 100n) / top)) : 0,
-      change: changeOf(amount, c.prevAmountMinor),
+      change: compared ? changeOf(amount, c.prevAmountMinor) : null,
       count: c.count,
     };
   });

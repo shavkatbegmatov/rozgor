@@ -15,18 +15,22 @@
  *   4. ties by transaction id, created rows by draft order.
  *
  * Updates send only the changed fields and `expectedUpdatedAt` = the version the change was made on;
- * deletes send `expectedUpdatedAt` too. A fee deleted together with its transfer gets no operation
- * (the server deletes it), and a fee's account is never sent (it follows the transfer). Creates never
- * carry a receipt (`receiptRef`, `receiptItems`: the batch refuses them — a receipt goes through the
- * normal form).
+ * deletes send `expectedUpdatedAt` too. A linked row (a transfer's fee, an expense's cashback) deleted
+ * together with its main row gets no operation (the server deletes it), and a fee's account is never
+ * sent (it follows the transfer). Creates never carry a receipt (`receiptRef`, `receiptItems`: the
+ * batch refuses them — a receipt goes through the normal form).
  *
  * Saving a part: `only` limits the batch to some rows. What belongs together comes along — the other
- * rows of the same split or merge (`bundle`) and the fees of the transfers in the part — so a part is
+ * rows of the same split or merge (`bundle`) and the rows linked to those in the part — so a part is
  * never half of one user action.
+ *
+ * More operations than one batch takes: `splitParts` cuts them into parts, sent one after another in
+ * the order of the single batch they would have been (`order` of the `too_many` answer), so what holds
+ * inside a batch — a debt that grows before it is repaid — holds from part to part.
  */
 import type { TransactionBatchOperation, TransactionCreate, TransactionUpdate } from '../../../api/types';
 import { isConflict, type DraftState, type Entry, type NewEntry, type ServerEntry } from './draft';
-import { isCrossCurrency, isFeeRow, newRowIssue, type RulesContext } from './rules';
+import { isCrossCurrency, isFeeRow, isLinkedRow, newRowIssue, type RulesContext } from './rules';
 import { NEW_FIELDS, PATCH_FIELDS, newKey, serverKey, type EditField, type RowKey } from './types';
 
 /** The contract's limits on one batch: operations, and the request body (2 MiB). */
@@ -62,7 +66,8 @@ export type CompileResult =
   | { ok: false; reason: 'empty' }
   | { ok: false; reason: 'conflicts'; count: number }
   | { ok: false; reason: 'incomplete'; key: RowKey; field: EditField; count: number }
-  | { ok: false; reason: 'too_many'; count: number }
+  /** `order`: the row of each operation, in the order they would have been sent (see `splitParts`). */
+  | { ok: false; reason: 'too_many'; count: number; counts: OpCounts; order: RowKey[] }
   | { ok: false; reason: 'too_large'; count: number; bytes: number };
 
 type Planned = { op: TransactionBatchOperation; key: RowKey; group: number; kind: number; order: number };
@@ -99,23 +104,30 @@ function updatePatch(entry: ServerEntry): TransactionUpdate {
   return patch;
 }
 
-/** Every row of the part, with the rows that must be saved together with them. */
-export function closure(state: DraftState, only: Iterable<RowKey>): Set<RowKey> {
-  const keys = new Set([...only].filter((k) => state.entries.has(k)));
-  const bundles = new Set<string>();
-  for (const key of keys) {
-    const bundle = state.entries.get(key)?.bundle;
-    if (bundle) bundles.add(bundle);
-  }
-  const transfers = new Set<number>();
-  for (const key of keys) {
-    const entry = state.entries.get(key);
-    if (entry?.kind === 'server' && entry.base.type === 'transfer') transfers.add(entry.id);
-  }
+/** The draft rows each row takes along: its bundle, and the rows linked to it. One pass over the draft. */
+function companions(state: DraftState): (key: RowKey) => readonly RowKey[] {
+  const bundles = new Map<string, RowKey[]>();
+  const linked = new Map<RowKey, RowKey[]>();
+  const add = <K>(map: Map<K, RowKey[]>, at: K, key: RowKey) => {
+    const list = map.get(at);
+    if (list) list.push(key);
+    else map.set(at, [key]);
+  };
   for (const [key, entry] of state.entries) {
-    if (entry.bundle && bundles.has(entry.bundle)) keys.add(key);
-    if (entry.kind === 'server' && entry.base.relatedId !== null && transfers.has(entry.base.relatedId)) keys.add(key);
+    if (entry.bundle) add(bundles, entry.bundle, key);
+    if (entry.kind === 'server' && isLinkedRow(entry.base)) add(linked, serverKey(entry.base.relatedId), key);
   }
+  return (key) => {
+    const bundle = state.entries.get(key)?.bundle;
+    return [...(bundle ? bundles.get(bundle)! : []), ...(linked.get(key) ?? [])];
+  };
+}
+
+/** Every row of the part, with the rows that must be saved together with them (and with those). */
+export function closure(state: DraftState, only: Iterable<RowKey>, along = companions(state)): Set<RowKey> {
+  const keys = new Set([...only].filter((k) => state.entries.has(k)));
+  // A set grows while it is walked: what a companion takes along comes too.
+  for (const key of keys) for (const other of along(key)) keys.add(other);
   return keys;
 }
 
@@ -147,8 +159,8 @@ export function compileOps(state: DraftState, ctx: Pick<RulesContext, 'account' 
       planned.push(createOp(entry, ctx));
       continue;
     }
-    // The server deletes a fee with its transfer.
-    if (entry.base.relatedId !== null && isFeeRow(entry.base) && deletedIds.has(entry.base.relatedId)) continue;
+    // The server deletes a linked row with its main row.
+    if (isLinkedRow(entry.base) && deletedIds.has(entry.base.relatedId)) continue;
     const key = serverKey(entry.id);
     const group = effectGroup(debtEffect(entry));
     if (entry.deleted) {
@@ -167,10 +179,12 @@ export function compileOps(state: DraftState, ctx: Pick<RulesContext, 'account' 
     });
   }
   if (planned.length === 0) return { ok: false, reason: 'empty' };
-  if (planned.length > MAX_OPS) return { ok: false, reason: 'too_many', count: planned.length };
 
   planned.sort((a, b) => a.group - b.group || a.kind - b.kind || a.order - b.order);
   const operations = planned.map((p) => p.op);
+  if (planned.length > MAX_OPS) {
+    return { ok: false, reason: 'too_many', count: planned.length, counts: opCounts(operations), order: planned.map((p) => p.key) };
+  }
   const bytes = bodyBytes(operations);
   if (bytes > MAX_BODY_BYTES) return { ok: false, reason: 'too_large', count: planned.length, bytes };
   return { ok: true, operations, keys: planned.map((p) => p.key), sent: entries.map(([key]) => key), bytes };
@@ -181,15 +195,35 @@ export function compileOps(state: DraftState, ctx: Pick<RulesContext, 'account' 
  * many as fit in `max` operations (each draft row is at most one operation).
  */
 export function nextPart(state: DraftState, order: readonly RowKey[], max = MAX_OPS): RowKey[] {
-  const part = new Set<RowKey>();
+  return splitParts(state, order, max, 1)[0] ?? [];
+}
+
+/**
+ * The rows in `order`, each with what must come along, cut into parts of at most `max` draft rows (so
+ * at most `max` operations). What belongs together is never cut: larger than `max` (a merge of
+ * hundreds of rows), it is a part of its own — the save then says it does not fit. `limit`: how many
+ * parts are wanted.
+ */
+export function splitParts(state: DraftState, order: readonly RowKey[], max = MAX_OPS, limit = Infinity): RowKey[][] {
+  const along = companions(state);
+  const taken = new Set<RowKey>();
+  const parts: RowKey[][] = [];
+  let part: RowKey[] = [];
   for (const key of order) {
-    if (part.has(key) || !state.entries.has(key)) continue;
-    const together = closure(state, [key]);
-    const added = [...together].filter((k) => !part.has(k));
-    if (part.size + added.length > max) break;
-    for (const k of added) part.add(k);
+    if (taken.has(key) || !state.entries.has(key)) continue;
+    const added = [...closure(state, [key], along)].filter((k) => !taken.has(k));
+    if (part.length > 0 && part.length + added.length > max) {
+      parts.push(part);
+      if (parts.length >= limit) return parts;
+      part = [];
+    }
+    for (const k of added) {
+      taken.add(k);
+      part.push(k);
+    }
   }
-  return [...part];
+  if (part.length > 0) parts.push(part);
+  return parts;
 }
 
 /** The request body's size in bytes, as it goes over the wire (UTF-8 JSON). */

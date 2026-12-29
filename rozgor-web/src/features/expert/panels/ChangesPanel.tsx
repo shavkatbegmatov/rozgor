@@ -1,7 +1,8 @@
 /**
  * The draft as a list: every touched row with what changes (old → new), conflicts first. A row can be
- * opened in the grid or reverted from here. A draft larger than one batch is saved in parts from
- * here: "Keyingi qism" selects what fits, "Tanlanganini saqlash" sends the selected rows.
+ * opened in the grid or reverted from here. A draft larger than one batch is saved in parts by "Saqlash"
+ * itself; to save only some of it, "Keyingi qism" selects what fits one batch and "Tanlanganini saqlash"
+ * sends the selected rows.
  */
 import { ArrowRight, CircleAlert, CircleCheck, ListChecks, Plus, Save, Send, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import { dayKey } from '../../../lib/dates';
@@ -74,9 +75,9 @@ export function ChangesPanel({
   return (
     <div className="p-3">
       {rows.length > maxOps ? (
-        <div className="mb-3 rounded-xl border border-warning/40 bg-warning-soft p-2.5 text-[0.8125rem]">
+        <div className="mb-3 rounded-xl border border-accent/30 bg-accent-soft p-2.5 text-[0.8125rem]">
           <p className="flex gap-2">
-            <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
+            <ListChecks className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden="true" />
             {t('expert.part.over', { count: rows.length, max: maxOps })}
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5 pl-5.5">

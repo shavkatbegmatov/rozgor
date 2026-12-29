@@ -66,6 +66,14 @@ export function isFeeRow(tx: Pick<Transaction, 'relatedId' | 'type'>): boolean {
   return tx.relatedId !== null && tx.type === 'expense';
 }
 
+/**
+ * Written as a part of another row and deleted with it by the server: a transfer's fee, or the
+ * cashback of an expense (a linked income; unlike a fee, its account is its own).
+ */
+export function isLinkedRow<T extends Pick<Transaction, 'relatedId'>>(tx: T): tx is T & { relatedId: number } {
+  return tx.relatedId !== null;
+}
+
 export function isCrossCurrency(tx: Pick<Transaction, 'type' | 'currency' | 'toCurrency'>): boolean {
   return tx.type === 'transfer' && tx.toCurrency !== null && tx.toCurrency !== tx.currency;
 }

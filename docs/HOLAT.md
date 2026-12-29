@@ -355,7 +355,17 @@ bosildi — bitta xarajat yozildi, xabarning oʻz vaqti bilan, tugma yoʻqoldi, 
 23-dekabrda egasining qarori bilan **repozitoriy public qilindi** (sabab va oqibatlari — "Repozitoriy
 holati"): CI yana ishlayapti.
 
-**2026-12-25: oʻz kartalari orasidagi oʻtkazmalar oʻzi topiladi** (faqat web, migratsiya yoʻq). Bank boti chatida hamma
+**2026-12-25: katta qoralama bitta «Saqlash» bilan yoziladi** (faqat web, migratsiya yoʻq). Bir yillik karta tarixi bir necha
+yuzdan ikki mingtagacha qator beradi, bitta toʻplamga esa 500 tasi sigʻadi: shu paytgacha har 500 tasini «Keyingi qism»
+bilan qoʻlda tanlab saqlash kerak edi. Endi bitta tasdiqdan keyin qismlar ketma-ket oʻzi yoziladi, tugmada nechtasi
+yozilgani koʻrinadi; biror qism yozilmasa shu yerda toʻxtaydi, qolgani qoralamada qoladi. Yoʻl-yoʻlakay ikki xato
+tuzatildi: xarajat va uning bogʻlangan keshbegi birga oʻchirilsa, server butun saqlashni rad etardi; yozuv uzunroq
+boʻlganda yuqori paneldagi «Yangi qator» tugmasi qidiruv maydoni ostida qolardi. Lokalda haqiqiy server va baza bilan
+sinaldi (oʻylab topilgan 1400 qator): yaratish, tahrirlash va oʻchirish har biri 3 qismda, har amal bir marta; 500 amalli
+qism ~2 soniya (lokal kompyuterda; prod'da sekinroq boʻlishi mumkin, sigʻmasa qism ikkiga boʻlinadi). Qoidalar —
+CLAUDE.md, "Ekspert rejim".
+
+**2026-12-25: oʻz kartalari orasidagi oʻtkazmalar oʻzi topiladi** (PR #99, prod'da — `61b7a97`; faqat web, migratsiya yoʻq). Bank boti chatida hamma
 karta bor, demak kartadan kartaga oʻtkazmaning ikkala tomoni ham bitta faylda. «Yangi» roʻyxati tepasida endi shunday
 qatorlar soni va qaysi hisob bilan ekani chiqadi, bitta tugma ularni oʻtkazma deb belgilaydi. Izoh qoidasi bu ishni
 qila olmasdi: bank bir xil xizmat nomini oddiy xarajatga ham yozadi. Egasining haqiqiy eksportida lokalda oʻlchandi
@@ -690,8 +700,8 @@ Rejadagi funksiyalarning deyarli hammasi 2026-11-17 da yozildi (yuqorida, "Qisqa
   - saqlanmagan qoralama faqat shu brauzer oynasining xotirasida: sahifa qayta yuklansa yoki oyna
     yopilsa yoʻqoladi (brauzer oldindan ogohlantiradi). Moliyaviy maʼlumot brauzer xotirasiga
     yozilmasligi uchun shunday qilingan;
-  - bitta saqlash — koʻpi bilan 500 amal; undan koʻpi yuborilmaydi (ilova oldindan aytadi), boʻlib
-    saqlanadi;
+  - bitta toʻplamga 500 amal sigʻadi; undan katta qoralama qismlab, ketma-ket yoziladi. Hammasi birgalikda bitta
+    tranzaksiya emas: biror qism yozilmasa, oldingilari yozilganicha, qolgani qoralamada qoladi (ilova aytadi);
   - bitta saqlashdagi har oʻtkazma qabul qiluvchi aʼzoga alohida tasdiq soʻrovi yuboradi (mavjud
     qoida): 50 ta oʻtkazma tuzatilsa — botda 50 ta xabar;
   - toʻplam band boʻlsa (xonadonda boshqa toʻplam yurgan, qulf 5 soniyadan ortiq kutilgan yoki 20

@@ -543,6 +543,20 @@ go vet ./... && go test ./...   # CI buni yurgizmaydi: koʻprik oʻzgarsa, qoʻl
   kutmaydi, xonadonda bir vaqtda bitta toʻplam (`LockClassBatch`). Sigʻmasa hech narsa yozilmaydi va
   `409 conflict`, `details.reason: retry` qaytadi; vaqt commit'dan oldin tekshiriladi — "qayta yuboring"
   deb javob berilgan toʻplam yozilgan boʻlmasligi shart. Chekli amal toʻplamda yaratilmaydi.
+- 500 amaldan katta qoralama bitta «Saqlash» va bitta tasdiq bilan **qismlab** yoziladi (faqat mijozda: `splitParts` —
+  `model/ops.ts`, ketma-ketlik — `data/saveParts.ts`, ikkalasi sof). Har qism — oddiy toʻplam, oʻzi toʻliq yoziladi
+  yoki umuman yozilmaydi; hammasi birgalikda bitta tranzaksiya **emas**, buni tasdiq oynasi oldindan aytadi.
+  - Tartib bitta toʻplamnikidek (qarz avval oshadi, keyin qaytariladi), qismlar shu tartibdan kesiladi. Birga
+    boʻlishi shart qatorlar (bogʻlam, oʻtkazma va komissiyasi, xarajat va keshbegi) hech qachon ikki qismga tushmaydi;
+    500 tadan katta bogʻlam saqlanmaydi va bu aytiladi.
+  - Yozilmagan birinchi qismda toʻxtaydi: oldingilari yozilgan, qolgani qoralamada, xabar ikkalasining sonini aytadi.
+    Server ulgurmasa (`retry`, kamida 100 amalli qism) shu va keyingi qismlar ikkiga boʻlinadi. Ekrandan chiqilsa,
+    yoʻldagi qism hal boʻladi, keyingisi yuborilmaydi.
+  - Har qism qoralamaning **oʻsha paytdagi** holatidan tuziladi (`flushSync` + `draftRef`); roʻyxat faqat oxirida bir
+    marta yangilanadi.
+- Bogʻlangan qator (`isLinkedRow`: oʻtkazma komissiyasi, xarajat keshbegi) asosiysi bilan birga oʻchirilsa, unga alohida
+  `delete` yuborilmaydi — server oʻzi oʻchiradi, ikkinchi amal butun toʻplamni `404` bilan rad ettirardi. `isFeeRow`
+  faqat komissiya: hisobi oʻtkazmaga ergashadi, keshbekniki esa oʻziniki.
 - `expectedUpdatedAt` — `updatedAt`ning aynan nusxasi (mikrosekundgacha): mijoz uni satr holida
   saqlaydi va `Date` orqali qayta yasamaydi; farq — `409 transaction_changed`. Toʻplam javobi — har
   amalning toʻplam tugagandagi holati (oxirida qayta oʻqiladi), oʻchgani — `null`.

@@ -8,7 +8,8 @@ import type { MockOptions } from '../../api/mock';
 import type { Account, AccountStatement, Category, Transaction, TransactionPage } from '../../api/types';
 import { uz } from '../../i18n/uz';
 import { jsonResponse, recordingMock, renderWithApp } from '../../test/render';
-import { clearDrafts } from './data/draftMemory';
+import { clearDrafts, keepDraft } from './data/draftMemory';
+import { EMPTY_DRAFT, buildAddRows, draftReducer } from './model/draft';
 import { uzExpert } from './strings';
 
 /**
@@ -583,6 +584,135 @@ describe('a save that does not come back written', () => {
     expect(screen.queryByText(E['expert.restored'])).toBeNull();
     expect(screen.getByText(E['expert.draft.clean'])).toBeInTheDocument();
   });
+});
+
+describe('a draft larger than one batch', () => {
+  const BATCH = /\/transactions\/batch$/;
+  type Sent = { operations: { transaction: { clientId: string } }[] };
+  const sentIds = (request: { body: unknown }) => (request.body as Sent).operations.map((o) => o.transaction.clientId);
+
+  /** The workbench opened on a kept draft of `count` new expenses (what an imported year of a card leaves). */
+  async function openWith(count: number, wrap?: (inner: FetchLike) => FetchLike) {
+    const probe = await open();
+    await ready();
+    const hid = Number(/\/households\/(\d+)/.exec(householdBase(probe.mock))![1]);
+    const seen = loadedRows(probe.mock).find((tx) => plain(tx) && tx.currency === 'UZS')!;
+    probe.view.unmount();
+    clearDrafts();
+    const rows = Array.from({ length: count }, (_, i) => ({
+      clientId: `many-${i}`,
+      values: { type: 'expense' as const, amountMinor: 100 + i, accountId: seen.accountId!, categoryId: seen.categoryId!, note: `qator ${i}`, occurredAt: '2026-11-10T07:00:00Z' },
+    }));
+    const added = buildAddRows(EMPTY_DRAFT, rows, 'paste');
+    keepDraft(1, hid, { from: '2026-11-01', to: '2026-11-30' }, draftReducer(EMPTY_DRAFT, { type: 'apply', proposal: added.proposal! }));
+    const opened = await open({}, wrap);
+    await ready();
+    await screen.findByText(fill('expert.draft.count', { count }));
+    return opened;
+  }
+
+  it('one yes, and it is saved in parts: every row once, "saved" said once, the list read again once', async () => {
+    const { user, mock } = await openWith(1100);
+    const lists = () => mock.find('GET', /\/transactions$/).length;
+    const before = lists();
+    await user.click(saveButton());
+    const dialog = await confirmSave(user);
+    expect(dialog).toHaveTextContent(fill('expert.saveConfirm.creates', { count: 1100 }));
+    expect(dialog).toHaveTextContent(fill('expert.saveConfirm.parts', { parts: 3, max: 500 }));
+
+    expect(await screen.findByText(fill('expert.saved', { count: 1100 }), undefined, { timeout: 10_000 })).toBeInTheDocument();
+    expect(screen.getByText(E['expert.draft.clean'])).toBeInTheDocument();
+    expect(batches(mock).map((r) => [r.status, sentIds(r).length])).toEqual([
+      [200, 500],
+      [200, 500],
+      [200, 100],
+    ]);
+    expect(batches(mock).flatMap(sentIds)).toEqual(Array.from({ length: 1100 }, (_, i) => `many-${i}`));
+    // The rows went in and the list refreshed after the last part, not after each.
+    await waitFor(() => expect(lists()).toBeGreaterThan(before));
+    const firstList = mock.requests.findIndex((r, i) => i > mock.requests.indexOf(batches(mock)[0]!) && r.method === 'GET' && /\/transactions$/.test(r.path));
+    expect(firstList).toBeGreaterThan(mock.requests.indexOf(batches(mock)[2]!));
+    // A draft that fits says nothing about parts.
+    expect(screen.queryByRole('dialog')).toBeNull();
+  }, 30_000);
+
+  it('a part that is refused ends it: what is written stays, the rest waits in the draft, and both are said', async () => {
+    let refuse = true;
+    let calls = 0;
+    const second = override('POST', BATCH, (request, inner) => {
+      calls++;
+      if (calls === 2 && refuse)
+        return jsonResponse(422, { error: { code: 'validation_failed', message: 'x', details: { index: 3, fields: { amountMinor: 'out_of_range' } } } });
+      return inner(request);
+    });
+    const { user, mock } = await openWith(1100, second);
+    await user.click(saveButton());
+    await confirmSave(user);
+    const lead = fill('expert.save.partStop', { done: 500, left: 600 });
+    expect(await screen.findByText(`${lead} ${E['expert.save.rowError']}`, undefined, { timeout: 10_000 })).toBeInTheDocument();
+    expect(screen.getByText(fill('expert.draft.count', { count: 600 }))).toBeInTheDocument();
+    expect(calls).toBe(2);
+
+    // Saved again: only the rest goes.
+    refuse = false;
+    await user.click(saveButton());
+    await confirmSave(user);
+    expect(await screen.findByText(fill('expert.saved', { count: 600 }), undefined, { timeout: 10_000 })).toBeInTheDocument();
+    const written = batches(mock).filter((r) => r.status === 200);
+    expect(new Set(written.flatMap(sentIds)).size).toBe(1100);
+    expect(written.flatMap(sentIds)).toHaveLength(1100);
+  }, 30_000);
+
+  it('Back while a part is on its way: that part settles, no other is sent, and the rest is in the draft on return', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const slow = override('POST', BATCH, async (request, inner) => {
+      await gate;
+      return inner(request);
+    });
+    const { user, mock, view } = await openWith(1100, slow);
+    await user.click(saveButton());
+    await confirmSave(user);
+    expect(await screen.findByRole('button', { name: fill('expert.savingParts', { done: 0, total: 1100 }) })).toBeDisabled();
+    view.unmount();
+    await act(async () => {
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(batches(mock).map((r) => [r.status, sentIds(r).length])).toEqual([[200, 500]]);
+
+    await open();
+    await ready();
+    expect(await screen.findByText(fill('expert.draft.count', { count: 600 }))).toBeInTheDocument();
+  }, 30_000);
+
+  it('leaving with "save" leaves only when every part is written', async () => {
+    let calls = 0;
+    const failing = override('POST', BATCH, (request, inner) => (++calls === 2 ? jsonResponse(422, { error: { code: 'validation_failed', message: 'x' } }) : inner(request)));
+    const { user } = await openWith(600, failing);
+    await user.click(screen.getByRole('button', { name: E['expert.back'] }));
+    await user.click(await screen.findByRole('button', { name: E['expert.leave.save'] }));
+    await confirmSave(user);
+    const lead = fill('expert.save.partStop', { done: 500, left: 100 });
+    expect(await screen.findByText((text) => text.startsWith(lead), undefined, { timeout: 10_000 })).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(screen.getByRole('grid', { name: E['expert.grid.label'] })).toBeInTheDocument();
+    expect(screen.getByText(fill('expert.draft.count', { count: 100 }))).toBeInTheDocument();
+  }, 30_000);
+
+  it('checked rows larger than one batch go in parts too, and what is left is counted after the last one', async () => {
+    const { user, mock } = await openWith(601);
+    // New rows are never filtered out: the search leaves only them.
+    await user.type(screen.getByRole('searchbox', { name: E['expert.search.label'] }), 'zzz');
+    screen.getByRole('grid', { name: E['expert.grid.label'] }).focus();
+    await user.keyboard('{Control>}a{/Control}');
+    await user.click(screen.getAllByRole('checkbox', { name: E['expert.grid.selectRow'] })[0]!);
+    await user.click(screen.getByRole('tab', { name: new RegExp(`^${E['expert.tab.changes']}`) }));
+    await user.click(await screen.findByRole('button', { name: fill('expert.part.saveCount', { count: 600 }) }));
+    await confirmSave(user);
+    expect(await screen.findByText(fill('expert.savedPart', { count: 600, left: 1 }), undefined, { timeout: 10_000 })).toBeInTheDocument();
+    expect(batches(mock).map((r) => sentIds(r).length)).toEqual([500, 100]);
+  }, 30_000);
 });
 
 describe('several rows at once', () => {
